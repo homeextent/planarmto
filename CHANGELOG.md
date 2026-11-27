@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] — Increments B and C.1A–C.1C (staging release train)
 
+### C.1S-B1 — Roof local review candidate
+
+- Organized the Roof inspector into Construction, Geometry and Quantities while preserving active specialist drafts and existing transaction mechanisms.
+- Grouped authoritative Roof ledger rows by compatible saved attributes and distinguished measured requirements, geometry references, equivalents and pending scope. [Local evidence and owner checks](docs/c1s-b1-roof-interface-evidence.md).
+
 ### Product direction — documentation
 - Established the planned standalone material takeoff and Reporting architecture, C.1S assessment sequence and optional material pricing. Preserved the existing HD Price Scraper, rate synchronization, CSV compatibility and historical labour data, and recorded separately gated TIG interoperability. Earlier estimating scope is archival where superseded. [Governing architecture](SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries).
 

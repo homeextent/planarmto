@@ -440,3 +440,40 @@ test('R4 grouping metadata must not reuse an entity or measurement identity',()=
  assert.throws(()=>validateRoofTopology(collision),/roof group identity collides/);
  assert.throws(()=>validateRoofTopology([...source,...s.surfaces.map(e=>({...e,derivation:{...e.derivation!,groupId:source[0].assemblyId}}))]),/derivation group identity collides/);
 });
+
+import {formatRoofQuantity,groupRoofQuantities} from '../src/components/roofQuantityPresentation';
+
+test('roof presentation groups raw compatible rows and separates material, thickness, basis and status',()=>{
+ const insulation=(id:string,x:number,overrides:Partial<Extract<RoofEntity,{kind:'roofSurface'}>>={}):RoofEntity=>({
+  ...base(id),kind:'roofSurface',purpose:'insulation',polygon:rect(x,0,1.004,1),surfaceBasis:'horizontal',
+  pitchRise:0,insulationType:'closed cell foam',depthFt:0.5,...overrides,
+ });
+ const p=plane('roof');
+ const entities=[
+  p,plane('pending-plane',rect(150,0,10,10),null),insulation('a',100,{surfaceBasis:'sloped'}),insulation('b',102,{surfaceBasis:'sloped'}),
+  insulation('c',104,{insulationType:'open cell foam'}),
+  insulation('d',106,{depthFt:0.25}),
+  insulation('e',108),
+  insulation('f',110,{insulationType:undefined,depthFt:undefined}),
+  insulation('pending',112,{surfaceBasis:'sloped',pitchRise:null}),
+ ];
+ const {rows}=measureRoof('roof',entities);
+ const groups=groupRoofQuantities(rows,entities);
+ assert.equal(groups.reduce((count,group)=>count+group.rows.length,0),rows.length);
+ for(const row of rows)assert.equal(groups.filter(group=>group.rows.includes(row)).length,1);
+ const areas=groups.filter(group=>group.code.startsWith('roof.insulation.')&&group.unit==='SF');
+ assert.equal(areas.length,5);
+ const compatible=areas.find(group=>group.rows.length===3)!;
+ near(compatible.quantity!,2.008);
+ assert.equal(formatRoofQuantity(compatible.quantity!,'SF',false),'2.01 SF');
+ assert.equal(compatible.rows.filter(row=>row.status==='unquantified').length,1);
+ assert.equal(areas.find(group=>group.rows[0].elementId==='f')?.quantity,null);
+ assert.match(areas.find(group=>group.quantity===null)!.specification,/Insulation type unspecified.*Thickness unspecified/);
+ assert.equal(groups.find(group=>group.code==='roof.deduction')?.quantity,0);
+ assert.ok(groups.find(group=>group.code==='roof.deduction')?.rows.some(row=>row.status==='unquantified'));
+ assert.equal(groups.find(group=>group.code==='roof.deduction')?.section,'Geometry and measurement references');
+ assert.equal(groups.find(group=>group.code==='roof.covering')?.specification,'Covering product unspecified');
+ assert.ok(groups.filter(group=>group.unit==='BF').every(group=>group.section==='Informational equivalents'));
+ assert.equal(formatRoofQuantity(1200,'SF',true),'111.48 m²');
+ assert.equal(formatRoofQuantity(40,'LF',true),'12.19 m');
+});

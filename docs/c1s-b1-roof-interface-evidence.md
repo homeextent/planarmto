@@ -1,0 +1,56 @@
+# C.1S-B1 — Roof local candidate review
+
+## Authority
+
+The owner approved local B1 implementation and automated validation against [C.1S-B R1](c1s-b-cross-workspace-interface-alignment.md), including decisions D01–D07, S-D01–S-D04 and B1-I01–B1-I03. Baseline staging was `4f83e938439e3e023b7908fec4fb8d1f7c1283a4`, validated by [CI #210](https://github.com/homeextent/planarmto/actions/runs/45935980565). Development is isolated on `feature/c1s-b1-roof-interface-alignment`. Publication and exact-head candidate CI require separate authorization. Independent review, owner practical acceptance and staging integration are pending. The supplied R1 text contains the D01–D07 decision statements. S-D01–S-D04 and B1-I01–B1-I03 were referenced and approved by identifier, and their separately numbered statements were absent from the supplied attachments. This record preserves the supplied text and the explicit implementation clauses without reconstructing additional decision wording.
+
+## Product design review and implementation register
+
+The primary geometry remains traced projected roof planes, with the existing bounded rectangular skeleton generator. Openings remain explicit plane-linked deductions. Physical edge classification and explicit applicability continue to govern fascia, eavestrough and soffit runs. Independently drawn or source-derived soffit and insulation retain their saved specifications and validated dependencies. The interface uses the existing pitch, direction, scope and material controls. It makes no construction assumptions about coverage or materials. Existing bounded geometric relationships and transactions remain the only authority for automatically generated geometry. Optional elevations and source references live under Advanced geometry and source.
+
+| Requirements | Implementation and preservation | Automation |
+| --- | --- | --- |
+| S01–S03, S07, R01–R04 | Construction shows the applicable saved plane, edge, opening and surface controls. Geometry exposes projected dimensions and supported resize. Drawing toolbar, exact entry and existing select/edit paths are retained. | RA01, RA04, RA10, rectangle, polygon, opening, edge and surface interaction cases |
+| S04–S06, R05–R08 | Geometry keeps advanced fields collapsed until requested. The canvas generator remains mounted. Inspector editors stay mounted across views, with active edits, previews and diagnostics visible across views. Existing source invalidation, group selection and atomic Apply remain in force. | RA02–RA05, generator and derived/bulk preview cases, existing replacement and history cases |
+| S08–S09, R09–R12 | The Roof-only presentation helper consumes `measureRoof` rows. It groups only matching codes, units, bases and available surface attributes, sums full precision and retains source rows. The inspector separates measured requirements, geometry references and equivalents. It displays mixed measured and pending groups, reasons, known zero and exclusions. | RA06–RA09, RA13, analytical fixture, grouping regression, quantity/rate independence and pending-soffit browser cases |
+| S10, R13–R14 | Geometry and ledger views honor existing feet/metres and SF/m² display conversions. Drafting retains fractional and metric keyboard entry. Canonical geometry, unit preferences, history, ownership and schema v3 retain their existing contracts. | RA10–RA12, unit, workspace isolation, save/reopen, import/export, calibration and history regressions |
+| R15 | Existing specialist boundaries remain. General irregular automatic generation, new coverings and sheathing, structural design and additional thermal/soffit automation remain deferred. Floor extraction, shared ownership, reporting and pricing are separately gated. | RA13, reporting gate regression and source diff |
+
+The [Roof inspector](../src/components/RoofWorkspace.tsx) owns view state. The [App](../src/App.tsx) supplies the existing unit preference and keys that inspector to its workspace. The [presentation helper](../src/components/roofQuantityPresentation.ts) uses the established display conversion factors without importing Foundation-specific logic or adding ledger rows. Existing specialist input units for overhangs, thermal offsets and insulation thickness remain explicitly labelled in feet and inches. BF and SQ retain their existing equivalent units. Covering and similar measured requirements remain quantity evidence where purchasing attributes are unavailable.
+
+The 40 × 30 ft 6:12 plane and contained 4 × 5 ft projected opening retain the raw analytical regression for 1,341.64 SF gross and 1,319.28 SF net covering at display precision. The grouping fixture uses two compatible 1.004 SF rows, presented as 2.01 SF after summation, and separates material, thickness and surface basis. An explicit pending contribution shares a group with the known measurements. The zero deduction case remains a measured zero.
+
+## Owner practical acceptance worksheet
+
+Use a disposable browser profile and a synthetic project in the [local production preview](http://127.0.0.1:4173/). Add a Roof workspace and retain the default Floor workspace for the isolation check. Save a local project JSON before edits where comparisons are requested.
+
+| ID | Steps and expected result |
+| --- | --- |
+| A01 | Trace a rectangular Roof plane and open Construction, Geometry and Quantities. Construction exposes pitch and direction. Geometry shows projected area and supported width/depth. Quantities shows workspace-wide measurement status. |
+| A02 | Set exact 40 × 30 ft, specify 6:12 and select Down. Fill a new projected width and click Quantities without applying. Return to Geometry and confirm the typed input remains while the exported geometry and undo state reflect only the last committed edit. Restore the original input before continuing. |
+| A03 | Select the plane and choose Generate roof skeleton. Preview a gable, navigate through all views, then Cancel. Confirm no replacement. Preview again and Apply, then undo and redo the replacement. |
+| A04 | Select a classified eave and review actual length, projected length in Geometry and applicability in Construction. Preview bulk fascia/eavestrough/soffit assignments, switch views, and verify the preview survives until Apply or Cancel. |
+| A05 | Use a 40 × 30 ft hip skeleton with soffit runs included on the eaves. Select the assembly and preview a 2 ft uniform overhang. Verify 264.00 SF included. Switch views, Apply and select a derived surface. Its group editor should reopen with the saved source and group controls. |
+| A06 | Derive insulation from the supported rectangular assembly. Explicitly set insets, basis, foam type, thickness and boundary confirmation. Navigate during preview, apply, then select the derived piece and verify the group controls. |
+| A07 | In a separate Roof fixture set a 40 × 30 ft plane to 6:12 and draw a contained 4 × 5 ft opening with included deduction. Confirm 1,341.64 SF gross, 22.36 SF deduction, 1,319.28 SF net and 13.19 SQ as an equivalent. |
+| A08 | Draw independent insulation surfaces with matching types and thicknesses, then vary the type, thickness or basis on others. Verify compatible areas group, incompatible areas separate and board feet appear under Informational equivalents. |
+| A09 | Leave the pitch unspecified on a separate, disjoint plane and exclude a classified edge assembly. Verify valid covering remains visible beside pending measurements, expand measurement sources for the reason, and inspect explicit exclusions. A confirmed plane with no included opening can show 0.00 SF deduction. |
+| A10 | Switch to Metric and verify geometry and ledger SF/LF conversions, keeping pitch in rise per 12. Trace 12.192 × 9.144 m and export JSON to verify the canonical 40 × 30 ft footprint. |
+| A11 | Save and reopen JSON, switch between Roof and Floor, and check roof geometry, source references, settings and workspace isolation. Verify undo/redo of the latest edit before reopening. |
+| A12 | Inspect the Roof quantity views after changing a local waste or rate setting. Measured quantities remain the same, and consolidated reporting stays gated. Use independent Foundation smoke checks only if desired. |
+
+## Local validation
+
+Local command output and failure artifacts are retained in `/tmp/planarmto-b1`. Browser assertions affected by the approved layout now visit the relevant view and scope quantity assertions to the corresponding review region. The metric drafting case separately verifies canonical feet in exported geometry. Owner acceptance requires practical review of readability, view discoverability and workflow.
+
+Final local validation used Node 22.23.5 and npm 11.17.0. The six workflow Node suites passed **244/244** (17 persistence, 41 project document, 7 workspace lifecycle, 5 measurement contracts, 51 Roof, 123 Foundation). The full Playwright suite passed **102/102** (7 Floor, 59 Foundation, 36 Roof). TypeScript, the Vite production build, dependency audit (zero vulnerabilities), PHP syntax and bundled PDF worker integrity checks passed. The total was **346/346**, with no retries or skips in the final regression run. Chromium and locked dependencies were already available. Local isolated WordPress integration was unavailable because Docker was absent. The exact candidate must still complete authorized GitHub CI.
+
+| Check | Command |
+| --- | --- |
+| TypeScript | `npm run lint` |
+| Node | `npx --no-install tsx --test tests/<suite>.test.ts` for each of the six named workflow suites |
+| Production build | `npm run build` |
+| Dependency audit | `npm audit --audit-level=high` |
+| Chromium | `npx --no-install playwright test` |
+| PHP | `php -l planar-mto.php` |
+| PDF worker | Workflow filename, importer reference and byte comparison checks |
