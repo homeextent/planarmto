@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - R2 makes Create roof assembly the primary Roof tool, moves configuration into Construction, and makes manual rectangle and polygon tracing directly accessible. [R2 local review](docs/c1s-b1-roof-interface-evidence.md#r2-local-candidate).
 
+- R4-I1 imports the qualified polygon Roof geometry engine and verified source metadata boundary. Contractor integration remains separately gated. [I1 record](docs/c1s-b1-r4-integration.md).
+
 ### Product direction — documentation
 - Established the planned standalone material takeoff and Reporting architecture, C.1S assessment sequence and optional material pricing. Preserved the existing HD Price Scraper, rate synchronization, CSV compatibility and historical labour data, and recorded separately gated TIG interoperability. Earlier estimating scope is archival where superseded. [Governing architecture](SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries).
 

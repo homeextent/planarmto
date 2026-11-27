@@ -1,0 +1,605 @@
+[
+  {
+    "name": "crossing",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        30,
+        0
+      ],
+      [
+        30,
+        30
+      ],
+      [
+        10,
+        30
+      ],
+      [
+        10,
+        -10
+      ],
+      [
+        20,
+        -10
+      ],
+      [
+        20,
+        20
+      ],
+      [
+        0,
+        20
+      ]
+    ],
+    "pitch": 6,
+    "diagnostic": "crossing, touching, or insufficient boundary clearance"
+  },
+  {
+    "name": "touching",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        40,
+        0
+      ],
+      [
+        40,
+        40
+      ],
+      [
+        20,
+        40
+      ],
+      [
+        20,
+        0
+      ],
+      [
+        10,
+        0
+      ],
+      [
+        10,
+        30
+      ],
+      [
+        0,
+        30
+      ]
+    ],
+    "pitch": 6,
+    "diagnostic": "crossing, touching, or insufficient boundary clearance"
+  },
+  {
+    "name": "repeated",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        40,
+        0
+      ],
+      [
+        40,
+        30
+      ],
+      [
+        40,
+        0
+      ],
+      [
+        0,
+        30
+      ]
+    ],
+    "pitch": 6,
+    "diagnostic": "repeated or zero-length boundary vertex"
+  },
+  {
+    "name": "zero length",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        40,
+        0
+      ],
+      [
+        40,
+        0
+      ],
+      [
+        40,
+        30
+      ],
+      [
+        0,
+        30
+      ]
+    ],
+    "pitch": 6,
+    "diagnostic": "repeated or zero-length boundary vertex"
+  },
+  {
+    "name": "zero area",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        10,
+        0
+      ],
+      [
+        20,
+        0
+      ],
+      [
+        30,
+        0
+      ]
+    ],
+    "pitch": 6,
+    "diagnostic": "backtracking perimeter"
+  },
+  {
+    "name": "near collinear diagonal",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        40,
+        1e-9
+      ],
+      [
+        40,
+        30
+      ],
+      [
+        0,
+        30
+      ]
+    ],
+    "pitch": 6,
+    "diagnostic": "non-orthogonal boundary"
+  },
+  {
+    "name": "diagonal",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        40,
+        0
+      ],
+      [
+        45,
+        30
+      ],
+      [
+        0,
+        30
+      ]
+    ],
+    "pitch": 6,
+    "diagnostic": "non-orthogonal boundary"
+  },
+  {
+    "name": "near-distinct events",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        40,
+        0
+      ],
+      [
+        40,
+        20.000000002
+      ],
+      [
+        20,
+        20.000000002
+      ],
+      [
+        20,
+        40
+      ],
+      [
+        0,
+        40
+      ]
+    ],
+    "pitch": 6,
+    "diagnostic": "unresolved near-distinct event times"
+  },
+  {
+    "name": "narrow neck",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        72,
+        0
+      ],
+      [
+        72,
+        28
+      ],
+      [
+        44,
+        28
+      ],
+      [
+        44,
+        0.00001
+      ],
+      [
+        24,
+        0.00001
+      ],
+      [
+        24,
+        24
+      ],
+      [
+        0,
+        24
+      ]
+    ],
+    "pitch": 6,
+    "diagnostic": "crossing, touching, or insufficient boundary clearance"
+  },
+  {
+    "name": "short edge",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        40,
+        0
+      ],
+      [
+        40,
+        0.00001
+      ],
+      [
+        39,
+        0.00001
+      ],
+      [
+        39,
+        30
+      ],
+      [
+        0,
+        30
+      ]
+    ],
+    "pitch": 6,
+    "diagnostic": "crossing, touching, or insufficient boundary clearance"
+  },
+  {
+    "name": "holes",
+    "ring": [
+      [
+        [
+          0,
+          0
+        ],
+        [
+          40,
+          0
+        ],
+        [
+          40,
+          30
+        ],
+        [
+          0,
+          30
+        ]
+      ],
+      [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          1,
+          2
+        ]
+      ]
+    ],
+    "pitch": 6,
+    "diagnostic": "one finite exterior ring required"
+  },
+  {
+    "name": "zero pitch",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        40,
+        0
+      ],
+      [
+        40,
+        30
+      ],
+      [
+        0,
+        30
+      ]
+    ],
+    "pitch": 0,
+    "diagnostic": "pitch outside (0,48]"
+  },
+  {
+    "name": "negative pitch",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        40,
+        0
+      ],
+      [
+        40,
+        30
+      ],
+      [
+        0,
+        30
+      ]
+    ],
+    "pitch": -1,
+    "diagnostic": "pitch outside (0,48]"
+  },
+  {
+    "name": "over-range pitch",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        40,
+        0
+      ],
+      [
+        40,
+        30
+      ],
+      [
+        0,
+        30
+      ]
+    ],
+    "pitch": 49,
+    "diagnostic": "pitch outside (0,48]"
+  },
+  {
+    "name": "non-finite pitch",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        40,
+        0
+      ],
+      [
+        40,
+        30
+      ],
+      [
+        0,
+        30
+      ]
+    ],
+    "pitch": "Infinity",
+    "diagnostic": "pitch outside (0,48]"
+  },
+  {
+    "name": "non-finite coordinate",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        "Infinity",
+        0
+      ],
+      [
+        40,
+        30
+      ],
+      [
+        0,
+        30
+      ]
+    ],
+    "pitch": 6,
+    "diagnostic": "one finite exterior ring required"
+  },
+  {
+    "name": "too many normalized vertices",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        120,
+        0
+      ],
+      [
+        120,
+        12
+      ],
+      [
+        114,
+        12
+      ],
+      [
+        114,
+        24
+      ],
+      [
+        108,
+        24
+      ],
+      [
+        108,
+        36
+      ],
+      [
+        102,
+        36
+      ],
+      [
+        102,
+        48
+      ],
+      [
+        96,
+        48
+      ],
+      [
+        96,
+        60
+      ],
+      [
+        90,
+        60
+      ],
+      [
+        90,
+        72
+      ],
+      [
+        84,
+        72
+      ],
+      [
+        84,
+        84
+      ],
+      [
+        78,
+        84
+      ],
+      [
+        78,
+        96
+      ],
+      [
+        72,
+        96
+      ],
+      [
+        72,
+        108
+      ],
+      [
+        66,
+        108
+      ],
+      [
+        66,
+        120
+      ],
+      [
+        60,
+        120
+      ],
+      [
+        60,
+        132
+      ],
+      [
+        54,
+        132
+      ],
+      [
+        54,
+        144
+      ],
+      [
+        48,
+        144
+      ],
+      [
+        48,
+        156
+      ],
+      [
+        42,
+        156
+      ],
+      [
+        42,
+        168
+      ],
+      [
+        36,
+        168
+      ],
+      [
+        36,
+        180
+      ],
+      [
+        30,
+        180
+      ],
+      [
+        30,
+        192
+      ],
+      [
+        0,
+        192
+      ]
+    ],
+    "pitch": 6,
+    "diagnostic": "normalized vertex count outside 4–32"
+  }
+]

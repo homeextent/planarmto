@@ -1,3 +1,4 @@
+import './polygon-roof.test';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {RoofEntity,Point} from '../src/engine/measurements/measurementTypes';

@@ -82,3 +82,7 @@ Use a disposable browser profile and a synthetic Roof workspace at [the local pr
 ### R2 local validation
 
 Node 22.23.5 and npm 11.17.0. Focused Chromium passed 39/39. The final workflow suite passed **349/349** (244 Node across all six suites and 105 Chromium, including 7 Floor, 59 Foundation and 39 Roof cases). TypeScript, production build, dependency audit (zero vulnerabilities), PHP syntax and PDF worker integrity checks passed. The final run used no retries or skips. Docker was absent, so isolated WordPress integration remains for exact-head CI after separately authorized publication. Local command logs are under `/tmp/planarmto-r2`.
+
+## R4-I1 geometry engine
+
+The owner separately authorized I1 from the accepted R2 checkpoint. The [I1 integration record](c1s-b1-r4-integration.md) records the qualified source, frozen fixtures, and verified geometry boundary. I2–I4 require separate execution authorization.
