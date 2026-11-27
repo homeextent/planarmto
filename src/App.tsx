@@ -763,6 +763,8 @@ function AppContent() {
   }, []);
 
   const draftBlocksDrawing=!!primaryDraft||!!activeTrace||pendingCorrectionOutline?.workspaceId===activeWorkspace.id||!!traceEdit;
+  const [roofPlaneMode,setRoofPlaneMode]=useState<'rectangle'|'polygon'>('rectangle');
+  const [roofAssemblyHost,setRoofAssemblyHost]=useState<HTMLDivElement|null>(null);
   const handleToolChange = useCallback((tool: ActiveTool) => {
     if(draftBlocksDrawing&&tool!=='select'){
       setStorageWarning('Review, apply or cancel the active construction draft before starting another drawing operation.');
@@ -838,7 +840,10 @@ function AppContent() {
           setStandardPrimary(false);
           if(tool==='foundation_slab'){setSlabMode('rectangle');setStandardSlab(false);}
           handleToolChange(tool);
-        }} onStandardPrimary={(tool,mode)=>{setStandardPrimary(true);setSlabMode(mode);handleToolChange(tool)}} onStandardSlab={mode=>{setStandardPrimary(false);setStandardSlab(true);setSlabMode(mode);handleToolChange('foundation_slab')}}/> : roofEntities ? <RoofToolbar activeTool={activeTool} onSelectTool={handleToolChange}/> : <Toolbar
+        }} onStandardPrimary={(tool,mode)=>{setStandardPrimary(true);setSlabMode(mode);handleToolChange(tool)}} onStandardSlab={mode=>{setStandardPrimary(false);setStandardSlab(true);setSlabMode(mode);handleToolChange('foundation_slab')}}/> : roofEntities ? <RoofToolbar activeTool={activeTool} planeMode={roofPlaneMode} onSelectTool={handleToolChange} onPlaneMode={mode=>{
+          setRoofPlaneMode(mode);
+          handleToolChange('roof_plane');
+        }}/> : <Toolbar
           activeTool={activeTool}
           onSelectTool={handleToolChange}
           activeWallPreset={activeWallPreset}
@@ -864,6 +869,8 @@ function AppContent() {
           assemblyDraftOutline={activeTrace?.input.trace.vertices.map(v=>v.point)??(pendingCorrectionOutline?.workspaceId===activeWorkspace.id?pendingCorrectionOutline.points:undefined)}
           traceCorrection={traceEdit?.document===document?traceEdit:undefined}
           roofEntities={roofEntities}
+          roofPlaneMode={roofPlaneMode}
+          roofAssemblyHost={roofAssemblyHost}
           onRoofChange={handleRoofChange}
           commitDraftPlacement={commitDraftPlacement}
           state={state}
@@ -902,7 +909,7 @@ function AppContent() {
           }
           return true;
         }} onSelect={setSelection} onDelete={handleDeleteSelected}/>}
-        {roofEntities && <RoofInspector key={activeWorkspace.id} metric={state.settings.unitSystem==='metric'} workspaceId={activeWorkspace.id} entities={roofEntities} selection={selection} onChange={handleRoofChange} onSelect={setSelection} onDelete={handleDeleteSelected}/>}
+        {roofEntities && <RoofInspector onAssemblyHost={setRoofAssemblyHost} key={activeWorkspace.id} metric={state.settings.unitSystem==='metric'} workspaceId={activeWorkspace.id} entities={roofEntities} selection={selection} onChange={handleRoofChange} onSelect={setSelection} onDelete={handleDeleteSelected}/>}
         {/* Right Real-time MTO Take-Off Matrix */}
         {reportable && <MtoMatrixPanel
           state={state}

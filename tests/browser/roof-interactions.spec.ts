@@ -20,7 +20,7 @@ async function dimensions(page: Page, value: string) {
   await page.keyboard.press('Enter');
 }
 async function rectangle(page: Page) {
-  await page.getByRole('button', { name: 'Roof plane', exact: true }).click();
+  await page.getByRole('button', { name:'Rectangular roof plane',exact:true }).click();
   await clickCanvas(page, 250, 250);
   await clickCanvas(page, 550, 450);
 }
@@ -62,8 +62,7 @@ test('rectangle keyboard correction, repeated correction and one undo transactio
 });
 
 test('polygon closes at the first draft vertex without adding duplicate vertex', async ({page}) => {
-  await page.getByRole('button', {name:'Roof plane',exact:true}).click();
-  await page.getByLabel('Roof drawing mode').selectOption('polygon');
+  await page.getByRole('button', {name:'Polygon roof plane',exact:true}).click();
   await clickCanvas(page,250,250);
   await clickCanvas(page,490,250);
   await clickCanvas(page,490,490);
@@ -75,8 +74,7 @@ test('polygon closes at the first draft vertex without adding duplicate vertex',
 });
 
 test('invalid bow-tie polygon retains draft and actionable diagnostic', async ({page}) => {
-  await page.getByRole('button',{name:'Roof plane',exact:true}).click();
-  await page.getByLabel('Roof drawing mode').selectOption('polygon');
+  await page.getByRole('button',{name:'Polygon roof plane',exact:true}).click();
   // Use an orthogonal self-crossing path so no preference toggle is needed.
   await clickCanvas(page,250,250);
   await clickCanvas(page,550,250);
@@ -94,9 +92,9 @@ test('selected rectangle generation preview, cancel and atomic replacement', asy
   await rectangle(page);
   await dimensions(page,'40,30');
   await page.getByRole('button',{name:'6:12',exact:true}).click();
-  const generator=page.getByRole('button',{name:'Generate roof skeleton',exact:true});
+  const generator=page.getByRole('button',{name:'Create roof assembly',exact:true});
   await generator.click();
-  const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Generate Roof Skeleton',exact:true})});
+  const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Roof assembly configuration',exact:true})});
   await expect(panel).toBeVisible();
   await panel.getByRole('button',{name:'Preview',exact:true}).click();
   await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeEnabled();
@@ -158,7 +156,7 @@ test('selected plane with a dependent classified boundary cannot be silently rep
   await clickCanvas(page,400,250);
   await expect(entities(page)).toHaveCount(3);
   await page.getByLabel('Select roof entity').selectOption({index:1});
-  await page.getByRole('button',{name:'Generate roof skeleton',exact:true}).click();
+  await page.getByRole('button',{name:'Create roof assembly',exact:true}).click();
   await expect(page.getByRole('alert').filter({hasText:/depend|edge|reference|replace/i})).toBeVisible();
   await expect(entities(page)).toHaveCount(3);
 });
@@ -194,8 +192,8 @@ for(const [type,orientation,planeCount] of [
     await rectangle(page);
     await dimensions(page,'40,30');
     await page.getByRole('button',{name:'6:12',exact:true}).click();
-    await page.getByRole('button',{name:'Generate roof skeleton',exact:true}).click();
-    const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Generate Roof Skeleton',exact:true})});
+    await page.getByRole('button',{name:'Create roof assembly',exact:true}).click();
+    const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Roof assembly configuration',exact:true})});
     await panel.getByLabel('Configuration').selectOption(type);
     if(type==='gable')await panel.getByLabel('Ridge orientation').selectOption(orientation);
     if(type==='shed')await panel.getByLabel('Downslope direction').selectOption(orientation);
@@ -267,7 +265,7 @@ test('inspector keyboard focus does not hijack dimensional entry',async ({page})
 
 for(const [dx,dy] of [[1,-1],[-1,1],[-1,-1]] as const){
   test('rectangle correction preserves anchor and quadrant '+dx+','+dy,async ({page})=>{
-    await page.getByRole('button',{name:'Roof plane',exact:true}).click();
+    await page.getByRole('button',{name:'Rectangular roof plane',exact:true}).click();
     await clickCanvas(page,400,350);
     await clickCanvas(page,400+dx*144,350+dy*144);
     const before=roofOf(await roofSnapshot(page))[0];
@@ -287,8 +285,7 @@ for(const [dx,dy] of [[1,-1],[-1,1],[-1,-1]] as const){
 }
 
 test('manual concave orthogonal polygon closes without a duplicate vertex',async ({page})=>{
-  await page.getByRole('button',{name:'Roof plane',exact:true}).click();
-  await page.getByLabel('Roof drawing mode').selectOption('polygon');
+  await page.getByRole('button',{name:'Polygon roof plane',exact:true}).click();
   for(const [x,y] of [[250,250],[490,250],[490,370],[370,370],[370,490],[250,490],[250,250]])await clickCanvas(page,x,y);
   await expect(entities(page)).toHaveCount(2);
   const plane=roofOf(await roofSnapshot(page))[0];
@@ -305,8 +302,7 @@ test('Ortho diagonal closure requires explicit Finish polygon',async ({page})=>{
     await page.getByTitle('Ortho Mode (Lock 90° angles)',{exact:true}).click();
   }
   expect((await roofSnapshot(page)).settings.orthoMode).toBe(true);
-  await page.getByRole('button',{name:'Roof plane',exact:true}).click();
-  await page.getByLabel('Roof drawing mode').selectOption('polygon');
+  await page.getByRole('button',{name:'Polygon roof plane',exact:true}).click();
   for(const [x,y] of [[250,250],[490,250],[490,490],[250,250]])await clickCanvas(page,x,y);
   await expect(page.getByRole('alert').filter({hasText:/Closing edge is diagonal/})).toBeVisible();
   await expect(entities(page)).toHaveCount(1);
@@ -346,11 +342,10 @@ test('R4 direct edge selection reports missing slope and does not duplicate exis
 });
 
 test('R4 irregular generator explains rectangular-only scope without mutating outline',async ({page})=>{
-  await page.getByRole('button',{name:'Roof plane',exact:true}).click();
-  await page.getByLabel('Roof drawing mode').selectOption('polygon');
+  await page.getByRole('button',{name:'Polygon roof plane',exact:true}).click();
   for(const [x,y] of [[250,250],[490,250],[490,370],[370,370],[370,490],[250,490],[250,250]])await clickCanvas(page,x,y);
   const before=roofOf(await roofSnapshot(page));
-  await page.getByRole('button',{name:'Generate roof skeleton',exact:true}).click();
+  await page.getByRole('button',{name:'Create roof assembly',exact:true}).click();
   await expect(page.getByRole('alert').filter({hasText:/Automatic roof skeleton generation requires a rectangular outline/})).toBeVisible();
   expect(roofOf(await roofSnapshot(page))).toEqual(before);
 });
@@ -381,13 +376,14 @@ test('R4 bulk eaves assignment previews, cancels, applies and undoes atomically'
   await rectangle(page);
   await dimensions(page,'40,30');
   await page.getByRole('button',{name:'6:12',exact:true}).click();
-  await page.getByRole('button',{name:'Generate roof skeleton',exact:true}).click();
-  const generator=page.locator('section').filter({has:page.getByRole('heading',{name:'Generate Roof Skeleton',exact:true})});
+  await page.getByRole('button',{name:'Create roof assembly',exact:true}).click();
+  const generator=page.locator('section').filter({has:page.getByRole('heading',{name:'Roof assembly configuration',exact:true})});
   await generator.getByRole('button',{name:'Preview',exact:true}).click();
   await generator.getByRole('button',{name:'Apply',exact:true}).click();
   await expect(entities(page)).toHaveCount(14);
   const before=roofOf(await roofSnapshot(page));
   const bulk=page.getByRole('region',{name:'Bulk perimeter assemblies'});
+ await bulk.getByText('Fascia and eavestrough',{exact:true}).click();
   await expect(bulk.getByText('4 target edges · 140.00 LF',{exact:true})).toBeVisible();
   for(const label of ['Bulk fascia','Bulk eavestrough','Bulk soffit run'])await bulk.getByLabel(label,{exact:true}).selectOption('included');
   await bulk.getByRole('checkbox',{name:/Explicitly exclude/}).check();
@@ -422,8 +418,8 @@ async function r4Hip(page:Page,exact='20,15'){
  await rectangle(page);
  await dimensions(page,exact);
  await page.getByRole('button',{name:'6:12',exact:true}).click();
- await page.getByRole('button',{name:'Generate roof skeleton',exact:true}).click();
- const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Generate Roof Skeleton',exact:true})});
+ await page.getByRole('button',{name:'Create roof assembly',exact:true}).click();
+ const panel=page.locator('section').filter({has:page.getByRole('heading',{name:'Roof assembly configuration',exact:true})});
  await panel.getByRole('button',{name:'Preview',exact:true}).click();
  await panel.getByRole('button',{name:'Apply',exact:true}).click();
  await expect(entities(page)).toHaveCount(14);
@@ -492,6 +488,7 @@ test('R4 directional marquee and shift toggle use roof-specific selection',async
 test('R4 derived soffit and insulation preview apply replacement protection and dependent deletion',async ({page})=>{
  await r4Hip(page,'40,30');
  const bulk=page.getByRole('region',{name:'Bulk perimeter assemblies'});
+ await bulk.getByText('Fascia and eavestrough',{exact:true}).click();
  await bulk.getByLabel('Bulk soffit run',{exact:true}).selectOption('included');
  await bulk.getByRole('checkbox',{name:/Explicitly exclude/}).check();
  await bulk.getByRole('button',{name:'Preview assignments'}).click();
@@ -499,7 +496,15 @@ test('R4 derived soffit and insulation preview apply replacement protection and 
  const source=roofOf(await roofSnapshot(page));
  await selectR4Assembly(page);
  const soffit=page.getByRole('region',{name:'Derive soffit surfaces'});
- await soffit.getByLabel('Uniform overhang (ft)',{exact:true}).fill('2');
+ await soffit.getByText('Soffit',{exact:true}).click();
+ const uniform=soffit.getByLabel('Uniform overhang (ft)',{exact:true});
+ await uniform.fill('2');
+ const disclosure=soffit.getByText('Soffit',{exact:true});
+ await expect(soffit.getByLabel('north overhang (ft)',{exact:true})).toBeHidden();
+ await disclosure.click();
+ await expect(uniform).toBeHidden();
+ await disclosure.click();
+ await expect(uniform).toHaveValue('2');
  await soffit.getByRole('button',{name:'Use for all sides',exact:true}).click();
  await soffit.getByRole('button',{name:'Preview soffit derivation'}).click();
  await roofView(page,'Geometry').click();
@@ -522,6 +527,7 @@ test('R4 derived soffit and insulation preview apply replacement protection and 
  expect(revised).toHaveLength(17);
  expect(revised.slice(13).map(e=>e.id)).toEqual(first.slice(13).map(e=>e.id));
  const insulation=page.getByRole('region',{name:'Derive insulation surfaces'});
+ await insulation.getByText('Thermal insulation',{exact:true}).click();
  await insulation.getByRole('button',{name:'Copy physical overhang depths from soffit'}).click();
  await insulation.getByLabel('Derived insulation basis').selectOption('sloped');
  await insulation.getByLabel('Derived insulation material').selectOption('closed cell foam');
@@ -554,6 +560,7 @@ test('R4 derived soffit and insulation preview apply replacement protection and 
 test('R4 pending soffit geometry remains unquantified after apply and project reload',async ({page})=>{
  await r4Hip(page,'40,30');
  const bulk=page.getByRole('region',{name:'Bulk perimeter assemblies'});
+ await bulk.getByText('Fascia and eavestrough',{exact:true}).click();
  await bulk.getByLabel('Bulk soffit run',{exact:true}).selectOption('included');
  await bulk.getByRole('checkbox',{name:/Explicitly exclude/}).check();
  await bulk.getByRole('button',{name:'Preview assignments'}).click();
@@ -565,6 +572,7 @@ test('R4 pending soffit geometry remains unquantified after apply and project re
  await page.getByLabel('Soffit run',{exact:true}).selectOption('unspecified');
  await selectR4Assembly(page);
  const soffit=page.getByRole('region',{name:'Derive soffit surfaces'});
+ await soffit.getByText('Soffit',{exact:true}).click();
  await soffit.getByLabel('Uniform overhang (ft)',{exact:true}).fill('2');
  await soffit.getByRole('button',{name:'Use for all sides',exact:true}).click();
  await soffit.getByRole('button',{name:'Preview soffit derivation'}).click();
@@ -592,11 +600,13 @@ test('R4 thermal exclusions require valid geometry and explicit confirmation',as
  await selectR4Assembly(page);
  const source=roofOf(await roofSnapshot(page));
  const panel=page.getByRole('region',{name:'Derive insulation surfaces'});
+ await panel.getByText('Thermal insulation',{exact:true}).click();
  await panel.getByLabel('Uniform thermal inset (ft)').fill('2');
  await panel.getByRole('button',{name:'Use thermal inset for all sides'}).click();
  await panel.getByLabel('Derived insulation basis').selectOption('horizontal');
  await panel.getByLabel('Derived insulation material').selectOption('blown fiberglass');
  await panel.getByLabel('Derived insulation thickness (inches)').fill('6');
+ await panel.getByText('Thermal exclusions',{exact:true}).click();
  await panel.getByRole('button',{name:'Add thermal exclusion'}).click();
  for(const [k,v] of [['x','0'],['y','0'],['width','40'],['depth','10']])await panel.getByLabel('Exclusion 1 '+k+' (ft)').fill(v);
  await panel.getByRole('button',{name:'Preview insulation derivation'}).click();
@@ -660,6 +670,7 @@ test('R4 closeout wholly pending bulk edge lengths are not displayed as zero',as
  await clickCanvas(page,400,250);
  await page.getByLabel('Classification',{exact:true}).selectOption('eave');
  const bulk=page.getByRole('region',{name:'Bulk perimeter assemblies'});
+ await bulk.getByText('Fascia and eavestrough',{exact:true}).click();
  await expect(bulk.getByText('1 target edges · Not quantified (1 pending)',{exact:true})).toBeVisible();
  await bulk.getByLabel('Bulk fascia',{exact:true}).selectOption('included');
  await bulk.getByRole('button',{name:'Preview assignments'}).click();
@@ -676,6 +687,7 @@ test('R4 closeout unknown sloped insulation volume is not reported as zero',asyn
  await expect(entities(page)).toHaveCount(6);
  await page.getByLabel('Select roof entity').selectOption({index:1});
  const panel=page.getByRole('region',{name:'Derive insulation surfaces'});
+ await panel.getByText('Thermal insulation',{exact:true}).click();
  await panel.getByLabel('Uniform thermal inset (ft)').fill('0');
  await panel.getByRole('button',{name:'Use thermal inset for all sides'}).click();
  await panel.getByLabel('Derived insulation basis').selectOption('sloped');
@@ -707,8 +719,8 @@ test('B1 inspector views preserve direct input and generator preview without mut
  await expect(width).toHaveValue('45');
  await width.fill('40');
  await width.press('Enter');
- await page.getByRole('button',{name:'Generate roof skeleton',exact:true}).click();
- const generator=page.locator('section').filter({has:page.getByRole('heading',{name:'Generate Roof Skeleton',exact:true})});
+ await page.getByRole('button',{name:'Create roof assembly',exact:true}).click();
+ const generator=page.locator('section').filter({has:page.getByRole('heading',{name:'Roof assembly configuration',exact:true})});
  await generator.getByLabel('Configuration').selectOption('gable');
  await generator.getByLabel('Pitch rise per 12').fill('6');
  await generator.getByRole('button',{name:'Preview',exact:true}).click();
@@ -771,6 +783,7 @@ test('B1 quantities keep covering, deductions and equivalents separate and indep
 test('B1 bulk preview rejects a source edit after switching views',async ({page})=>{
  await r4Hip(page);
  const bulk=page.getByRole('region',{name:'Bulk perimeter assemblies'});
+ await bulk.getByText('Fascia and eavestrough',{exact:true}).click();
  await bulk.getByLabel('Bulk fascia').selectOption('included');
  await bulk.getByRole('button',{name:'Preview assignments'}).click();
  await roofView(page,'Geometry').click();
@@ -784,4 +797,87 @@ test('B1 bulk preview rejects a source edit after switching views',async ({page}
  await bulk.getByRole('button',{name:'Apply assignments'}).click();
  await expect(bulk.getByRole('alert')).toHaveText('Roof changed. Preview assignments again.');
  expect(roofOf(await roofSnapshot(page))).toEqual(changed);
+});
+
+test('R2 plane tools reset interrupted traces and preserve other Roof drawing modes',async ({page})=>{
+ const rectangleTool=page.getByRole('button',{name:'Rectangular roof plane',exact:true});
+ const polygonTool=page.getByRole('button',{name:'Polygon roof plane',exact:true});
+ await rectangleTool.click();
+ await clickCanvas(page,180,180);
+ await polygonTool.click();
+ await expect(polygonTool).toHaveAttribute('aria-pressed','true');
+ await expect(page.getByLabel('Roof drawing mode')).toHaveCount(0);
+ await clickCanvas(page,250,250);
+ await expect(entities(page)).toHaveCount(1);
+ await rectangleTool.click();
+ await clickCanvas(page,250,250);
+ await clickCanvas(page,550,450);
+ await dimensions(page,'40,30');
+ await area(page,'1200.00');
+ for(const label of ['Roof opening','Soffit area','Insulation area']){
+  await page.getByRole('button',{name:label,exact:true}).click();
+  const mode=page.getByLabel('Roof drawing mode');
+  await mode.selectOption('polygon');
+  await expect(mode).toHaveValue('polygon');
+  await mode.selectOption('rectangle');
+  await expect(mode).toHaveValue('rectangle');
+ }
+ const specialist=page.getByText('Specialist Drawing Tools',{exact:true});
+ await specialist.click();
+ await page.getByRole('button',{name:'Edit vertex',exact:true}).click();
+ await page.getByText('Specialist Drawing Tools · Edit vertex active',{exact:true}).click();
+ await expect(page.getByText('Specialist Drawing Tools · Edit vertex active',{exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Edit vertex',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Classify edge',exact:true})).toBeVisible();
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(1);
+});
+
+test('R2 traced assembly configures in the inspector and only Apply commits the corrected perimeter',async ({page})=>{
+ await page.getByRole('button',{name:'Create roof assembly',exact:true}).click();
+ await clickCanvas(page,250,250);
+ await clickCanvas(page,550,450);
+ await dimensions(page,'40,30');
+ const panel=page.getByRole('complementary').filter({has:roofView(page,'Construction')})
+  .getByRole('region',{name:'Roof assembly configuration'});
+ await expect(panel).toBeVisible();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeEnabled();
+ await panel.getByLabel('Configuration').selectOption('gable');
+ await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeDisabled();
+ await panel.getByLabel('Configuration').selectOption('hip');
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await roofView(page,'Quantities').click();
+ await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeEnabled();
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+ await panel.getByRole('button',{name:'Apply',exact:true}).click();
+ await expect(page.getByRole('region',{name:'Roof assembly configuration'})).toHaveCount(0);
+ const result=roofOf(await roofSnapshot(page));
+ expect(result).toHaveLength(13);
+ const references=page.getByRole('region',{name:'Geometry and measurement references'});
+ for(const expected of ['Projected gross area1200.00 SF','Gross sloped area1341.64 SF','eave edge length140.00 LF','hip edge length90.00 LF','ridge edge length10.00 LF']){
+  await expect(references).toContainText(expected);
+ }
+ await expect(page.getByRole('region',{name:'Measured construction requirements'})).toContainText('Net covering1341.64 SF');
+ await expect(page.getByRole('region',{name:'Informational equivalents'})).toContainText('13.42 SQ');
+ await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+ await page.getByTitle('Redo (Ctrl+Y)',{exact:true}).click();
+ expect(roofOf(await roofSnapshot(page))).toEqual(result);
+});
+
+test('R2 selected rectangle rejects Apply after the source changes',async ({page})=>{
+ await rectangle(page);
+ await page.getByRole('button',{name:'6:12',exact:true}).click();
+ await page.getByRole('button',{name:'Create roof assembly',exact:true}).click();
+ const panel=page.getByRole('region',{name:'Roof assembly configuration'});
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeEnabled();
+ await page.getByRole('button',{name:'8:12',exact:true}).click();
+ const changed=roofOf(await roofSnapshot(page));
+ expect(changed[0]).toMatchObject({kind:'roofPlane',pitchRise:8});
+ await panel.getByRole('button',{name:'Apply',exact:true}).click();
+ await expect(panel.getByRole('alert')).toContainText('Selected roof geometry changed');
+ expect(roofOf(await roofSnapshot(page))).toEqual(changed);
+ await panel.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(panel).toHaveCount(0);
 });

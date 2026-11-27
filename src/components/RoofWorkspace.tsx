@@ -1,3 +1,4 @@
+import type React from 'react';
 import {v4 as uuidv4} from 'uuid';
 import {rectangularRoof,insetRoof,sides,thermalRectangles,thermalPieces,type ThermalPiece,replaceDerivedRoofGroup,removeDerivedRoofGroup,type Side,type Depths,type Bounds,type DerivationSpec} from '../engine/measurements/roofDerivation';
 import {roofAssemblyMembers} from '../engine/measurements/roofSelection';
@@ -12,9 +13,40 @@ import {formatRoofQuantity,groupRoofQuantities} from './roofQuantityPresentation
 const roofViews = ['Construction', 'Geometry', 'Quantities'] as const;
 type RoofView = typeof roofViews[number];
 
-const tools:[ActiveTool,string][]=[['select','Select'],['roof_generate','Generate roof skeleton'],['roof_plane','Roof plane'],['roof_edge','Classify edge'],['roof_opening','Roof opening'],['roof_soffit','Soffit area'],['roof_insulation','Insulation area'],['roof_vertex','Edit vertex'],['ruler_measure','Measure'],['calibrate_scale','Calibrate scale'],['text_label','Annotation']];
-export function RoofToolbar({activeTool,onSelectTool}:{activeTool:ActiveTool;onSelectTool:(t:ActiveTool)=>void}){
- return <aside className="w-36 shrink-0 bg-slate-900 border-r border-slate-700 p-2 overflow-y-auto"><h2 className="text-xs uppercase text-slate-400 mb-3">Roof tools</h2>{tools.map(([t,label])=><button key={t} onClick={()=>onSelectTool(t)} className={'block w-full text-left text-xs rounded p-2 mb-1 '+(activeTool===t?'bg-sky-700 text-white':'bg-slate-800 hover:bg-slate-700')}>{label}</button>)}</aside>;
+const tools:[ActiveTool,string][]=[['roof_edge','Classify edge'],['roof_opening','Roof opening'],['roof_soffit','Soffit area'],['roof_insulation','Insulation area']];
+const referenceTools:[ActiveTool,string][]=[['ruler_measure','Measure'],['calibrate_scale','Calibrate scale'],['text_label','Annotation']];
+type PlaneMode = 'rectangle'|'polygon';
+
+export function RoofToolbar({activeTool,planeMode,onSelectTool,onPlaneMode}:{
+ activeTool:ActiveTool;planeMode:PlaneMode;onSelectTool:(tool:ActiveTool)=>void;onPlaneMode:(mode:PlaneMode)=>void;
+}){
+ const toolButton=(tool:ActiveTool,label:string,mode?:PlaneMode)=>{
+  const active=activeTool===tool&&(!mode||planeMode===mode);
+  return <button key={mode??tool} type="button" aria-pressed={active}
+   onClick={()=>mode?onPlaneMode(mode):onSelectTool(tool)}
+   className={'block w-full text-left text-xs rounded p-2 mb-1 '+(active?'bg-sky-700 text-white':'bg-slate-800 hover:bg-slate-700')}>{label}</button>;
+ };
+ return <aside className="w-36 shrink-0 bg-slate-900 border-r border-slate-700 p-2 overflow-y-auto">
+  <h2 className="text-xs uppercase text-slate-400 mb-3">Roof tools</h2>
+  {toolButton('select','Select')}
+  {toolButton('roof_generate','Create roof assembly')}
+  {toolButton('roof_plane','Rectangular roof plane','rectangle')}
+  {toolButton('roof_plane','Polygon roof plane','polygon')}
+  {tools.map(([tool,label])=>toolButton(tool,label))}
+  <details className="mb-2 text-xs">
+   <summary className="cursor-pointer text-slate-300">Specialist Drawing Tools{activeTool==='roof_vertex'&&' · Edit vertex active'}</summary>
+   {toolButton('roof_vertex','Edit vertex')}
+  </details>
+  {referenceTools.map(([tool,label])=>toolButton(tool,label))}
+ </aside>;
+}
+
+function RoofDisclosure({label,review,children}:{label:string;review?:boolean;children?:React.ReactNode}){
+ const [expanded,setExpanded]=useState(false);
+ return <details open={expanded||review||false}>
+  <summary className="cursor-pointer font-semibold" onClick={event=>{event.preventDefault();if(!review)setExpanded(!expanded)}}>{label}</summary>
+  <div className="space-y-2 pt-2">{children}</div>
+ </details>;
 }
 const field='w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-sm text-slate-100';
 function Numeric({label,value,onCommit,min,max}:{label:string;value:number|null;onCommit:(n:number|null)=>boolean|undefined;min?:number;max?:number}){
@@ -44,7 +76,7 @@ function BulkAssemblies({entities,workspaceId,onChange,names}:{entities:RoofEnti
  const reset=()=>{setPreview(null);setError('')};
  if(!edges.length)return null;
  return <section aria-label="Bulk perimeter assemblies" data-roof-review={editing || preview || error ? true : undefined} onChange={()=>setEditing(true)} className="rounded border border-slate-700 p-2 space-y-2 text-xs">
- <h3 className="font-semibold">Bulk perimeter assemblies</h3>
+ <RoofDisclosure label="Fascia and eavestrough" review={!!preview||!!error}>
  <label className="block">Target classification<select aria-label="Target classification" className={field} value={classification} onChange={e=>{setClassification(e.target.value as Edge['edgeType']);reset()}}>{['eave','rake','ridge','hip','valley','abutment','parapet'].map(v=><option key={v}>{v}</option>)}</select></label>
  <p>{targets.length} target edges · {length(targets)}</p>
  {assemblyKeys.map(k=><label key={k} className="block">Bulk {k==='gutter'?'eavestrough':k==='soffit'?'soffit run':k}<select aria-label={'Bulk '+(k==='gutter'?'eavestrough':k==='soffit'?'soffit run':k)} className={field} value={patch[k]} onChange={e=>{setPatch(old=>({...old,[k]:e.target.value}));reset()}}>{['unchanged',...options].map(v=><option key={v}>{v}</option>)}</select></label>)}
@@ -69,7 +101,7 @@ function BulkAssemblies({entities,workspaceId,onChange,names}:{entities:RoofEnti
  <div className="flex gap-2"><button className="bg-sky-700 rounded px-2 py-1" onClick={()=>{if(preview.source!==entities){setError('Roof changed. Preview assignments again.');setPreview(null);return;}if(onChange(preview.next)){reset();setEditing(false);setPatch(emptyPatch());setExcludeOther(false)}else setError('Assignment rejected. Review roof measurements.')}}>Apply assignments</button><button className="bg-slate-700 rounded px-2 py-1" onClick={()=>{reset();setEditing(false)}}>Cancel assignments</button></div>
  </div>}
  {error&&<p role="alert" className="text-amber-300">{error}</p>}
- </section>
+ </RoofDisclosure></section>
 }
 type Surface=Extract<RoofEntity,{kind:'roofSurface'}>;
 function DerivedSoffit({entities,planeIds,onChange}:{entities:RoofEntity[];planeIds:string[];onChange:(e:RoofEntity[])=>boolean}){
@@ -104,12 +136,12 @@ function DerivedSoffit({entities,planeIds,onChange}:{entities:RoofEntity[];plane
   }catch(err){setError(err instanceof Error?err.message:String(err))}
  };
  return <section aria-label="Derive soffit surfaces" data-roof-review={editing || preview || error ? true : undefined} onChange={()=>setEditing(true)} className="rounded border border-slate-700 p-2 space-y-2 text-xs">
- <h3 className="font-semibold">Derive soffit surfaces</h3>
+ <RoofDisclosure label="Soffit" review={!!preview||!!error}>
  <p>{planeIds.length} source roof plane(s) · {existing?'Replace existing derivation':'New derivation'}</p>
  <p className="text-slate-400">Rectangular classified roof only. Enter horizontal overhang depths in feet, not sloped lengths. For irregular or sloped soffits use Soffit area in the toolbar.</p>
  <label className="block">Uniform overhang (ft)<input aria-label="Uniform overhang (ft)" type="number" min="0" step="any" className={field} value={uniform} onChange={e=>{setUniform(e.target.value);reset()}}/></label>
  <button className="rounded bg-slate-700 px-2 py-1" disabled={uniform.trim()===''||!Number.isFinite(Number(uniform))||Number(uniform)<0} onClick={()=>{setEditing(true);setDepths(Object.fromEntries(sides.map(side=>[side,uniform])) as Record<Side,string>);reset()}}>Use for all sides</button>
- <div className="grid grid-cols-2 gap-1">{sides.map(side=><label key={side} className="block capitalize">{side} (ft)<input aria-label={side+' overhang (ft)'} type="number" min="0" step="any" className={field} value={depths[side]} onChange={e=>{setDepths(old=>({...old,[side]:e.target.value}));reset()}}/></label>)}</div>
+ <RoofDisclosure label="Individual overhang depths"><div className="grid grid-cols-2 gap-1">{sides.map(side=><label key={side} className="block capitalize">{side} (ft)<input aria-label={side+' overhang (ft)'} type="number" min="0" step="any" className={field} value={depths[side]} onChange={e=>{setDepths(old=>({...old,[side]:e.target.value}));reset()}}/></label>)}</div></RoofDisclosure>
  <label className="flex gap-2 items-start"><input type="checkbox" checked={confirmed} onChange={e=>{setConfirmed(e.target.checked);reset()}}/>Confirm corner allocation: north/south own full-width corners; east/west stop at the inner boundary.</label>
  <button className="rounded bg-sky-800 px-2 py-1" onClick={makePreview}>Preview soffit derivation</button>
  {preview&&<div className="rounded border border-sky-700 p-2 space-y-1">
@@ -128,7 +160,7 @@ function DerivedSoffit({entities,planeIds,onChange}:{entities:RoofEntity[];plane
  </div>}
  {existing&&groupIds.length===1&&<button className="rounded bg-red-900 px-2 py-1" onClick={()=>{try{if(window.confirm('Remove this complete derived soffit group? Source roof geometry is preserved.')&&onChange(removeDerivedRoofGroup(entities,existing.groupId)))reset()}catch(err){setError(err instanceof Error?err.message:String(err))}}}>Remove derived soffit group</button>}
  {error&&<p role="alert" className="text-amber-300">{error}</p>}
- </section>;
+ </RoofDisclosure></section>;
 }
 const insulationMaterials=['blown cellulose','blown fiberglass','fiberglass batt','mineral wool batt','closed cell foam','open cell foam','other'];
 type ExclusionDraft=Record<'x'|'y'|'width'|'depth',string>;
@@ -179,21 +211,22 @@ function DerivedInsulation({entities,planeIds,onChange}:{entities:RoofEntity[];p
  };
  const updateExclusion=(index:number,key:keyof ExclusionDraft,value:string)=>{setExclusions(old=>old.map((b,i)=>i===index?{...b,[key]:value}:b));reset()};
  return <section aria-label="Derive insulation surfaces" data-roof-review={editing || preview || error ? true : undefined} onChange={()=>setEditing(true)} className="rounded border border-slate-700 p-2 space-y-2 text-xs">
- <h3 className="font-semibold">Derive insulation surfaces</h3>
+ <RoofDisclosure label="Thermal insulation" review={!!preview||!!error}>
  <p>{planeIds.length} source roof plane(s) · {existing?'Replace existing derivation':'New derivation'}</p>
  <p className="text-slate-400">Confirm actual thermal limits. Physical overhangs do not depend on finished soffit applicability. Roof openings are not automatic thermal exclusions. Use manual insulation surfaces for irregular thermal boundaries.</p>
  {soffit&&<button className="rounded bg-slate-700 px-2 py-1" onClick={()=>{setEditing(true);setDepths(Object.fromEntries(sides.map(side=>[side,String(soffit.depths[side])])) as Record<Side,string>);reset()}}>Copy physical overhang depths from soffit</button>}
  <label className="block">Uniform thermal inset (ft)<input aria-label="Uniform thermal inset (ft)" type="number" min="0" step="any" className={field} value={uniform} onChange={e=>{setUniform(e.target.value);reset()}}/></label>
  <button className="rounded bg-slate-700 px-2 py-1" disabled={uniform.trim()===''||!Number.isFinite(Number(uniform))||Number(uniform)<0} onClick={()=>{setEditing(true);setDepths(Object.fromEntries(sides.map(side=>[side,uniform])) as Record<Side,string>);reset()}}>Use thermal inset for all sides</button>
- <div className="grid grid-cols-2 gap-1">{sides.map(side=><label key={side} className="block capitalize">{side} inset (ft)<input aria-label={side+' thermal inset (ft)'} type="number" min="0" step="any" className={field} value={depths[side]} onChange={e=>{setDepths(old=>({...old,[side]:e.target.value}));reset()}}/></label>)}</div>
+ <RoofDisclosure label="Individual thermal insets"><div className="grid grid-cols-2 gap-1">{sides.map(side=><label key={side} className="block capitalize">{side} inset (ft)<input aria-label={side+' thermal inset (ft)'} type="number" min="0" step="any" className={field} value={depths[side]} onChange={e=>{setDepths(old=>({...old,[side]:e.target.value}));reset()}}/></label>)}</div></RoofDisclosure>
  <label className="block">Insulation surface basis<select aria-label="Derived insulation basis" className={field} value={basis} onChange={e=>{setBasis(e.target.value as typeof basis);reset()}}><option value="">Choose basis</option><option value="horizontal">Horizontal ceiling / attic</option><option value="sloped">Sloped roof deck</option></select></label>
  <label className="block">Insulation material<select aria-label="Derived insulation material" className={field} value={material} onChange={e=>{setMaterial(e.target.value);reset()}}><option value="">Choose material</option>{insulationMaterials.map(m=><option key={m}>{m}</option>)}</select></label>
  <label className="block">Thickness (inches, optional)<input aria-label="Derived insulation thickness (inches)" type="number" min="0.000001" step="any" className={field} value={thickness} onChange={e=>{setThickness(e.target.value);reset()}}/></label>
  <p className="text-slate-400">Material does not determine measurement basis. Foam board feet require thickness; missing thickness remains pending.</p>
- <h4 className="font-semibold">Thermal exclusions</h4>
+ <RoofDisclosure label="Thermal exclusions">
  <p className="text-slate-400">Rectangles located in feet from the inner footprint's upper-left corner, x right and y down. Confirm garages, porches and other unconditioned areas against drawings.</p>
  {exclusions.map((b,i)=><div key={i} className="rounded border border-slate-700 p-1 space-y-1"><div className="grid grid-cols-2 gap-1">{(['x','y','width','depth'] as const).map(k=><label key={k} className="capitalize">{k} (ft)<input aria-label={'Exclusion '+(i+1)+' '+k+' (ft)'} type="number" min="0" step="any" className={field} value={b[k]} onChange={e=>updateExclusion(i,k,e.target.value)}/></label>)}</div><button className="text-red-300" onClick={()=>{setEditing(true);setExclusions(old=>old.filter((_,j)=>i!==j));reset()}}>Remove exclusion {i+1}</button></div>)}
  <button className="rounded bg-slate-700 px-2 py-1" onClick={()=>{setEditing(true);setExclusions(old=>[...old,{x:'',y:'',width:'',depth:''}]);reset()}}>Add thermal exclusion</button>
+ </RoofDisclosure>
  <label className="flex gap-2 items-start"><input type="checkbox" aria-label="Confirm thermal boundary" checked={confirmed} onChange={e=>{setConfirmed(e.target.checked);setPreview(null);setError('')}}/>Confirm the thermal footprint, exclusions and selected basis against the project drawings.</label>
  <button className="rounded bg-sky-800 px-2 py-1" onClick={makePreview}>Preview insulation derivation</button>
  {preview&&<div className="rounded border border-sky-700 p-2 space-y-1">
@@ -214,10 +247,10 @@ function DerivedInsulation({entities,planeIds,onChange}:{entities:RoofEntity[];p
  </div>}
  {existing&&groupIds.length===1&&<button className="rounded bg-red-900 px-2 py-1" onClick={()=>{try{if(window.confirm('Remove this complete derived insulation group? Source roof geometry is preserved.')&&onChange(removeDerivedRoofGroup(entities,existing.groupId)))reset()}catch(err){setError(err instanceof Error?err.message:String(err))}}}>Remove derived insulation group</button>}
  {error&&<p role="alert" className="text-amber-300">{error}</p>}
- </section>;
+ </RoofDisclosure></section>;
 }
 
-export function RoofInspector({workspaceId,metric,entities,selection,onChange,onSelect,onDelete}:{key?:string;workspaceId:string;metric:boolean;entities:RoofEntity[];selection:SelectionState;onChange:(e:RoofEntity[])=>boolean;onSelect:(s:SelectionState)=>void;onDelete:()=>void}){
+export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,selection,onChange,onSelect,onDelete}:{onAssemblyHost:(host:HTMLDivElement|null)=>void;key?:string;workspaceId:string;metric:boolean;entities:RoofEntity[];selection:SelectionState;onChange:(e:RoofEntity[])=>boolean;onSelect:(s:SelectionState)=>void;onDelete:()=>void}){
  const [view,setView]=useState<RoofView>('Construction');
  const selectedIds=selection.type==='roof'?(selection.ids??(selection.id?[selection.id]:[])):[];
  const e=selectedIds.length===1?entities.find(e=>e.id===selectedIds[0]):undefined;
@@ -257,6 +290,7 @@ export function RoofInspector({workspaceId,metric,entities,selection,onChange,on
   className={'rounded px-2 py-1 text-xs '+(view===option?'bg-sky-700':'bg-slate-800')}
   onClick={()=>setView(option)}>{option}</button>)}
  </div>
+ <div ref={onAssemblyHost} className="empty:hidden"/>
  <select aria-label="Select roof entity" className={field} value={e?.id||''} onChange={ev=>onSelect(ev.target.value?{type:'roof',id:ev.target.value}:{type:'none'})}><option value="">Select a roof item</option>{entities.map(q=><option key={q.id} value={q.id}>{names.get(q.id)}{q.kind==='roofEdge'?' · '+q.edgeType:''}</option>)}</select>
  {selectedIds.length>1&&<section aria-label="Roof selection" className="rounded border border-sky-700 p-2 space-y-2 text-xs"><p className="font-semibold">{selectedIds.length} roof entities selected</p><div className="flex flex-wrap gap-2"><button className="rounded bg-red-900 px-2 py-1" onClick={onDelete}>Delete selected assembly</button><button className="rounded bg-slate-700 px-2 py-1" onClick={()=>onSelect({type:'none'})}>Clear selection</button></div></section>}
  {e&&(e.kind==='roofPlane'||e.kind==='roofEdge')&&e.roofGroupId&&<button className="rounded bg-sky-800 px-2 py-1 text-xs" onClick={()=>onSelect({type:'roof',ids:roofAssemblyMembers(entities,e.id)})}>Select entire roof assembly</button>}

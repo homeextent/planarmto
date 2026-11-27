@@ -773,3 +773,15 @@ Those remain C.1E and C.2 deliverables.
 No schema bump, production deployment, new dependency, infrastructure, spending or deferred construction capability is authorized.
 
 Preserve the original C.1S-A assessment and record accepted implementation evidence without rewriting historical findings.
+
+## R2 Roof contractor interface refinement
+
+The owner separately authorized R2 from local R1 candidate `e29215143766ff59e659bc32576bea367126e6b8` on `feature/c1s-b1-roof-interface-alignment`. **Create roof assembly** is the primary Roof construction workflow for supported rectangular outlines. The existing Hip, Gable, Shed and Flat generator and replacement safeguards remain in force. The toolbar starts creation, the canvas traces and displays the outline and preview, and Construction hosts configuration, Preview, Apply and Cancel.
+
+Manual rectangular and polygon roof planes remain directly accessible for complex or unsupported construction. They retain the existing placement and correction transactions. Classify edge remains accessible and Edit vertex is available in Specialist Drawing Tools. The Construction inspector prioritizes pitch and direction and progressively discloses fascia and eavestrough, soffit, and thermal insulation controls. Generated and manually traced Roof construction share the existing `measureRoof` authority and R1 quantity presentation.
+
+R3 requires separate approval for a pre-commit manual-plane draft lifecycle. R4 requires separate approval for polygon assembly feasibility and any implementation. Foundation R5.12 and Floor remain protected. C.1S-OBS-01 records the legacy coordinate-entry rectangular Foundation generator in the properties inspector for future interface review.
+
+D01–D07 are preserved verbatim above. The supplied R1 and R2 attachments reference S-D01–S-D04 and B1-I01–B1-I03 without their separately numbered wording. The R2 authorization directs that unavailable text be identified. The explicit R1 and R2 implementation clauses govern this candidate, and the standalone decision text remains outstanding for traceability.
+
+See the [R2 evidence and acceptance steps](c1s-b1-roof-interface-evidence.md#r2-local-candidate). Publication, candidate CI, owner acceptance and staging integration remain separate gates.

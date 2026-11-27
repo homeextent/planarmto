@@ -54,3 +54,31 @@ Final local validation used Node 22.23.5 and npm 11.17.0. The six workflow Node 
 | Chromium | `npx --no-install playwright test` |
 | PHP | `php -l planar-mto.php` |
 | PDF worker | Workflow filename, importer reference and byte comparison checks |
+
+## R2 local candidate
+
+Starting candidate `e29215143766ff59e659bc32576bea367126e6b8` and its 346 local regression results remain the R1 baseline. The owner reported all five A01 checks passed, with A02 supplemental confirmation of tracing, precision dimensions, plane selection, pitch and direction, assembly generation and initial quantities. Reported 40 × 30 ft hip measurements at 6:12 were 1,200.00 SF projected, 1,341.64 SF gross and net, 13.42 SQ equivalent, and 140.00 LF eave, 90.00 LF hip and 10.00 LF ridge. R2 practical acceptance remains pending.
+
+| Requirement | Implementation and evidence |
+| --- | --- |
+| R2.1 | Create roof assembly is a primary toolbar action. Existing eligible rectangle replacement and Hip, Gable, Shed and Flat tests cover the retained engine boundaries. |
+| R2.2–R2.3 | Two primary trace entries select explicit plane modes. Other area tools retain their mode selector. Edit vertex is available under a disclosure with an active indicator, and Classify edge stays directly accessible. Browser cases cover interruption, correction, closure and access. |
+| R2.4 | Construction shows primary plane controls and contextual Fascia and eavestrough, Soffit and Thermal insulation disclosures. Individual insets and exclusions remain accessible without resetting their inputs. Existing derivation and bulk preview tests enter the appropriate sections and retain their original behavioral assertions. |
+| R2.5 | The canvas owns one generation session and renders its controls into the Roof inspector. The inspector mount is workspace-local. Tests cover both traced and selected rectangles, preview invalidation, stale source, cancellation and atomic history. |
+| R2.6 | The R1 presentation helper and governing ledger are unchanged. Tests check the initial hip fixture alongside the preserved opening deduction, unresolved scope, specification grouping and rate-independence coverage. |
+
+The shared canvas and App edits are limited to Roof tool selection and generation UI wiring. The manual-plane commit and correction path is retained. R3 and R4 remain separately gated. C.1S-OBS-01 is deferred to a future Foundation interface consistency review. Standalone S-D01–S-D04 and B1-I01–B1-I03 wording remains unavailable in the supplied attachments.
+
+### R2 owner practical checks
+
+Use a disposable browser profile and a synthetic Roof workspace at [the local production preview](http://127.0.0.1:4173/).
+
+1. Choose **Create roof assembly**, trace a rectangle, and use exact dimensions to set 40 × 30 ft. Check that configuration appears in the right inspector and the outline remains on the canvas. Preview a 6:12 Hip, switch inspector views, change configuration and check Apply requires a fresh preview. Cancel and verify no committed roof.
+2. Repeat and Apply the 6:12 Hip. Check the reported hip fixture quantities above, including the separation of roofing squares and physical edge references. Undo and redo the entire assembly in single steps.
+3. Try **Rectangular roof plane** and **Polygon roof plane**. Check exact correction, deliberate mode interruption, polygon closure and individual selection. Existing Roof opening, Soffit area and Insulation area modes remain accessible through their selectors.
+4. Select a plane and check pitch and direction appear immediately. Check that the associated construction sections can open without losing input, active previews or warnings. Select a derived surface and verify its source-group editor opens through the corresponding construction disclosure.
+5. Open Specialist Drawing Tools, choose Edit vertex and collapse the disclosure. Check that active tool status remains visible and that Classify edge remains directly accessible. Save and reopen the synthetic project, and switch between it and the Floor workspace to verify isolation.
+
+### R2 local validation
+
+Node 22.23.5 and npm 11.17.0. Focused Chromium passed 39/39. The final workflow suite passed **349/349** (244 Node across all six suites and 105 Chromium, including 7 Floor, 59 Foundation and 39 Roof cases). TypeScript, production build, dependency audit (zero vulnerabilities), PHP syntax and PDF worker integrity checks passed. The final run used no retries or skips. Docker was absent, so isolated WordPress integration remains for exact-head CI after separately authorized publication. Local command logs are under `/tmp/planarmto-r2`.
