@@ -90,3 +90,7 @@ The owner separately authorized I1 from the accepted R2 checkpoint. The [I1 inte
 ## R4-I2 entity and measurement integration
 
 The owner accepted the I1 checkpoint and separately authorized I2. The [I2 integration record](c1s-b1-r4-integration.md#r4-i2-entity-and-measurement-integration) describes production entity mapping, authoritative ledger parity, identity safeguards and the I3 handoff.
+
+## R4-I3 local candidate review
+
+The [integration evidence](c1s-b1-r4-integration.md#r4-i3-contractor-workflow-integration) records the bounded Polygon mode, trace corrections, transient Preview, atomic Apply and precision rejection. The candidate remains local. Independent implementation review and separate I4 authorization are pending before integrated qualification and owner practical acceptance.

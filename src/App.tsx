@@ -1,3 +1,5 @@
+import { buildPolygonRoofCandidate } from './engine/measurements/polygonRoof/adapter';
+import { polygonRoofMessage, polygonRoofPreviewIsCurrent, roofPolygonAllocator, roofPolygonContext, type PolygonRoofInput, type PolygonRoofPreview } from './components/roofPolygonSession';
 import {foundationDeletionTarget} from './engine/measurements/foundationSelection';
 import { createTracedAssembly, FoundationAssemblyPanel, type TracedAssembly } from './components/FoundationAssemblyPanel';
 import { applyAssemblyPreview } from './engine/measurements/foundationAssemblyController';
@@ -548,7 +550,37 @@ function AppContent() {
       rooms: state.rooms.filter(r => ids.has(r.id) && r.wallIds.every(id => walls.some(w => w.id === id))) });
   }, [selection, state, handlePaste]);
 
+  const polygonRoofDraftActive = useRef(false);
+  const reportPolygonRoofDraft = useCallback((active: boolean) => { polygonRoofDraftActive.current = active; }, []);
+  const confirmPolygonRoofInterruption = () => !polygonRoofDraftActive.current
+    || window.confirm('Discard the current polygon roof assembly draft?');
+  const roofPolygonSnapshot = useRef<{ document: ProjectDocument; generation: number; context: ReturnType<typeof roofPolygonContext> } | null>(null);
+  const readRoofPolygonContext = useCallback(() => {
+    const source = currentDocument.current;
+    const epoch = generation.current;
+    const existing = roofPolygonSnapshot.current;
+    if (existing?.document === source && existing.generation === epoch) return existing.context;
+    const context = roofPolygonContext(source, epoch);
+    roofPolygonSnapshot.current = { document: source, generation: epoch, context };
+    return context;
+  }, []);
+  const applyPolygonRoof = (preview: PolygonRoofPreview, input: PolygonRoofInput): string | null => {
+    const live = readRoofPolygonContext();
+    if (currentDocument.current !== document || !live || !polygonRoofPreviewIsCurrent(preview, live, input)) {
+      return 'Roof construction changed. Preview the assembly again.';
+    }
+    try {
+      const { entities } = buildPolygonRoofCandidate(preview.geometry, {
+        workspaceId: live.workspaceId, existingEntities: live.entities, allocateId: roofPolygonAllocator(live, uuidv4),
+      });
+      return handleRoofChange([...live.entities, ...entities]) ? null : 'The roof assembly could not be applied. Review the current roof.';
+    } catch (error) {
+      return polygonRoofMessage(error instanceof Error ? error.message : '');
+    }
+  };
+
   function resetWorkspaceInteraction() {
+    polygonRoofDraftActive.current = false;
     setPendingCorrectionOutline(undefined);
     setTraceEdit(undefined);
     generation.current++;
@@ -571,6 +603,7 @@ function AppContent() {
       let next = operation(before);
       if (next === before) return;
       if (next.activeWorkspaceId !== before.activeWorkspaceId) {
+        if (!confirmPolygonRoofInterruption()) return;
         histories.current.set(before.activeWorkspaceId, { history, redo: redoStack });
         const h = histories.current.get(next.activeWorkspaceId);
         setHistory(h?.history || []); setRedoStack(h?.redo || []);
@@ -586,6 +619,7 @@ function AppContent() {
   function loadDocument(value: unknown, dirty = true) {
     const next = normalizeProjectInput(value);
     if (isDirty && !window.confirm('Replace the current unsaved project? Save or export it first if needed.')) return;
+    if (!confirmPolygonRoofInterruption()) return;
     installDocument(next, dirty);
     setIsProjectDirectoryOpen(false);
   }
@@ -683,6 +717,7 @@ function AppContent() {
   }, [handleCopy, handleCut, handlePaste, handleDuplicate, handleDeleteSelected, handleUndo, handleRedo, recovery, roofEntities, foundationEntities]);
 
   const handleNewBlankProject = async () => {
+    if (!confirmPolygonRoofInterruption()) return;
     if (isDirty && !window.confirm('Replace the current unsaved project?')) return;
     const origin = currentDocument.current;
     const token = generation.current;
@@ -766,6 +801,7 @@ function AppContent() {
   const [roofPlaneMode,setRoofPlaneMode]=useState<'rectangle'|'polygon'>('rectangle');
   const [roofAssemblyHost,setRoofAssemblyHost]=useState<HTMLDivElement|null>(null);
   const handleToolChange = useCallback((tool: ActiveTool) => {
+    if (tool !== activeTool && !confirmPolygonRoofInterruption()) return;
     if(draftBlocksDrawing&&tool!=='select'){
       setStorageWarning('Review, apply or cancel the active construction draft before starting another drawing operation.');
       return;
@@ -871,6 +907,9 @@ function AppContent() {
           roofEntities={roofEntities}
           roofPlaneMode={roofPlaneMode}
           roofAssemblyHost={roofAssemblyHost}
+          readRoofPolygonContext={readRoofPolygonContext}
+          reportPolygonRoofDraft={reportPolygonRoofDraft}
+          onApplyPolygonRoof={applyPolygonRoof}
           onRoofChange={handleRoofChange}
           commitDraftPlacement={commitDraftPlacement}
           state={state}

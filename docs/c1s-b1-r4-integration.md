@@ -87,3 +87,28 @@ The owner accepted I1 `203a215c0884e0b2d443f06ea151ffb6553e2639` and authorized 
 No full integration or contractor-facing availability is claimed. The S-D01–S-D04 and B1-I01–B1-I03 standalone wording remains unavailable.
 
 Final local validation on Node 22.23.5 passed `npm run lint` and `npx --no-install tsx --test tests/roof-measurements.test.ts`: **262/262**, with 0 failed, skipped or cancelled. The unique inventory is 235 retained cases and 27 new I2 cases. Focused iterations ran the 27 adapter cases with `node --import ./node_modules/tsx/dist/loader.mjs tests/polygon-roof-adapter.test.ts`. An initial 262-case Roof run passed while TypeScript identified an unnarrowed edge type in a test. The corrected final run passed both commands. Complete logs and 17-fixture expected-versus-actual measurements are under `/tmp/planarmto-i2`. No production build was necessary because the engine has no UI import at this gate.
+
+## R4-I3 contractor workflow integration
+
+The local I3 increment starts at accepted I2 `9c32e37202ae7e7d7d65d84b80f6c90936c72b38`. I1 and R2 remain its direct ancestors. Both experimental manifests and frozen oracles verified again. The solver, independent verifier, entity adapter, Roof topology and ledger, project schema, Foundation R5.12 and Floor contracts remain at the accepted baseline.
+
+| Acceptance | Implementation and focused evidence |
+| --- | --- |
+| I3-A01–A02 | The existing Create roof assembly tool defaults to Rectangle. Polygon is an explicit perimeter mode in the existing Construction inspector. |
+| I3-A03–A06 | Trace the exterior eave with orthogonal pointer snapping or indicate a direction and enter an exact segment length. Remove the last corner or reopen the closed perimeter to correct it. Closure checks the ring and reports unsupported geometry. Polygon generation uses one confirmed positive hip pitch at a common relative eave datum. |
+| I3-A07–A08 | The verified engine and I2 adapter produce a shaded canvas Preview and color-coded edge classes. Preview uses session-local keys from a reserved namespace. It retains candidate geometry only. The adapter ledger is transient and committed quantities read the saved entity set. |
+| I3-A09–A10 | Apply requires the same confirmed ring, pitch, revision, project generation, Roof workspace, committed entities, reserved IDs and calibration. Apply maps the issued immutable geometry against live entities with fresh production UUIDs. The existing Roof transaction validates combined topology and commits once. |
+| I3-A11–A13 | Cancel clears the trace and candidate. Tool, mode, workspace and project interruption paths check for meaningful draft work. Calibration changes require explicit perimeter reconfirmation. Unit display changes preserve canonical feet. The L-roof history case verifies that one Undo removes all 20 entities and one Redo restores them with the original identities and links. |
+| I3-A14–A16 | Existing Rectangle and manual Roof regressions remain in the focused suite. I4 integrated qualification, practical acceptance and publication remain separately gated. |
+
+### Precision boundary
+
+A trace can be orthogonal and still fail the unchanged exact normalization guard when subtracting its world origin would lose binary64 precision. This was reproduced with an ordinary unsnapped canvas trace. I3 preserves the trace, disables Apply and explains how to retry with a Grid Snap increment that matches the plan or use manual Roof planes. No automatic rounding is applied. The positive browser fixtures exercise both pointer tracing with Grid Snap and exact imperial and metric segment entry. The off-grid browser regression covers explicit rejection and preservation of committed state.
+
+The analytical L-roof browser benchmark exercises 1,200 SF projected area, 1,341.64 SF gross and net covering, 160 LF eaves, 75 LF hips, 15 LF valleys and 40 LF ridges. A second fixture drives exact fractional imperial and metric entry to 105 SF projected area. Preview, overlap rejection and stale-candidate rejection preserve committed construction.
+
+### Final focused validation
+
+Node 22.23.5 passed `npm run lint`, `npm run build` and `npx --no-install tsx --test tests/roof-measurements.test.ts` (**264/264**, comprising 262 retained and 2 new cases). `npx --no-install playwright test tests/browser/roof-interactions.spec.ts` passed **47/47**, including all 39 retained cases. An additional targeted Chromium case for project replacement passed against the same production build, bringing the unique browser total to **48/48**. The commands ran with zero retries. Logs and iteration diagnostics are under `/tmp/planarmto-i3`. The build emitted Vite's large-chunk warning. Full application qualification and isolated WordPress integration remain at I4.
+
+For local independent review, run `npm run build` under Node 22 and then `npm run preview -- --host 127.0.0.1 --port 4173 --strictPort`. Open `http://127.0.0.1:4173/` with a disposable browser profile. In a synthetic Roof workspace, open Create roof assembly → Polygon. Use matching Grid Snap or exact segment lengths to trace the L benchmark, close the perimeter, select 6:12, inspect Preview, then Apply. Compare Quantities and exercise one Undo and Redo. Owner practical acceptance remains pending.

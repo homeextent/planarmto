@@ -881,3 +881,227 @@ test('R2 selected rectangle rejects Apply after the source changes',async ({page
  await panel.getByRole('button',{name:'Cancel',exact:true}).click();
  await expect(panel).toHaveCount(0);
 });
+
+async function polygonAssembly(page:Page, snap = true) {
+ const tool=page.getByRole('button',{name:'Create roof assembly',exact:true});
+ await tool.click();
+ const panel=page.getByRole('region',{name:'Roof assembly perimeter'});
+ await expect(panel.getByLabel('Perimeter mode')).toHaveValue('rectangle');
+ await panel.getByLabel('Perimeter mode').selectOption('polygon');
+ await expect(panel.getByText(/Uniform-pitch hip roof/)).toBeVisible();
+ if(snap){
+  await page.getByTitle('1 Foot Snap (12")',{exact:true}).click();
+  const off=page.getByTitle('Grid Snap: OFF (Node snap remains active)',{exact:true});
+  if(await off.count())await off.click();
+ }
+ return panel;
+}
+async function moveRoofCursor(page:Page,x:number,y:number){
+ const box=await page.locator('canvas').first().boundingBox();
+ if(!box)throw Error('Roof canvas not visible');
+ await page.mouse.move(box.x+x,box.y+y);
+}
+async function traceExactRoofL(page:Page){
+ for(let i=0;i<4;i++)await page.getByTitle('Zoom Out',{exact:true}).click();
+ await clickCanvas(page,250,180);
+ for(const [x,y,value] of [[410,180,'40'],[706,290,'20'],[600,408,'20'],[478,520,'20'],[365,636,'20']] as const){
+  await moveRoofCursor(page,x,y);
+  await dimensions(page,value);
+ }
+ await page.getByRole('button',{name:'Close perimeter',exact:true}).click();
+}
+
+test('I3 traces, previews and atomically applies the analytical L roof',async ({page})=>{
+ const panel=await polygonAssembly(page);
+ await traceExactRoofL(page);
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('alert')).toContainText('Enter a positive roof pitch');
+ await panel.getByRole('button',{name:'6:12',exact:true}).click();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('status')).toContainText('6 roof planes');
+ await expect(panel.getByText('Valleys',{exact:true})).toBeVisible();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await roofView(page,'Quantities').click();
+ await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeEnabled();
+ await expect(page.getByRole('region',{name:'Measured construction requirements'})).toHaveCount(0);
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+ await panel.getByRole('button',{name:'Apply',exact:true}).click();
+ const committed=roofOf(await roofSnapshot(page));
+ expect(committed).toHaveLength(20);
+ expect(committed.every(e=>!e.id.includes('polygon-preview:'))).toBeTruthy();
+ expect(new Set(committed.map(e=>'roofGroupId' in e?e.roofGroupId:undefined)).size).toBe(1);
+ const references=page.getByRole('region',{name:'Geometry and measurement references'});
+ for(const expected of ['Projected gross area1200.00 SF','Gross sloped area1341.64 SF','eave edge length160.00 LF','hip edge length75.00 LF','valley edge length15.00 LF','ridge edge length40.00 LF']){
+  await expect(references).toContainText(expected);
+ }
+ await expect(page.getByRole('region',{name:'Measured construction requirements'})).toContainText('Net covering1341.64 SF');
+ await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+ await page.getByTitle('Redo (Ctrl+Y)',{exact:true}).click();
+ expect(roofOf(await roofSnapshot(page))).toEqual(committed);
+});
+
+test('I3 corrects perimeter closure and invalidates preview on pitch and outline changes',async ({page})=>{
+ const panel=await polygonAssembly(page);
+ for(const [x,y] of [[250,250],[490,250],[490,490],[370,490]] as const)await clickCanvas(page,x,y);
+ await page.getByRole('button',{name:'Close perimeter',exact:true}).click();
+ await expect(page.getByRole('alert')).toContainText('closing segment must be horizontal or vertical');
+ await panel.getByRole('button',{name:'Remove last corner'}).click();
+ await clickCanvas(page,250,490);
+ await page.getByRole('button',{name:'Close perimeter',exact:true}).click();
+ await panel.getByRole('button',{name:'6:12',exact:true}).click();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('status')).toContainText('4 roof planes');
+ await panel.getByRole('button',{name:'8:12',exact:true}).click();
+ await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeDisabled();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await panel.getByRole('button',{name:'Edit perimeter'}).click();
+ await expect(panel.getByRole('button',{name:'Apply',exact:true})).toHaveCount(0);
+ await panel.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(panel).toHaveCount(0);
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+});
+
+test('I3 draft survives declined interruption and explicit cancellation leaves no preview',async ({page})=>{
+ const panel=await polygonAssembly(page);
+ await clickCanvas(page,250,250);
+ const tool=page.getByRole('button',{name:'Rectangular roof plane',exact:true});
+ page.once('dialog',dialog=>dialog.dismiss());
+ await tool.click();
+ await expect(panel.getByRole('button',{name:'Remove last corner'})).toBeVisible();
+ for(const [x,y] of [[490,250],[490,490],[250,490]] as const)await clickCanvas(page,x,y);
+ await page.getByRole('button',{name:'Close perimeter',exact:true}).click();
+ await panel.getByRole('button',{name:'6:12',exact:true}).click();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('status')).toContainText('Uncommitted preview');
+ await panel.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(panel).toHaveCount(0);
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+});
+
+test('I3 preserves fractional and metric dimensions and invalidates on committed Roof changes',async ({page})=>{
+ await rectangle(page);
+ const original=roofOf(await roofSnapshot(page));
+ const panel=await polygonAssembly(page);
+ await clickCanvas(page,680,180);
+ await moveRoofCursor(page,825,180);
+ await dimensions(page,`10' 6"`);
+ await page.getByRole('button',{name:'Metric (m)',exact:true}).click();
+ const field=page.getByRole('textbox',{name:'Dimensions',exact:true});
+ await moveRoofCursor(page,900,300);
+ await field.fill('3.048');
+ await field.press('Enter');
+ await field.press('Escape');
+ await moveRoofCursor(page,810,420);
+ await dimensions(page,'3.2004');
+ await page.getByRole('button',{name:'Close perimeter',exact:true}).click();
+ await panel.getByRole('button',{name:'6:12',exact:true}).click();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('status')).toContainText('4 roof planes');
+ const imperial=page.getByRole('button',{name:'Imperial (ft/in)',exact:true});
+ await imperial.click();
+ await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeEnabled();
+ expect(roofOf(await roofSnapshot(page))).toEqual(original);
+ await page.getByLabel('Select roof entity').selectOption(original[0].id);
+ await page.getByRole('region',{name:'Selected roof construction'}).getByRole('button',{name:'Delete selected',exact:true}).click();
+ await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeDisabled();
+ await expect(panel.getByRole('alert')).toContainText('Preview the assembly again');
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await panel.getByRole('button',{name:'Apply',exact:true}).click();
+ await roofView(page,'Quantities').click();
+ await expect(page.getByRole('region',{name:'Geometry and measurement references'})).toContainText('Projected gross area105.00 SF');
+});
+
+test('I3 rejects overlapping preview and confirms workspace interruption',async ({page})=>{
+ await rectangle(page);
+ const original=roofOf(await roofSnapshot(page));
+ const panel=await polygonAssembly(page);
+ for(const [x,y] of [[300,300],[500,300],[500,400],[300,400]] as const)await clickCanvas(page,x,y);
+ await page.getByRole('button',{name:'Close perimeter',exact:true}).click();
+ await panel.getByRole('button',{name:'6:12',exact:true}).click();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('alert')).toContainText('conflicts with existing Roof construction');
+ await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeDisabled();
+ const group=page.getByRole('group',{name:'Select workspace'});
+ page.once('dialog',dialog=>dialog.dismiss());
+ await group.getByRole('button',{name:/· Floor$/}).first().click();
+ await expect(panel).toBeVisible();
+ expect(roofOf(await roofSnapshot(page))).toEqual(original);
+ page.once('dialog',dialog=>dialog.accept());
+ await group.getByRole('button',{name:/· Floor$/}).first().click();
+ await expect(panel).toHaveCount(0);
+ await group.getByRole('button',{name:/Synthetic roof/}).click();
+ await expect(panel).toHaveCount(0);
+ expect(roofOf(await roofSnapshot(page))).toEqual(original);
+});
+
+test('I3 requires perimeter reconfirmation after importing a changed calibration source',async ({page})=>{
+ const panel=await polygonAssembly(page);
+ for(const [x,y] of [[250,250],[490,250],[490,490],[250,490]] as const)await clickCanvas(page,x,y);
+ await page.getByRole('button',{name:'Close perimeter',exact:true}).click();
+ await panel.getByRole('button',{name:'6:12',exact:true}).click();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('status')).toContainText('Uncommitted preview');
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGNgAAIAAAUAAXpeqz8AAAAASUVORK5CYII=','base64');
+ await page.locator('[title="Import Blueprint / Floor Plan Image or PDF"] input[type=file]').setInputFiles({
+  name:'synthetic.png',mimeType:'image/png',buffer:png,
+ });
+ await expect(panel.getByRole('button',{name:'Preview',exact:true})).toBeDisabled();
+ await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeDisabled();
+ await expect(panel.getByRole('status')).toHaveCount(0);
+ await panel.getByRole('button',{name:'Confirm perimeter after calibration'}).click();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('status')).toContainText('Uncommitted preview');
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+});
+
+test('I3 confirms perimeter-mode interruption and can cancel before Preview',async ({page})=>{
+ const panel=await polygonAssembly(page);
+ await clickCanvas(page,250,250);
+ page.once('dialog',dialog=>dialog.dismiss());
+ await panel.getByLabel('Perimeter mode').selectOption('rectangle');
+ await expect(panel.getByLabel('Perimeter mode')).toHaveValue('polygon');
+ await expect(panel.getByRole('button',{name:'Remove last corner'})).toBeVisible();
+ await panel.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(panel).toHaveCount(0);
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+});
+
+
+test('I3 rejects precision loss without changing an off-grid trace', async ({page})=>{
+ const original=roofOf(await roofSnapshot(page));
+ const panel=await polygonAssembly(page,false);
+ const enabled=page.getByTitle('Grid Snap: ON (Node snap remains active)',{exact:true});
+ if(await enabled.count())await enabled.click();
+ for(const [x,y] of [[250,250],[490,250],[490,430],[250,430]] as const)await clickCanvas(page,x,y);
+ await page.getByRole('button',{name:'Close perimeter',exact:true}).click();
+ await panel.getByRole('button',{name:'6:12',exact:true}).click();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('alert')).toContainText('Turn on Grid Snap and retrace');
+ await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeDisabled();
+ await expect(panel.getByRole('button',{name:'Edit perimeter',exact:true})).toBeVisible();
+ expect(roofOf(await roofSnapshot(page))).toEqual(original);
+});
+
+test('I3 confirms project interruption and clears the preview on project replacement', async ({page})=>{
+ const panel=await polygonAssembly(page);
+ for(const [x,y] of [[250,250],[490,250],[490,490],[250,490]] as const)await clickCanvas(page,x,y);
+ await page.getByRole('button',{name:'Close perimeter',exact:true}).click();
+ await panel.getByRole('button',{name:'6:12',exact:true}).click();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ const before=await roofSnapshot(page);
+ const newProject=page.getByTitle('Start New Project',{exact:true});
+ page.once('dialog',async dialog=>{
+  expect(dialog.message()).toContain('polygon roof assembly draft');
+  await dialog.dismiss();
+ });
+ await newProject.click();
+ await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeEnabled();
+ expect((await roofSnapshot(page)).workspaces).toEqual(before.workspaces);
+ const acceptDialog=(dialog:import('@playwright/test').Dialog)=>dialog.accept();
+ page.on('dialog',acceptDialog);
+ await newProject.click();
+ await expect(panel).toHaveCount(0);
+ page.off('dialog',acceptDialog);
+ expect((await roofSnapshot(page)).workspaces.some(workspace=>workspace.type==='roof')).toBe(false);
+});

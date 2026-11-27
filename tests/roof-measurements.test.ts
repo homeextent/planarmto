@@ -1,3 +1,4 @@
+import './roof-polygon-session.test';
 import './polygon-roof-adapter.test';
 import './polygon-roof.test';
 import test from 'node:test';
