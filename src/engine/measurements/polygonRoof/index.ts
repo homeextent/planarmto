@@ -2,6 +2,7 @@ import { normalize, solve, type PhysicalEdge, type Point } from './solver';
 import { verify } from './verify';
 
 const verifiedGeometry = Symbol('verified polygon roof geometry');
+const verifiedResults = new WeakSet<VerifiedPolygonRoof>();
 export type PolygonRoofPoint = readonly [number, number];
 type VerifiedSource = Readonly<{
   id: number;
@@ -91,7 +92,7 @@ export function verifyPolygonRoof(
     return Object.freeze({ source: source.id, cycle, firstElevationFt: height(cycle[0], source) });
   }));
 
-  return Object.freeze({
+  const geometry = Object.freeze({
     [verifiedGeometry]: true as const,
     coordinateOrigin: Object.freeze(normalized.origin),
     confirmedPerimeter: Object.freeze(confirmed.map(point => Object.freeze(point))),
@@ -111,6 +112,13 @@ export function verifyPolygonRoof(
       });
     })),
   });
+  verifiedResults.add(geometry);
+  return geometry;
+}
+
+/** Runtime provenance is tied to the exact object issued by verification. */
+export function isVerifiedPolygonRoof(value: unknown): value is VerifiedPolygonRoof {
+  return typeof value === 'object' && value !== null && verifiedResults.has(value as VerifiedPolygonRoof);
 }
 
 export function generateVerifiedPolygonRoof(

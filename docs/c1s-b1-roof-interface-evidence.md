@@ -86,3 +86,7 @@ Node 22.23.5 and npm 11.17.0. Focused Chromium passed 39/39. The final workflow 
 ## R4-I1 geometry engine
 
 The owner separately authorized I1 from the accepted R2 checkpoint. The [I1 integration record](c1s-b1-r4-integration.md) records the qualified source, frozen fixtures, and verified geometry boundary. I2–I4 require separate execution authorization.
+
+## R4-I2 entity and measurement integration
+
+The owner accepted the I1 checkpoint and separately authorized I2. The [I2 integration record](c1s-b1-r4-integration.md#r4-i2-entity-and-measurement-integration) describes production entity mapping, authoritative ledger parity, identity safeguards and the I3 handoff.

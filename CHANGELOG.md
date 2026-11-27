@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - R4-I1 imports the qualified polygon Roof geometry engine and verified source metadata boundary. Contractor integration remains separately gated. [I1 record](docs/c1s-b1-r4-integration.md).
 
+- R4-I2 maps issued verified polygon Roof geometry to existing entities and validates the candidate through the authoritative ledger. The contractor workflow remains separately gated. [I2 record](docs/c1s-b1-r4-integration.md#r4-i2-entity-and-measurement-integration).
+
 ### Product direction — documentation
 - Established the planned standalone material takeoff and Reporting architecture, C.1S assessment sequence and optional material pricing. Preserved the existing HD Price Scraper, rate synchronization, CSV compatibility and historical labour data, and recorded separately gated TIG interoperability. Earlier estimating scope is archival where superseded. [Governing architecture](SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries).
 
