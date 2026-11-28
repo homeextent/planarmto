@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - R4-I3.1-C1A transfers the approved off-grid normalization correction. Functional validation passed on the bounded local implementation. The audited 32-vertex browser path exceeded the main-thread objective, so the implementation remains at the local performance stop. [C1A evidence](docs/c1s-b1-r4-integration.md#r4-i31-c1a-production-normalization-integration).
 
+- C1B-R1 adds exact cross-unit dimensions and keyboard perimeter closure to automatic polygon Roof drafts. D09 enforces the exact compound-inch boundary in that path. [Integration evidence](docs/c1s-b1-r4-integration.md#r4-i31-c1b-exact-keyboard-closure).
+
 ### Product direction — documentation
 - Established the planned standalone material takeoff and Reporting architecture, C.1S assessment sequence and optional material pricing. Preserved the existing HD Price Scraper, rate synchronization, CSV compatibility and historical labour data, and recorded separately gated TIG interoperability. Earlier estimating scope is archival where superseded. [Governing architecture](SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries).
 

@@ -1,3 +1,4 @@
+import './roof-polygon-draft.test';
 import './polygon-roof-normalization.test';
 import './roof-polygon-session.test';
 import './polygon-roof-adapter.test';

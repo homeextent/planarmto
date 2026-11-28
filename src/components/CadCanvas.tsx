@@ -1,4 +1,5 @@
-import {normalize as normalizePolygonRoof} from '../engine/measurements/polygonRoof/solver';
+import {appendDimension,closeDraft,confirm,realize,reconstruct,removeLast,type Draft} from './roofPolygonDraft';
+import {ROOF_DIMENSION_TEXT_LIMIT,roofDimensionResourceError} from '../engine/roofPolygonDimensions';
 import {generateVerifiedPolygonRoof} from '../engine/measurements/polygonRoof';
 import {buildPolygonRoofCandidate} from '../engine/measurements/polygonRoof/adapter';
 import {polygonRoofMessage, polygonRoofPreviewIsCurrent, roofPolygonAllocator, sameRoofCalibration, type RoofPolygonContext, type PolygonRoofPreview, type PolygonRoofInput} from './roofPolygonSession';
@@ -273,11 +274,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const validPerimeterCandidate=perimeterCandidate?.source===foundationEntities?perimeterCandidate:null;
   useEffect(()=>{setFoundationStart(null);setFoundationCursor(null);setFoundationGuide(undefined);setFoundationVertices([]);setPerimeterOutline(null);setPrimaryTrace(undefined);setPerimeterCandidate(null);setPerimeterError('')},[activeTool,foundationMode,standardSlab,standardPrimary]);
   useEffect(()=>{if(perimeterCandidate&&perimeterCandidate.source!==foundationEntities){setPerimeterCandidate(null);setPerimeterError('Foundation changed; preview again.')}},[foundationEntities,perimeterCandidate]);
-  const [roofDraft, setRoofDraft] = useState<Point2D[]>([]);
+  const [legacyRoofDraft, setRoofDraft] = useState<Point2D[]>([]);
   const [roofCursor, setRoofCursor] = useState<Point2D | null>(null);
   const [generationSource,setGenerationSource]=useState<RoofEntity|null>(null);
   const [polygonError,setPolygonError]=useState('');
-  const [generationOutline,setGenerationOutline]=useState<Point2D[]|null>(null);
+  const [legacyGenerationOutline,setGenerationOutline]=useState<Point2D[]|null>(null);
   const [generationConfig,setGenerationConfig]=useState<RoofConfig>({type:'hip',pitch:6,direction:90,ridge:'horizontal'});
   const [generationPreview,setGenerationPreview]=useState<RoofEntity[]|null>(null);
   const [generationError,setGenerationError]=useState('');
@@ -289,11 +290,30 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const polygonRevision=useRef(0);
   const provisionalSequence=useRef(0);
   const polygonAssembly=activeTool==='roof_generate'&&assemblyMode==='polygon';
+  const [exactPerimeter,setExactPerimeter]=useState<{draft:Draft;points:Point2D[]}|null>(null);
+  const roofDraft=polygonAssembly?(exactPerimeter?.draft.closure?[]:exactPerimeter?.points??[]):legacyRoofDraft;
+  const generationOutline=polygonAssembly?(exactPerimeter?.draft.closure?exactPerimeter.points:null):legacyGenerationOutline;
+  const acceptPerimeter=(draft:Draft|null)=>{
+    const points=draft?realize(draft,reconstruct(draft)).world.map(([x,y])=>({x,y})):[];
+    setExactPerimeter(draft?{draft,points}:null);
+    polygonRevision.current++;
+    setPolygonPreview(null);
+    setPolygonError('');
+    setGenerationError('');
+    setDimensionError('');
+    setDimensionA('');
+    draftDirection.current=null;
+    roofLock.current=null;
+    setRoofCursor(null);
+  };
+
   const roofMode=activeTool==='roof_plane'?(roofPlaneMode??'rectangle'):activeTool==='roof_generate'?assemblyMode:roofAreaMode;
   const roofSourceSelection=polygonAssembly?undefined:selection.id;
   const [roofTarget,setRoofTarget]=useState<RoofSnap|null>(null);
   const roofLock=useRef<RoofSnap|null>(null);
-  const [dimensionA,setDimensionA]=useState('');
+  const [dimensionA,setDimensionText]=useState('');
+  const dimensionOverflow=useRef(false);
+  const setDimensionA=(value:React.SetStateAction<string>)=>{dimensionOverflow.current=false;setDimensionText(value);};
   const [recent,setRecent]=useState<{token:string;start:Point2D;toward:Point2D;rectangle:boolean;correct:(end:Point2D)=>void}|null>(null);
   const recentRef=useRef<typeof recent>(null);
   const setCorrection=(next:typeof recent)=>{recentRef.current=next;setRecent(next);};
@@ -301,8 +321,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const draftDirection=useRef<Point2D|null>(null);
   const [dimensionError,setDimensionError]=useState('');
   const [roofVertex, setRoofVertex] = useState<number | null>(null);
+  useEffect(()=>{
+    if(polygonAssembly){setDimensionA('');draftDirection.current=null;setDimensionError('');}
+  },[state.settings.unitSystem,polygonAssembly]);
+
   useEffect(() => { setRoofDraft([]); setRoofCursor(null); setRoofVertex(null); setRoofTarget(null); roofLock.current=null; setDimensionA(''); draftDirection.current=null; setDimensionError(''); setGenerationOutline(null);setGenerationSource(null);setGenerationPreview(null);setGenerationError('');setPolygonError('');
-    setPolygonPreview(null);setTraceContext(null);setPolygonPitch('');
+    setPolygonPreview(null);setTraceContext(null);setPolygonPitch('');setExactPerimeter(null);
     if(activeTool==='roof_generate'&&!polygonAssembly&&selection.type==='roof'){
       const selected=roofEntities?.find(e=>e.id===selection.id);
       if(selected){
@@ -2539,22 +2563,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const finishRoofPolygon = (polygon=roofDraft) => {
     if (!roofEntities || !onRoofChange) return;
-    if(polygonAssembly&&polygon.length<4){setPolygonError('Add at least four perimeter corners.');return;}
+    if(polygonAssembly){
+      try{
+        if(!exactPerimeter)throw Error('Add at least four perimeter corners.');
+        acceptPerimeter(closeDraft(exactPerimeter.draft));
+        setCorrection(null);
+      }catch(error){setPolygonError(polygonRoofMessage(error instanceof Error?error.message:''));}
+      return;
+    }
     const error=polygonDraftError(polygon);
     if(error){setPolygonError(error);return;}
     setPolygonError('');
-    if(polygonAssembly){
-      if(polygon.some((point,i)=>{
-        const next=polygon[(i+1)%polygon.length];
-        return point.x!==next.x&&point.y!==next.y;
-      })){setPolygonError('The closing segment must be horizontal or vertical. Add or correct a corner.');return;}
-      try { normalizePolygonRoof(polygon.map(({x,y})=>[x,y]),6); }
-      catch(error){setPolygonError(polygonRoofMessage(error instanceof Error?error.message:''));return;}
-      polygonRevision.current++;
-      setPolygonPreview(null);setGenerationError('');setCorrection(null);setDimensionA('');
-      setGenerationOutline(polygon);setRoofDraft([]);setRoofCursor(null);
-      return;
-    }
     if(activeTool==='roof_generate'){if(polygon.length!==4)return;setCorrection({token:uuidv4(),start:polygon[0],toward:polygon[2],rectangle:true,correct:end=>{setGenerationOutline(rectanglePoints(polygon[0],end));setGenerationPreview(null);setGenerationError('');}});setGenerationOutline(polygon);setGenerationPreview(null);setGenerationError('');setRoofDraft([]);setRoofCursor(null);return;}
     const id=uuidv4(), base={id,physicalId:id,assemblyId:id,source:{reference:'Roof workspace drawing'}};
     let entity:RoofEntity;
@@ -2580,7 +2599,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setRoofDraft([]);setRoofCursor(null);onToolChange('select');onSelect({type:'roof',id});
     }
   };
-  const getRoofSnap=(raw:Point2D)=>{
+  const getRoofSnap=(raw:Point2D):RoofSnap & {selected?:Point2D;axis?:'x'|'y'}=>{
     const start=roofDraft[roofDraft.length-1];
     const constrained=!!start&&roofMode==='polygon'&&(polygonAssembly||state.settings.orthoMode&&['roof_plane','roof_opening','roof_soffit','roof_insulation'].includes(activeTool));
     if(roofMode==='polygon'&&roofDraft.length>=3){
@@ -2598,17 +2617,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if(draftNode){const target:RoofSnap={point:draftNode,type:'node'};roofLock.current=target;return target;}
     }
     const target=roofSnap(raw,roofEntities||[],15/transform.scale,state.settings.gridSnap?state.settings.gridSnapSize:null,roofLock.current,30/transform.scale,q=>!constrained||Math.abs(q.x-start.x)<1e-6||Math.abs(q.y-start.y)<1e-6);
+    if(polygonAssembly&&constrained){
+      roofLock.current=target.type==='node'?target:null;
+      const selected=target.point;
+      const point=orthoPoint(start,selected);
+      return {...target,point,selected,axis:point.x!==start.x?'x':'y'};
+    }
     if(constrained&&(polygonAssembly||target.type==='grid'||target.type==='free'))target.point=orthoPoint(start,target.point);
     roofLock.current=target.type==='node'?target:null;return target;
   };
   const addRoofPoint=(point:Point2D)=>{
     if(roofMode==='rectangle'&&roofDraft.length===1){try{finishRoofPolygon(rectanglePoints(roofDraft[0],point));}catch(err){setDimensionError(String(err));}return;}
     if(roofDraft.some(q=>distance(point,q)<=1e-6)){setPolygonError('This vertex already exists. Choose a different point or close at the first vertex.');return;}
-    if(polygonAssembly){
-      if(roofDraft.length>=128){setPolygonError('Too many draft points. Use fewer points along straight runs.');return;}
-      if(!roofDraft.length)setTraceContext(readRoofPolygonContext?.()??null);
-      setCorrection(null);
-    }
     if(roofDraft.length&&roofMode==='polygon'&&!polygonAssembly){
       const before=roofDraft,anchor=before[before.length-1];
       setCorrection({token:uuidv4(),start:anchor,toward:point,rectangle:false,correct:end=>{
@@ -2800,16 +2820,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const start=last?.start||dimensionStart,toward=last?.toward||draftDirection.current||dimensionToward;
       const rectangle=last?.rectangle??rectangularDraft;
       if(!start||!toward)throw Error('Place geometry or indicate a drafting direction first.');
+      if(polygonAssembly){
+        if(dimensionOverflow.current)throw Error(roofDimensionResourceError);
+        if(!exactPerimeter||exactPerimeter.draft.closingDimension)throw Error('Close the perimeter or remove the closing dimension.');
+        const {draft}=exactPerimeter;
+        const dx=toward.x-start.x,dy=toward.y-start.y;
+        if(Math.abs(dx)===Math.abs(dy))throw Error('Point along the next segment before entering its length.');
+        const axis=Math.abs(dx)>Math.abs(dy)?'x':'y';
+        const step=confirm({kind:'dimension',id:String(polygonRevision.current),axis,
+          sign:(axis==='x'?dx:dy)>0?1:-1,text:value,mode:state.settings.unitSystem==='metric'?'metric':'imperial'});
+        const first=roofDraft[0];
+        acceptPerimeter(appendDimension(draft,step,first.x===toward.x&&first.y===toward.y));
+        return;
+      }
       const fields=value.split(',');const metric=state.settings.unitSystem==='metric';
       const parse=foundationTool?(text:string)=>parseFoundationDimension(text,metric?'m':'ft'):(text:string)=>parseDimension(text,metric);
       const a=parse(fields[0]||''),b=parse(fields[1]||'');
       if((a!==null&&a<=0)||(b!==null&&b<=0))throw Error('Enter positive dimensions.');
       if(a===null||(rectangle?(b===null||fields.length!==2):fields.length!==1))throw Error(rectangle?'Enter positive width,depth.':'Enter one positive length.');
-      const axisEnd=polygonAssembly?orthoPoint(start,toward):toward;
-      if(polygonAssembly&&axisEnd.x===start.x&&axisEnd.y===start.y)throw Error('Point along the next segment before entering its length.');
-      const end=polygonAssembly
-        ? axisEnd.x===start.x ? {x:start.x,y:start.y+Math.sign(axisEnd.y-start.y)*a} : {x:start.x+Math.sign(axisEnd.x-start.x)*a,y:start.y}
-        : rectangle?exactRectangleCorner(start,toward,a,b!):exactEndpoint(start,toward,a);
+      const end=rectangle?exactRectangleCorner(start,toward,a,b!):exactEndpoint(start,toward,a);
       if(last){
         last.correct(end);
         if(recentRef.current?.token===last.token)setCorrection({...last,toward:end});
@@ -2834,12 +2863,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if(e.key==='Backspace'&&dimensionA){e.preventDefault();e.stopImmediatePropagation();setDimensionA(v=>v.slice(0,-1));return;}
       if(/^[0-9.,'"/ mmcftine-]$/.test(e.key)&&(/^\d|^\./.test(e.key)||dimensionA)){
         e.preventDefault();e.stopImmediatePropagation();
+        if(polygonAssembly&&dimensionA.length>=ROOF_DIMENSION_TEXT_LIMIT){dimensionOverflow.current=true;setDimensionError(roofDimensionResourceError);return;}
         if(!dimensionA)draftDirection.current=dimensionToward?{...dimensionToward}:null;
         setDimensionA(v=>v+e.key);
       }
     };
     window.addEventListener('keydown',handler,true);return()=>window.removeEventListener('keydown',handler,true);
-  },[activeTool,dimensionA,dimensionStart,dimensionToward]);
+  },[activeTool,dimensionA,dimensionStart,dimensionToward,polygonAssembly]);
   const generationBase=()=>{
     const entities=roofEntities||[];
     if(!generationSource)return entities;
@@ -2893,7 +2923,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (roofEntities && onRoofChange && (activeTool.startsWith('roof_') || activeTool==='select')) {
       const tolerance=10/transform.scale;
       if(generationOutline||(activeTool==='roof_generate'&&!polygonAssembly&&selection.type==='roof'))return;
-      const snapped=getRoofSnap(rawWorld).point;
+      const roofSnapResult=getRoofSnap(rawWorld);
+      const snapped=roofSnapResult.point;
       if(activeTool==='roof_edge'){
         const existing=roofEntities.find(q=>q.kind==='roofEdge'&&segmentDistance(rawWorld,q.start,q.end).distance<=tolerance);
         if(existing){onToolChange('select');onSelect({type:'roof',id:existing.id});return;}
@@ -2926,7 +2957,24 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           if(!polygonAssembly&&state.settings.orthoMode&&Math.abs(last.x-first.x)>1e-6&&Math.abs(last.y-first.y)>1e-6){setPolygonError('Closing edge is diagonal. Use Finish polygon to deliberately close it.');return;}
           finishRoofPolygon();return;
         }
-        addRoofPoint(snapped);
+        if(polygonAssembly){
+          try{
+            const id=String(polygonRevision.current);
+            if(!exactPerimeter){
+              acceptPerimeter({anchor:{id,point:[snapped.x,snapped.y]},steps:[],revision:0});
+              setTraceContext(readRoofPolygonContext?.()??null);
+            }else{
+              const {draft}=exactPerimeter;
+              if(draft.closingDimension)throw Error('Close the perimeter or remove the closing dimension.');
+              const start=roofDraft.at(-1)!;
+              const axis=roofSnapResult.axis??(snapped.x!==start.x?'x':'y');
+              const step=roofSnapResult.type==='node'
+                ?{kind:'pointer' as const,id,axis,point:[(roofSnapResult.selected??snapped).x,(roofSnapResult.selected??snapped).y] as const}
+                :{kind:'alignment' as const,id,axis,along:snapped[axis],reference:draft.steps.at(-1)?.id??draft.anchor.id};
+              acceptPerimeter({...draft,steps:[...draft.steps,step],revision:draft.revision+1});
+            }
+          }catch(error){setPolygonError(polygonRoofMessage(error instanceof Error?error.message:''));}
+        }else addRoofPoint(snapped);
         return;
       }
     }
@@ -3650,16 +3698,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </>}
           <div className="flex flex-wrap gap-2">
             {roofDraft.length>0&&!generationOutline&&<button className="rounded bg-slate-700 p-2" onClick={()=>{
-              setRoofDraft(points=>points.slice(0,-1));setPolygonError('');roofLock.current=null;setCorrection(null);setDimensionA('');draftDirection.current=null;
+              if(exactPerimeter){const next=removeLast(exactPerimeter.draft);acceptPerimeter(next);if(!next)setTraceContext(null);}
             }}>Remove last corner</button>}
             {generationOutline&&<button className="rounded bg-slate-700 p-2" onClick={()=>{
-              setRoofDraft(generationOutline);setGenerationOutline(null);setPolygonPreview(null);polygonRevision.current++;
-              setGenerationError('');setCorrection(null);
+              if(exactPerimeter){const draft=exactPerimeter.draft;acceptPerimeter({...draft,closure:undefined,revision:draft.revision+1});}
             }}>Edit perimeter</button>}
             {generationOutline&&<button className="rounded bg-sky-700 p-2 disabled:opacity-40" disabled={calibrationChanged} onClick={()=>{
               setPolygonPreview(null);
               const context=readRoofPolygonContext?.();
               if(!context||traceContext&&!sameRoofCalibration(traceContext,context)){setGenerationError('Confirm the perimeter after calibration.');return;}
+              try {
+                if(!exactPerimeter?.draft.closure)throw Error('Confirm the perimeter before Preview.');
+                realize(exactPerimeter.draft,reconstruct(exactPerimeter.draft));
+              }catch(error){setGenerationError(polygonRoofMessage(error instanceof Error?error.message:''));return;}
               const result=generateVerifiedPolygonRoof(polygonInput.ring,polygonInput.pitch);
               if(!result.ok){setGenerationError(polygonRoofMessage('diagnostic' in result?result.diagnostic.message:''));return;}
               try {
@@ -3816,7 +3867,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       <div className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2">
         <form className="bg-slate-900 border border-slate-700 rounded p-2 text-xs shadow-xl" onSubmit={e=>{e.preventDefault();commitDimensions()}}>
           <label className="flex items-center gap-2">Dimensions ({state.settings.unitSystem==='metric'?'m':'ft'})
-            <input aria-label="Dimensions" className="w-36 bg-slate-800 border rounded p-1" placeholder={(recent?.rectangle??rectangularDraft)?'Width,depth':'Length'} value={dimensionA} disabled={!recent&&!dimensionStart} onFocus={()=>{if(!draftDirection.current&&dimensionToward)draftDirection.current={...dimensionToward};}} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setDimensionA('');setDimensionError('');draftDirection.current=null;e.currentTarget.blur();}}} onChange={e=>setDimensionA(e.target.value)}/>
+            <input aria-label="Dimensions" className="w-36 bg-slate-800 border rounded p-1" placeholder={(recent?.rectangle??rectangularDraft)?'Width,depth':'Length'} value={dimensionA} disabled={!recent&&!dimensionStart} onFocus={()=>{if(!draftDirection.current&&dimensionToward)draftDirection.current={...dimensionToward};}} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setDimensionA('');setDimensionError('');draftDirection.current=null;e.currentTarget.blur();}}} onChange={e=>{if(polygonAssembly&&e.target.value.length>ROOF_DIMENSION_TEXT_LIMIT){dimensionOverflow.current=true;setDimensionError(roofDimensionResourceError);return;}setDimensionA(e.target.value);}}/>
             <button type="submit" disabled={!dimensionA} className="bg-sky-700 disabled:opacity-40 rounded px-2 py-1">Apply</button>
           </label>
           {liveValue&&<p aria-label="Live drafting dimensions" className="text-sky-300">{recent?'Placement reference':'Live'}: {liveValue}</p>}

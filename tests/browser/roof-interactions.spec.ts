@@ -1193,3 +1193,122 @@ test('I3 confirms project interruption and clears the preview on project replace
  page.off('dialog',acceptDialog);
  expect((await roofSnapshot(page)).workspaces.some(workspace=>workspace.type==='roof')).toBe(false);
 });
+
+test('C1B closes the captured off-grid rectangle with cross-unit dimensions and a final length',async ({page},testInfo)=>{
+ const panel=await polygonAssembly(page,false);
+ const gridOn=page.getByTitle('Grid Snap: ON (Node snap remains active)',{exact:true});
+ if(await gridOn.count())await gridOn.click();
+ const field=page.getByRole('textbox',{name:'Dimensions',exact:true});
+ const enter=async(x:number,y:number,value:string)=>{
+  await moveRoofCursor(page,x,y);
+  await field.fill(value);
+  await field.press('Enter');
+ };
+ await clickCanvas(page,250,250);
+ await moveRoofCursor(page,490,250);
+ await dimensions(page,'10');
+ await enter(490,430,'7.5');
+ await moveRoofCursor(page,250,430);
+ await field.fill('99');
+ await page.getByRole('button',{name:'Metric (m)',exact:true}).click();
+ await expect(field).toHaveValue('');
+ await enter(250,430,'3.048');
+ await enter(250,250,'89 in');
+ await expect(page.getByRole('alert')).toContainText('closing dimension does not reach');
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+ await enter(250,250,'90 in');
+ await expect(panel.getByLabel('Pitch rise per 12')).toHaveCount(0);
+ await page.getByRole('button',{name:'Close perimeter',exact:true}).click();
+ await panel.getByRole('button',{name:'6:12',exact:true}).click();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('status')).toContainText('4 roof planes');
+ await page.screenshot({path:testInfo.outputPath('keyboard-closure-preview.png')});
+ await panel.getByRole('button',{name:'Edit perimeter',exact:true}).click();
+ await expect(panel.getByRole('button',{name:'Apply',exact:true})).toHaveCount(0);
+ await clickCanvas(page,250,250);
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('status')).toContainText('4 roof planes');
+ await expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+ await panel.getByRole('button',{name:'Apply',exact:true}).click();
+ const entities=roofOf(await roofSnapshot(page));
+ const projected=measureRoof('r',entities).rows.reduce((total,r)=>total+(r.status==='measured'&&r.code==='roof.projected'?r.quantity:0),0);
+ expect(projected).toBeCloseTo(75,8);
+ await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+ await page.getByTitle('Redo (Ctrl+Y)',{exact:true}).click();
+ expect(roofOf(await roofSnapshot(page))).toEqual(entities);
+});
+
+test('C1B D09 and oversized input preserve the draft and committed state',async ({page})=>{
+ const baseline=roofOf(await roofSnapshot(page));
+ const panel=await polygonAssembly(page,false);
+ const field=page.getByRole('textbox',{name:'Dimensions',exact:true});
+ await clickCanvas(page,250,250);
+ await moveRoofCursor(page,490,250);
+ await field.fill(`0' 0.0 108086391056891940/9007199254740995"`);
+ await field.press('Enter');
+ await expect(page.getByRole('alert')).toContainText('must be less than 12');
+ await field.fill('10');
+ await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+ await page.evaluate(text=>navigator.clipboard.writeText(text),'1'.repeat(257));
+ await field.press('Control+V');
+ await expect(page.getByRole('alert')).toContainText('too long or precise');
+ await field.press('Enter');
+ await expect(page.getByRole('alert')).toContainText('too long or precise');
+ expect(roofOf(await roofSnapshot(page))).toEqual(baseline);
+ await panel.getByRole('button',{name:'Remove last corner',exact:true}).click();
+ await expect(panel.getByRole('button',{name:'Remove last corner',exact:true})).toHaveCount(0);
+ await expect(field).toBeDisabled();
+});
+
+test('C1B continues from an exact off-grid ordinate using pointer alignment',async ({page})=>{
+ const panel=await polygonAssembly(page,false);
+ const grid=page.getByTitle('Grid Snap: ON (Node snap remains active)',{exact:true});
+ if(await grid.count())await grid.click();
+ await clickCanvas(page,250,250);
+ await clickCanvas(page,490,250);
+ await moveRoofCursor(page,490,380);
+ await dimensions(page,'61 in');
+ // The exact inherited axis is 61/12 ft from the first side. The mouse
+ // selects only the along-axis ordinate of the next corner.
+ await clickCanvas(page,250,372);
+ await clickCanvas(page,250,250);
+ await panel.getByRole('button',{name:'6:12',exact:true}).click();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('status')).toContainText('4 roof planes');
+ await panel.getByRole('button',{name:'Apply',exact:true}).click();
+ const entities=roofOf(await roofSnapshot(page));
+ const area=measureRoof('r',entities).rows.reduce((sum,row)=>sum+(row.status==='measured'&&row.code==='roof.projected'?row.quantity:0),0);
+ expect(area).toBeCloseTo(10*61/12,8);
+});
+
+test('C1B changing exact evidence invalidates Preview even when the world perimeter is identical',async ({page})=>{
+ const panel=await polygonAssembly(page,false);
+ const grid=page.getByTitle('Grid Snap: ON (Node snap remains active)',{exact:true});
+ if(await grid.count())await grid.click();
+ const field=page.getByRole('textbox',{name:'Dimensions',exact:true});
+ const button=(name:string)=>panel.getByRole('button',{name,exact:true});
+ const trace=async(width:string)=>{
+  await moveRoofCursor(page,490,250);
+  await field.fill(width);
+  await field.press('Enter');
+  await clickCanvas(page,490,430);
+  await moveRoofCursor(page,250,430);
+  await field.fill(width);
+  await field.press('Enter');
+  await page.getByRole('button',{name:'Close perimeter',exact:true}).click();
+ };
+ await clickCanvas(page,250,250);
+ await trace('10');
+ await button('6:12').click();
+ await button('Preview').click();
+ await expect(button('Apply')).toBeEnabled();
+ await button('Edit perimeter').click();
+ for(let i=0;i<3;i++)await button('Remove last corner').click();
+ await trace('10.0000000000000001');
+ await expect(button('Apply')).toBeDisabled();
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+ await button('Preview').click();
+ await button('Apply').click();
+ assertC1aAssembly(roofOf(await roofSnapshot(page)),'original');
+});

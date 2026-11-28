@@ -65,6 +65,10 @@ export function roofPolygonAllocator(context: RoofPolygonContext, next: () => st
 }
 
 export function polygonRoofMessage(message: string): string {
+  if (/^(Add at least four|The closing segment|Close the perimeter|This vertex|The closing dimension)/.test(message)) return message;
+  if (message === 'pointer-axis-conflict' || message === 'alignment-conflict') return 'This point conflicts with the confirmed axis. Choose a different point or correct a corner.';
+  if (message === 'zero-segment') return 'Choose a different point or enter a positive segment length.';
+  if (message === 'draft-limit') return 'Too many draft points. Use fewer points along straight runs.';
   if (/pitch/i.test(message)) return 'Enter a positive roof pitch up to 48:12.';
   if (/non-orthogonal/i.test(message)) return 'Each perimeter segment must run horizontally or vertically on the drawing axes. Use manual Roof planes for rotated roofs.';
   if (/vertex count/i.test(message)) return 'Use 4 to 32 perimeter corners after straight runs are combined.';
