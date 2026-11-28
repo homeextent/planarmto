@@ -112,3 +112,26 @@ The analytical L-roof browser benchmark exercises 1,200 SF projected area, 1,341
 Node 22.23.5 passed `npm run lint`, `npm run build` and `npx --no-install tsx --test tests/roof-measurements.test.ts` (**264/264**, comprising 262 retained and 2 new cases). `npx --no-install playwright test tests/browser/roof-interactions.spec.ts` passed **47/47**, including all 39 retained cases. An additional targeted Chromium case for project replacement passed against the same production build, bringing the unique browser total to **48/48**. The commands ran with zero retries. Logs and iteration diagnostics are under `/tmp/planarmto-i3`. The build emitted Vite's large-chunk warning. Full application qualification and isolated WordPress integration remain at I4.
 
 For local independent review, run `npm run build` under Node 22 and then `npm run preview -- --host 127.0.0.1 --port 4173 --strictPort`. Open `http://127.0.0.1:4173/` with a disposable browser profile. In a synthetic Roof workspace, open Create roof assembly → Polygon. Use matching Grid Snap or exact segment lengths to trace the L benchmark, close the perimeter, select 6:12, inspect Preview, then Apply. Compare Quantities and exercise one Undo and Redo. Owner practical acceptance remains pending.
+
+## R4-I3.1-C1A production normalization integration
+
+The owner approved C1A-D01 through C1A-D08 and authorized bounded local integration from I3 `63d618b051eca50f9144b7b8f120d1062b330c0e`. The accepted 40-entry isolated proof archive verified at SHA-256 `fff2f90cbd0db1fee200db8f7be69a33c6e8aee59bc5af21b2f98952d3a5ee18`. Original source matches the I3 baseline. The three production files are byte-identical transfers of the accepted proof.
+
+- `solver.ts` preserves exact world-derived local support, event, strip and vertex identities. The numeric realization bound remains one sixteenth of the qualified working bound. Nonzero input realization error triggers an exact audit of partition ordering, occupancy and support attribution. The existing near-event cutoff remains in force.
+- `world.ts` maps canonical local support ordinates to their original confirmed world values, with the original collision and round-trip checks. `adapter.ts` supplies the verified confirmed perimeter to that mapping and retains world boundary and owner-elevation checks.
+- Independent verification, immutable runtime-issued provenance, authoritative topology and measurement, production entity semantics, Preview isolation, Apply freshness and atomic history remain under the existing contracts. Floor, Foundation R5.12, schema v3 and version v2.15.1 are preserved.
+
+Node 22.23.5 passed 275 Roof cases (264 retained and 11 new). All six archived positives passed, with the original binary64 world boundary, canonical points and authoritative ledger parity. Chromium 159.0.8154.6 passed 50 Roof cases (47 unchanged cases, one strengthened replacement of the historical rejection, and two new cases). The production-build browser cases verified no-grid Preview and Apply on the captured rectangle and calibrated PDF, isolation, stale Preview rejection, and atomic Undo/Redo. Historical normalization rejection remains in the isolated proof. The captured symmetric L still rejects with the near-distinct event diagnosis. Fractional imperial and metric cases cover closed rings; OBS-20B keyboard closure and OBS-20C event representation remain open.
+
+### Performance stop
+
+The focused benchmark used 10 warm-ups and 30 measured calls per fixture on an AMD Ryzen 5 2600. The frozen translated F07 and P1-F08 rings demonstrably exercised the exact audit. The 32-vertex audited fixture was accepted and preserved original boundaries and ledger results.
+
+| Fixture | Node pipeline p95 | Chromium synchronous engine, verification and adapter p95 | Chromium long tasks |
+| --- | ---: | ---: | ---: |
+| Archived off-grid rectangle | 2.42 ms | 4.00 ms | 0/30 |
+| Audited 8-vertex asymmetric U | 6.41 ms | 7.60 ms | 0/30 |
+| Audited 32-vertex staircase | 119.97 ms | 88.80 ms | 30/30, maximum 117 ms |
+| Exact-normalization 32-vertex control | 102.91 ms | 60.60 ms | 3/30, maximum 70 ms |
+
+The actual rectangle Preview through the next animation frame had 16.20 ms p95 and zero observed long tasks. The other Chromium figures above exclude UI rendering and use the production synchronous functions in the renderer. The accepted 32-vertex audited fixture violates the 50 ms main-thread objective before rendering. This triggers the C1A performance stop. The bounded changes remain available as an uncommitted implementation for independent review. No performance architecture change was attempted. I3 remains conditionally accepted, and independent review, owner practical acceptance and I4 remain pending.

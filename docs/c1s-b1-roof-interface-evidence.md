@@ -94,3 +94,7 @@ The owner accepted the I1 checkpoint and separately authorized I2. The [I2 integ
 ## R4-I3 local candidate review
 
 The [integration evidence](c1s-b1-r4-integration.md#r4-i3-contractor-workflow-integration) records the bounded Polygon mode, trace corrections, transient Preview, atomic Apply and precision rejection. The candidate remains local. Independent implementation review and separate I4 authorization are pending before integrated qualification and owner practical acceptance.
+
+## R4-I3.1-C1A normalization and performance stop
+
+Owner-approved C1A corrects the confirmed off-grid normalization rejection for the archived rectangular and calibrated PDF traces. The focused production-path suite passed 275 Roof Node and 50 Roof Chromium cases. The audited 32-vertex browser pipeline recorded 30 long tasks in 30 samples, exceeding the 50 ms objective. The implementation remains uncommitted at the mandatory performance stop. OBS-20B and OBS-20C remain open. Independent review and owner practical acceptance are pending, and I3 remains conditionally accepted. [Integration evidence](c1s-b1-r4-integration.md#r4-i31-c1a-production-normalization-integration).

@@ -1,7 +1,7 @@
 import {lattice} from './exact';
 export type Point = [number,number];
 type ExactPoint = [bigint,bigint];
-type Line = {offset:number; exact:bigint; velocity:number; position:number};
+type Line = {offset:number; exact:bigint; velocity:number; position:number; position4:bigint};
 type Lattice = ReturnType<typeof lattice>;
 type Strip = [ExactPoint,ExactPoint,ExactPoint,ExactPoint];
 type Link = [ExactPoint,ExactPoint];
@@ -29,6 +29,19 @@ export function normalize(raw:Point[],pitch:number){
  const span=Math.max(...working.flatMap(v=>v.p));
  const error=Math.max(64*Number.EPSILON*span,1e-10);
  if(span>10000||origin.some(v=>Math.abs(v)>1e7))throw Error('unsupported coordinate scale');
+ // World coordinates, rather than their rounded differences, establish identity.
+ const grid=lattice(input.flat());
+ const offsets=[new Map<number,bigint>(),new Map<number,bigint>()];
+ let maxRealizationError=0;
+ for(const [i,world] of input.entries())for(const dim of [0,1]){
+  const exact=grid.encode(world[dim])-grid.encode(origin[dim]);
+  const local=working[i].p[dim], rounded=grid.decodeNumber(exact), prior=offsets[dim].get(local);
+  if(rounded!==local||prior!==undefined&&prior!==exact)throw Error('distinct exact supports collide in local coordinates');
+  const delta=grid.decodeNumber(grid.encode(local)-exact);
+  maxRealizationError=Math.max(maxRealizationError,Math.abs(delta));
+  offsets[dim].set(local,exact);
+ }
+ if(maxRealizationError>error/16)throw Error('local coordinate realization loses required precision');
  const initial=working.map(v=>v.p);
  if(ringLinks(initial).some(([a,b])=>a[0]!==b[0]&&a[1]!==b[1]))throw Error('non-orthogonal boundary');
  for(let i=0;i<working.length&&working.length>=4;){
@@ -60,24 +73,45 @@ export function normalize(raw:Point[],pitch:number){
    u[along]>=lo&&u[along]<=hi&&v[along]>=lo&&v[along]<=hi?[j]:[]);
   return {dim,along,normal,coord:a[dim],lo,hi,original};
  });
- return {ring,origin,error,sources};
+ return {ring,origin,error,sources,grid,offsets,maxRealizationError};
 }
 
-function lines(coords:number[],t:number,grid:Lattice):Line[]{
- return [...new Set(coords)].flatMap(offset=>[-1,1].map(velocity=>({offset,exact:grid.encode(offset),velocity,position:offset+velocity*t})))
+function lines(coords:number[],t:number,offsets:Map<number,bigint>,time4:bigint,audit:boolean):Line[]{
+ return [...new Set(coords)].flatMap(offset=>[-1,1].map(velocity=>{
+  const exact=offsets.get(offset)!;
+  return {offset,exact,velocity,position:offset+velocity*t,
+    position4:audit?4n*exact+BigInt(velocity)*time4:0n};
+ }))
   .sort((a,b)=>a.position-b.position);
 }
 function slab(n:ReturnType<typeof normalize>,lo:bigint,hi:bigint,strips:Strip[][],grid:Lattice){
+ const audit=n.maxRealizationError!==0;
+ const time4=audit?2n*(lo+hi):0n;
+ const time8=time4*2n;
  const t=grid.decodeNumber(lo)+grid.decodeNumber(hi-lo)/2;
- const grids=[0,1].map(k=>lines(n.ring.map(p=>p[k]),t,grid));
+ const grids=[0,1].map(k=>lines(n.ring.map(p=>p[k]),t,n.offsets[k],time4,audit));
  const [xs,ys]=grids,nx=xs.length-1,ny=ys.length-1;
  if(grids.some(axis=>axis.some((line,i)=>i>0&&line.position-axis[i-1].position<=n.error*4)))
   throw Error('ambiguous binary64 occupancy partition');
+ if(audit&&grids.some(axis=>axis.some((line,i)=>i>0&&line.position4<=axis[i-1].position4)))
+  throw Error('exact and numeric occupancy partitions disagree');
+ const supports8=audit?n.sources.map(s=>({
+  dim:s.dim,along:s.along,normal:s.normal,
+  coord:8n*n.offsets[s.dim].get(s.coord)!,lo:8n*n.offsets[s.along].get(s.lo)!,hi:8n*n.offsets[s.along].get(s.hi)!,
+ })):[];
  const live=new Uint8Array(nx*ny);
  const cell=(i:number,j:number)=>i>=0&&i<nx&&j>=0&&j<ny?live[i*ny+j]:0;
  for(let i=0;i<nx;i++)for(let j=0;j<ny;j++){
   const p:Point=[(xs[i].position+xs[i+1].position)/2,(ys[j].position+ys[j+1].position)/2];
-  if(inside(p,n.ring)&&!n.sources.some(s=>Math.max(Math.abs(p[s.dim]-s.coord),s.lo-p[s.along],p[s.along]-s.hi)<t))live[i*ny+j]=1;
+  const occupied=inside(p,n.ring)&&!n.sources.some(s=>Math.max(Math.abs(p[s.dim]-s.coord),s.lo-p[s.along],p[s.along]-s.hi)<t);
+  if(audit){
+   const q=[xs[i].position4+xs[i+1].position4,ys[j].position4+ys[j+1].position4];
+   const contained=supports8.reduce((odd,s)=>s.dim===0&&s.coord>q[0]&&s.lo<=q[1]&&q[1]<s.hi?!odd:odd,false);
+   const exact=contained&&!supports8.some(s=>q[s.dim]-s.coord<time8&&s.coord-q[s.dim]<time8
+    &&s.lo-q[s.along]<time8&&q[s.along]-s.hi<time8);
+   if(exact!==occupied)throw Error('exact and numeric occupancy classifications disagree');
+  }
+  if(occupied)live[i*ny+j]=1;
  }
  const seen=new Uint8Array(live.length);
  let components=0;
@@ -107,6 +141,12 @@ function slab(n:ReturnType<typeof normalize>,lo:bigint,hi:bigint,strips:Strip[][
       const matches=n.sources.flatMap((s,k)=>s.dim===dim&&s.normal===normal&&s.coord===line.offset&&
        line.velocity===normal&&u>s.lo-t&&u<s.hi+t?[k]:[]);
       if(matches.length!==1)throw Error('unresolved active support attribution');
+      if(audit){
+       const alongMid=alongLines[j].position4+alongLines[j+1].position4;
+       const exact=supports8.flatMap((s,k)=>s.dim===dim&&s.normal===normal&&s.coord===8n*line.exact
+        &&line.velocity===normal&&alongMid>s.lo-time8&&alongMid<s.hi+time8?[k]:[]);
+       if(exact.length!==1||exact[0]!==matches[0])throw Error('exact and numeric active support attribution disagree');
+      }
       source=matches[0];
      }
     }
@@ -172,14 +212,10 @@ function cycleFrom(links:Link[]){
 function collinear(a:ExactPoint,b:ExactPoint,c:ExactPoint){return (b[0]-a[0])*(c[1]-b[1])===(b[1]-a[1])*(c[0]-b[0]);}
 export function solve(raw:Point[],pitch=6){
  const n=normalize(raw,pitch),strips=n.sources.map(()=>[] as Strip[]);
- const grid=lattice(raw.flat().concat(n.ring.flat()));
- for(const original of raw)for(const dim of [0,1]){
-  if(grid.encode(original[dim])-grid.encode(n.origin[dim])!==grid.encode(original[dim]-n.origin[dim]))
-   throw Error('local normalization loses input precision');
- }
+ const {grid}=n;
  const times=new Set([0n]);
  for(const dim of [0,1]){
-  const coords=[...new Set(n.ring.map(p=>grid.encode(p[dim])))].sort(compare);
+  const coords=[...new Set(n.ring.map(p=>n.offsets[dim].get(p[dim])!))].sort(compare);
   for(let i=0;i<coords.length;i++)for(let j=i+1;j<coords.length;j++)times.add((coords[j]-coords[i])/2n);
  }
  const ordered=[...times].sort(compare);
@@ -212,15 +248,23 @@ export function solve(raw:Point[],pitch=6){
   const e=edgeMap.get(id)??{a,b,owners:[]};e.owners.push(face.source);edgeMap.set(id,e);
  }
  const pointCache=new Map<string,Point>(), realized=new Map<string,string>();
+ let maxVertexRealizationError=0;
  const emit=(p:ExactPoint):Point=>{
   const id=key(p);const previous=pointCache.get(id);if(previous)return previous;
   const rounded=p.map(grid.decodeNumber) as Point;
+  for(const dim of [0,1]){
+   const delta=grid.decodeNumber(grid.encode(rounded[dim])-p[dim]);
+   maxVertexRealizationError=Math.max(maxVertexRealizationError,Math.abs(delta));
+   if(maxVertexRealizationError>n.error/16)throw Error('local vertex realization loses required precision');
+   const support=n.offsets[dim].get(rounded[dim]);
+   if(support!==undefined&&support!==p[dim])throw Error('exact vertex collides with a distinct local support');
+  }
   const other=realized.get(key(rounded));
   if(other!==undefined&&other!==id)throw Error('distinct exact vertices collide in binary64 output');
   realized.set(key(rounded),id);pointCache.set(id,rounded);return rounded;
  };
  const time=(p:ExactPoint,source:number)=>{
-  const a=n.sources[source];return BigInt(a.normal)*(p[a.dim]-grid.encode(a.coord));
+  const a=n.sources[source];return BigInt(a.normal)*(p[a.dim]-n.offsets[a.dim].get(a.coord)!);
  };
  const faces:Face[]=exactFaces.map(({source,cycle})=>({source,cycle:cycle.map(emit)}));
  const edges:PhysicalEdge[]=[...edgeMap.values()].map(e=>{
@@ -243,9 +287,12 @@ export function solve(raw:Point[],pitch=6){
    throw Error('exact shared elevation discrepancy');
   return {...edge,kind:dz===0n?'ridge':cross<0n?'hip':'valley'};
  });
+ const exactTimes=new Map<Point,bigint>();
  const vertices=[...new Map(exactFaces.flatMap(f=>f.cycle).map(p=>[key(p),p])).values()].map(point=>{
   const result=emit(point),incident=edges.flatMap((e,i)=>equal(e.a,result)||equal(e.b,result)?[i]:[]);
-  const offset=grid.decodeNumber(time(point,edges[incident[0]].owners[0]));
+  const exactTime=time(point,edges[incident[0]].owners[0]);
+  exactTimes.set(result,exactTime);
+  const offset=grid.decodeNumber(exactTime);
   return {point:result,time:offset,elevation:offset*pitch/12,incident};
  });
  // Same-time crest contacts connect coincident wavefront events. Spatially
@@ -257,10 +304,10 @@ export function solve(raw:Point[],pitch=6){
   for(let i=0;i<component.length;i++)for(const j of component[i].incident){
    const e=edges[j],other=equal(e.a,component[i].point)?e.b:e.a;
    const vertex=remaining.get(key(other));
-   if(vertex?.time===v.time){remaining.delete(key(other));component.push(vertex);}
+   if(vertex&&exactTimes.get(vertex.point)===exactTimes.get(v.point)){remaining.delete(key(other));component.push(vertex);}
   }
   clusters.push({time:v.time,nodes:component.map(x=>x.point),ridgeContact:component.length>1,
    reflexIncidence:component.some(x=>x.incident.some(i=>edges[i].kind==='valley'))});
  }
- return {version:1 as const,status:'geometry' as const,pitch,original:raw,...n,faces,edges,vertices,transitions,clusters};
+ return {version:1 as const,status:'geometry' as const,pitch,original:raw,...n,maxVertexRealizationError,faces,edges,vertices,transitions,clusters};
 }

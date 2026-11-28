@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import {readFile} from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
 import type {ProjectDocument} from '../../src/engine/projectDocument';
+import {measureRoof} from '../../src/engine/measurements/roofMeasurements';
 import type {RoofEntity} from '../../src/engine/measurements/measurementTypes';
 
 async function roofWorkspace(page: Page) {
@@ -1068,19 +1070,105 @@ test('I3 confirms perimeter-mode interruption and can cancel before Preview',asy
 });
 
 
-test('I3 rejects precision loss without changing an off-grid trace', async ({page})=>{
- const original=roofOf(await roofSnapshot(page));
+const obs20=JSON.parse(readFileSync('tests/fixtures/polygon-roof/obs20.json','utf8')) as {
+ positives:{name:string;ring:[number,number][];expected:Record<string,number>}[];
+};
+
+async function c1aPreview(page:Page,points:readonly (readonly [number,number])[]) {
  const panel=await polygonAssembly(page,false);
  const enabled=page.getByTitle('Grid Snap: ON (Node snap remains active)',{exact:true});
  if(await enabled.count())await enabled.click();
- for(const [x,y] of [[250,250],[490,250],[490,430],[250,430]] as const)await clickCanvas(page,x,y);
+ for(const [x,y] of points)await clickCanvas(page,x,y);
  await page.getByRole('button',{name:'Close perimeter',exact:true}).click();
  await panel.getByRole('button',{name:'6:12',exact:true}).click();
  await panel.getByRole('button',{name:'Preview',exact:true}).click();
- await expect(panel.getByRole('alert')).toContainText('Turn on Grid Snap and retrace');
+ return panel;
+}
+
+function assertC1aAssembly(entities:RoofEntity[],fixtureName:string) {
+ const fixture=obs20.positives.find(f=>f.name===fixtureName)!;
+ const edges=entities.filter(e=>e.kind==='roofEdge'&&e.edgeType==='eave');
+ expect(new Set(edges.flatMap(e=>e.kind==='roofEdge'?[JSON.stringify([e.start.x,e.start.y]),JSON.stringify([e.end.x,e.end.y])]:[])))
+  .toEqual(new Set(fixture.ring.map(point=>JSON.stringify(point))));
+ const totals=measureRoof('synthetic',entities).rows;
+ for(const [code,expected] of Object.entries(fixture.expected)){
+  const actual=totals.reduce((total,row)=>total+(row.status==='measured'&&row.code===code?row.quantity:0),0);
+  expect(actual,code).toBeCloseTo(expected,7);
+ }
+}
+
+test('C1A original off-grid Preview, freshness and atomic Apply preserve measures and identities',async ({page},testInfo)=>{
+ const before=roofOf(await roofSnapshot(page));
+ const undo=page.getByTitle('Undo (Ctrl+Z)',{exact:true});
+ const canUndo=await undo.isEnabled();
+ const panel=await c1aPreview(page,[[250,250],[490,250],[490,430],[250,430]]);
+ const preview=panel.getByRole('button',{name:'Preview',exact:true});
+ const apply=panel.getByRole('button',{name:'Apply',exact:true});
+ await expect(panel.getByRole('status')).toContainText('4 roof planes');
+ await preview.click();
+ await roofView(page,'Quantities').click();
+ await expect(page.getByRole('region',{name:'Measured construction requirements'})).toHaveCount(0);
+ expect(roofOf(await roofSnapshot(page))).toEqual(before);
+ expect(await undo.isEnabled()).toBe(canUndo);
+ await page.screenshot({path:testInfo.outputPath('off-grid-preview.png')});
+ await panel.getByRole('button',{name:'8:12',exact:true}).click();
+ await expect(apply).toBeDisabled();
+ await panel.getByRole('button',{name:'6:12',exact:true}).click();
+ await preview.click();
+ await apply.click();
+ const committed=roofOf(await roofSnapshot(page));
+ assertC1aAssembly(committed,'original');
+ expect(committed.every(e=>/^[0-9a-f-]{36}$/i.test(e.id)&&e.physicalId===e.id&&e.assemblyId===e.id)).toBe(true);
+ await expect(page.getByRole('region',{name:'Geometry and measurement references'})).toContainText('Projected gross area75.00 SF');
+ await expect(page.getByRole('region',{name:'Measured construction requirements'})).toContainText('Net covering83.85 SF');
+ await undo.click();
+ expect(roofOf(await roofSnapshot(page))).toEqual(before);
+ await page.getByTitle('Redo (Ctrl+Y)',{exact:true}).click();
+ expect(roofOf(await roofSnapshot(page))).toEqual(committed);
+});
+
+function c1aSyntheticPdf(){
+ const stream='2 w 0 0 0 RG 85 150 240 180 re S\n';
+ const objs=['<< /Type /Catalog /Pages 2 0 R >>','<< /Type /Pages /Kids [3 0 R] /Count 1 >>','<< /Type /Page /Parent 2 0 R /MediaBox [0 0 600 480] /Resources << >> /Contents 4 0 R >>','<< /Length '+stream.length+' >>\nstream\n'+stream+'endstream'];
+ let contents='%PDF-1.4\n', offsets=[0];
+ objs.forEach((o,i)=>{offsets.push(contents.length);contents+=(i+1)+' 0 obj\n'+o+'\nendobj\n'});
+ const xref=contents.length;
+ return Buffer.from(contents+'xref\n0 5\n0000000000 65535 f \n'+offsets.slice(1).map(o=>String(o).padStart(10,'0')+' 00000 n \n').join('')+'trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n'+xref+'\n%%EOF\n');
+}
+
+test('C1A traces, previews and applies an off-grid perimeter over a calibrated PDF',async ({page},testInfo)=>{
+ await page.getByTitle('Import Blueprint / Floor Plan Image or PDF').locator('input').setInputFiles({
+  name:'obs20-synthetic.pdf',mimeType:'application/pdf',buffer:c1aSyntheticPdf(),
+ });
+ const underlay=async ()=>(await roofSnapshot(page)).workspaces.find(w=>w.type==='roof')!.geometry.underlay!;
+ await expect(page.getByTitle('Open Blueprint Underlay Settings')).toBeVisible();
+ expect((await underlay()).feetPerPixel).toBe(0.01);
+ const fit=page.getByTitle('Zoom to Fit',{exact:true});
+ await fit.click();
+ await page.getByRole('button',{name:'Calibrate scale',exact:true}).click();
+ await clickCanvas(page,329,328);
+ page.once('dialog',dialog=>dialog.accept('19'));
+ await clickCanvas(page,614,328);
+ const calibration=await underlay();
+ expect(calibration.feetPerPixel).toBeCloseTo(0.009469871794871795,14);
+ await fit.click();
+ const panel=await c1aPreview(page,[[333,329],[613,329],[613,540],[333,540]]);
+ await expect(panel.getByRole('status')).toContainText('4 roof planes');
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+ await page.screenshot({path:testInfo.outputPath('calibrated-pdf-preview.png')});
+ await panel.getByRole('button',{name:'Apply',exact:true}).click();
+ assertC1aAssembly(roofOf(await roofSnapshot(page)),'calibrated PDF');
+ await roofView(page,'Quantities').click();
+ await expect(page.getByRole('region',{name:'Geometry and measurement references'})).toContainText('Projected gross area269.41 SF');
+});
+
+test('C1A keeps the symmetric off-grid L near-event rejection',async ({page})=>{
+ const before=roofOf(await roofSnapshot(page));
+ const panel=await c1aPreview(page,[[250,250],[730,250],[730,490],[490,490],[490,730],[250,730]]);
+ await expect(panel.getByRole('alert')).toContainText('closely spaced roof intersections');
  await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeDisabled();
  await expect(panel.getByRole('button',{name:'Edit perimeter',exact:true})).toBeVisible();
- expect(roofOf(await roofSnapshot(page))).toEqual(original);
+ expect(roofOf(await roofSnapshot(page))).toEqual(before);
 });
 
 test('I3 confirms project interruption and clears the preview on project replacement', async ({page})=>{

@@ -19,7 +19,7 @@ export function buildPolygonRoofCandidate(
   // Roof entities use canonical world feet, with +X right and +Y down.
   const span = Math.max(...geometry.localRing.flat());
   const boundFt = Math.max(64 * Number.EPSILON * span, 1e-10);
-  const realized = realizePolygonRoofVertices(geometry.vertices.map(vertex => vertex.point), geometry.coordinateOrigin, boundFt);
+  const realized = realizePolygonRoofVertices(geometry.vertices.map(vertex => vertex.point), geometry.coordinateOrigin, boundFt, geometry.confirmedPerimeter);
   const world = (point: PolygonRoofPoint) => {
     const result = realized.get(point);
     if (!result) throw Error('Polygon Roof geometry is missing a canonical vertex.');

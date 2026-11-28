@@ -5,13 +5,20 @@ export function realizePolygonRoofVertices(
   localPoints: readonly PolygonRoofPoint[],
   origin: PolygonRoofPoint,
   boundFt: number,
+  confirmedPerimeter: readonly PolygonRoofPoint[] = [],
 ): ReadonlyMap<PolygonRoofPoint, Point> {
   const realized = new Map<PolygonRoofPoint, Point>();
   const occupied = new Set<string>();
+  const supports=[new Map<number,number>(),new Map<number,number>()];
+  for(const point of confirmedPerimeter)for(const dim of [0,1]){
+    const local=point[dim]-origin[dim], previous=supports[dim].get(local);
+    if(previous!==undefined&&previous!==point[dim])throw Error('Distinct world supports collide in local coordinates.');
+    supports[dim].set(local,point[dim]);
+  }
   for (const local of localPoints) {
     const [u, v] = local;
-    const x = origin[0] + u;
-    const y = origin[1] + v;
+    const x = supports[0].get(u) ?? origin[0] + u;
+    const y = supports[1].get(v) ?? origin[1] + v;
     const key = JSON.stringify([x, y]);
     if (!Number.isFinite(x) || !Number.isFinite(y)) throw Error('Polygon Roof world coordinates are not finite.');
     if (occupied.has(key)) throw Error('Distinct Polygon Roof vertices collide in world coordinates.');
