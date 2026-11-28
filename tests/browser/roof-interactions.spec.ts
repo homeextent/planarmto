@@ -1312,3 +1312,90 @@ test('C1B changing exact evidence invalidates Preview even when the world perime
  await button('Apply').click();
  assertC1aAssembly(roofOf(await roofSnapshot(page)),'original');
 });
+
+test('C2A-P exact dimensional L previews and applies through the existing Roof transaction', async ({page}, testInfo) => {
+  const panel = await polygonAssembly(page, false);
+  const grid = page.getByTitle('Grid Snap: ON (Node snap remains active)', {exact:true});
+  if (await grid.count()) await grid.click();
+  const field = page.getByRole('textbox', {name:'Dimensions', exact:true});
+  const button = (name: string) => panel.getByRole('button', {name, exact:true});
+  await clickCanvas(page, 250, 250);
+  // Captured Q02 perimeter, entered as confirmed dimensions from the off-grid anchor.
+  for (const [x,y,length] of [[730,250,'20'],[730,490,'10'],[490,490,'10'],[490,730,'10'],[250,730,'10']] as const) {
+    await moveRoofCursor(page,x,y);
+    await field.fill(length);
+    await field.press('Enter');
+  }
+  await page.getByRole('button', {name:'Close perimeter', exact:true}).click();
+  await button('6:12').click();
+  const timings = [];
+  const warmups = 3;
+  for (let run = 0; run < warmups + 10; run++) {
+    const pitch = run % 2 === 0 ? '6:12' : '8:12';
+    await button(pitch).click();
+    // Start on the actual Preview click, finish when the rendered status appears.
+    await panel.evaluate(element => {
+      const samples: number[] = [];
+      let start = Infinity;
+      let end = Infinity;
+      const collect = (entries: PerformanceEntry[]) => {
+        for (const entry of entries) {
+          if (entry.startTime <= end && entry.startTime + entry.duration >= start) samples.push(entry.duration);
+        }
+      };
+      const observer = new PerformanceObserver(list => collect(list.getEntries()));
+      if (PerformanceObserver.supportedEntryTypes.includes('longtask')) observer.observe({entryTypes:['longtask']});
+      const result = new Promise<{elapsed:number; longTasks:number[]; supported:boolean}>(resolve => {
+        const mutations = new MutationObserver(() => {
+          if (!element.querySelector('[role=status]')?.textContent?.includes('6 roof planes') || !Number.isFinite(start)) return;
+          end = performance.now();
+          mutations.disconnect();
+          requestAnimationFrame(() => requestAnimationFrame(() => {
+            collect(observer.takeRecords());
+            observer.disconnect();
+            resolve({elapsed:end-start,longTasks:samples,supported:PerformanceObserver.supportedEntryTypes.includes('longtask')});
+          }));
+        });
+        mutations.observe(element,{childList:true,subtree:true,characterData:true});
+        const preview = [...element.querySelectorAll('button')].find(button => button.textContent === 'Preview')!;
+        preview.addEventListener('click',() => {start = performance.now();},{capture:true,once:true});
+      });
+      Reflect.set(element,'c2aTestTiming',result);
+    });
+    await button('Preview').click();
+    await expect(panel.getByRole('status')).toContainText('6 roof planes');
+    timings.push(await panel.evaluate(element => Reflect.get(element,'c2aTestTiming')));
+  }
+  const settled = timings.slice(warmups);
+  await testInfo.attach('dimensional-l-preview-timing', {
+    contentType:'application/json',
+    body:JSON.stringify({warmups,timings},null,2),
+  });
+  const ordered = settled.map(sample => sample.elapsed).sort((a,b) => a-b);
+  expect(ordered[Math.ceil(ordered.length * 0.95) - 1]).toBeLessThan(150);
+  expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+  await page.screenshot({path:testInfo.outputPath('dimensional-l-preview.png')});
+  await button('Apply').click();
+  const committed = await roofSnapshot(page);
+  expect(committed.schemaVersion).toBe(3);
+  const roof = roofOf(committed);
+  expect(roof).toHaveLength(20);
+  const ledger = measureRoof('r',roof);
+  for (const [code, amount] of Object.entries({
+    'roof.projected':300,'roof.gross':335.4101966249685,'roof.edge.eave':80,'roof.edge.hip':37.5,
+    'roof.edge.valley':7.5,'roof.edge.ridge':20,
+  })) {
+    const actual = ledger.rows.reduce((sum,row) => sum + (row.status === 'measured' && row.code === code ? row.quantity : 0),0);
+    expect(actual).toBeCloseTo(amount,8);
+  }
+  await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();
+  expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+  await page.getByTitle('Redo (Ctrl+Y)',{exact:true}).click();
+  expect(roofOf(await roofSnapshot(page))).toEqual(roof);
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('[title="Import JSON Project"] input[type=file]').setInputFiles({
+    name:'c2a-dimensioned-l.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(committed)),
+  });
+  await expect(entities(page)).toHaveCount(21);
+  expect(roofOf(await roofSnapshot(page))).toEqual(roof);
+});

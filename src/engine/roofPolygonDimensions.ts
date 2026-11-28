@@ -1,16 +1,17 @@
+import {plus,times,shl,div,rem} from './roofPolygonArithmetic';
 import {recognizeDimension,numericDimension} from './precisionDrafting';
 export type Rational=Readonly<{n:bigint;d:bigint}>;
 export const abs=(x:bigint)=>x<0n?-x:x;
 export const bits=(x:bigint)=>abs(x).toString(2).length;
 function gcd(a:bigint,b:bigint):bigint {
  a=abs(a);b=abs(b);
- while(b!==0n)[a,b]=[b,a%b];
+ while(b!==0n)[a,b]=[b,rem(a,b)];
  return a;
 }
 export function ratio(n:bigint,d=1n):Rational{
  if(d<=0n)throw Error('invalid-denominator');
- const div=gcd(n,d);
- return {n:bound(n/div),d:bound(d/div)};
+ const divisor=gcd(n,d);
+ return {n:bound(div(n,divisor)),d:bound(div(d,divisor))};
 }
 export const text=(r:Rational)=>r.n+'/'+r.d;
 export const minus=(a:Rational,b:Rational)=>ratio(temporarySum(product(a.n,b.d),-product(b.n,a.d)),product(a.d,b.d));
@@ -31,17 +32,14 @@ const temporary=(width:number)=>{
  if(width>32768)throw Error(roofDimensionResourceError);
 };
 export function product(a:bigint,b:bigint){
- temporary(bits(a)+bits(b));
- return a*b;
+ return times(a,b);
 }
 function temporarySum(a:bigint,b:bigint){
- temporary(Math.max(bits(a),bits(b))+1);
- return a+b;
+ return plus(a,b);
 }
 export const sum=(a:bigint,b:bigint)=>bound(temporarySum(a,b));
 function shift(a:bigint,power:number){
- temporary(bits(a)+power);
- return a<<BigInt(power);
+ return shl(a,BigInt(power));
 }
 const units:Record<string,Rational>={
  ft:ratio(1n),feet:ratio(1n),"'":ratio(1n),in:ratio(1n,12n),'"':ratio(1n,12n),
@@ -86,16 +84,16 @@ export function rounded(r:Rational):number{
  const power=Math.max(-1074,exponent-52);
  const num=power<0?shift(n,-power):n;
  const den=power>0?shift(d,power):d;
- let q=num/den;
- const twice=shift(num%den,1);
- if(twice>den||twice===den&&(q&1n)===1n)q++;
+ let q=div(num,den);
+ const twice=shift(rem(num,den),1);
+ if(twice>den||twice===den&&(q&1n)===1n)q=plus(q,1n);
  return (r.n<0n?-1:1)*Number(q)*2**power;
 }
 export function lattice(values:Rational[]){
- const common=bound(product(2n,values.reduce((d,r)=>bound(product(d/gcd(d,r.d),r.d)),1n)));
+ const common=bound(product(2n,values.reduce((d,r)=>bound(product(div(d,gcd(d,r.d)),r.d)),1n)));
  const encode=(r:Rational)=>{
-  if(common%r.d!==0n)throw Error('coordinate outside common scale');
-  return bound(product(r.n,common/r.d));
+  if(rem(common,r.d)!==0n)throw Error('coordinate outside common scale');
+  return bound(product(r.n,div(common,r.d)));
  };
  return {common,encode,exact:(i:bigint)=>ratio(i,common),decodeNumber:(i:bigint)=>rounded(ratio(i,common))};
 }

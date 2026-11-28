@@ -1,3 +1,5 @@
+import {confirmedEvidenceKey, snapshotConfirmed} from '../engine/measurements/polygonRoof/confirmedSnapshot';
+import type {Draft} from '../engine/roofPolygonDraftCore';
 import type { ProjectDocument } from '../engine/projectDocument';
 import type { RoofEntity } from '../engine/measurements/measurementTypes';
 import type { PolygonRoofPoint, VerifiedPolygonRoof } from '../engine/measurements/polygonRoof';
@@ -28,12 +30,22 @@ export type PolygonRoofPreview = {
   geometry: VerifiedPolygonRoof;
   entities: readonly RoofEntity[];
   revision: number;
+  evidence?: Draft;
 };
-export type PolygonRoofInput = { ring: readonly PolygonRoofPoint[]; pitch: number; revision: number };
+export type PolygonRoofInput = { ring: readonly PolygonRoofPoint[]; pitch: number; revision: number; evidence?: Draft };
 
 export function sameRoofCalibration(a: RoofPolygonContext, b: RoofPolygonContext) {
   return a.calibration === b.calibration || !!a.calibration && !!b.calibration
     && a.calibration.every((part, i) => part === b.calibration![i]);
+}
+
+function sameConfirmedEvidence(previous: Draft | undefined, current: Draft | undefined) {
+  if (previous === undefined || current === undefined) return previous === current;
+  try {
+    return confirmedEvidenceKey(previous) === confirmedEvidenceKey(snapshotConfirmed(current));
+  } catch {
+    return false;
+  }
 }
 
 export function polygonRoofPreviewIsCurrent(
@@ -45,6 +57,7 @@ export function polygonRoofPreviewIsCurrent(
     && sameRoofCalibration(context, current)
     && context.identities.size === current.identities.size && [...context.identities].every(id => current.identities.has(id))
     && preview.revision === input.revision && geometry.pitchRise === input.pitch
+    && sameConfirmedEvidence(preview.evidence, input.evidence)
     && geometry.confirmedPerimeter.length === input.ring.length
     && input.ring.every(([x, y], i) => x === geometry.confirmedPerimeter[i][0] && y === geometry.confirmedPerimeter[i][1]);
 }

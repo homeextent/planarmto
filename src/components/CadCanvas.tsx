@@ -1,6 +1,6 @@
 import {appendDimension,closeDraft,confirm,realize,reconstruct,removeLast,type Draft} from './roofPolygonDraft';
 import {ROOF_DIMENSION_TEXT_LIMIT,roofDimensionResourceError} from '../engine/roofPolygonDimensions';
-import {generateVerifiedPolygonRoof} from '../engine/measurements/polygonRoof';
+import {generateConfirmedRoof} from '../engine/measurements/polygonRoof';
 import {buildPolygonRoofCandidate} from '../engine/measurements/polygonRoof/adapter';
 import {polygonRoofMessage, polygonRoofPreviewIsCurrent, roofPolygonAllocator, sameRoofCalibration, type RoofPolygonContext, type PolygonRoofPreview, type PolygonRoofInput} from './roofPolygonSession';
 import {createPortal} from 'react-dom';
@@ -348,6 +348,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   },[polygonAssembly,roofDraft.length,generationOutline,reportPolygonRoofDraft]);
   const polygonInput: PolygonRoofInput = {
     ring: generationOutline?.map(({x,y})=>[x,y])??[], pitch:Number(polygonPitch), revision:polygonRevision.current,
+    evidence: exactPerimeter?.draft.closure ? exactPerimeter.draft : undefined,
   };
   const livePolygonContext=polygonAssembly ? readRoofPolygonContext?.()??null : null;
   const calibrationChanged=!!traceContext&&!!livePolygonContext&&!sameRoofCalibration(traceContext,livePolygonContext);
@@ -3686,6 +3687,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           {generationOutline&&<label className="block">Pitch rise per 12<input className="block w-full rounded bg-slate-800 p-2" type="number" min="0" max="48" step="any" value={polygonPitch}
             onChange={event=>{setPolygonPitch(event.target.value);polygonRevision.current++;setPolygonPreview(null);setGenerationError('Preview the assembly again.')}}/></label>}
           {generationOutline&&<div className="flex gap-2">{[3,4,6,8,10,12].map(pitch=><button key={pitch} className="rounded bg-slate-800 p-1" type="button" onClick={()=>{
+            if (polygonPitch === String(pitch)) return;
             setPolygonPitch(String(pitch));polygonRevision.current++;setPolygonPreview(null);setGenerationError('Preview the assembly again.');
           }}>{pitch}:12</button>)}</div>}
           {calibrationChanged&&<button className="rounded bg-slate-700 p-2" onClick={()=>{
@@ -3707,18 +3709,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               setPolygonPreview(null);
               const context=readRoofPolygonContext?.();
               if(!context||traceContext&&!sameRoofCalibration(traceContext,context)){setGenerationError('Confirm the perimeter after calibration.');return;}
-              try {
-                if(!exactPerimeter?.draft.closure)throw Error('Confirm the perimeter before Preview.');
-                realize(exactPerimeter.draft,reconstruct(exactPerimeter.draft));
-              }catch(error){setGenerationError(polygonRoofMessage(error instanceof Error?error.message:''));return;}
-              const result=generateVerifiedPolygonRoof(polygonInput.ring,polygonInput.pitch);
+              if (!polygonInput.evidence) {setGenerationError('Confirm the perimeter before Preview.');return;}
+              const result=generateConfirmedRoof(polygonInput.ring,polygonInput.pitch,polygonInput.evidence);
               if(!result.ok){setGenerationError(polygonRoofMessage('diagnostic' in result?result.diagnostic.message:''));return;}
               try {
                 const {entities}=buildPolygonRoofCandidate(result.geometry,{
                   workspaceId:context.workspaceId,existingEntities:context.entities,
                   allocateId:roofPolygonAllocator(context,()=> 'polygon-preview:'+ ++provisionalSequence.current),
                 });
-                setPolygonPreview({context,geometry:result.geometry,entities,revision:polygonInput.revision});setGenerationError('');
+                setPolygonPreview({context,geometry:result.geometry,entities,revision:polygonInput.revision,evidence:result.evidence});setGenerationError('');
               }catch(error){setGenerationError(polygonRoofMessage(error instanceof Error?error.message:''));}
             }}>Preview</button>}
             {generationOutline&&<button className="rounded bg-emerald-700 p-2 disabled:opacity-40" disabled={!validPolygonPreview} onClick={()=>{

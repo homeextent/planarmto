@@ -1,3 +1,7 @@
+import {verifyExactEvidence} from './exactVerification';
+import {dimensionalInput} from './dimensional';
+import {realize,reconstruct,type Draft} from '../../roofPolygonDraftCore';
+import {snapshotConfirmed,hasDimensionalEvidence} from './confirmedSnapshot';
 import { normalize, solve, type PhysicalEdge, type Point } from './solver';
 import { verify } from './verify';
 
@@ -28,7 +32,7 @@ export type VerifiedPolygonRoof = Readonly<{
 }>;
 
 export type PolygonRoofGeneration =
-  | { ok: true; geometry: VerifiedPolygonRoof }
+  | { ok: true; geometry: VerifiedPolygonRoof; evidence?: Draft }
   | { ok: false; diagnostic: { phase: 'generation' | 'verification'; message: string } };
 
 const equalPoint = (a: PolygonRoofPoint, b: PolygonRoofPoint) => a[0] === b[0] && a[1] === b[1];
@@ -41,13 +45,19 @@ export function verifyPolygonRoof(
   confirmedPerimeter: readonly PolygonRoofPoint[],
   pitchRise: number,
   candidate: ReturnType<typeof solve>,
+  dimensional?: Draft,
 ): VerifiedPolygonRoof {
   const confirmed = cloneRing(confirmedPerimeter);
-  const normalized = normalize(confirmed, pitchRise);
+  const input=dimensional?dimensionalInput(snapshotConfirmed(dimensional),pitchRise,true):undefined;
+  const normalized = input?.normalization??normalize(confirmed, pitchRise);
+  if(input&&!equalRing(input.world,confirmed))throw Error('Dimensional input mismatch.');
   if (candidate.pitch !== pitchRise || !equalRing(candidate.original, confirmed)
     || !equalRing(candidate.ring, normalized.ring) || !equalPoint(candidate.origin, normalized.origin)) {
     throw Error('Polygon Roof candidate does not match the confirmed perimeter and pitch.');
   }
+
+  if(input)verifyExactEvidence(candidate,input.normalization,input.verifyWorld);
+  else if(candidate.exactEvidence)throw Error('Confirmed dimensional evidence required.');
 
   const finitePoint = (point: PolygonRoofPoint) => point.length === 2 && point.every(Number.isFinite);
   if (candidate.faces.some(face => face.cycle.some(point => !finitePoint(point)))
@@ -112,6 +122,7 @@ export function verifyPolygonRoof(
       });
     })),
   });
+  if(input) verifiedSupportMaps.set(geometry,input.correspondence);
   verifiedResults.add(geometry);
   return geometry;
 }
@@ -132,5 +143,37 @@ export function generateVerifiedPolygonRoof(
     return { ok: true, geometry: verifyPolygonRoof(confirmedPerimeter, pitchRise, candidate) };
   } catch (error) {
     return { ok: false, diagnostic: { phase, message: error instanceof Error ? error.message : String(error) } };
+  }
+}
+
+const verifiedSupportMaps=new WeakMap<VerifiedPolygonRoof,readonly ReadonlyMap<number,number>[]>();
+export function getDimensionalSupports(geometry:VerifiedPolygonRoof){
+ const supports=verifiedSupportMaps.get(geometry);
+ return supports?.map(map=>new Map(map));
+}
+/** Admit the original closed evidence before dispatching. Invalid evidence never falls back. */
+export function generateConfirmedRoof(
+  ring: readonly PolygonRoofPoint[],
+  pitch: number,
+  evidence?: Draft,
+): PolygonRoofGeneration {
+  if (evidence === undefined) return generateVerifiedPolygonRoof(ring, pitch);
+
+  let phase: 'generation' | 'verification' = 'generation';
+  try {
+    const snapshot = snapshotConfirmed(evidence);
+    if (!hasDimensionalEvidence(snapshot)) {
+      const world = realize(snapshot, reconstruct(snapshot)).world;
+      if (!equalRing(world, ring)) throw Error('Confirmed perimeter evidence does not match the traced perimeter.');
+      const result = generateVerifiedPolygonRoof(ring, pitch);
+      return result.ok ? {...result, evidence: snapshot} : result;
+    }
+    const input = dimensionalInput(snapshot, pitch);
+    if (!equalRing(input.world, ring)) throw Error('Confirmed perimeter evidence does not match the traced perimeter.');
+    const candidate = solve(input.world, pitch, input.normalization);
+    phase = 'verification';
+    return {ok: true, geometry: verifyPolygonRoof(ring, pitch, candidate, snapshot), evidence: snapshot};
+  } catch (error) {
+    return {ok: false, diagnostic: {phase, message: error instanceof Error ? error.message : String(error)}};
   }
 }

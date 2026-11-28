@@ -1,6 +1,6 @@
 import type { RoofEntity } from '../measurementTypes';
 import { measureRoof, verticalChange } from '../roofMeasurements';
-import { isVerifiedPolygonRoof, type PolygonRoofPoint, type VerifiedPolygonRoof } from './index';
+import { getDimensionalSupports,isVerifiedPolygonRoof, type PolygonRoofPoint, type VerifiedPolygonRoof } from './index';
 import { realizePolygonRoofVertices } from './world';
 
 type Plane = Extract<RoofEntity, {kind:'roofPlane'}>;
@@ -19,7 +19,7 @@ export function buildPolygonRoofCandidate(
   // Roof entities use canonical world feet, with +X right and +Y down.
   const span = Math.max(...geometry.localRing.flat());
   const boundFt = Math.max(64 * Number.EPSILON * span, 1e-10);
-  const realized = realizePolygonRoofVertices(geometry.vertices.map(vertex => vertex.point), geometry.coordinateOrigin, boundFt, geometry.confirmedPerimeter);
+  const realized = realizePolygonRoofVertices(geometry.vertices.map(vertex => vertex.point), geometry.coordinateOrigin, boundFt, geometry.confirmedPerimeter,getDimensionalSupports(geometry));
   const world = (point: PolygonRoofPoint) => {
     const result = realized.get(point);
     if (!result) throw Error('Polygon Roof geometry is missing a canonical vertex.');

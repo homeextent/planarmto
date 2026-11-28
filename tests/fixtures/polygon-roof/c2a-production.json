@@ -1,0 +1,2841 @@
+[
+  {
+    "id": "Q02",
+    "dimensioned": {
+      "anchor": {
+        "id": "a",
+        "point": [
+          2.0833333333333335,
+          4.166666666666667
+        ]
+      },
+      "steps": [
+        {
+          "kind": "dimension",
+          "id": "b",
+          "axis": "x",
+          "sign": 1,
+          "text": "20",
+          "mode": "imperial"
+        },
+        {
+          "kind": "dimension",
+          "id": "c",
+          "axis": "y",
+          "sign": 1,
+          "text": "10",
+          "mode": "imperial"
+        },
+        {
+          "kind": "dimension",
+          "id": "d",
+          "axis": "x",
+          "sign": -1,
+          "text": "10",
+          "mode": "imperial"
+        },
+        {
+          "kind": "dimension",
+          "id": "e",
+          "axis": "y",
+          "sign": 1,
+          "text": "10",
+          "mode": "imperial"
+        },
+        {
+          "kind": "dimension",
+          "id": "f",
+          "axis": "x",
+          "sign": -1,
+          "text": "10",
+          "mode": "imperial"
+        }
+      ],
+      "revision": 1,
+      "closure": {
+        "axis": "y"
+      }
+    },
+    "metric": {
+      "anchor": {
+        "id": "a",
+        "point": [
+          2.0833333333333335,
+          4.166666666666667
+        ]
+      },
+      "steps": [
+        {
+          "kind": "dimension",
+          "id": "b",
+          "axis": "x",
+          "sign": 1,
+          "text": "6.096 m",
+          "mode": "imperial"
+        },
+        {
+          "kind": "dimension",
+          "id": "c",
+          "axis": "y",
+          "sign": 1,
+          "text": "3.048 m",
+          "mode": "imperial"
+        },
+        {
+          "kind": "dimension",
+          "id": "d",
+          "axis": "x",
+          "sign": -1,
+          "text": "3.048 m",
+          "mode": "imperial"
+        },
+        {
+          "kind": "dimension",
+          "id": "e",
+          "axis": "y",
+          "sign": 1,
+          "text": "3.048 m",
+          "mode": "imperial"
+        },
+        {
+          "kind": "dimension",
+          "id": "f",
+          "axis": "x",
+          "sign": -1,
+          "text": "3.048 m",
+          "mode": "imperial"
+        }
+      ],
+      "revision": 1,
+      "closure": {
+        "axis": "y"
+      }
+    },
+    "pitch": 6,
+    "expect": "accept",
+    "oracle": "P0 F02 homothetic x0.5",
+    "projected": 300.0,
+    "gross": 335.4101966249685,
+    "edges": {
+      "hip": 37.5,
+      "eave": 80.0,
+      "valley": 7.5,
+      "ridge": 20.0
+    },
+    "faceCount": 6,
+    "faces": [
+      {
+        "eave": 0,
+        "cycle": [
+          0,
+          1,
+          7,
+          6
+        ]
+      },
+      {
+        "eave": 1,
+        "cycle": [
+          1,
+          2,
+          7
+        ]
+      },
+      {
+        "eave": 2,
+        "cycle": [
+          2,
+          3,
+          6,
+          7
+        ]
+      },
+      {
+        "eave": 3,
+        "cycle": [
+          3,
+          4,
+          8,
+          6
+        ]
+      },
+      {
+        "eave": 4,
+        "cycle": [
+          4,
+          5,
+          8
+        ]
+      },
+      {
+        "eave": 5,
+        "cycle": [
+          5,
+          0,
+          6,
+          8
+        ]
+      }
+    ],
+    "edgeOracle": [
+      {
+        "a": 0,
+        "b": 1,
+        "kind": "eave",
+        "owners": [
+          0
+        ],
+        "length": 40
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "kind": "eave",
+        "owners": [
+          1
+        ],
+        "length": 20
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "kind": "eave",
+        "owners": [
+          2
+        ],
+        "length": 20
+      },
+      {
+        "a": 3,
+        "b": 4,
+        "kind": "eave",
+        "owners": [
+          3
+        ],
+        "length": 20
+      },
+      {
+        "a": 4,
+        "b": 5,
+        "kind": "eave",
+        "owners": [
+          4
+        ],
+        "length": 20
+      },
+      {
+        "a": 5,
+        "b": 0,
+        "kind": "eave",
+        "owners": [
+          5
+        ],
+        "length": 40
+      },
+      {
+        "a": 0,
+        "b": 6,
+        "kind": "hip",
+        "owners": [
+          0,
+          5
+        ],
+        "length": 15
+      },
+      {
+        "a": 1,
+        "b": 7,
+        "kind": "hip",
+        "owners": [
+          0,
+          1
+        ],
+        "length": 15
+      },
+      {
+        "a": 2,
+        "b": 7,
+        "kind": "hip",
+        "owners": [
+          1,
+          2
+        ],
+        "length": 15
+      },
+      {
+        "a": 3,
+        "b": 6,
+        "kind": "valley",
+        "owners": [
+          2,
+          3
+        ],
+        "length": 15
+      },
+      {
+        "a": 4,
+        "b": 8,
+        "kind": "hip",
+        "owners": [
+          3,
+          4
+        ],
+        "length": 15
+      },
+      {
+        "a": 5,
+        "b": 8,
+        "kind": "hip",
+        "owners": [
+          4,
+          5
+        ],
+        "length": 15
+      },
+      {
+        "a": 6,
+        "b": 7,
+        "kind": "ridge",
+        "owners": [
+          0,
+          2
+        ],
+        "length": 20
+      },
+      {
+        "a": 6,
+        "b": 8,
+        "kind": "ridge",
+        "owners": [
+          3,
+          5
+        ],
+        "length": 20
+      }
+    ],
+    "nodes": [
+      [
+        0.0,
+        0.0,
+        0.0
+      ],
+      [
+        20.0,
+        0.0,
+        0.0
+      ],
+      [
+        20.0,
+        10.0,
+        0.0
+      ],
+      [
+        10.0,
+        10.0,
+        0.0
+      ],
+      [
+        10.0,
+        20.0,
+        0.0
+      ],
+      [
+        0.0,
+        20.0,
+        0.0
+      ],
+      [
+        5.0,
+        5.0,
+        5.0
+      ],
+      [
+        15.0,
+        5.0,
+        5.0
+      ],
+      [
+        5.0,
+        15.0,
+        5.0
+      ]
+    ]
+  },
+  {
+    "id": "Q03",
+    "draft": {
+      "anchor": {
+        "id": "a",
+        "point": [
+          2.0833333333333335,
+          4.166666666666667
+        ]
+      },
+      "steps": [
+        {
+          "kind": "pointer",
+          "id": "1",
+          "point": [
+            22.083333333333332,
+            4.166666666666667
+          ],
+          "axis": "x"
+        },
+        {
+          "kind": "pointer",
+          "id": "2",
+          "point": [
+            22.083333333333332,
+            14.166666666666666
+          ],
+          "axis": "y"
+        },
+        {
+          "kind": "pointer",
+          "id": "3",
+          "point": [
+            12.083333333333334,
+            14.166666666666666
+          ],
+          "axis": "x"
+        },
+        {
+          "kind": "pointer",
+          "id": "4",
+          "point": [
+            12.083333333333334,
+            24.166666666666668
+          ],
+          "axis": "y"
+        },
+        {
+          "kind": "pointer",
+          "id": "5",
+          "point": [
+            2.0833333333333335,
+            24.166666666666668
+          ],
+          "axis": "x"
+        }
+      ],
+      "revision": 1,
+      "closure": {
+        "axis": "y"
+      }
+    },
+    "pitch": 6,
+    "expect": "unresolved near-distinct event times"
+  },
+  {
+    "id": "Q04",
+    "expect": "unresolved near-distinct event times",
+    "oracle": "The two partition widths differ by 2e-16 ft, giving distinct half-distances 1e-16 ft apart; horizontal sum remains 20 ft.",
+    "draft": {
+      "anchor": {
+        "id": "a",
+        "point": [
+          2.0833333333333335,
+          4.166666666666667
+        ]
+      },
+      "steps": [
+        {
+          "kind": "dimension",
+          "id": "b",
+          "axis": "x",
+          "sign": 1,
+          "text": "20",
+          "mode": "imperial"
+        },
+        {
+          "kind": "dimension",
+          "id": "c",
+          "axis": "y",
+          "sign": 1,
+          "text": "10",
+          "mode": "imperial"
+        },
+        {
+          "kind": "dimension",
+          "id": "d",
+          "axis": "x",
+          "sign": -1,
+          "text": "10.0000000000000001",
+          "mode": "imperial"
+        },
+        {
+          "kind": "dimension",
+          "id": "e",
+          "axis": "y",
+          "sign": 1,
+          "text": "10",
+          "mode": "imperial"
+        },
+        {
+          "kind": "dimension",
+          "id": "f",
+          "axis": "x",
+          "sign": -1,
+          "text": "9.9999999999999999",
+          "mode": "imperial"
+        }
+      ],
+      "revision": 1,
+      "closure": {
+        "axis": "y"
+      }
+    },
+    "pitch": 6
+  },
+  {
+    "id": "Q05",
+    "expect": "accept",
+    "ring": [
+      [
+        2.0833333333333335,
+        4.166666666666667
+      ],
+      [
+        12.083333333333334,
+        4.166666666666667
+      ],
+      [
+        12.083333333333334,
+        11.666666666666666
+      ],
+      [
+        2.0833333333333335,
+        11.666666666666666
+      ]
+    ],
+    "projected": 75,
+    "gross": 83.85254915624212,
+    "pitch": 6
+  },
+  {
+    "id": "Q06",
+    "expect": "accept",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        40,
+        0
+      ],
+      [
+        40,
+        30
+      ],
+      [
+        0,
+        30
+      ]
+    ],
+    "pitch": 6,
+    "projected": 1200,
+    "gross": 1341.640786499874,
+    "edges": {
+      "hip": 90.0,
+      "eave": 140,
+      "valley": 0,
+      "ridge": 10
+    },
+    "faceCount": 4,
+    "faces": [
+      {
+        "eave": 0,
+        "cycle": [
+          0,
+          1,
+          5,
+          4
+        ]
+      },
+      {
+        "eave": 1,
+        "cycle": [
+          1,
+          2,
+          5
+        ]
+      },
+      {
+        "eave": 2,
+        "cycle": [
+          2,
+          3,
+          4,
+          5
+        ]
+      },
+      {
+        "eave": 3,
+        "cycle": [
+          3,
+          0,
+          4
+        ]
+      }
+    ],
+    "edgeOracle": [
+      {
+        "a": 0,
+        "b": 1,
+        "kind": "eave",
+        "owners": [
+          0
+        ],
+        "length": 40
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "kind": "eave",
+        "owners": [
+          1
+        ],
+        "length": 30
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "kind": "eave",
+        "owners": [
+          2
+        ],
+        "length": 40
+      },
+      {
+        "a": 3,
+        "b": 0,
+        "kind": "eave",
+        "owners": [
+          3
+        ],
+        "length": 30
+      },
+      {
+        "a": 0,
+        "b": 4,
+        "kind": "hip",
+        "owners": [
+          0,
+          3
+        ],
+        "length": 22.5
+      },
+      {
+        "a": 1,
+        "b": 5,
+        "kind": "hip",
+        "owners": [
+          0,
+          1
+        ],
+        "length": 22.5
+      },
+      {
+        "a": 2,
+        "b": 5,
+        "kind": "hip",
+        "owners": [
+          1,
+          2
+        ],
+        "length": 22.5
+      },
+      {
+        "a": 3,
+        "b": 4,
+        "kind": "hip",
+        "owners": [
+          2,
+          3
+        ],
+        "length": 22.5
+      },
+      {
+        "a": 4,
+        "b": 5,
+        "kind": "ridge",
+        "owners": [
+          0,
+          2
+        ],
+        "length": 10
+      }
+    ],
+    "nodes": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        40,
+        0,
+        0
+      ],
+      [
+        40,
+        30,
+        0
+      ],
+      [
+        0,
+        30,
+        0
+      ],
+      [
+        15,
+        15,
+        15
+      ],
+      [
+        25,
+        15,
+        15
+      ]
+    ]
+  },
+  {
+    "id": "Q07-F02",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        40,
+        0
+      ],
+      [
+        40,
+        20
+      ],
+      [
+        20,
+        20
+      ],
+      [
+        20,
+        40
+      ],
+      [
+        0,
+        40
+      ]
+    ],
+    "pitch": 6,
+    "expect": "accept",
+    "projected": 1200,
+    "gross": 1341.640786499874,
+    "edges": {
+      "hip": 75,
+      "eave": 160,
+      "valley": 15,
+      "ridge": 40
+    },
+    "faceCount": 6,
+    "faces": [
+      {
+        "eave": 0,
+        "cycle": [
+          0,
+          1,
+          7,
+          6
+        ]
+      },
+      {
+        "eave": 1,
+        "cycle": [
+          1,
+          2,
+          7
+        ]
+      },
+      {
+        "eave": 2,
+        "cycle": [
+          2,
+          3,
+          6,
+          7
+        ]
+      },
+      {
+        "eave": 3,
+        "cycle": [
+          3,
+          4,
+          8,
+          6
+        ]
+      },
+      {
+        "eave": 4,
+        "cycle": [
+          4,
+          5,
+          8
+        ]
+      },
+      {
+        "eave": 5,
+        "cycle": [
+          5,
+          0,
+          6,
+          8
+        ]
+      }
+    ],
+    "edgeOracle": [
+      {
+        "a": 0,
+        "b": 1,
+        "kind": "eave",
+        "owners": [
+          0
+        ],
+        "length": 40
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "kind": "eave",
+        "owners": [
+          1
+        ],
+        "length": 20
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "kind": "eave",
+        "owners": [
+          2
+        ],
+        "length": 20
+      },
+      {
+        "a": 3,
+        "b": 4,
+        "kind": "eave",
+        "owners": [
+          3
+        ],
+        "length": 20
+      },
+      {
+        "a": 4,
+        "b": 5,
+        "kind": "eave",
+        "owners": [
+          4
+        ],
+        "length": 20
+      },
+      {
+        "a": 5,
+        "b": 0,
+        "kind": "eave",
+        "owners": [
+          5
+        ],
+        "length": 40
+      },
+      {
+        "a": 0,
+        "b": 6,
+        "kind": "hip",
+        "owners": [
+          0,
+          5
+        ],
+        "length": 15
+      },
+      {
+        "a": 1,
+        "b": 7,
+        "kind": "hip",
+        "owners": [
+          0,
+          1
+        ],
+        "length": 15
+      },
+      {
+        "a": 2,
+        "b": 7,
+        "kind": "hip",
+        "owners": [
+          1,
+          2
+        ],
+        "length": 15
+      },
+      {
+        "a": 3,
+        "b": 6,
+        "kind": "valley",
+        "owners": [
+          2,
+          3
+        ],
+        "length": 15
+      },
+      {
+        "a": 4,
+        "b": 8,
+        "kind": "hip",
+        "owners": [
+          3,
+          4
+        ],
+        "length": 15
+      },
+      {
+        "a": 5,
+        "b": 8,
+        "kind": "hip",
+        "owners": [
+          4,
+          5
+        ],
+        "length": 15
+      },
+      {
+        "a": 6,
+        "b": 7,
+        "kind": "ridge",
+        "owners": [
+          0,
+          2
+        ],
+        "length": 20
+      },
+      {
+        "a": 6,
+        "b": 8,
+        "kind": "ridge",
+        "owners": [
+          3,
+          5
+        ],
+        "length": 20
+      }
+    ],
+    "nodes": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        40,
+        0,
+        0
+      ],
+      [
+        40,
+        20,
+        0
+      ],
+      [
+        20,
+        20,
+        0
+      ],
+      [
+        20,
+        40,
+        0
+      ],
+      [
+        0,
+        40,
+        0
+      ],
+      [
+        10,
+        10,
+        10
+      ],
+      [
+        30,
+        10,
+        10
+      ],
+      [
+        10,
+        30,
+        10
+      ]
+    ]
+  },
+  {
+    "id": "Q07-F03",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        60,
+        0
+      ],
+      [
+        60,
+        20
+      ],
+      [
+        40,
+        20
+      ],
+      [
+        40,
+        40
+      ],
+      [
+        20,
+        40
+      ],
+      [
+        20,
+        20
+      ],
+      [
+        0,
+        20
+      ]
+    ],
+    "pitch": 6,
+    "expect": "accept",
+    "projected": 1600,
+    "gross": 1788.8543819998317,
+    "edges": {
+      "hip": 90,
+      "eave": 200,
+      "valley": 30,
+      "ridge": 60
+    },
+    "faceCount": 8,
+    "faces": [
+      {
+        "eave": 0,
+        "cycle": [
+          0,
+          1,
+          10,
+          9,
+          8
+        ]
+      },
+      {
+        "eave": 1,
+        "cycle": [
+          1,
+          2,
+          10
+        ]
+      },
+      {
+        "eave": 2,
+        "cycle": [
+          2,
+          3,
+          9,
+          10
+        ]
+      },
+      {
+        "eave": 3,
+        "cycle": [
+          3,
+          4,
+          11,
+          9
+        ]
+      },
+      {
+        "eave": 4,
+        "cycle": [
+          4,
+          5,
+          11
+        ]
+      },
+      {
+        "eave": 5,
+        "cycle": [
+          5,
+          6,
+          9,
+          11
+        ]
+      },
+      {
+        "eave": 6,
+        "cycle": [
+          6,
+          7,
+          8,
+          9
+        ]
+      },
+      {
+        "eave": 7,
+        "cycle": [
+          7,
+          0,
+          8
+        ]
+      }
+    ],
+    "edgeOracle": [
+      {
+        "a": 0,
+        "b": 1,
+        "kind": "eave",
+        "owners": [
+          0
+        ],
+        "length": 60
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "kind": "eave",
+        "owners": [
+          1
+        ],
+        "length": 20
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "kind": "eave",
+        "owners": [
+          2
+        ],
+        "length": 20
+      },
+      {
+        "a": 3,
+        "b": 4,
+        "kind": "eave",
+        "owners": [
+          3
+        ],
+        "length": 20
+      },
+      {
+        "a": 4,
+        "b": 5,
+        "kind": "eave",
+        "owners": [
+          4
+        ],
+        "length": 20
+      },
+      {
+        "a": 5,
+        "b": 6,
+        "kind": "eave",
+        "owners": [
+          5
+        ],
+        "length": 20
+      },
+      {
+        "a": 6,
+        "b": 7,
+        "kind": "eave",
+        "owners": [
+          6
+        ],
+        "length": 20
+      },
+      {
+        "a": 7,
+        "b": 0,
+        "kind": "eave",
+        "owners": [
+          7
+        ],
+        "length": 20
+      },
+      {
+        "a": 0,
+        "b": 8,
+        "kind": "hip",
+        "owners": [
+          0,
+          7
+        ],
+        "length": 15
+      },
+      {
+        "a": 1,
+        "b": 10,
+        "kind": "hip",
+        "owners": [
+          0,
+          1
+        ],
+        "length": 15
+      },
+      {
+        "a": 2,
+        "b": 10,
+        "kind": "hip",
+        "owners": [
+          1,
+          2
+        ],
+        "length": 15
+      },
+      {
+        "a": 3,
+        "b": 9,
+        "kind": "valley",
+        "owners": [
+          2,
+          3
+        ],
+        "length": 15
+      },
+      {
+        "a": 4,
+        "b": 11,
+        "kind": "hip",
+        "owners": [
+          3,
+          4
+        ],
+        "length": 15
+      },
+      {
+        "a": 5,
+        "b": 11,
+        "kind": "hip",
+        "owners": [
+          4,
+          5
+        ],
+        "length": 15
+      },
+      {
+        "a": 6,
+        "b": 9,
+        "kind": "valley",
+        "owners": [
+          5,
+          6
+        ],
+        "length": 15
+      },
+      {
+        "a": 7,
+        "b": 8,
+        "kind": "hip",
+        "owners": [
+          6,
+          7
+        ],
+        "length": 15
+      },
+      {
+        "a": 8,
+        "b": 9,
+        "kind": "ridge",
+        "owners": [
+          0,
+          6
+        ],
+        "length": 20
+      },
+      {
+        "a": 9,
+        "b": 10,
+        "kind": "ridge",
+        "owners": [
+          0,
+          2
+        ],
+        "length": 20
+      },
+      {
+        "a": 9,
+        "b": 11,
+        "kind": "ridge",
+        "owners": [
+          3,
+          5
+        ],
+        "length": 20
+      }
+    ],
+    "nodes": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        60,
+        0,
+        0
+      ],
+      [
+        60,
+        20,
+        0
+      ],
+      [
+        40,
+        20,
+        0
+      ],
+      [
+        40,
+        40,
+        0
+      ],
+      [
+        20,
+        40,
+        0
+      ],
+      [
+        20,
+        20,
+        0
+      ],
+      [
+        0,
+        20,
+        0
+      ],
+      [
+        10,
+        10,
+        10
+      ],
+      [
+        30,
+        10,
+        10
+      ],
+      [
+        50,
+        10,
+        10
+      ],
+      [
+        30,
+        30,
+        10
+      ]
+    ]
+  },
+  {
+    "id": "Q07-F04",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        60,
+        0
+      ],
+      [
+        60,
+        40
+      ],
+      [
+        40,
+        40
+      ],
+      [
+        40,
+        20
+      ],
+      [
+        20,
+        20
+      ],
+      [
+        20,
+        40
+      ],
+      [
+        0,
+        40
+      ]
+    ],
+    "pitch": 6,
+    "expect": "accept",
+    "projected": 2000,
+    "gross": 2236.06797749979,
+    "edges": {
+      "hip": 90,
+      "eave": 240,
+      "valley": 30,
+      "ridge": 80
+    },
+    "faceCount": 8,
+    "faces": [
+      {
+        "eave": 0,
+        "cycle": [
+          0,
+          1,
+          9,
+          8
+        ]
+      },
+      {
+        "eave": 1,
+        "cycle": [
+          1,
+          2,
+          10,
+          9
+        ]
+      },
+      {
+        "eave": 2,
+        "cycle": [
+          2,
+          3,
+          10
+        ]
+      },
+      {
+        "eave": 3,
+        "cycle": [
+          3,
+          4,
+          9,
+          10
+        ]
+      },
+      {
+        "eave": 4,
+        "cycle": [
+          4,
+          5,
+          8,
+          9
+        ]
+      },
+      {
+        "eave": 5,
+        "cycle": [
+          5,
+          6,
+          11,
+          8
+        ]
+      },
+      {
+        "eave": 6,
+        "cycle": [
+          6,
+          7,
+          11
+        ]
+      },
+      {
+        "eave": 7,
+        "cycle": [
+          7,
+          0,
+          8,
+          11
+        ]
+      }
+    ],
+    "edgeOracle": [
+      {
+        "a": 0,
+        "b": 1,
+        "kind": "eave",
+        "owners": [
+          0
+        ],
+        "length": 60
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "kind": "eave",
+        "owners": [
+          1
+        ],
+        "length": 40
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "kind": "eave",
+        "owners": [
+          2
+        ],
+        "length": 20
+      },
+      {
+        "a": 3,
+        "b": 4,
+        "kind": "eave",
+        "owners": [
+          3
+        ],
+        "length": 20
+      },
+      {
+        "a": 4,
+        "b": 5,
+        "kind": "eave",
+        "owners": [
+          4
+        ],
+        "length": 20
+      },
+      {
+        "a": 5,
+        "b": 6,
+        "kind": "eave",
+        "owners": [
+          5
+        ],
+        "length": 20
+      },
+      {
+        "a": 6,
+        "b": 7,
+        "kind": "eave",
+        "owners": [
+          6
+        ],
+        "length": 20
+      },
+      {
+        "a": 7,
+        "b": 0,
+        "kind": "eave",
+        "owners": [
+          7
+        ],
+        "length": 40
+      },
+      {
+        "a": 0,
+        "b": 8,
+        "kind": "hip",
+        "owners": [
+          0,
+          7
+        ],
+        "length": 15
+      },
+      {
+        "a": 1,
+        "b": 9,
+        "kind": "hip",
+        "owners": [
+          0,
+          1
+        ],
+        "length": 15
+      },
+      {
+        "a": 2,
+        "b": 10,
+        "kind": "hip",
+        "owners": [
+          1,
+          2
+        ],
+        "length": 15
+      },
+      {
+        "a": 3,
+        "b": 10,
+        "kind": "hip",
+        "owners": [
+          2,
+          3
+        ],
+        "length": 15
+      },
+      {
+        "a": 4,
+        "b": 9,
+        "kind": "valley",
+        "owners": [
+          3,
+          4
+        ],
+        "length": 15
+      },
+      {
+        "a": 5,
+        "b": 8,
+        "kind": "valley",
+        "owners": [
+          4,
+          5
+        ],
+        "length": 15
+      },
+      {
+        "a": 6,
+        "b": 11,
+        "kind": "hip",
+        "owners": [
+          5,
+          6
+        ],
+        "length": 15
+      },
+      {
+        "a": 7,
+        "b": 11,
+        "kind": "hip",
+        "owners": [
+          6,
+          7
+        ],
+        "length": 15
+      },
+      {
+        "a": 8,
+        "b": 9,
+        "kind": "ridge",
+        "owners": [
+          0,
+          4
+        ],
+        "length": 40
+      },
+      {
+        "a": 9,
+        "b": 10,
+        "kind": "ridge",
+        "owners": [
+          1,
+          3
+        ],
+        "length": 20
+      },
+      {
+        "a": 8,
+        "b": 11,
+        "kind": "ridge",
+        "owners": [
+          5,
+          7
+        ],
+        "length": 20
+      }
+    ],
+    "nodes": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        60,
+        0,
+        0
+      ],
+      [
+        60,
+        40,
+        0
+      ],
+      [
+        40,
+        40,
+        0
+      ],
+      [
+        40,
+        20,
+        0
+      ],
+      [
+        20,
+        20,
+        0
+      ],
+      [
+        20,
+        40,
+        0
+      ],
+      [
+        0,
+        40,
+        0
+      ],
+      [
+        10,
+        10,
+        10
+      ],
+      [
+        50,
+        10,
+        10
+      ],
+      [
+        50,
+        30,
+        10
+      ],
+      [
+        10,
+        30,
+        10
+      ]
+    ]
+  },
+  {
+    "id": "Q07-F06",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        50,
+        0
+      ],
+      [
+        50,
+        20
+      ],
+      [
+        24,
+        20
+      ],
+      [
+        24,
+        46
+      ],
+      [
+        0,
+        46
+      ]
+    ],
+    "pitch": 6,
+    "expect": "accept",
+    "projected": 1624,
+    "gross": 1815.6871977298292,
+    "edges": {
+      "hip": 87,
+      "eave": 192,
+      "valley": 15,
+      "ridge": 48
+    },
+    "faceCount": 6,
+    "faces": [
+      {
+        "eave": 0,
+        "cycle": [
+          0,
+          1,
+          7,
+          6,
+          8
+        ]
+      },
+      {
+        "eave": 1,
+        "cycle": [
+          1,
+          2,
+          7
+        ]
+      },
+      {
+        "eave": 2,
+        "cycle": [
+          2,
+          3,
+          6,
+          7
+        ]
+      },
+      {
+        "eave": 3,
+        "cycle": [
+          3,
+          4,
+          9,
+          8,
+          6
+        ]
+      },
+      {
+        "eave": 4,
+        "cycle": [
+          4,
+          5,
+          9
+        ]
+      },
+      {
+        "eave": 5,
+        "cycle": [
+          5,
+          0,
+          8,
+          9
+        ]
+      }
+    ],
+    "edgeOracle": [
+      {
+        "a": 0,
+        "b": 1,
+        "kind": "eave",
+        "owners": [
+          0
+        ],
+        "length": 50
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "kind": "eave",
+        "owners": [
+          1
+        ],
+        "length": 20
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "kind": "eave",
+        "owners": [
+          2
+        ],
+        "length": 26
+      },
+      {
+        "a": 3,
+        "b": 4,
+        "kind": "eave",
+        "owners": [
+          3
+        ],
+        "length": 26
+      },
+      {
+        "a": 4,
+        "b": 5,
+        "kind": "eave",
+        "owners": [
+          4
+        ],
+        "length": 24
+      },
+      {
+        "a": 5,
+        "b": 0,
+        "kind": "eave",
+        "owners": [
+          5
+        ],
+        "length": 46
+      },
+      {
+        "a": 0,
+        "b": 8,
+        "kind": "hip",
+        "owners": [
+          0,
+          5
+        ],
+        "length": 18
+      },
+      {
+        "a": 1,
+        "b": 7,
+        "kind": "hip",
+        "owners": [
+          0,
+          1
+        ],
+        "length": 15
+      },
+      {
+        "a": 2,
+        "b": 7,
+        "kind": "hip",
+        "owners": [
+          1,
+          2
+        ],
+        "length": 15
+      },
+      {
+        "a": 3,
+        "b": 6,
+        "kind": "valley",
+        "owners": [
+          2,
+          3
+        ],
+        "length": 15
+      },
+      {
+        "a": 4,
+        "b": 9,
+        "kind": "hip",
+        "owners": [
+          3,
+          4
+        ],
+        "length": 18
+      },
+      {
+        "a": 5,
+        "b": 9,
+        "kind": "hip",
+        "owners": [
+          4,
+          5
+        ],
+        "length": 18
+      },
+      {
+        "a": 6,
+        "b": 7,
+        "kind": "ridge",
+        "owners": [
+          0,
+          2
+        ],
+        "length": 26
+      },
+      {
+        "a": 6,
+        "b": 8,
+        "kind": "hip",
+        "owners": [
+          0,
+          3
+        ],
+        "length": 3
+      },
+      {
+        "a": 8,
+        "b": 9,
+        "kind": "ridge",
+        "owners": [
+          3,
+          5
+        ],
+        "length": 22
+      }
+    ],
+    "nodes": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        50,
+        0,
+        0
+      ],
+      [
+        50,
+        20,
+        0
+      ],
+      [
+        24,
+        20,
+        0
+      ],
+      [
+        24,
+        46,
+        0
+      ],
+      [
+        0,
+        46,
+        0
+      ],
+      [
+        14,
+        10,
+        10
+      ],
+      [
+        40,
+        10,
+        10
+      ],
+      [
+        12,
+        12,
+        12
+      ],
+      [
+        12,
+        34,
+        12
+      ]
+    ]
+  },
+  {
+    "id": "Q07-F07",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        60,
+        0
+      ],
+      [
+        60,
+        20
+      ],
+      [
+        42,
+        20
+      ],
+      [
+        42,
+        46
+      ],
+      [
+        18,
+        46
+      ],
+      [
+        18,
+        20
+      ],
+      [
+        0,
+        20
+      ]
+    ],
+    "pitch": 6,
+    "expect": "accept",
+    "projected": 1824,
+    "gross": 2039.2939954798082,
+    "edges": {
+      "hip": 102,
+      "eave": 212,
+      "valley": 30,
+      "ridge": 58
+    },
+    "faceCount": 8,
+    "faces": [
+      {
+        "eave": 0,
+        "cycle": [
+          0,
+          1,
+          11,
+          10,
+          12,
+          9,
+          8
+        ]
+      },
+      {
+        "eave": 1,
+        "cycle": [
+          1,
+          2,
+          11
+        ]
+      },
+      {
+        "eave": 2,
+        "cycle": [
+          2,
+          3,
+          10,
+          11
+        ]
+      },
+      {
+        "eave": 3,
+        "cycle": [
+          3,
+          4,
+          13,
+          12,
+          10
+        ]
+      },
+      {
+        "eave": 4,
+        "cycle": [
+          4,
+          5,
+          13
+        ]
+      },
+      {
+        "eave": 5,
+        "cycle": [
+          5,
+          6,
+          9,
+          12,
+          13
+        ]
+      },
+      {
+        "eave": 6,
+        "cycle": [
+          6,
+          7,
+          8,
+          9
+        ]
+      },
+      {
+        "eave": 7,
+        "cycle": [
+          7,
+          0,
+          8
+        ]
+      }
+    ],
+    "edgeOracle": [
+      {
+        "a": 0,
+        "b": 1,
+        "kind": "eave",
+        "owners": [
+          0
+        ],
+        "length": 60
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "kind": "eave",
+        "owners": [
+          1
+        ],
+        "length": 20
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "kind": "eave",
+        "owners": [
+          2
+        ],
+        "length": 18
+      },
+      {
+        "a": 3,
+        "b": 4,
+        "kind": "eave",
+        "owners": [
+          3
+        ],
+        "length": 26
+      },
+      {
+        "a": 4,
+        "b": 5,
+        "kind": "eave",
+        "owners": [
+          4
+        ],
+        "length": 24
+      },
+      {
+        "a": 5,
+        "b": 6,
+        "kind": "eave",
+        "owners": [
+          5
+        ],
+        "length": 26
+      },
+      {
+        "a": 6,
+        "b": 7,
+        "kind": "eave",
+        "owners": [
+          6
+        ],
+        "length": 18
+      },
+      {
+        "a": 7,
+        "b": 0,
+        "kind": "eave",
+        "owners": [
+          7
+        ],
+        "length": 20
+      },
+      {
+        "a": 0,
+        "b": 8,
+        "kind": "hip",
+        "owners": [
+          0,
+          7
+        ],
+        "length": 15
+      },
+      {
+        "a": 1,
+        "b": 11,
+        "kind": "hip",
+        "owners": [
+          0,
+          1
+        ],
+        "length": 15
+      },
+      {
+        "a": 2,
+        "b": 11,
+        "kind": "hip",
+        "owners": [
+          1,
+          2
+        ],
+        "length": 15
+      },
+      {
+        "a": 3,
+        "b": 10,
+        "kind": "valley",
+        "owners": [
+          2,
+          3
+        ],
+        "length": 15
+      },
+      {
+        "a": 4,
+        "b": 13,
+        "kind": "hip",
+        "owners": [
+          3,
+          4
+        ],
+        "length": 18
+      },
+      {
+        "a": 5,
+        "b": 13,
+        "kind": "hip",
+        "owners": [
+          4,
+          5
+        ],
+        "length": 18
+      },
+      {
+        "a": 6,
+        "b": 9,
+        "kind": "valley",
+        "owners": [
+          5,
+          6
+        ],
+        "length": 15
+      },
+      {
+        "a": 7,
+        "b": 8,
+        "kind": "hip",
+        "owners": [
+          6,
+          7
+        ],
+        "length": 15
+      },
+      {
+        "a": 8,
+        "b": 9,
+        "kind": "ridge",
+        "owners": [
+          0,
+          6
+        ],
+        "length": 18
+      },
+      {
+        "a": 10,
+        "b": 11,
+        "kind": "ridge",
+        "owners": [
+          0,
+          2
+        ],
+        "length": 18
+      },
+      {
+        "a": 9,
+        "b": 12,
+        "kind": "hip",
+        "owners": [
+          0,
+          5
+        ],
+        "length": 3
+      },
+      {
+        "a": 10,
+        "b": 12,
+        "kind": "hip",
+        "owners": [
+          0,
+          3
+        ],
+        "length": 3
+      },
+      {
+        "a": 12,
+        "b": 13,
+        "kind": "ridge",
+        "owners": [
+          3,
+          5
+        ],
+        "length": 22
+      }
+    ],
+    "nodes": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        60,
+        0,
+        0
+      ],
+      [
+        60,
+        20,
+        0
+      ],
+      [
+        42,
+        20,
+        0
+      ],
+      [
+        42,
+        46,
+        0
+      ],
+      [
+        18,
+        46,
+        0
+      ],
+      [
+        18,
+        20,
+        0
+      ],
+      [
+        0,
+        20,
+        0
+      ],
+      [
+        10,
+        10,
+        10
+      ],
+      [
+        28,
+        10,
+        10
+      ],
+      [
+        32,
+        10,
+        10
+      ],
+      [
+        50,
+        10,
+        10
+      ],
+      [
+        30,
+        12,
+        12
+      ],
+      [
+        30,
+        34,
+        12
+      ]
+    ]
+  },
+  {
+    "id": "Q07-F08",
+    "ring": [
+      [
+        0,
+        0
+      ],
+      [
+        70,
+        0
+      ],
+      [
+        70,
+        46
+      ],
+      [
+        44,
+        46
+      ],
+      [
+        44,
+        20
+      ],
+      [
+        24,
+        20
+      ],
+      [
+        24,
+        46
+      ],
+      [
+        0,
+        46
+      ]
+    ],
+    "pitch": 6,
+    "expect": "accept",
+    "projected": 2700,
+    "gross": 3018.691769624716,
+    "edges": {
+      "hip": 120.0,
+      "eave": 284,
+      "valley": 30,
+      "ridge": 82
+    },
+    "faceCount": 8,
+    "faces": [
+      {
+        "eave": 0,
+        "cycle": [
+          0,
+          1,
+          12,
+          9,
+          8,
+          10
+        ]
+      },
+      {
+        "eave": 1,
+        "cycle": [
+          1,
+          2,
+          13,
+          12
+        ]
+      },
+      {
+        "eave": 2,
+        "cycle": [
+          2,
+          3,
+          13
+        ]
+      },
+      {
+        "eave": 3,
+        "cycle": [
+          3,
+          4,
+          9,
+          12,
+          13
+        ]
+      },
+      {
+        "eave": 4,
+        "cycle": [
+          4,
+          5,
+          8,
+          9
+        ]
+      },
+      {
+        "eave": 5,
+        "cycle": [
+          5,
+          6,
+          11,
+          10,
+          8
+        ]
+      },
+      {
+        "eave": 6,
+        "cycle": [
+          6,
+          7,
+          11
+        ]
+      },
+      {
+        "eave": 7,
+        "cycle": [
+          7,
+          0,
+          10,
+          11
+        ]
+      }
+    ],
+    "edgeOracle": [
+      {
+        "a": 0,
+        "b": 1,
+        "kind": "eave",
+        "owners": [
+          0
+        ],
+        "length": 70
+      },
+      {
+        "a": 1,
+        "b": 2,
+        "kind": "eave",
+        "owners": [
+          1
+        ],
+        "length": 46
+      },
+      {
+        "a": 2,
+        "b": 3,
+        "kind": "eave",
+        "owners": [
+          2
+        ],
+        "length": 26
+      },
+      {
+        "a": 3,
+        "b": 4,
+        "kind": "eave",
+        "owners": [
+          3
+        ],
+        "length": 26
+      },
+      {
+        "a": 4,
+        "b": 5,
+        "kind": "eave",
+        "owners": [
+          4
+        ],
+        "length": 20
+      },
+      {
+        "a": 5,
+        "b": 6,
+        "kind": "eave",
+        "owners": [
+          5
+        ],
+        "length": 26
+      },
+      {
+        "a": 6,
+        "b": 7,
+        "kind": "eave",
+        "owners": [
+          6
+        ],
+        "length": 24
+      },
+      {
+        "a": 7,
+        "b": 0,
+        "kind": "eave",
+        "owners": [
+          7
+        ],
+        "length": 46
+      },
+      {
+        "a": 0,
+        "b": 10,
+        "kind": "hip",
+        "owners": [
+          0,
+          7
+        ],
+        "length": 18
+      },
+      {
+        "a": 1,
+        "b": 12,
+        "kind": "hip",
+        "owners": [
+          0,
+          1
+        ],
+        "length": 19.5
+      },
+      {
+        "a": 2,
+        "b": 13,
+        "kind": "hip",
+        "owners": [
+          1,
+          2
+        ],
+        "length": 19.5
+      },
+      {
+        "a": 3,
+        "b": 13,
+        "kind": "hip",
+        "owners": [
+          2,
+          3
+        ],
+        "length": 19.5
+      },
+      {
+        "a": 4,
+        "b": 9,
+        "kind": "valley",
+        "owners": [
+          3,
+          4
+        ],
+        "length": 15
+      },
+      {
+        "a": 5,
+        "b": 8,
+        "kind": "valley",
+        "owners": [
+          4,
+          5
+        ],
+        "length": 15
+      },
+      {
+        "a": 6,
+        "b": 11,
+        "kind": "hip",
+        "owners": [
+          5,
+          6
+        ],
+        "length": 18
+      },
+      {
+        "a": 7,
+        "b": 11,
+        "kind": "hip",
+        "owners": [
+          6,
+          7
+        ],
+        "length": 18
+      },
+      {
+        "a": 8,
+        "b": 9,
+        "kind": "ridge",
+        "owners": [
+          0,
+          4
+        ],
+        "length": 40
+      },
+      {
+        "a": 8,
+        "b": 10,
+        "kind": "hip",
+        "owners": [
+          0,
+          5
+        ],
+        "length": 3
+      },
+      {
+        "a": 9,
+        "b": 12,
+        "kind": "hip",
+        "owners": [
+          0,
+          3
+        ],
+        "length": 4.5
+      },
+      {
+        "a": 10,
+        "b": 11,
+        "kind": "ridge",
+        "owners": [
+          5,
+          7
+        ],
+        "length": 22
+      },
+      {
+        "a": 12,
+        "b": 13,
+        "kind": "ridge",
+        "owners": [
+          1,
+          3
+        ],
+        "length": 20
+      }
+    ],
+    "nodes": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        70,
+        0,
+        0
+      ],
+      [
+        70,
+        46,
+        0
+      ],
+      [
+        44,
+        46,
+        0
+      ],
+      [
+        44,
+        20,
+        0
+      ],
+      [
+        24,
+        20,
+        0
+      ],
+      [
+        24,
+        46,
+        0
+      ],
+      [
+        0,
+        46,
+        0
+      ],
+      [
+        14,
+        10,
+        10
+      ],
+      [
+        54,
+        10,
+        10
+      ],
+      [
+        12,
+        12,
+        12
+      ],
+      [
+        12,
+        34,
+        12
+      ],
+      [
+        57,
+        13,
+        13
+      ],
+      [
+        57,
+        33,
+        13
+      ]
+    ]
+  },
+  {
+    "id": "Q08-mixed",
+    "expect": "accept",
+    "oracle": "analytical 10-by-1/24-foot uniform hip",
+    "anchor": {
+      "id": "a",
+      "point": [
+        2.0833333333333335,
+        4.166666666666667
+      ]
+    },
+    "steps": [
+      {
+        "id": "1",
+        "axis": "x",
+        "sign": 1,
+        "text": "10 ft"
+      },
+      {
+        "id": "2",
+        "axis": "y",
+        "sign": 1,
+        "text": "12.7 mm"
+      },
+      {
+        "id": "3",
+        "axis": "x",
+        "along": 2.0833333333333335,
+        "reference": "2"
+      }
+    ],
+    "projected": 0.4166666666666667,
+    "gross": 0.46584749531245623,
+    "pitch": 6
+  }
+]
