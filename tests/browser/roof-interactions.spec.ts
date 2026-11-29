@@ -542,8 +542,27 @@ test('R4 derived soffit and insulation preview apply replacement protection and 
  await expect(insulation.getByText('Sloped insulation: '+(816*Math.sqrt(1.25)).toFixed(2)+' SF',{exact:true})).toBeVisible();
  await expect(insulation.getByText('Foam: '+(816*Math.sqrt(1.25)*6).toFixed(2)+' BF',{exact:true})).toBeVisible();
  await insulation.getByRole('button',{name:'Apply insulation derivation'}).click();
- await roofView(page,'Construction').click();
  const both=roofOf(await roofSnapshot(page));expect(both).toHaveLength(21);
+ const pick=page.getByLabel('Quantity scope');
+ const quantities=page.getByRole('region',{name:'Roof quantities',exact:true});
+ const assembly=both.find(entity=>entity.kind==='roofPlane')!;
+ const ridge=both.find(entity=>entity.kind==='roofEdge'&&entity.edgeType==='ridge')!;
+ if(assembly.kind!=='roofPlane')throw Error('Expected a generated plane.');
+ await pick.selectOption('entity:'+assembly.id);
+ await quantities.getByText(/Shared construction/).click();
+ await expect(quantities.getByText('Derived soffit · 4 pieces')).toBeVisible();
+ await expect(quantities.getByText('Derived insulation · 4 pieces')).toBeVisible();
+ await expect(quantities.getByRole('region',{name:'Measured construction requirements'})).not.toContainText('Soffit area');
+ await pick.selectOption('assembly:'+assembly.roofGroupId);
+ await expect(quantities.getByRole('heading',{name:/Roof quantities · Roof assembly/})).toBeVisible();
+ await expect(quantities.getByRole('region',{name:'Measured construction requirements'})).toContainText('Soffit area384.00 SF');
+ await expect(quantities.getByRole('region',{name:'Geometry and measurement references'})).toContainText('ridge edge length10.00 LF');
+ await expect(quantities.getByText(/Shared construction/)).toHaveCount(0);
+ await pick.selectOption('entity:'+ridge.id);
+ await expect(quantities.getByRole('region',{name:'Geometry and measurement references'})).toContainText('ridge edge length10.00 LF');
+ await expect(quantities.getByText('Net covering',{exact:true})).toHaveCount(0);
+ expect(roofOf(await roofSnapshot(page))).toEqual(both);
+ await roofView(page,'Construction').click();
  await page.getByLabel('Select roof entity').selectOption({index:14});
  await expect(page.getByText('Derived surface — group controlled',{exact:true})).toBeVisible();
  await expect(page.getByLabel('Projected width (ft)',{exact:true})).toHaveCount(0);
@@ -591,9 +610,12 @@ test('R4 pending soffit geometry remains unquantified after apply and project re
  await roofView(page,'Quantities').click();
  const total=page.getByRole('region',{name:'Measured construction requirements'}).locator('div.flex.justify-between').filter({has:page.getByText('Soffit area',{exact:true})});
  await expect(total).toHaveText('Soffit area184.00 SF + pending');
+ page.once('dialog',dialog=>dialog.accept());
  await page.locator('[title="Import JSON Project"] input[type=file]').setInputFiles({name:'pending-soffit.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(before))});
- await expect(entities(page)).toHaveCount(18);
  await roofView(page,'Quantities').click();
+ const pick=page.getByLabel('Quantity scope');
+ await expect(pick).toHaveValue('workspace');
+ await expect(pick.locator('option[value^="entity:"]')).toHaveCount(17);
  await expect(total).toHaveText('Soffit area184.00 SF + pending');
  expect(roofOf(await roofSnapshot(page))).toEqual(roofOf(before));
 });
@@ -756,8 +778,8 @@ test('B1 quantities keep covering, deductions and equivalents separate and indep
   await page.locator('[title="Import JSON Project"] input[type=file]').setInputFiles({
    name:'synthetic-roof.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(project)),
   });
-  await expect(entities(page)).toHaveCount(4);
   await roofView(page,'Quantities').click();
+  await expect(page.getByLabel('Quantity scope').locator('option[value^="entity:"]')).toHaveCount(3);
  };
  await reopen(doc);
  const measured=page.getByRole('region',{name:'Measured construction requirements'});
@@ -780,6 +802,15 @@ test('B1 quantities keep covering, deductions and equivalents separate and indep
  expect(roofOf(reopened)).toEqual(roof.measurements);
  expect(reopened.settings.wasteFactorPercentage).toBe(35);
  expect(reopened.settings.costRates?.insulationClosedCellRoofPerBf).toEqual({material:80,labor:120});
+ const pick=page.getByLabel('Quantity scope');
+ await pick.selectOption('entity:x');
+ await expect(page.getByText('Parent plane: Roof plane 1',{exact:true})).toBeVisible();
+ await expect(page.getByText('Projected opening geometry: 9.00 SF',{exact:true})).toBeVisible();
+ await expect(page.getByText('Deduction treatment: excluded',{exact:true})).toBeVisible();
+ await expect(page.getByText(/Individual sloped deduction is unavailable/)).toBeVisible();
+ await expect(reference).toHaveCount(0);
+ await pick.selectOption('entity:p');
+ await expect(reference).toContainText('Opening deductions22.36 SF');
 });
 
 test('B1 bulk preview rejects a source edit after switching views',async ({page})=>{
@@ -874,7 +905,7 @@ test('R2 selected rectangle rejects Apply after the source changes',async ({page
  const panel=page.getByRole('region',{name:'Roof assembly configuration'});
  await panel.getByRole('button',{name:'Preview',exact:true}).click();
  await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeEnabled();
- await page.getByRole('button',{name:'8:12',exact:true}).click();
+ await page.getByRole('region',{name:'Selected roof construction'}).getByRole('button',{name:'8:12',exact:true}).click();
  const changed=roofOf(await roofSnapshot(page));
  expect(changed[0]).toMatchObject({kind:'roofPlane',pitchRise:8});
  await panel.getByRole('button',{name:'Apply',exact:true}).click();
@@ -1073,6 +1104,9 @@ async function traceExactRoofL(page:Page){
 test('I3 traces, previews and atomically applies the analytical L roof',async ({page})=>{
  const panel=await polygonAssembly(page);
  await traceExactRoofL(page);
+ const pitch=panel.getByLabel('Pitch rise per 12');
+ await expect(pitch).toHaveValue('6');
+ await pitch.fill('');
  await panel.getByRole('button',{name:'Preview',exact:true}).click();
  await expect(panel.getByRole('alert')).toContainText('Enter a positive roof pitch');
  await panel.getByRole('button',{name:'6:12',exact:true}).click();
@@ -1113,7 +1147,11 @@ test('I3 corrects perimeter closure and invalidates preview on pitch and outline
  await expect(panel.getByRole('status')).toContainText('4 roof planes');
  await panel.getByRole('button',{name:'8:12',exact:true}).click();
  await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeDisabled();
+ const pitch=panel.getByLabel('Pitch rise per 12');
+ await pitch.fill('0.005');
+ await expect(pitch).toHaveValue('0.005');
  await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('status')).toContainText('4 roof planes');
  await panel.getByRole('button',{name:'Edit perimeter'}).click();
  await expect(panel.getByRole('button',{name:'Apply',exact:true})).toHaveCount(0);
  await panel.getByRole('button',{name:'Cancel',exact:true}).click();
@@ -1555,4 +1593,143 @@ test('C2A-P exact dimensional L previews and applies through the existing Roof t
   });
   await expect(entities(page)).toHaveCount(21);
   expect(roofOf(await roofSnapshot(page))).toEqual(roof);
+});
+
+test('UI-R1 rectangular pitch defaults, steps and previews without editing the saved plane',async ({page})=>{
+ const tool=page.getByRole('button',{name:'Create roof assembly',exact:true});
+ const panel=page.getByRole('region',{name:'Roof assembly configuration'});
+ const pitch=panel.getByLabel('Pitch rise per 12');
+ const preview=panel.getByRole('button',{name:'Preview',exact:true});
+ const apply=panel.getByRole('button',{name:'Apply',exact:true});
+ const down=panel.getByRole('button',{name:'Decrease pitch',exact:true});
+ const up=panel.getByRole('button',{name:'Increase pitch',exact:true});
+ const trace=async()=>{
+  await tool.click();
+  await clickCanvas(page,250,250);
+  await clickCanvas(page,550,450);
+ };
+ await trace();
+ await expect(pitch).toHaveValue('6');
+ for(const preset of [3,4,6,8,10,12]){
+  await panel.getByRole('button',{name:preset+':12',exact:true}).click();
+  await expect(pitch).toHaveValue(String(preset));
+ }
+ for(const [value,lower,upper] of [['6','5','7'],['4.5','4','5'],['3.01','3','4'],['0.25',null,'1'],['1',null,'2'],['48','47',null]] as const){
+  await pitch.fill(value);
+  if(lower===null)await expect(down).toBeDisabled();
+  else {await down.click();await expect(pitch).toHaveValue(lower);}
+  await pitch.fill(value);
+  if(upper===null)await expect(up).toBeDisabled();
+  else {await up.click();await expect(pitch).toHaveValue(upper);}
+ }
+ await pitch.fill('4.5');
+ await pitch.press('ArrowUp');
+ await expect(pitch).toHaveValue('5');
+ await preview.click();
+ await expect(apply).toBeEnabled();
+ for(const invalid of ['','-1','0','0.009','49','1e309']){
+  await pitch.fill(invalid);
+  await expect(apply).toBeDisabled();
+  await preview.click();
+  await expect(panel.getByRole('alert')).toContainText('Enter a valid roof pitch');
+  await expect(apply).toBeDisabled();
+ }
+ await pitch.fill('4.5123456789');
+ await preview.click();
+ await expect(apply).toBeEnabled();
+ expect(roofOf(await roofSnapshot(page))).toEqual([]);
+ await apply.click();
+ const generated=roofOf(await roofSnapshot(page)).filter(entity=>entity.kind==='roofPlane');
+ expect(generated.map(plane=>plane.pitchRise)).toEqual([4.5123456789,4.5123456789,4.5123456789,4.5123456789]);
+ await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();
+ expect(roofOf(await roofSnapshot(page))).toEqual([]);
+ await trace();
+ await expect(pitch).toHaveValue('6');
+ await panel.getByRole('button',{name:'Cancel',exact:true}).click();
+
+ await rectangle(page);
+ const original=roofOf(await roofSnapshot(page));
+ expect(original[0]).toMatchObject({pitchRise:null});
+ await tool.click();
+ await expect(pitch).toHaveValue('');
+ await preview.click();
+ await expect(apply).toBeDisabled();
+ expect(roofOf(await roofSnapshot(page))).toEqual(original);
+ await panel.getByRole('button',{name:'Cancel',exact:true}).click();
+ const savedPitch=page.getByRole('region',{name:'Selected roof construction'}).getByLabel('Pitch rise per 12');
+ await savedPitch.fill('4.5123456789');
+ await savedPitch.press('Enter');
+ await tool.click();
+ await expect(pitch).toHaveValue('4.5123456789');
+ await preview.click();
+ await expect(apply).toBeEnabled();
+ expect(roofOf(await roofSnapshot(page))[0]).toMatchObject({pitchRise:4.5123456789});
+ await panel.getByLabel('Configuration').selectOption('flat');
+ await expect(apply).toBeDisabled();
+ await expect(pitch).toHaveCount(0);
+ await preview.click();
+ await apply.click();
+ expect(roofOf(await roofSnapshot(page)).filter(entity=>entity.kind==='roofPlane').map(plane=>plane.pitchRise)).toEqual([0]);
+});
+
+test('UI-R1 quantity scope follows the canvas and inspector through history and workspace changes',async ({page})=>{
+ const project=await roofSnapshot(page);
+ const roof=project.workspaces.find(workspace=>workspace.type==='roof')!;
+ const bounds=(x:number,width:number)=>[{x,y:4},{x:x+width,y:4},{x:x+width,y:14},{x,y:14}];
+ const source={reference:'Synthetic V04 geometry'};
+ roof.measurements=[
+  {id:'left',physicalId:'left',assemblyId:'left',source,kind:'roofPlane',polygon:bounds(4,20),pitchRise:6,slopeDegrees:90,elevationFt:null},
+  {id:'right',physicalId:'right',assemblyId:'right',source,kind:'roofPlane',polygon:bounds(25,19+7/12),pitchRise:6,slopeDegrees:90,elevationFt:null},
+ ];
+ page.once('dialog',dialog=>dialog.accept());
+ await page.locator('[title="Import JSON Project"] input[type=file]').setInputFiles({
+  name:'ui-r1-scopes.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(project)),
+ });
+ await expect(entities(page)).toHaveCount(3);
+ const pick=page.getByLabel('Quantity scope');
+ const quantities=page.getByRole('region',{name:'Roof quantities',exact:true});
+ const assertScope=async(label:string,projected:string,gross:string,squares:string)=>{
+  await expect(quantities.getByRole('heading',{name:'Roof quantities · '+label,exact:true})).toBeVisible();
+  for(const text of ['Projected gross area'+projected+' SF','Gross sloped area'+gross+' SF','Net covering'+gross+' SF','Roofing squares: '+squares+' SQ']){
+   await expect(quantities).toContainText(text);
+  }
+ };
+ // JSON import fits the viewport to the two saved planes.
+ const leftInterior={x:350,y:440};
+ await clickCanvas(page,leftInterior.x,leftInterior.y);
+ await roofView(page,'Quantities').click();
+ await expect(page.getByLabel('Select roof entity')).toHaveCount(0);
+ await assertScope('Roof plane 1','200.00','223.61','2.24');
+ await pick.selectOption('entity:right');
+ await assertScope('Roof plane 2','195.83','218.95','2.19');
+ await roofView(page,'Geometry').click();
+ await expect(page.getByLabel('Select roof entity')).toHaveValue('right');
+ await roofView(page,'Quantities').click();
+ const canvas=page.locator('canvas').first();
+ await canvas.click({position:leftInterior,modifiers:['Shift']});
+ await assertScope('2 selected Roof entities','395.83','442.56','4.43');
+ await pick.selectOption('workspace');
+ await assertScope('Entire Roof workspace','395.83','442.56','4.43');
+ await clickCanvas(page,leftInterior.x,leftInterior.y);
+ await clickCanvas(page,80,400);
+ await expect(pick).toHaveValue('workspace');
+ const before=await roofSnapshot(page);
+ expect(roofOf(before)).toEqual(roof.measurements);
+ expect(measureRoof(roof.id,roofOf(before))).toEqual(measureRoof(roof.id,roof.measurements as RoofEntity[]));
+ await pick.selectOption('entity:right');
+ await pick.blur();
+ await page.keyboard.press('Delete');
+ await expect(pick).toHaveValue('workspace');
+ await expect(pick.locator('option[value="entity:right"]')).toHaveCount(0);
+ await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();
+ await expect(pick).toHaveValue('workspace');
+ await expect(pick.locator('option[value="entity:right"]')).toHaveCount(1);
+ await page.getByTitle('Redo (Ctrl+Y)',{exact:true}).click();
+ await expect(pick.locator('option[value="entity:right"]')).toHaveCount(0);
+ await pick.selectOption('entity:left');
+ const workspaces=page.getByRole('group',{name:'Select workspace'});
+ await workspaces.getByRole('button',{name:/· Floor$/}).first().click();
+ await workspaces.getByRole('button',{name:/Synthetic roof/}).click();
+ await roofView(page,'Quantities').click();
+ await assertScope('Entire Roof workspace','200.00','223.61','2.24');
 });

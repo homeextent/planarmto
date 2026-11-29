@@ -446,7 +446,7 @@ test('R4 grouping metadata must not reuse an entity or measurement identity',()=
  assert.throws(()=>validateRoofTopology([...source,...s.surfaces.map(e=>({...e,derivation:{...e.derivation!,groupId:source[0].assemblyId}}))]),/derivation group identity collides/);
 });
 
-import {formatRoofQuantity,groupRoofQuantities} from '../src/components/roofQuantityPresentation';
+import {formatRoofQuantity,groupRoofQuantities,resolveRoofQuantityScope,roofScopeForSelection} from '../src/components/roofQuantityPresentation';
 
 test('roof presentation groups raw compatible rows and separates material, thickness, basis and status',()=>{
  const insulation=(id:string,x:number,overrides:Partial<Extract<RoofEntity,{kind:'roofSurface'}>>={}):RoofEntity=>({
@@ -481,4 +481,65 @@ test('roof presentation groups raw compatible rows and separates material, thick
  assert.ok(groups.filter(group=>group.unit==='BF').every(group=>group.section==='Informational equivalents'));
  assert.equal(formatRoofQuantity(1200,'SF',true),'111.48 m²');
  assert.equal(formatRoofQuantity(40,'LF',true),'12.19 m');
+});
+
+test('Roof quantity scope keeps the authoritative rows and records shared construction as whole items',()=>{
+ const source=sourceRoof();
+ const first=source.find(entity=>entity.kind==='roofPlane')!;
+ const ridge=source.find((entity):entity is Extract<RoofEntity,{kind:'roofEdge'}>=>entity.kind==='roofEdge'&&entity.edgeType==='ridge')!;
+ const soffit=derivedFixture(source,'soffit');
+ const insulation=derivedFixture(source,'insulation','sloped');
+ const independent:RoofEntity={...base('manual'),kind:'roofSurface',purpose:'soffit',
+  polygon:rect(60,0,10,2),surfaceBasis:'horizontal',pitchRise:0};
+ const entities=[...source,...soffit.surfaces,...insulation.surfaces,independent];
+ const {rows}=measureRoof('roof',entities);
+ const baseline=structuredClone({entities,rows});
+ const resolve=(ids:string[])=>resolveRoofQuantityScope(entities,rows,roofScopeForSelection(entities,ids));
+ assert.strictEqual(resolve([]).rows,rows);
+ assert.strictEqual(resolve(['removed']).rows,rows);
+ const plane=resolve(['removed',first.id]);
+ assert.ok(plane.rows.some(row=>row.elementId===first.id&&row.code==='roof.deduction'&&row.status==='measured'&&row.quantity===0));
+ for(const edge of source){
+  if(edge.kind!=='roofEdge'||!edge.planeIds.includes(first.id))continue;
+  assert.equal(plane.rows.some(row=>row.elementId===edge.id),edge.planeIds.length===1);
+  assert.equal(plane.shared.has('edge:'+edge.id),edge.planeIds.length>1);
+ }
+ for(const derivation of [soffit,insulation]){
+  assert.deepEqual(plane.shared.get('surface:'+derivation.spec.groupId),derivation.surfaces);
+  assert.ok(!plane.rows.some(row=>derivation.surfaces.some(surface=>surface.id===row.elementId)));
+ }
+ const assembly=resolve(source.map(entity=>entity.id));
+ assert.equal(roofScopeForSelection(entities,source.map(entity=>entity.id)).kind,'assembly');
+ assert.equal(assembly.shared.size,0);
+ assert.deepEqual(assembly.rows,rows.filter(row=>row.elementId!==independent.id));
+ assert.deepEqual(resolve(ridge.planeIds).rows.filter(row=>row.elementId===ridge.id),rows.filter(row=>row.elementId===ridge.id));
+ assert.deepEqual(resolve([ridge.id]).rows,rows.filter(row=>row.elementId===ridge.id));
+ assert.deepEqual(resolve([independent.id]).rows,rows.filter(row=>row.elementId===independent.id));
+ const multi=resolve([...source.map(entity=>entity.id),first.id,soffit.surfaces[0].id]);
+ assert.deepEqual(multi.rows,assembly.rows);
+ for(const row of multi.rows)assert.strictEqual(row,rows.find(original=>original===row));
+ const legacy=source.map(entity=>({...entity,roofGroupId:undefined,assemblyId:'legacy-label'}));
+ assert.equal(roofScopeForSelection(legacy,legacy.map(entity=>entity.id)).kind,'selection');
+ assert.equal(roofScopeForSelection([first],[first.id]).kind,'entity');
+ assert.equal(roofScopeForSelection([first],[first.id],true).kind,'assembly');
+ assert.deepEqual({entities,rows},baseline);
+});
+
+test('Roof quantity scope retains parent-plane opening rows and leaves individual opening deductions unattributed',()=>{
+ const a=plane('a',rect(0,0,20,10));
+ const b=plane('b',rect(25,0,19+7/12,10));
+ const opening:RoofEntity={...base('open'),kind:'roofOpening',polygon:rect(2,2,2,2),planeId:a.id,deduction:'included'};
+ const entities=[a,b,opening];
+ const {rows}=measureRoof('roof',entities);
+ const resolve=(id:string)=>resolveRoofQuantityScope(entities,rows,{kind:'entity',id});
+ const left=resolve(a.id);
+ assert.ok(left.attributedIds.has(opening.id));
+ assert.deepEqual(left.rows,rows.filter(row=>row.elementId===a.id));
+ const amounts=(id:string)=>new Map(groupRoofQuantities(resolve(id).rows,entities).map(group=>[group.code,group.quantity]));
+ near(amounts(a.id).get('roof.projected')!,200);
+ near(amounts(a.id).get('roof.gross')!,200*slopeFactor(6));
+ near(amounts(a.id).get('roof.deduction')!,4*slopeFactor(6));
+ near(amounts(a.id).get('roof.covering')!,196*slopeFactor(6));
+ near(amounts(b.id).get('roof.covering')!,195.83333333333333*slopeFactor(6));
+ assert.deepEqual(resolve(opening.id).rows,[]);
 });

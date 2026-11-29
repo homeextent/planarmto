@@ -8,7 +8,7 @@ import type {RoofEntity,Applicability} from '../engine/measurements/measurementT
 import {resizeRoofRectangle} from '../engine/measurements/roofEditing';
 import {resizeRectangle} from '../engine/precisionDrafting';
 import {measureRoof,projectedArea,edgeLength} from '../engine/measurements/roofMeasurements';
-import {formatRoofQuantity,groupRoofQuantities} from './roofQuantityPresentation';
+import {formatRoofQuantity,groupRoofQuantities,resolveRoofQuantityScope,roofScopeForSelection} from './roofQuantityPresentation';
 
 const roofViews = ['Construction', 'Geometry', 'Quantities'] as const;
 type RoofView = typeof roofViews[number];
@@ -252,8 +252,9 @@ function DerivedInsulation({entities,planeIds,onChange}:{entities:RoofEntity[];p
 
 export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,selection,onChange,onSelect,onDelete}:{onAssemblyHost:(host:HTMLDivElement|null)=>void;key?:string;workspaceId:string;metric:boolean;entities:RoofEntity[];selection:SelectionState;onChange:(e:RoofEntity[])=>boolean;onSelect:(s:SelectionState)=>void;onDelete:()=>void}){
  const [view,setView]=useState<RoofView>('Construction');
- const selectedIds=selection.type==='roof'?(selection.ids??(selection.id?[selection.id]:[])):[];
- const e=selectedIds.length===1?entities.find(e=>e.id===selectedIds[0]):undefined;
+ const byId=useMemo(()=>new Map(entities.map(entity=>[entity.id,entity])),[entities]);
+ const selectedIds=selection.type==='roof'?(selection.ids??(selection.id?[selection.id]:[])).filter(id=>byId.has(id)):[];
+ const e=selectedIds.length===1?byId.get(selectedIds[0]):undefined;
  const sourceIds=e?.kind==='roofSurface'&&e.derivation?e.derivation.planeIds:entities.filter(q=>q.kind==='roofPlane'&&selectedIds.includes(q.id)).map(q=>q.id);
  const sourceKey=JSON.stringify([...sourceIds].sort());
 
@@ -267,7 +268,29 @@ export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,select
  const edgeParents=selectedEdge?entities.filter((q):q is Extract<RoofEntity,{kind:'roofPlane'}>=>q.kind==='roofPlane'&&selectedEdge.planeIds.includes(q.id)):[];
  const edgePending=edgeParents.flatMap(p=>p.pitchRise===null?[names.get(p.id)+': specify pitch']:p.pitchRise>0&&p.slopeDegrees===null?[names.get(p.id)+': specify downslope direction']:[]);
  const actualEdge=selectedEdge&&edgeParents.length===selectedEdge.planeIds.length&&!edgePending.length?edgeLength(selectedEdge.start,selectedEdge.end,edgeParents[0].pitchRise,edgeParents[0].slopeDegrees):null;
- const groups=useMemo(()=>groupRoofQuantities(result.rows,entities),[result.rows,entities]);
+ const workspaceScopeLabel='Entire Roof workspace';
+ const scope=roofScopeForSelection(entities,selectedIds,selection.type==='roof'&&!!selection.ids);
+ const scoped=resolveRoofQuantityScope(entities,result.rows,scope);
+ const assemblies=new Map<string,RoofEntity>();
+ for(const entity of entities){
+  if(entity.kind==='roofPlane'&&entity.roofGroupId&&!assemblies.has(entity.roofGroupId))assemblies.set(entity.roofGroupId,entity);
+ }
+ const assemblyLabel=(groupId:string)=>'Roof assembly · '+names.get(assemblies.get(groupId)!.id);
+ const scopeMember=scope.kind==='assembly'?byId.get(scope.memberId):undefined;
+ const scopeGroup=scopeMember&&(scopeMember.kind==='roofPlane'||scopeMember.kind==='roofEdge')?scopeMember.roofGroupId:undefined;
+ const entityLabel=(entity:RoofEntity)=>names.get(entity.id)+(entity.kind==='roofEdge'?' · '+entity.edgeType:'');
+ const multipleLabel=scope.kind==='selection'?scope.ids.length+' selected Roof entities':'';
+ const scopeLabel=scopeGroup?assemblyLabel(scopeGroup):scope.kind==='selection'?multipleLabel:
+  scope.kind==='entity'&&e?entityLabel(e):workspaceScopeLabel;
+ const scopeValue=scopeGroup?'assembly:'+scopeGroup:scope.kind==='selection'?'selection':
+  scope.kind==='entity'?'entity:'+scope.id:'workspace';
+ const chooseScope=(value:string)=>{
+  if(value==='workspace'){onSelect({type:'none'});return;}
+  if(value.startsWith('entity:')){onSelect({type:'roof',id:value.slice('entity:'.length)});return;}
+  const member=assemblies.get(value.slice('assembly:'.length));
+  if(member)onSelect({type:'roof',ids:roofAssemblyMembers(entities,member.id)});
+ };
+ const groups=groupRoofQuantities(scoped.rows,entities);
  const covering=groups.find(group=>group.code==='roof.covering');
  const quantityLabel=(code:string)=>roofQuantityLabels[code] ??
   (code.startsWith('roof.insulation.') ? (code.endsWith('.volume') ? 'Insulation board feet' : 'Insulation area')
@@ -275,13 +298,20 @@ export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,select
  const format=(quantity:number,unit:string)=>formatRoofQuantity(quantity,unit,metric);
  const lengthFactor=metric?0.3048:1;
  const lengthUnit=metric?'m':'ft';
- const openingExclusions=entities.filter(entity=>entity.kind==='roofOpening'&&entity.deduction==='excluded')
+ const isInScope=(id:string)=>scoped.attributedIds.has(id)||scoped.sharedIds.has(id);
+ const openingExclusions=entities.filter(entity=>entity.kind==='roofOpening'&&entity.deduction==='excluded'&&(view!=='Quantities'||isInScope(entity.id)))
   .map(entity=>names.get(entity.id)+' · '+entity.source.reference+': excluded from covering deductions');
+ const warningSource=(warning:string)=>/^(?:Plane|Edge) (.+): (.+)$/.exec(warning);
  const warningLabel=(warning:string)=>{
-  const match=/^(?:Plane|Edge) (.+?): (.+)$/.exec(warning);
+  const match=warningSource(warning);
   return match&&names.has(match[1])?names.get(match[1])+': '+match[2]:warning;
  };
- const exclusions=[...result.warnings.filter(w=>w.includes('explicitly excluded')).map(warning=>warningLabel(warning)),...openingExclusions];
+ const warnings=result.warnings.filter(w=>!w.includes('explicitly excluded'));
+ const hasScopedChecks=view==='Quantities'&&scope.kind!=='workspace';
+ const appliesToScope=(warning:string)=>isInScope(warningSource(warning)?.[1]??'');
+ const scopedChecks=hasScopedChecks?warnings.filter(appliesToScope):warnings;
+ const workspaceChecks=hasScopedChecks?warnings.filter(warning=>!appliesToScope(warning)):[];
+ const exclusions=[...result.warnings.filter(w=>w.includes('explicitly excluded')&&(!hasScopedChecks||appliesToScope(w))).map(warningLabel),...openingExclusions];
 
  return <aside className="w-72 shrink-0 overflow-y-auto bg-slate-900 border-l border-slate-700 p-3 space-y-3 text-slate-200">
  <h2 className="text-sm font-semibold">Roof properties</h2>
@@ -291,9 +321,11 @@ export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,select
   onClick={()=>setView(option)}>{option}</button>)}
  </div>
  <div ref={onAssemblyHost} className="empty:hidden"/>
- <select aria-label="Select roof entity" className={field} value={e?.id||''} onChange={ev=>onSelect(ev.target.value?{type:'roof',id:ev.target.value}:{type:'none'})}><option value="">Select a roof item</option>{entities.map(q=><option key={q.id} value={q.id}>{names.get(q.id)}{q.kind==='roofEdge'?' · '+q.edgeType:''}</option>)}</select>
+ {view!=='Quantities'&&<>
+ <select aria-label="Select roof entity" className={field} value={e?.id||''} onChange={ev=>onSelect(ev.target.value?{type:'roof',id:ev.target.value}:{type:'none'})}><option value="">Select a roof item</option>{entities.map(q=><option key={q.id} value={q.id}>{entityLabel(q)}</option>)}</select>
  {selectedIds.length>1&&<section aria-label="Roof selection" className="rounded border border-sky-700 p-2 space-y-2 text-xs"><p className="font-semibold">{selectedIds.length} roof entities selected</p><div className="flex flex-wrap gap-2"><button className="rounded bg-red-900 px-2 py-1" onClick={onDelete}>Delete selected assembly</button><button className="rounded bg-slate-700 px-2 py-1" onClick={()=>onSelect({type:'none'})}>Clear selection</button></div></section>}
  {e&&(e.kind==='roofPlane'||e.kind==='roofEdge')&&e.roofGroupId&&<button className="rounded bg-sky-800 px-2 py-1 text-xs" onClick={()=>onSelect({type:'roof',ids:roofAssemblyMembers(entities,e.id)})}>Select entire roof assembly</button>}
+ </>}
  {e&&<div key={JSON.stringify(e)} className="space-y-2">
  <section key={String(metric)} aria-label="Selected roof geometry" hidden={view!=='Geometry'} className="space-y-2">
  {'polygon' in e&&<div className="text-xs">Projected polygon: {format(projectedArea(e.polygon),'SF')}</div>}
@@ -343,8 +375,22 @@ export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,select
  {sourceIds.length>0&&<div key={workspaceId+sourceKey}><DerivedSoffit entities={entities} planeIds={sourceIds} onChange={onChange}/></div>}
  {sourceIds.length>0&&<div key={workspaceId+sourceKey+'-insulation'}><DerivedInsulation entities={entities} planeIds={sourceIds} onChange={onChange}/></div>}
  </div>
- <section aria-label="Roof quantities" hidden={view!=='Quantities'} className="space-y-3">
- <h2 className="text-sm font-semibold">Roof quantities</h2>
+ {view==='Quantities'&&<section aria-label="Roof quantities" className="space-y-3">
+ <label className="block text-xs">Quantity scope<select className={field} value={scopeValue} onChange={event=>chooseScope(event.target.value)}>
+  <option value="workspace">{workspaceScopeLabel}</option>
+  {scope.kind==='selection'&&<option value="selection">{multipleLabel}</option>}
+  {[...assemblies].map(([groupId])=><option key={groupId} value={'assembly:'+groupId}>{assemblyLabel(groupId)}</option>)}
+  {entities.map(entity=><option key={entity.id} value={'entity:'+entity.id}>{entityLabel(entity)}</option>)}
+ </select></label>
+ <h2 className="text-sm font-semibold">Roof quantities · {scopeLabel}</h2>
+ {scope.kind==='entity'&&e?.kind==='roofOpening'&&<div className="space-y-1 text-xs">
+  <p>Parent plane: {names.get(e.planeId)}</p>
+  <p>Projected opening geometry: {format(projectedArea(e.polygon),'SF')}</p>
+  <p>Deduction treatment: {e.deduction??'unspecified'}</p>
+  <details><summary>Measurement sources</summary><p>{e.source.reference} · Projected opening polygon</p></details>
+  <p>Individual sloped deduction is unavailable. See the aggregate opening deductions under {names.get(e.planeId)}.</p>
+ </div>}
+ {!groups.length&&scope.kind!=='workspace'&&e?.kind!=='roofOpening'&&<p className="text-xs text-slate-400">No independently attributable ledger quantities for this scope.</p>}
  {(['Measured construction requirements','Geometry and measurement references','Informational equivalents'] as const).map(section=>{
   const items=groups.filter(group=>group.section===section);
   const squares=section==='Informational equivalents'&&covering?.quantity!=null;
@@ -365,8 +411,26 @@ export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,select
    {squares&&<p className="text-xs">Roofing squares: {format(covering.quantity!/100,'SQ')} ({covering.rows.some(row=>row.status==='unquantified')?'known covering area only':'same covering area'})</p>}
   </section>;
  })}
- </section>
- {result.warnings.some(w=>!w.includes('explicitly excluded'))&&<details open><summary className="text-xs text-amber-300">Measurement checks</summary>{result.warnings.filter(w=>!w.includes('explicitly excluded')).map((w,i)=><p key={i} className="text-xs text-amber-300">{warningLabel(w)}</p>)}</details>}
+ {scoped.shared.size>0&&<details className="space-y-1 text-xs">
+  <summary>Shared construction · {scoped.shared.size} {scoped.shared.size===1?'item':'items'}</summary>
+  <p className="text-slate-400">Shared items require their full source scope. Individual quantities may not add up to the workspace total.</p>
+  {[...scoped.shared].map(([key,members])=>{
+   const first=members[0];
+   const label=first.kind==='roofSurface'?'Derived '+first.purpose+' · '+members.length+' '+(members.length===1?'piece':'pieces'):entityLabel(first);
+   const parents=first.kind==='roofEdge'?first.planeIds:first.kind==='roofSurface'?first.derivation?.planeIds??[]:[];
+   return <div key={key} className="rounded border border-slate-700 p-2">
+    <p>{label}</p><p className="text-slate-400">{parents.map(id=>names.get(id)).join(', ')}</p>
+    <details><summary>Measurement sources</summary>
+     {result.rows.filter(row=>members.some(member=>member.id===row.elementId)).map(row=><p key={row.elementId+':'+row.code}>
+      {quantityLabel(row.code)} · {row.source.reference}: {row.status==='unquantified'?row.reason:format(row.quantity,row.unit)}
+     </p>)}
+    </details>
+   </div>;
+  })}
+ </details>}
+ </section>}
+ {scopedChecks.length>0&&<details open><summary className="text-xs text-amber-300">{hasScopedChecks?'Scope measurement checks':'Measurement checks'}</summary>{scopedChecks.map((w,i)=><p key={i} className="text-xs text-amber-300">{warningLabel(w)}</p>)}</details>}
+ {workspaceChecks.length>0&&<details><summary className="text-xs text-amber-300">Workspace measurement checks</summary>{workspaceChecks.map((w,i)=><p key={i} className="text-xs text-amber-300">{warningLabel(w)}</p>)}</details>}
  {exclusions.length>0&&<details><summary className="text-xs text-slate-400">Explicit exclusions</summary>{exclusions.map((message,i)=><p key={i} className="text-xs text-slate-400">{message}</p>)}</details>}
  </aside>;
 }

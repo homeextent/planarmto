@@ -1,4 +1,64 @@
 import type { QuantityContribution, RoofEntity } from '../engine/measurements/measurementTypes';
+import { roofAssemblyMembers } from '../engine/measurements/roofSelection';
+
+export type RoofQuantityScope =
+  | { kind: 'workspace' }
+  | { kind: 'entity'; id: string }
+  | { kind: 'assembly'; memberId: string }
+  | { kind: 'selection'; ids: readonly string[] };
+
+export function roofScopeForSelection(entities: RoofEntity[], ids: readonly string[], allowSingleMemberAssembly = false): RoofQuantityScope {
+  const selected = new Set(ids);
+  const members = entities.filter(entity => selected.has(entity.id));
+  if (!members.length) return {kind:'workspace'};
+  const first = members[0];
+  if ((members.length > 1 || allowSingleMemberAssembly) &&
+      (first.kind === 'roofPlane' || first.kind === 'roofEdge') && first.roofGroupId) {
+    const assembly = roofAssemblyMembers(entities, first.id);
+    if (assembly.length === members.length && assembly.every(id => selected.has(id))) {
+      return {kind:'assembly', memberId:first.id};
+    }
+  }
+  if (members.length === 1) return {kind:'entity', id:first.id};
+  return {kind:'selection', ids:members.map(entity => entity.id)};
+}
+
+export function resolveRoofQuantityScope(entities: RoofEntity[], rows: readonly QuantityContribution[], scope: RoofQuantityScope) {
+  const attributedIds = new Set<string>();
+  const shared = new Map<string, RoofEntity[]>();
+  const sharedIds = new Set<string>();
+  if (scope.kind === 'workspace') {
+    for (const entity of entities) attributedIds.add(entity.id);
+    return {rows, attributedIds, shared, sharedIds};
+  }
+
+  const selected = new Set(scope.kind === 'assembly' ? roofAssemblyMembers(entities, scope.memberId)
+    : scope.kind === 'entity' ? [scope.id] : scope.ids);
+  const planes = new Set(entities.filter(entity => entity.kind === 'roofPlane' && selected.has(entity.id)).map(entity => entity.id));
+  const addShared = (key: string, entity: RoofEntity) => {
+    const members = shared.get(key) ?? [];
+    members.push(entity);
+    shared.set(key, members);
+    sharedIds.add(entity.id);
+  };
+  for (const entity of entities) {
+    if (selected.has(entity.id)) attributedIds.add(entity.id);
+    if (entity.kind === 'roofOpening' && planes.has(entity.planeId)) attributedIds.add(entity.id);
+    if (entity.kind !== 'roofEdge' || selected.has(entity.id)) continue;
+    if (entity.planeIds.every(id => planes.has(id))) attributedIds.add(entity.id);
+    else if (entity.planeIds.some(id => planes.has(id))) addShared('edge:' + entity.id, entity);
+  }
+  for (const entity of entities) {
+    if (entity.kind !== 'roofSurface' || !entity.derivation || selected.has(entity.id)) continue;
+    const {planeIds, edgeIds, groupId} = entity.derivation;
+    if (planeIds.every(id => planes.has(id)) && edgeIds.every(id => attributedIds.has(id))) {
+      attributedIds.add(entity.id);
+    } else if (planeIds.some(id => planes.has(id)) || edgeIds.some(id => attributedIds.has(id))) {
+      addShared('surface:' + groupId, entity);
+    }
+  }
+  return {rows:rows.filter(row => attributedIds.has(row.elementId)), attributedIds, shared, sharedIds};
+}
 
 type QuantitySection = 'Measured construction requirements' | 'Geometry and measurement references' | 'Informational equivalents';
 

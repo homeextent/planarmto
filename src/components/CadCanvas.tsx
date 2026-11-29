@@ -19,6 +19,7 @@ import { v4 as uuidv4 } from 'uuid';
 import {foundationWindowSelection} from '../engine/measurements/foundationSelection';
 import {foundationArea,foundationPoints,foundationFootprint,foundationDetailOutlines,createFoundationDraft,createReferencedWall,generateOrthogonalFoundationPerimeter,type WallDraftReference} from '../engine/measurements/foundationDrafting';
 import type { RoofEntity, FoundationEntity, SpecialistEntity } from '../engine/measurements/measurementTypes';
+import { RoofAssemblyPitch, assemblyPitch } from './RoofAssemblyPitch';
 import { generateRectangularRoof, type RoofConfig } from '../engine/measurements/roofGenerator';
 import {projectedArea, validateRoofTopology, polygonDraftError } from '../engine/measurements/roofMeasurements';
 import { parseDimension, exactEndpoint, exactRectangleCorner, rectanglePoints, orthoPoint, resizeRectangle } from '../engine/precisionDrafting';
@@ -285,15 +286,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   useEffect(()=>{if(perimeterCandidate&&perimeterCandidate.source!==foundationEntities){setPerimeterCandidate(null);setPerimeterError('Foundation changed; preview again.')}},[foundationEntities,perimeterCandidate]);
   const [legacyRoofDraft, setRoofDraft] = useState<Point2D[]>([]);
   const [roofCursor, setRoofCursor] = useState<Point2D | null>(null);
-  const [generationSource,setGenerationSource]=useState<RoofEntity|null>(null);
+  const [generationSource,setGenerationSource]=useState<Extract<RoofEntity,{kind:'roofPlane'}>|null>(null);
   const [polygonError,setPolygonError]=useState('');
   const [legacyGenerationOutline,setGenerationOutline]=useState<Point2D[]|null>(null);
-  const [generationConfig,setGenerationConfig]=useState<RoofConfig>({type:'hip',pitch:6,direction:90,ridge:'horizontal'});
+  const [generationConfig,setGenerationConfig]=useState<Omit<RoofConfig,'pitch'>>({type:'hip',direction:90,ridge:'horizontal'});
   const [generationPreview,setGenerationPreview]=useState<RoofEntity[]|null>(null);
   const [generationError,setGenerationError]=useState('');
   const [roofAreaMode,setRoofMode]=useState<'rectangle'|'polygon'>('rectangle');
   const [assemblyMode,setAssemblyMode]=useState<'rectangle'|'polygon'>('rectangle');
-  const [polygonPitch,setPolygonPitch]=useState('');
+  const [pitchDraft,setPitchDraft]=useState<string|null>(null);
   const [polygonPreview,setPolygonPreview]=useState<PolygonRoofPreview|null>(null);
   const [traceContext,setTraceContext]=useState<RoofPolygonContext|null>(null);
   const polygonRevision=useRef(0);
@@ -359,7 +360,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   },[state.settings.unitSystem,polygonAssembly]);
 
   useEffect(() => { setRoofDraft([]); setRoofCursor(null); setRoofVertex(null); setRoofTarget(null); roofLock.current=null; setDimensionA(''); draftDirection.current=null; setDimensionError(''); setGenerationOutline(null);setGenerationSource(null);setGenerationPreview(null);setGenerationError('');setPolygonError('');
-    setPolygonPreview(null);setTraceContext(null);setPolygonPitch('');setExactPerimeter(null);
+    setPolygonPreview(null);setTraceContext(null);setPitchDraft(null);setExactPerimeter(null);
+    if(activeTool==='roof_generate')setGenerationConfig(c=>c.type==='flat'?{...c,type:'hip'}:c);
     if(activeTool==='roof_generate'&&!polygonAssembly&&selection.type==='roof'){
       const selected=roofEntities?.find(e=>e.id===selection.id);
       if(selected){
@@ -370,7 +372,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           catch { throw Error('Automatic roof skeleton generation requires a rectangular outline. For irregular roofs, draft individual roof planes and classify their boundaries manually.'); }
           if(roofEntities?.some(e=>(e.kind==='roofEdge'&&e.planeIds.includes(selected.id))||(e.kind==='roofOpening'&&e.planeId===selected.id)))throw Error('Selected roof plane has dependent edges or openings. Review those dependencies before replacement.');
           setGenerationOutline(p);setGenerationSource(selected);
-          setGenerationConfig(c=>({...c,pitch:selected.pitchRise??0,type:selected.pitchRise===0?'flat':c.type==='flat'?'hip':c.type}));
+          if(selected.pitchRise===0)setGenerationConfig(c=>({...c,type:'flat'}));
         }catch(err){setGenerationError(err instanceof Error?err.message:String(err));}
       }
     }
@@ -379,8 +381,22 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     reportPolygonRoofDraft?.(polygonAssembly&&(roofDraft.length>0||!!generationOutline));
     return ()=>reportPolygonRoofDraft?.(false);
   },[polygonAssembly,roofDraft.length,generationOutline,reportPolygonRoofDraft]);
+  const pitchValue=pitchDraft??(generationSource ? String(generationSource.pitchRise??'') : '6');
+  // Keep the exact saved pitch eligible under the generator's existing contract.
+  const keepSavedPitch=generationSource!==null&&pitchDraft===null;
+  const pitchMinimum=polygonAssembly||keepSavedPitch?0:0.01;
+  const proposedPitch=assemblyPitch(pitchValue,pitchMinimum);
+  const changeAssemblyPitch=(value:string)=>{
+    if(value===pitchValue)return;
+    setPitchDraft(value);
+    setGenerationError((polygonAssembly?polygonPreview:generationPreview)?'Preview the assembly again.':'');
+    if(polygonAssembly){
+      polygonRevision.current++;
+      setPolygonPreview(null);
+    }else setGenerationPreview(null);
+  };
   const polygonInput: PolygonRoofInput = {
-    ring: generationOutline?.map(({x,y})=>[x,y])??[], pitch:Number(polygonPitch), revision:polygonRevision.current,
+    ring: generationOutline?.map(({x,y})=>[x,y])??[], pitch:proposedPitch??NaN, revision:polygonRevision.current,
     evidence: exactPerimeter?.draft.closure ? exactPerimeter.draft : undefined,
   };
   const livePolygonContext=polygonAssembly ? readRoofPolygonContext?.()??null : null;
@@ -3863,12 +3879,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {polygonAssembly&&<>
           <p>Uniform-pitch hip roof. Trace the exterior eave perimeter along the drawing axes.</p>
           {!generationOutline&&<p>Orthogonal tracing is active. Use Grid Snap where it matches the plan. Click each corner or point along the next segment and type its length.</p>}
-          {generationOutline&&<label className="block">Pitch rise per 12<input className="block w-full rounded bg-slate-800 p-2" type="number" min="0" max="48" step="any" value={polygonPitch}
-            onChange={event=>{setPolygonPitch(event.target.value);polygonRevision.current++;setPolygonPreview(null);setGenerationError('Preview the assembly again.')}}/></label>}
-          {generationOutline&&<div className="flex gap-2">{[3,4,6,8,10,12].map(pitch=><button key={pitch} className="rounded bg-slate-800 p-1" type="button" onClick={()=>{
-            if (polygonPitch === String(pitch)) return;
-            setPolygonPitch(String(pitch));polygonRevision.current++;setPolygonPreview(null);setGenerationError('Preview the assembly again.');
-          }}>{pitch}:12</button>)}</div>}
+          {generationOutline&&<RoofAssemblyPitch value={pitchValue} minimum={pitchMinimum} onChange={changeAssemblyPitch}/>}
           {calibrationChanged&&<button className="rounded bg-slate-700 p-2" onClick={()=>{
             setTraceContext(readRoofPolygonContext?.()??null);setPolygonPreview(null);polygonRevision.current++;setGenerationError('Preview the assembly again.');
           }}>Confirm perimeter after calibration</button>}
@@ -3889,6 +3900,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               const context=readRoofPolygonContext?.();
               if(!context||traceContext&&!sameRoofCalibration(traceContext,context)){setGenerationError('Confirm the perimeter after calibration.');return;}
               if (!polygonInput.evidence) {setGenerationError('Confirm the perimeter before Preview.');return;}
+              if(proposedPitch===null){setGenerationError(polygonRoofMessage('pitch'));return;}
               const result=generateConfirmedRoof(polygonInput.ring,polygonInput.pitch,polygonInput.evidence);
               if(!result.ok){setGenerationError(polygonRoofMessage('diagnostic' in result?result.diagnostic.message:''));return;}
               try {
@@ -3909,7 +3921,61 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         </>}
       </section>,roofAssemblyHost)}
-      {!polygonAssembly&&generationOutline&&roofAssemblyHost&&createPortal(<section aria-label="Roof assembly configuration" className="bg-slate-900 border border-sky-600 rounded-lg p-3 text-xs space-y-3"><h3 className="font-semibold text-sky-300">Roof assembly configuration</h3><p>Rectangular roof perimeter · preview only</p><label className="block">Configuration<select className="block w-full bg-slate-800 p-2 rounded" value={generationConfig.type} onChange={e=>{setGenerationConfig(c=>({...c,type:e.target.value as RoofConfig['type']}));setGenerationPreview(null)}}>{['hip','gable','shed','flat'].map(t=><option key={t}>{t}</option>)}</select></label>{generationConfig.type!=='flat'&&<label className="block">Pitch rise per 12<input className="block w-full bg-slate-800 p-2 rounded" type="number" min="0.01" max="48" step="any" value={generationConfig.pitch} onChange={e=>{setGenerationConfig(c=>({...c,pitch:Number(e.target.value)}));setGenerationPreview(null)}}/></label>}{generationConfig.type==='gable'&&<label>Ridge orientation<select className="block w-full bg-slate-800 p-2 rounded" value={generationConfig.ridge} onChange={e=>{setGenerationConfig(c=>({...c,ridge:e.target.value as RoofConfig['ridge']}));setGenerationPreview(null)}}><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select></label>}{generationConfig.type==='shed'&&<label>Downslope direction<select className="block w-full bg-slate-800 p-2 rounded" value={generationConfig.direction} onChange={e=>{setGenerationConfig(c=>({...c,direction:Number(e.target.value) as RoofConfig['direction']}));setGenerationPreview(null)}}>{[[0,'Right'],[90,'Down'],[180,'Left'],[270,'Up']].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>}<p className="text-slate-400">No automatic overhang or assembly allowances. Review against drawings.</p>{generationError&&<p role="alert" className="text-amber-300">{generationError}</p>}<div className="flex gap-2"><button className="bg-sky-700 rounded p-2" onClick={()=>{try{const next=generateRectangularRoof(generationOutline[0],generationOutline[2],generationConfig,uuidv4);validateRoofTopology([...generationBase(),...next]);setGenerationPreview(next);setGenerationError('');}catch(err){setGenerationPreview(null);setGenerationError(err instanceof Error?err.message:String(err));}}}>Preview</button><button disabled={!generationPreview} className="bg-emerald-700 disabled:opacity-40 rounded p-2" onClick={()=>{try{if(generationPreview){const next=[...generationBase(),...generationPreview];validateRoofTopology(next);if(onRoofChange?.(next)){setCorrection(null);onSelect({type:'none'});onToolChange('select');}}}catch(err){setGenerationError(err instanceof Error?err.message:String(err));}}}>Apply</button><button className="bg-slate-700 rounded p-2" onClick={()=>{setCorrection(null);onToolChange('select')}}>Cancel</button></div></section>,roofAssemblyHost)}
+      {!polygonAssembly&&generationOutline&&roofAssemblyHost&&createPortal(
+        <section aria-label="Roof assembly configuration" className="bg-slate-900 border border-sky-600 rounded-lg p-3 text-xs space-y-3">
+          <h3 className="font-semibold text-sky-300">Roof assembly configuration</h3>
+          <p>Rectangular roof perimeter · preview only</p>
+          <label className="block">Configuration
+            <select className="block w-full bg-slate-800 p-2 rounded" value={generationConfig.type} onChange={event=>{
+              setGenerationConfig(config=>({...config,type:event.target.value as RoofConfig['type']}));
+              setGenerationPreview(null);
+              setGenerationError('');
+            }}>{['hip','gable','shed','flat'].map(type=><option key={type}>{type}</option>)}</select>
+          </label>
+          {generationConfig.type!=='flat'&&<RoofAssemblyPitch value={pitchValue} minimum={pitchMinimum} onChange={changeAssemblyPitch}/>}
+          {generationConfig.type==='gable'&&<label>Ridge orientation
+            <select className="block w-full bg-slate-800 p-2 rounded" value={generationConfig.ridge} onChange={event=>{
+              setGenerationConfig(config=>({...config,ridge:event.target.value as RoofConfig['ridge']}));
+              setGenerationPreview(null);
+            }}><option value="horizontal">Horizontal</option><option value="vertical">Vertical</option></select>
+          </label>}
+          {generationConfig.type==='shed'&&<label>Downslope direction
+            <select className="block w-full bg-slate-800 p-2 rounded" value={generationConfig.direction} onChange={event=>{
+              setGenerationConfig(config=>({...config,direction:Number(event.target.value) as RoofConfig['direction']}));
+              setGenerationPreview(null);
+            }}>{[[0,'Right'],[90,'Down'],[180,'Left'],[270,'Up']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
+          </label>}
+          <p className="text-slate-400">No automatic overhang or assembly allowances. Review against drawings.</p>
+          {generationError&&<p role="alert" className="text-amber-300">{generationError}</p>}
+          <div className="flex gap-2">
+            <button className="bg-sky-700 rounded p-2" onClick={()=>{
+              try{
+                const pitch=generationConfig.type==='flat'?0:proposedPitch;
+                if(pitch===null)throw Error('Enter a valid roof pitch from 0.01:12 to 48:12, or select flat.');
+                const next=generateRectangularRoof(generationOutline[0],generationOutline[2],{...generationConfig,pitch},uuidv4);
+                validateRoofTopology([...generationBase(),...next]);
+                setGenerationPreview(next);
+                setGenerationError('');
+              }catch(err){
+                setGenerationPreview(null);
+                setGenerationError(err instanceof Error?err.message:String(err));
+              }
+            }}>Preview</button>
+            <button disabled={!generationPreview} className="bg-emerald-700 disabled:opacity-40 rounded p-2" onClick={()=>{
+              if(!generationPreview)return;
+              try{
+                const next=[...generationBase(),...generationPreview];
+                validateRoofTopology(next);
+                if(onRoofChange?.(next)){
+                  setCorrection(null);
+                  onSelect({type:'none'});
+                  onToolChange('select');
+                }
+              }catch(err){setGenerationError(err instanceof Error?err.message:String(err));}
+            }}>Apply</button>
+            <button className="bg-slate-700 rounded p-2" onClick={()=>{setCorrection(null);onToolChange('select')}}>Cancel</button>
+          </div>
+        </section>,roofAssemblyHost)}
       {traceCorrection&&<div role="status" className="absolute left-4 top-20 rounded bg-slate-900 p-2 text-xs">
         {correctionVertex===null?'Click a highlighted trace vertex':'Click the corrected corner position'}
         {correctionVertex!==null&&<div>Corner {correctionVertex+1} selected</div>}
