@@ -316,8 +316,78 @@ test('R4 derived metadata survives project JSON and history restoration; stale i
  assert.equal(canReportProjectEstimate(redo),false);
 });
 
-import {replaceDerivedRoofGroup,removeDerivedRoofGroup} from '../src/engine/measurements/roofDerivation';
+import {replaceDerivedRoofGroup,removeDerivedRoofGroup,reconcileDerivedSoffit} from '../src/engine/measurements/roofDerivation';
 const groupSurfaces=(es:RoofEntity[],groupId:string)=>es.filter((e):e is DerivedSurface=>e.kind==='roofSurface'&&e.derivation?.groupId===groupId);
+test('F01 reconciles all affected groups and preserves other Roof construction',()=>{
+ const first=sourceRoof();
+ let sequence=0;
+ const allocate=()=> 'f01-'+ ++sequence;
+ const second=generateRectangularRoof({x:60,y:0},{x:100,y:30},{type:'hip',pitch:6,direction:90,ridge:'horizontal'},allocate);
+ const firstSpec=derivedFixture(first,'soffit').spec;
+ const secondSpec={...derivedFixture(second,'soffit').spec,groupId:'f01-second-soffit'};
+ const insulation=derivedFixture(first,'insulation').surfaces[0];
+ const manual:DerivedSurface={...base('f01-manual'),kind:'roofSurface',purpose:'soffit',polygon:rect(110,0,10,2),surfaceBasis:'horizontal',pitchRise:0};
+ const initial=replaceDerivedRoofGroup([...first,...second,insulation,manual],firstSpec,allocate);
+ const committed=replaceDerivedRoofGroup(initial,secondSpec,allocate);
+ const snapshot=structuredClone(committed);
+ const propose=(entities:RoofEntity[],ids:string[],changes:Partial<NonNullable<Extract<RoofEntity,{kind:'roofEdge'}>['applicability']>>)=>
+  entities.map(entity=>entity.kind==='roofEdge'&&ids.includes(entity.id)?{...entity,applicability:{...entity.applicability,...changes}}:entity);
+ const perimeter=propose(committed,firstSpec.edgeIds,{fascia:'included',gutter:'included'});
+ assert.strictEqual(reconcileDerivedSoffit(committed,perimeter,false,allocate).next,perimeter);
+ const firstPending=reconcileDerivedSoffit(committed,propose(committed,firstSpec.edgeIds,{soffit:'unspecified'}),false,allocate);
+ assert.deepEqual(firstPending.groupIds,[firstSpec.groupId]);
+ for(const surface of groupSurfaces(committed,secondSpec.groupId))assert.strictEqual(firstPending.next?.find(entity=>entity.id===surface.id),surface);
+ const both=reconcileDerivedSoffit(firstPending.next!,propose(firstPending.next!,[...firstSpec.edgeIds,...secondSpec.edgeIds],{soffit:'included'}),false,allocate);
+ assert.deepEqual(new Set(both.groupIds),new Set([firstSpec.groupId,secondSpec.groupId]));
+ const next=both.next!;
+ for(const surface of [insulation,manual])assert.strictEqual(next.find(entity=>entity.id===surface.id),surface);
+ for(const spec of [firstSpec,secondSpec]){
+  const before=groupSurfaces(committed,spec.groupId),after=groupSurfaces(next,spec.groupId);
+  assert.deepEqual(after.map(e=>[e.id,e.physicalId,e.assemblyId,e.polygon]),before.map(e=>[e.id,e.physicalId,e.assemblyId,e.polygon]));
+  assert.deepEqual(after.map(e=>e.derivation!.depths),before.map(e=>e.derivation!.depths));
+ }
+ near(value(next,'roof.soffit.area'),548);
+ near(value(next,'roof.insulation.horizontal'),936);
+ assert.deepEqual(committed,snapshot);
+});
+
+test('F01 retains mixed-corner confirmation and rejects empty and conflicting side proposals',()=>{
+ const source=sourceRoof(),{spec,surfaces}=derivedFixture(source,'soffit');
+ const committed=[...source,...surfaces];
+ const reference=rectangularRoof(source,spec.planeIds);
+ const north=reference.boundary.north.edgeIds[0],south=reference.boundary.south.edgeIds[0];
+ const change=(entities:RoofEntity[],matches:(id:string)=>boolean,soffit:'included'|'excluded'|'unspecified')=>
+  entities.map(entity=>entity.kind==='roofEdge'&&matches(entity.id)?{...entity,applicability:{...entity.applicability,soffit}}:entity);
+ let sequence=0;
+ const allocate=()=> 'f01-piece-'+ ++sequence;
+ const proposal=change(change(committed,id=>id===north,'excluded'),id=>id===south,'unspecified');
+ const review=reconcileDerivedSoffit(committed,proposal,false,allocate);
+ assert.equal(review.requiresCornerConfirmation,true);
+ assert.equal(review.next,null);
+ assert.equal(sequence,0);
+ const mixed=reconcileDerivedSoffit(committed,proposal,true,allocate).next!;
+ const mixedPieces=groupSurfaces(mixed,spec.groupId);
+ assert.equal(mixedPieces.length,3);
+ assert.equal(mixedPieces.find(e=>e.derivation?.pieceKey==='south')?.derivation?.pendingApplicability,true);
+ assert.ok(mixedPieces.every(e=>e.derivation?.cornersConfirmed));
+ assert.equal(measureRoof('roof',mixed).rows.filter(row=>row.code==='roof.soffit.area'&&row.status==='unquantified').length,1);
+ assert.equal(reconcileDerivedSoffit(mixed,change(mixed,id=>id===north,'included'),false,allocate).next,null);
+ const restored=reconcileDerivedSoffit(mixed,change(mixed,id=>id===north||id===south,'included'),false,allocate).next!;
+ const restoredPieces=groupSurfaces(restored,spec.groupId);
+ assert.equal(restoredPieces.find(e=>e.derivation?.pieceKey==='north')?.id,'f01-piece-1');
+ for(const piece of mixedPieces)assert.equal(restoredPieces.find(e=>e.derivation?.pieceKey===piece.derivation?.pieceKey)?.id,piece.id);
+ near(value(restored,'roof.soffit.area'),264);
+ assert.throws(()=>reconcileDerivedSoffit(committed,change(committed,id=>spec.edgeIds.includes(id),'excluded'),true,allocate),/discard its saved overhang depths/);
+
+ const gable=generated(40,30,{type:'gable',ridge:'horizontal'});
+ const gableSoffit=derivedFixture(gable,'soffit');
+ const splitSide=rectangularRoof(gable,ids(gable)).boundary.east.edgeIds;
+ assert.equal(splitSide.length,2);
+ const assembly=[...gable,...gableSoffit.surfaces];
+ assert.throws(()=>reconcileDerivedSoffit(assembly,change(assembly,id=>id===splitSide[0],'included'),true,allocate),/Conflicting soffit applicability along east side/);
+ validateRoofTopology(committed);
+ validateRoofTopology(assembly);
+});
 test('R4 atomic creation and repeated derivation retain piece identities and replace quantities',()=>{
  const source=sourceRoof(),{spec}=derivedFixture(source,'soffit');
  const original=JSON.stringify(source);let n=0;const allocate=()=> 'atomic-'+ ++n;

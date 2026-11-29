@@ -1,6 +1,6 @@
 import type React from 'react';
 import {v4 as uuidv4} from 'uuid';
-import {rectangularRoof,insetRoof,sides,thermalRectangles,thermalPieces,type ThermalPiece,replaceDerivedRoofGroup,removeDerivedRoofGroup,type Side,type Depths,type Bounds,type DerivationSpec} from '../engine/measurements/roofDerivation';
+import {rectangularRoof,insetRoof,sides,thermalRectangles,thermalPieces,type ThermalPiece,replaceDerivedRoofGroup,removeDerivedRoofGroup,reconcileDerivedSoffit,type Side,type Depths,type Bounds,type DerivationSpec} from '../engine/measurements/roofDerivation';
 import {roofAssemblyMembers} from '../engine/measurements/roofSelection';
 import {useEffect,useMemo,useState} from 'react';
 import type {ActiveTool,SelectionState} from '../types';
@@ -88,20 +88,42 @@ const options:Applicability[]=['unspecified','included','excluded'];
 type Edge=Extract<RoofEntity,{kind:'roofEdge'}>;
 const assemblyKeys=['fascia','gutter','soffit'] as const;
 type AssemblyKey=typeof assemblyKeys[number];
-type BulkPatch=Record<AssemblyKey,Applicability|'unchanged'>;
-const emptyPatch=():BulkPatch=>({fascia:'unchanged',gutter:'unchanged',soffit:'unchanged'});
+type BulkPatch=Partial<Record<AssemblyKey,Applicability>>;
+type BulkDraft={
+ source:RoofEntity[];
+ patch:BulkPatch;
+ excludeOther:boolean;
+ exclusions:Partial<Record<AssemblyKey,boolean>>;
+};
+type BulkProposal={source:RoofEntity[];proposed:RoofEntity[];targets:Edge[];others:Edge[];patch:BulkPatch;excludedSystems:AssemblyKey[]};
+type BulkReview=BulkProposal&{
+ next:RoofEntity[]|null;
+ reconciledSoffit:boolean;
+ requiresCornerConfirmation:boolean;
+ soffitQuantity:string|null;
+};
+const assemblyLabels:Record<AssemblyKey,string>={fascia:'Fascia',gutter:'Eavestrough',soffit:'Soffit run'};
+const applicabilityLabels:Record<Applicability,string>={included:'Included',excluded:'Excluded',unspecified:'Unspecified'};
+function committedAssignment(edges:Edge[],system:AssemblyKey):Applicability|'mixed'|'no-targets' {
+ if(!edges.length)return 'no-targets';
+ const first=edges[0].applicability?.[system]??'unspecified';
+ return edges.every(edge=>(edge.applicability?.[system]??'unspecified')===first)?first:'mixed';
+}
 function BulkAssemblies({entities,workspaceId,onChange,names}:{entities:RoofEntity[];workspaceId:string;onChange:(e:RoofEntity[])=>boolean;names:Map<string,string>}){
  const [classification,setClassification]=useState<Edge['edgeType']>('eave');
- const [patch,setPatch]=useState<BulkPatch>(emptyPatch);
- const [excludeOther,setExcludeOther]=useState(false);
- const [preview,setPreview]=useState<{source:RoofEntity[];next:RoofEntity[];targets:Edge[];others:Edge[]}|null>(null);
+ const [draft,setDraft]=useState<BulkDraft|null>(null);
+ const [preview,setPreview]=useState<BulkReview|null>(null);
  const [applied,setApplied]=useState<{source:RoofEntity[];expected:RoofEntity[]|null;message:string}|null>(null);
  const [error,setError]=useState('');
- const [editing,setEditing]=useState(false);
+ const currentDraft=draft?.source===entities?draft:null;
  const edges=entities.filter((e):e is Edge=>e.kind==='roofEdge');
  const targets=edges.filter(e=>e.edgeType===classification);
- const others=excludeOther?edges.filter(e=>e.edgeType!==classification&&e.edgeType!=='unclassified'):[];
- const changed=assemblyKeys.filter(k=>patch[k]!=='unchanged');
+ const others=edges.filter(e=>e.edgeType!==classification&&e.edgeType!=='unclassified');
+ const patch=currentDraft?.patch??{};
+ const changed=assemblyKeys.filter(key=>patch[key]!==undefined);
+ const excludedSystems=currentDraft?.excludeOther&&others.length
+  ?assemblyKeys.filter(key=>currentDraft.exclusions[key]??(patch[key]!==undefined)):[];
+ const pending=changed.length>0||excludedSystems.length>0;
  const appliedMessage=applied?.source===entities&&!applied.expected?applied.message:null;
  useEffect(()=>{
   if(!applied||applied.source===entities)return;
@@ -112,43 +134,131 @@ function BulkAssemblies({entities,workspaceId,onChange,names}:{entities:RoofEnti
  const result=useMemo(()=>{try{return measureRoof(workspaceId,entities).rows}catch{return []}},[workspaceId,entities]);
  const actual=(e:Edge)=>result.find(r=>r.elementId===e.id&&r.code==='roof.edge.'+e.edgeType);
  const length=(list:Edge[])=>{const rows=list.map(actual);const measured=rows.filter(r=>r?.status==='measured');const pending=rows.length-measured.length;return pending&&!measured.length?'Not quantified ('+pending+' pending)':rows.reduce((n,r)=>n+(r?.status==='measured'?r.quantity:0),0).toFixed(2)+' LF'+(pending?' + pending':'')};
- const reset=()=>{setPreview(null);setError('')};
- if(!edges.length)return null;
- return <section aria-label="Bulk perimeter assemblies" data-roof-review={editing || preview || error ? true : undefined} onChange={()=>{setEditing(true);setApplied(null)}} className="rounded border border-slate-700 p-2 space-y-2 text-xs">
- <RoofDisclosure label="Fascia and eavestrough" review={!!preview||!!error}>
- <label className="block">Target classification<select aria-label="Target classification" className={field} value={classification} onChange={e=>{setClassification(e.target.value as Edge['edgeType']);reset()}}>{['eave','rake','ridge','hip','valley','abutment','parapet'].map(v=><option key={v}>{v}</option>)}</select></label>
- <p>{targets.length} target edges · {length(targets)}</p>
- {assemblyKeys.map(k=><label key={k} className="block">Bulk {k==='gutter'?'eavestrough':k==='soffit'?'soffit run':k}<select aria-label={'Bulk '+(k==='gutter'?'eavestrough':k==='soffit'?'soffit run':k)} className={field} value={patch[k]} onChange={e=>{setPatch(old=>({...old,[k]:e.target.value}));reset()}}>{['unchanged',...options].map(v=><option key={v}>{v}</option>)}</select></label>)}
- <label className="flex items-start gap-2"><input type="checkbox" checked={excludeOther} onChange={e=>{setExcludeOther(e.target.checked);reset()}}/>Explicitly exclude changed assemblies on other classified edges</label>
- <p className="text-slate-400">Unclassified edges remain pending. Existing assignments on non-target edges remain unchanged unless explicitly excluded above.</p>
- {changed.length>0&&<p role="status" className="text-amber-300">Assignment changes not yet applied.</p>}
- <button className="rounded bg-sky-800 px-2 py-1 disabled:opacity-40" disabled={!targets.length||!changed.length} onClick={()=>{
-  const targetIds=new Set(targets.map(e=>e.id)),otherIds=new Set(others.map(e=>e.id));
-  const next=entities.map(e=>{
-   if(e.kind!=='roofEdge'||(!targetIds.has(e.id)&&!otherIds.has(e.id)))return e;
-   const applicability={...e.applicability};
-   for(const k of changed)applicability[k]=otherIds.has(e.id)?'excluded':patch[k] as Applicability;
-   return {...e,applicability};
+ const cancel=()=>{setDraft(null);setPreview(null);setError('');setApplied(null)};
+ const edit=(changes:Partial<Omit<BulkDraft,'source'>>)=>{
+  setDraft({...(currentDraft??{source:entities,patch:{},excludeOther:false,exclusions:{}}),...changes});
+  setPreview(null);setError('');setApplied(null);
+ };
+ const reviewAssignments=(proposal:BulkProposal,confirmCorners=false):BulkReview=>{
+  const reconciliation=reconcileDerivedSoffit(proposal.source,proposal.proposed,confirmCorners,uuidv4);
+  const {next,groupIds,requiresCornerConfirmation}=reconciliation;
+  const rows=next?measureRoof(workspaceId,next).rows:[];
+  let soffitQuantity:string|null=null;
+  if(next&&groupIds.length){
+   const groups=new Set(groupIds);
+   const pieces=new Set(next.filter(entity=>entity.kind==='roofSurface'&&entity.derivation&&groups.has(entity.derivation.groupId)).map(entity=>entity.id));
+   let measured=0,known=0,unquantified=0;
+   for(const row of rows){
+    if(row.code!=='roof.soffit.area'||!pieces.has(row.elementId))continue;
+    if(row.status==='measured'){measured+=row.quantity;known++;}
+    else unquantified++;
+   }
+   soffitQuantity=known?formatRoofQuantity(measured,'SF',false)+(unquantified?' + pending':''):'Not quantified (applicability pending)';
+  }
+  return {...proposal,next,reconciledSoffit:groupIds.length>0,requiresCornerConfirmation,soffitQuantity};
+ };
+ const previewAssignments=()=>{
+  if(!targets.length||!pending)return;
+  const targetIds=new Set(targets.map(edge=>edge.id));
+  const otherIds=new Set(others.map(edge=>edge.id));
+  const exclusions:BulkPatch={};
+  for(const key of excludedSystems)exclusions[key]='excluded';
+  const proposed=entities.map(entity=>{
+   if(entity.kind!=='roofEdge')return entity;
+   const changes=targetIds.has(entity.id)?patch:otherIds.has(entity.id)?exclusions:{};
+   if(!assemblyKeys.some(key=>changes[key]!==undefined&&changes[key]!==(entity.applicability?.[key]??'unspecified')))return entity;
+   return {...entity,applicability:{...entity.applicability,...changes}};
   });
-  try{measureRoof(workspaceId,next);setPreview({source:entities,next,targets,others});setError('')}catch(err){setError(err instanceof Error?err.message:String(err))}
- }}>Preview assignments</button>
- {preview&&<div className="border border-sky-700 rounded p-2 space-y-1">
- <p className="font-semibold">Review assignment changes</p>
- <p>{preview.targets.length} target edges · {length(preview.targets)}</p>
- {preview.targets.map(e=><p key={e.id}>{names.get(e.id)} · {e.edgeType}</p>)}
- {changed.map(k=><p key={k}>{k}: {patch[k]}</p>)}
- {preview.others.length>0&&<><p>Explicit exclusions: {preview.others.length} other classified edges</p>{preview.others.map(e=><p key={e.id}>{names.get(e.id)} · {e.edgeType}</p>)}</>}
- <div className="flex gap-2"><button className="bg-sky-700 rounded px-2 py-1" onClick={()=>{
-  if(preview.source!==entities){setError('Roof changed. Preview assignments again.');setPreview(null);return;}
+  try{
+   if(proposed.every((entity,index)=>entity===entities[index]))throw Error('The saved assignments already match this proposal.');
+   setPreview(reviewAssignments({source:entities,proposed,targets,others:excludedSystems.length?others:[],patch,excludedSystems}));
+   setError('');
+  }catch(err){setError(err instanceof Error?err.message:String(err))}
+ };
+ const confirmSoffitCorners=(checked:boolean)=>{
+  if(!preview||preview.source!==entities)return;
+  try{
+   setPreview(reviewAssignments(preview,checked));
+   setError('');
+  }catch(err){setError(err instanceof Error?err.message:String(err))}
+ };
+ const applyAssignments=()=>{
+  if(!preview)return;
+  if(preview.source!==entities){
+   cancel();setError('Roof changed. Preview assignments again.');return;
+  }
+  if(!preview.next)return;
   if(!onChange(preview.next)){setError('Assignment rejected. Review roof measurements.');return;}
   const target=classification==='eave'
    ?preview.targets.length+(preview.targets.length===1?' eave':' eaves')
    :preview.targets.length+' '+classification+(preview.targets.length===1?' edge':' edges');
   const exclusions=preview.others.length>0?' Selected systems excluded on '+preview.others.length+
    (preview.others.length===1?' other classified edge.':' other classified edges.'):'';
-  setApplied({source:entities,expected:preview.next,message:'Assignments applied to '+target+'.'+exclusions});
-  reset();setEditing(false);setPatch(emptyPatch());setExcludeOther(false);
- }}>Apply assignments</button><button className="bg-slate-700 rounded px-2 py-1" onClick={()=>{reset();setEditing(false);setApplied(null)}}>Cancel assignments</button></div>
+  cancel();
+  setApplied({source:entities,expected:preview.next,message:Object.keys(preview.patch).length
+   ?'Assignments applied to '+target+'.'+exclusions
+   :'Selected systems excluded on '+preview.others.length+(preview.others.length===1?' other classified edge.':' other classified edges.')});
+ };
+ return <section aria-label="Bulk perimeter assemblies" data-roof-review={currentDraft || preview || error ? true : undefined} className="rounded border border-slate-700 p-2 space-y-2 text-xs">
+ <RoofDisclosure label="Fascia and eavestrough" review={!!preview||!!error}>
+ <label className="block">Target classification<select aria-label="Target classification" className={field} value={classification} onChange={event=>{
+  setClassification(event.target.value as Edge['edgeType']);cancel();
+ }}>{['eave','rake','ridge','hip','valley','abutment','parapet'].map(value=><option key={value}>{value}</option>)}</select></label>
+ <p>{targets.length?targets.length+' target edges · '+length(targets):'No applicable target edges.'}</p>
+ {assemblyKeys.map(key=>{
+  const committed=committedAssignment(targets,key);
+  return <label key={key} className="block">{assemblyLabels[key]}
+   <select aria-label={'Bulk '+assemblyLabels[key].toLowerCase()} className={field} disabled={!targets.length} value={patch[key]??committed}
+    onChange={event=>{
+     const value=event.target.value as Applicability|'mixed';
+     const next={...patch};
+     if(value===committed)delete next[key];
+     else if(value!=='mixed')next[key]=value;
+     edit({patch:next});
+    }}>
+    {committed==='mixed'&&<option value="mixed">Mixed assignments</option>}
+    {committed==='no-targets'&&<option value="no-targets">No applicable target edges</option>}
+    {options.map(value=><option key={value} value={value}>{applicabilityLabels[value]}</option>)}
+   </select>
+  </label>;
+ })}
+ {targets.length>0&&others.length>0&&<>
+  <label className="flex items-start gap-2"><input type="checkbox" checked={currentDraft?.excludeOther??false}
+   onChange={event=>edit({excludeOther:event.target.checked,exclusions:{}})}/>Explicitly exclude systems on other classified edges</label>
+  {currentDraft?.excludeOther&&<fieldset className="space-y-1 pl-4">
+   <legend>Systems to exclude on other edges</legend>
+   {assemblyKeys.map(key=><label key={key} className="flex items-start gap-2"><input type="checkbox"
+    checked={currentDraft.exclusions[key]??(patch[key]!==undefined)}
+    onChange={event=>edit({exclusions:{...currentDraft.exclusions,[key]:event.target.checked}})}/>{assemblyLabels[key]}</label>)}
+  </fieldset>}
+ </>}
+ <p className="text-slate-400">Unclassified edges remain pending. Existing assignments on non-target edges remain unchanged unless explicitly excluded above.</p>
+ {pending&&<p role="status" className="text-amber-300">Assignment changes not yet applied.</p>}
+ <div className="flex flex-wrap gap-2">
+  <button className="rounded bg-sky-800 px-2 py-1 disabled:opacity-40" disabled={!targets.length||!pending} onClick={previewAssignments}>Preview assignments</button>
+  {!preview&&currentDraft&&<button className="bg-slate-700 rounded px-2 py-1" onClick={cancel}>Cancel assignments</button>}
+ </div>
+ {preview&&<div className="border border-sky-700 rounded p-2 space-y-1">
+ <p className="font-semibold">Review assignment changes</p>
+ <p>{preview.targets.length} target edges · {length(preview.targets)}</p>
+ {preview.targets.map(edge=><p key={edge.id}>{names.get(edge.id)} · {edge.edgeType}</p>)}
+ {assemblyKeys.map(key=>{const value=preview.patch[key];return value&&<p key={key}>{assemblyLabels[key]} · {applicabilityLabels[value]}</p>})}
+ {preview.others.length>0&&<>
+  <p>Explicit exclusions: {preview.others.length} other classified edges</p>
+  <p>{preview.excludedSystems.map(key=>assemblyLabels[key]).join(', ')}</p>
+  {preview.others.map(edge=><p key={edge.id}>{names.get(edge.id)} · {edge.edgeType}</p>)}
+ </>}
+ {preview.reconciledSoffit&&<>
+  <p>Existing derived soffit will follow these assignments.{preview.source.some(entity=>entity.kind==='roofSurface'&&entity.purpose==='insulation'&&entity.derivation?.boundaryConfirmed)
+   ?' Confirmed insulation will be preserved.':''}</p>
+  {preview.soffitQuantity&&<p>Proposed derived soffit: {preview.soffitQuantity}.</p>}
+  {preview.requiresCornerConfirmation&&<label className="flex gap-2 items-start"><input type="checkbox" disabled={preview.source!==entities}
+   checked={preview.source===entities&&preview.next!==null} onChange={event=>confirmSoffitCorners(event.target.checked)}/>
+   Confirm corner treatment: the north and south soffit runs include the corners. East and west runs stop at the inner boundary.
+  </label>}
+ </>}
+ <div className="flex gap-2"><button className="bg-sky-700 rounded px-2 py-1 disabled:opacity-40" disabled={!preview.next} onClick={applyAssignments}>Apply assignments</button>
+ <button className="bg-slate-700 rounded px-2 py-1" onClick={cancel}>Cancel assignments</button></div>
  </div>}
  {error&&<p role="alert" className="text-amber-300">{error}</p>}
  </RoofDisclosure>
@@ -221,6 +331,25 @@ function DerivedSoffit({entities,planeIds,onChange}:{entities:RoofEntity[];plane
 }
 const insulationMaterials=['blown cellulose','blown fiberglass','fiberglass batt','mineral wool batt','closed cell foam','open cell foam','other'];
 type ExclusionDraft=Record<'x'|'y'|'width'|'depth',string>;
+type ThermalInsetDraft={
+ depths:DepthDraft;
+ origin:'saved'|'manual'|'soffit'|'copied';
+ soffitKey:string|null;
+};
+const unspecifiedDepths=depthDraft(()=>'');
+const recordedDepths=(depths:Depths)=>depthDraft(side=>String(depths[side]));
+function soffitDepthFeedback(origin:ThermalInsetDraft['origin'],depths:DepthDraft):string {
+ const common=commonDepth(depths);
+ if(origin==='soffit'){
+  return common===null?'Thermal insets initialized from individual soffit depths.':
+   'Thermal insets initialized from soffit depths. '+common+' ft on all four sides.';
+ }
+ if(origin==='copied'){
+  return common===null?'Individual soffit depths copied. Review the thermal insets.':
+   'Soffit depths copied. '+common+' ft on all four sides.';
+ }
+ return '';
+}
 function DerivedInsulation({entities,planeIds,onChange}:{entities:RoofEntity[];planeIds:string[];onChange:(e:RoofEntity[])=>boolean}){
  const sameScope=(e:RoofEntity):e is Surface=>e.kind==='roofSurface'&&!!e.derivation&&e.derivation.planeIds.length===planeIds.length&&planeIds.every(id=>e.derivation!.planeIds.includes(id));
  const matching=entities.filter(sameScope).filter(e=>e.purpose==='insulation');
@@ -228,8 +357,20 @@ function DerivedInsulation({entities,planeIds,onChange}:{entities:RoofEntity[];p
  const existing=matching[0]?.derivation;
  const soffitGroups=new Map(entities.filter(sameScope).filter(e=>e.purpose==='soffit').map(e=>[e.derivation!.groupId,e.derivation!]));
  const soffit=soffitGroups.size===1?soffitGroups.values().next().value:undefined;
- const [depths,setDepths]=useState(()=>depthDraft(side=>existing?String(existing.depths[side]):''));
- const [copyFeedback,setCopyFeedback]=useState('');
+ const soffitKey=soffit?JSON.stringify([soffit.groupId,...sides.map(side=>soffit.depths[side])]):null;
+ const [insets,setInsets]=useState<ThermalInsetDraft|null>(()=>existing?{
+  depths:recordedDepths(existing.depths),origin:'saved',soffitKey,
+ }:soffit?{depths:recordedDepths(soffit.depths),origin:'soffit',soffitKey}:null);
+ useEffect(()=>{
+  if(!soffit)return;
+  // A soffit can be applied while the insulation editor is already mounted.
+  setInsets(current=>current??{depths:recordedDepths(soffit.depths),origin:'soffit',soffitKey});
+ },[soffit,soffitKey]);
+ const depths=insets?.depths??unspecifiedDepths;
+ const matchesSoffit=soffit&&sides.every(side=>depths[side]!==''&&Number(depths[side])===soffit.depths[side]);
+ const differingSoffit=!!(soffit&&insets&&!matchesSoffit&&(insets.soffitKey!==soffitKey||insets.origin==='saved'));
+ const sourceFeedback=differingSoffit?'Current soffit depths differ from the thermal insets.':
+  insets&&insets.soffitKey===soffitKey&&matchesSoffit?soffitDepthFeedback(insets.origin,depths):'';
  const [basis,setBasis]=useState<''|'horizontal'|'sloped'>(existing?.basis??'');
  const [material,setMaterial]=useState(existing?.material??'');
  const [thickness,setThickness]=useState(existing?.thicknessFt===undefined?'':String(existing.thicknessFt*12));
@@ -240,7 +381,7 @@ function DerivedInsulation({entities,planeIds,onChange}:{entities:RoofEntity[];p
  const [preview,setPreview]=useState<{source:RoofEntity[];spec:Omit<DerivationSpec,'boundaryConfirmed'>;outer:Bounds;inner:Bounds;pieces:ThermalPiece[];projected:number;measured:number;pending:number;excluded:number}|null>(null);
  const [error,setError]=useState('');
  const [editing,setEditing]=useState(false);
- const reset=()=>{setPreview(null);setError('');setCopyFeedback('')};
+ const reset=()=>{setPreview(null);setError('')};
  const makePreview=()=>{
   setPreview(null);setError('');
   try{
@@ -275,6 +416,7 @@ function DerivedInsulation({entities,planeIds,onChange}:{entities:RoofEntity[];p
    });
    if(!matches)throw Error('Insulation geometry changed. Preview the footprint again.');
    if(!onChange(next))throw Error('Derivation rejected. Review roof measurements.');
+   setInsets({depths:recordedDepths(preview.spec.depths),origin:'saved',soffitKey});
    reset();setEditing(false);
   }catch(err){setError(err instanceof Error?err.message:String(err))}
  };
@@ -284,13 +426,15 @@ function DerivedInsulation({entities,planeIds,onChange}:{entities:RoofEntity[];p
  <p>{planeIds.length} source roof plane(s) · {existing?'Replace existing derivation':'New derivation'}</p>
  <p className="text-slate-400">Confirm actual thermal limits. Physical overhangs do not depend on finished soffit applicability. Roof openings are not automatic thermal exclusions. Use manual insulation surfaces for irregular thermal boundaries.</p>
  {soffit&&<button className="rounded bg-slate-700 px-2 py-1" onClick={()=>{
-  const copied=depthDraft(side=>String(soffit.depths[side]));
-  const common=commonDepth(copied);
-  setEditing(true);setDepths(copied);reset();
-  setCopyFeedback(common===null?'Individual soffit depths copied. Review the thermal insets.':'Soffit depths copied. '+common+' ft on all four sides.');
- }}>Copy physical overhang depths from soffit</button>}
- {copyFeedback&&<p role="status" className="text-teal-300">{copyFeedback}</p>}
- <RoofDepthFields thermal depths={depths} onChange={draft=>{setDepths(draft);reset()}}/>
+  setEditing(true);
+  setInsets({depths:recordedDepths(soffit.depths),origin:'copied',soffitKey});
+  reset();
+ }}>{differingSoffit?'Use updated soffit depths':'Copy physical overhang depths from soffit'}</button>}
+ <p role="status" className={differingSoffit?'text-amber-300':'text-teal-300'}>{sourceFeedback}</p>
+ <RoofDepthFields thermal depths={depths} onChange={draft=>{
+  setInsets({depths:draft,origin:'manual',soffitKey:insets?insets.soffitKey:soffitKey});
+  reset();
+ }}/>
  <label className="block">Insulation surface basis<select aria-label="Derived insulation basis" className={field} value={basis} onChange={e=>{setBasis(e.target.value as typeof basis);reset()}}><option value="">Choose basis</option><option value="horizontal">Horizontal ceiling / attic</option><option value="sloped">Sloped roof deck</option></select></label>
  <label className="block">Insulation material<select aria-label="Derived insulation material" className={field} value={material} onChange={e=>{setMaterial(e.target.value);reset()}}><option value="">Choose material</option>{insulationMaterials.map(m=><option key={m}>{m}</option>)}</select></label>
  <label className="block">Thickness (inches, optional)<input aria-label="Derived insulation thickness (inches)" type="number" min="0.000001" step="any" className={field} value={thickness} onChange={e=>{setThickness(e.target.value);reset()}}/></label>

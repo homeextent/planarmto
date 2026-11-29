@@ -125,19 +125,33 @@ type Surface=Extract<RoofEntity,{kind:'roofSurface'}>;
 export type DerivationSpec=Omit<RoofDerivationMetadata,'pieceKey'|'pendingApplicability'>;
 type DerivedPiece=Pick<Surface,'polygon'|'pitchRise'> & {pieceKey:string;pendingApplicability?:true};
 const sameIds=(a:string[],b:string[])=>a.length===b.length&&new Set(a).size===a.length&&a.every(id=>b.includes(id));
-/** Reconstruct geometry from current source, never from saved quantity totals. */
-export function reconstructRoofSurfaces(entities:RoofEntity[],spec:DerivationSpec):DerivedPiece[]{
+function roofDerivationSource(entities:RoofEntity[],spec:DerivationSpec){
  const r=rectangularRoof(entities,spec.planeIds,spec.purpose==='soffit');
  const edgeIds=sides.flatMap(side=>r.boundary[side].edgeIds);
  if(!sameIds(spec.edgeIds,edgeIds))throw Error('Derived roof boundary references changed. Remove or rederive surfaces.');
- const inset=insetRoof(r.outer,spec.depths);
+ return {r,inset:insetRoof(r.outer,spec.depths)};
+}
+function soffitStrips({r,inset}:ReturnType<typeof roofDerivationSource>){
+ return inset.pieces.map(piece=>({...piece,applicability:r.boundary[piece.side].soffit}));
+}
+function mixedSoffitStrips(strips:ReturnType<typeof soffitStrips>){
+ return new Set(strips.map(strip=>strip.applicability)).size>1;
+}
+/** Reconstruct geometry from current source, never from saved quantity totals. */
+export function reconstructRoofSurfaces(entities:RoofEntity[],spec:DerivationSpec):DerivedPiece[]{
+ const source=roofDerivationSource(entities,spec);
  if(spec.purpose==='soffit'){
   if(spec.basis!=='horizontal')throw Error('Derived soffit must be horizontal.');
-  if(new Set(inset.pieces.map(p=>r.boundary[p.side].soffit)).size>1&&!spec.cornersConfirmed)throw Error('Confirm mixed soffit corner allocation.');
+  const strips=soffitStrips(source);
+  if(mixedSoffitStrips(strips)&&!spec.cornersConfirmed)throw Error('Confirm mixed soffit corner allocation.');
   // Retain unresolved strip geometry, but never treat it as measured scope.
-  return inset.pieces.filter(p=>r.boundary[p.side].soffit!=='excluded').map(p=>({pieceKey:p.side,polygon:p.polygon,pitchRise:0,...(r.boundary[p.side].soffit==='unspecified'?{pendingApplicability:true as const}:{})}));
+  return strips.filter(strip=>strip.applicability!=='excluded').map(strip=>({
+   pieceKey:strip.side,polygon:strip.polygon,pitchRise:0,
+   ...(strip.applicability==='unspecified'?{pendingApplicability:true as const}:{})
+  }));
  }
  if(!spec.boundaryConfirmed||!spec.material)throw Error('Confirm thermal boundary and insulation material.');
+ const {r,inset}=source;
  const rects=thermalRectangles(inset.inner,spec.exclusions);
  return rects.flatMap((b,i)=>thermalPieces([b],[...r.planes].sort((a,b)=>a.id.localeCompare(b.id)),spec.basis).map(p=>({pieceKey:JSON.stringify([i,p.planeId??null]),polygon:p.polygon,pitchRise:p.pitchRise})));
 }
@@ -161,19 +175,9 @@ export function validateDerivedRoofSurfaces(entities:RoofEntity[]):void{
  }
 }
 
-/** Pure transaction candidate. Caller commits the returned array as one history entry.
- * Existing groups may be replaced only by an explicitly matching group ID.
- * Retain identities for unchanged piece keys; never mutate the input array.
- */
-export function replaceDerivedRoofGroup(entities:RoofEntity[],spec:DerivationSpec,id:()=>string):RoofEntity[]{
- validateRoofTopology(entities);
- const previous=entities.filter((e):e is Surface=>e.kind==='roofSurface'&&e.derivation?.groupId===spec.groupId);
- if(previous.length&&previous[0].purpose!==spec.purpose)throw Error('Cannot change a derived group purpose. Remove it explicitly first.');
- const remaining=entities.filter(e=>!(e.kind==='roofSurface'&&e.derivation?.groupId===spec.groupId));
- const expected=reconstructRoofSurfaces(remaining,spec);
- if(!expected.length)throw Error('No included derived surfaces. Remove the existing group explicitly if required.');
+function buildDerivedSurfaces(spec:DerivationSpec,expected:DerivedPiece[],previous:Surface[],id:()=>string):Surface[]{
  const retained=new Map(previous.map(e=>[e.derivation!.pieceKey,e]));
- const generated:Surface[]=expected.map(p=>{
+ return expected.map(p=>{
   const prior=retained.get(p.pieceKey);
   const key=prior?.id??id();
   return {
@@ -186,9 +190,68 @@ export function replaceDerivedRoofGroup(entities:RoofEntity[],spec:DerivationSpe
    derivation:{...spec,planeIds:[...spec.planeIds],edgeIds:[...spec.edgeIds],depths:{...spec.depths},exclusions:spec.exclusions.map(b=>({...b})),pieceKey:p.pieceKey,...(p.pendingApplicability?{pendingApplicability:true as const}:{pendingApplicability:undefined})}
   };
  });
- const next=[...remaining,...generated];
+}
+/** Pure transaction candidate. Caller commits the returned array as one history entry.
+ * Existing groups may be replaced only by an explicitly matching group ID.
+ * Retain identities for unchanged piece keys; never mutate the input array.
+ */
+export function replaceDerivedRoofGroup(entities:RoofEntity[],spec:DerivationSpec,id:()=>string):RoofEntity[]{
+ validateRoofTopology(entities);
+ const previous=entities.filter((e):e is Surface=>e.kind==='roofSurface'&&e.derivation?.groupId===spec.groupId);
+ if(previous.length&&previous[0].purpose!==spec.purpose)throw Error('Cannot change a derived group purpose. Remove it explicitly first.');
+ const remaining=entities.filter(e=>!(e.kind==='roofSurface'&&e.derivation?.groupId===spec.groupId));
+ const expected=reconstructRoofSurfaces(remaining,spec);
+ if(!expected.length)throw Error('No included derived surfaces. Remove the existing group explicitly if required.');
+ const next=[...remaining,...buildDerivedSurfaces(spec,expected,previous,id)];
  validateRoofTopology(next);
  return next;
+}
+
+/** Reconcile dependent soffit for an edge-applicability proposal. The caller still measures the complete result. */
+export function reconcileDerivedSoffit(
+ committed:RoofEntity[],proposed:RoofEntity[],confirmCorners:boolean,id:()=>string,
+):{next:RoofEntity[]|null;groupIds:string[];requiresCornerConfirmation:boolean}{
+ const committedEdges=new Map(committed.filter((e):e is Edge=>e.kind==='roofEdge').map(edge=>[edge.id,edge]));
+ const changedEdgeIds=new Set(proposed.flatMap(entity=>{
+  if(entity.kind!=='roofEdge')return [];
+  const prior=committedEdges.get(entity.id);
+  return prior&&(prior.applicability?.soffit??'unspecified')!==(entity.applicability?.soffit??'unspecified')?[entity.id]:[];
+ }));
+ const groups=new Map<string,Surface[]>();
+ for(const entity of committed){
+  if(entity.kind!=='roofSurface'||entity.purpose!=='soffit'||!entity.derivation?.edgeIds.some(edgeId=>changedEdgeIds.has(edgeId)))continue;
+  const groupId=entity.derivation.groupId;
+  const group=groups.get(groupId)??[];
+  group.push(entity);
+  groups.set(groupId,group);
+ }
+ if(!groups.size)return {next:proposed,groupIds:[],requiresCornerConfirmation:false};
+ validateRoofTopology(committed);
+
+ const affected=[...groups.values()].flatMap(previous=>{
+  const spec=previous[0].derivation!;
+  const source=roofDerivationSource(proposed,spec);
+  const strips=soffitStrips(source);
+  if(!strips.some(strip=>source.r.boundary[strip.side].edgeIds.some(edgeId=>changedEdgeIds.has(edgeId))))return [];
+  if(strips.every(strip=>strip.applicability==='excluded')){
+   throw Error('These assignments would exclude every derived soffit strip and discard its saved overhang depths. Review the assignments or deliberately remove the soffit group first.');
+  }
+  return [{previous,spec,mixed:mixedSoffitStrips(strips)}];
+ });
+ const groupIds=affected.map(group=>group.spec.groupId);
+ const requiresCornerConfirmation=affected.some(group=>group.mixed);
+ if(requiresCornerConfirmation&&!confirmCorners)return {next:null,groupIds,requiresCornerConfirmation};
+ if(!affected.length)return {next:proposed,groupIds,requiresCornerConfirmation};
+
+ const replaced=new Set(groupIds);
+ const remaining=proposed.filter(entity=>!(entity.kind==='roofSurface'&&entity.derivation&&replaced.has(entity.derivation.groupId)));
+ const updated=affected.flatMap(({spec,previous,mixed})=>{
+  const confirmedSpec={...spec,cornersConfirmed:mixed&&confirmCorners};
+  return buildDerivedSurfaces(confirmedSpec,reconstructRoofSurfaces(remaining,confirmedSpec),previous,id);
+ });
+ const next=[...remaining,...updated];
+ validateRoofTopology(next);
+ return {next,groupIds,requiresCornerConfirmation};
 }
 /** Explicit complete group removal, preserving independent surfaces and source geometry. */
 export function removeDerivedRoofGroup(entities:RoofEntity[],groupId:string):RoofEntity[]{

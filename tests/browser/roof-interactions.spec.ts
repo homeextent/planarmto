@@ -1,9 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
-import {readFile} from 'node:fs/promises';
+import {readFile,writeFile} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
 import type {ProjectDocument} from '../../src/engine/projectDocument';
 import {measureRoof} from '../../src/engine/measurements/roofMeasurements';
 import type {RoofEntity} from '../../src/engine/measurements/measurementTypes';
+import {rectangularRoof,replaceDerivedRoofGroup,sides,type DerivationSpec} from '../../src/engine/measurements/roofDerivation';
 
 async function roofWorkspace(page: Page) {
   await page.goto('/');
@@ -387,7 +388,11 @@ test('R4 bulk eaves assignment previews, cancels, applies and undoes atomically'
   const bulk=page.getByRole('region',{name:'Bulk perimeter assemblies'});
  await bulk.getByText('Fascia and eavestrough',{exact:true}).click();
   await expect(bulk.getByText('4 target edges · 140.00 LF',{exact:true})).toBeVisible();
-  for(const label of ['Bulk fascia','Bulk eavestrough','Bulk soffit run'])await bulk.getByLabel(label,{exact:true}).selectOption('included');
+  const systems=['Bulk fascia','Bulk eavestrough','Bulk soffit run'].map(name=>bulk.getByLabel(name,{exact:true}));
+  for(const system of systems){
+    await expect(system).toHaveValue('unspecified');
+    await system.selectOption('included');
+  }
   await bulk.getByRole('checkbox',{name:/Explicitly exclude/}).check();
   await expect(bulk.getByRole('status')).toHaveText('Assignment changes not yet applied.');
   await bulk.getByRole('button',{name:'Preview assignments'}).click();
@@ -399,9 +404,15 @@ test('R4 bulk eaves assignment previews, cancels, applies and undoes atomically'
   await bulk.getByRole('button',{name:'Cancel assignments'}).click();
   await roofView(page,'Construction').click();
   expect(roofOf(await roofSnapshot(page))).toEqual(before);
+  for(const system of systems){
+    await expect(system).toHaveValue('unspecified');
+    await system.selectOption('included');
+  }
+  await bulk.getByRole('checkbox',{name:/Explicitly exclude/}).check();
   await bulk.getByRole('button',{name:'Preview assignments'}).click();
   await bulk.getByRole('button',{name:'Apply assignments'}).click();
   await expect(bulk.getByRole('status')).toHaveText('Assignments applied to 4 eaves. Selected systems excluded on 5 other classified edges.');
+  for(const system of systems)await expect(system).toHaveValue('included');
   const after=roofOf(await roofSnapshot(page));
   expect(after).toHaveLength(13);
   for(const e of after)if(e.kind==='roofEdge'){
@@ -415,10 +426,47 @@ test('R4 bulk eaves assignment previews, cancels, applies and undoes atomically'
   }
   await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();
   expect(roofOf(await roofSnapshot(page))).toEqual(before);
+  await roofView(page,'Construction').click();
+  for(const system of systems)await expect(system).toHaveValue('unspecified');
   await page.getByTitle('Redo (Ctrl+Y)',{exact:true}).click();
   expect(roofOf(await roofSnapshot(page))).toEqual(after);
-  await roofView(page,'Construction').click();
+  for(const system of systems)await expect(system).toHaveValue('included');
   await expect(bulk.getByText(/Assignments applied to/)).toHaveCount(0);
+  const classification=bulk.getByLabel('Target classification');
+  await systems[0].selectOption('excluded');
+  await bulk.getByRole('button',{name:'Preview assignments'}).click();
+  await bulk.getByRole('button',{name:'Cancel assignments'}).click();
+  await expect(systems[0]).toHaveValue('included');
+  await systems[0].selectOption('unspecified');
+  await bulk.getByRole('button',{name:'Preview assignments'}).click();
+  await classification.selectOption('ridge');
+  for(const system of systems)await expect(system).toHaveValue('excluded');
+  await expect(bulk.getByRole('button',{name:'Apply assignments'})).toHaveCount(0);
+  await classification.selectOption('valley');
+  await expect(systems[0]).toBeDisabled();
+  await expect(bulk.getByText('No applicable target edges.',{exact:true})).toBeVisible();
+  await classification.selectOption('eave');
+  const eave=after.find(entity=>entity.kind==='roofEdge'&&entity.edgeType==='eave')!;
+  await page.getByLabel('Select roof entity').selectOption(eave.id);
+  await page.getByLabel('Fascia',{exact:true}).selectOption('excluded');
+  await expect(systems[0]).toHaveValue('mixed');
+  await expect(systems[0].locator('option:checked')).toHaveText('Mixed assignments');
+  const mixed=await roofSnapshot(page);
+  await systems[0].selectOption('included');
+  await bulk.getByRole('button',{name:'Preview assignments'}).click();
+  await bulk.getByRole('button',{name:'Cancel assignments'}).click();
+  await expect(systems[0]).toHaveValue('mixed');
+  const workspaces=page.getByRole('group',{name:'Select workspace'});
+  await workspaces.getByRole('button',{name:/· Floor$/}).first().click();
+  await workspaces.getByRole('button',{name:/Synthetic roof/}).click();
+  await bulk.getByText('Fascia and eavestrough',{exact:true}).click();
+  await expect(systems[0]).toHaveValue('mixed');
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('[title="Import JSON Project"] input[type=file]').setInputFiles({
+    name:'committed-roof-assignments.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(mixed)),
+  });
+  await expect(systems[0]).toHaveValue('mixed');
+  expect(roofOf(await roofSnapshot(page))).toEqual(roofOf(mixed));
 });
 
 async function r4Hip(page:Page,exact='20,15'){
@@ -533,7 +581,10 @@ test('R4 derived soffit and insulation preview apply replacement protection and 
  expect(revised.slice(13).map(e=>e.id)).toEqual(first.slice(13).map(e=>e.id));
  const insulation=page.getByRole('region',{name:'Derive insulation surfaces'});
  await insulation.getByText('Thermal insulation',{exact:true}).click();
- await insulation.getByRole('button',{name:'Copy physical overhang depths from soffit'}).click();
+ await expect(insulation.getByLabel('Uniform thermal inset (ft)')).toHaveValue('2');
+ await expect(insulation.getByRole('status')).toHaveText('Current soffit depths differ from the thermal insets.');
+ await insulation.getByRole('button',{name:'Use updated soffit depths'}).click();
+ await expect(insulation.getByRole('status')).toHaveText('Soffit depths copied. 3 ft on all four sides.');
  await insulation.getByLabel('Derived insulation basis').selectOption('sloped');
  await insulation.getByLabel('Derived insulation material').selectOption('closed cell foam');
  await insulation.getByLabel('Derived insulation thickness (inches)').fill('6');
@@ -849,7 +900,8 @@ test('B1 bulk preview rejects a source edit after switching views',async ({page}
  await roofView(page,'Quantities').click();
  await bulk.getByRole('button',{name:'Apply assignments'}).click();
  await expect(bulk.getByRole('alert')).toHaveText('Roof changed. Preview assignments again.');
- await expect(bulk.getByRole('status')).toHaveText('Assignment changes not yet applied.');
+ await expect(bulk.getByLabel('Bulk fascia')).toHaveValue('unspecified');
+ await expect(bulk.getByRole('button',{name:'Preview assignments'})).toBeDisabled();
  await expect(bulk.getByText(/Assignments applied to/)).toHaveCount(0);
  expect(roofOf(await roofSnapshot(page))).toEqual(changed);
 });
@@ -1825,6 +1877,18 @@ test('UI-R2 reference hip construction preserves reviewed depths and authoritati
  await roofView(page,'Quantities').click();
  await expect(quantities).toContainText('Fascia140.00 LF + pending');
  await roofView(page,'Construction').click();
+ await expect(bulk.getByLabel('Bulk fascia')).toHaveValue('included');
+ await bulk.getByRole('checkbox',{name:/Explicitly exclude/}).check();
+ const excludedSystems=bulk.getByRole('group',{name:'Systems to exclude on other edges'});
+ await expect(bulkPreview).toBeDisabled();
+ await excludedSystems.getByRole('checkbox',{name:'Fascia',exact:true}).check();
+ await bulkPreview.click();
+ await bulkApply.click();
+ await expect(bulk.getByRole('status')).toHaveText('Selected systems excluded on 5 other classified edges.');
+ const assignedEdges=roofOf(await roofSnapshot(page)).filter(entity=>entity.kind==='roofEdge');
+ for(const edge of assignedEdges)expect(edge.applicability).toMatchObject({
+  fascia:edge.edgeType==='eave'?'included':'excluded',gutter:'unspecified',soffit:'unspecified',
+ });
  for(const label of ['Bulk fascia','Bulk eavestrough','Bulk soffit run'])await bulk.getByLabel(label,{exact:true}).selectOption('included');
  await bulk.getByRole('checkbox',{name:/Explicitly exclude/}).check();
  await bulkPreview.click();
@@ -1856,9 +1920,15 @@ test('UI-R2 reference hip construction preserves reviewed depths and authoritati
  await northDepth.fill('2.125');
  const soffitPreview=soffit.getByRole('button',{name:'Preview soffit derivation'});
  const soffitApply=soffit.getByRole('button',{name:'Apply soffit derivation'});
+ const insulation=page.getByRole('region',{name:'Derive insulation surfaces'});
+ const thermal=insulation.getByLabel('Uniform thermal inset (ft)');
+ await insulation.getByText('Thermal insulation',{exact:true}).click();
+ await expect(thermal).toHaveValue('');
  await soffitPreview.click();
  await expect(soffit.getByRole('checkbox',{name:/Confirm corner treatment/})).toHaveCount(0);
  await soffitApply.click();
+ await expect(insulation.getByRole('status')).toHaveText('Thermal insets initialized from individual soffit depths.');
+ await expect(insulation.getByLabel('north thermal inset (ft)',{exact:true})).toHaveValue('2.125');
  await page.getByRole('button',{name:'Clear selection',exact:true}).click();
  await selectR4Assembly(page);
  await soffit.getByText('Soffit',{exact:true}).click();
@@ -1866,12 +1936,12 @@ test('UI-R2 reference hip construction preserves reviewed depths and authoritati
  await expect(soffit.getByText('Individual depths vary.')).toBeVisible();
  await expect(northDepth).toHaveValue('2.125');
 
- const insulation=page.getByRole('region',{name:'Derive insulation surfaces'});
  await insulation.getByText('Thermal insulation',{exact:true}).click();
  const copy=insulation.getByRole('button',{name:'Copy physical overhang depths from soffit'});
- const thermal=insulation.getByLabel('Uniform thermal inset (ft)');
+ const reuse=insulation.getByRole('button',{name:'Use updated soffit depths'});
  const preview=insulation.getByRole('button',{name:'Preview insulation derivation'});
  const apply=insulation.getByRole('button',{name:'Confirm and apply insulation'});
+ await expect(insulation.getByRole('status')).toHaveText('Thermal insets initialized from individual soffit depths.');
  await copy.click();
  await expect(insulation.getByRole('status')).toHaveText('Individual soffit depths copied. Review the thermal insets.');
  await expect(thermal).toHaveValue('');
@@ -1880,14 +1950,23 @@ test('UI-R2 reference hip construction preserves reviewed depths and authoritati
  await expect(apply).toHaveCount(0);
  await thermal.fill('0');
  await assertDepths(insulation,'thermal inset','0');
- await expect(insulation.getByRole('status')).toHaveCount(0);
+ await expect(insulation.getByRole('status')).toBeEmpty();
+ await insulation.getByLabel('Derived insulation basis').selectOption('horizontal');
+ await insulation.getByLabel('Derived insulation material').selectOption('blown fiberglass');
+ await insulation.getByLabel('Derived insulation thickness (inches)').fill('30');
+ await preview.click();
+ await expect(apply).toBeEnabled();
 
  await uniform.fill('2');
  await soffitPreview.click();
  await expect(soffit.getByText('Included soffit: 264.00 SF',{exact:true})).toBeVisible();
  await expect(soffit.getByText(/Interior footprint: 936.00 SF/)).toBeVisible();
  await soffitApply.click();
- await copy.click();
+ await expect(thermal).toHaveValue('0');
+ await expect(insulation.getByRole('status')).toHaveText('Current soffit depths differ from the thermal insets.');
+ await expect(apply).toBeDisabled();
+ await reuse.click();
+ await expect(apply).toHaveCount(0);
  await expect(insulation.getByRole('status')).toHaveText('Soffit depths copied. 2 ft on all four sides.');
  await expect(thermal).toHaveValue('2');
  await assertDepths(insulation,'thermal inset','2');
@@ -1931,4 +2010,207 @@ test('UI-R2 reference hip construction preserves reviewed depths and authoritati
  await expect(quantities.getByText('Derived soffit · 4 pieces')).toBeVisible();
  await expect(quantities.getByText('Derived insulation · 1 piece')).toBeVisible();
  await expect(quantities).not.toContainText('Insulation area936.00 SF');
+ await roofView(page,'Construction').click();
+ await selectR4Assembly(page);
+ await soffit.getByText('Soffit',{exact:true}).click();
+ await insulation.getByText('Thermal insulation',{exact:true}).click();
+ await uniform.fill('3');
+ await soffitPreview.click();
+ await soffitApply.click();
+ await expect(thermal).toHaveValue('2');
+ await expect(insulation.getByRole('status')).toHaveText('Current soffit depths differ from the thermal insets.');
+ await reuse.click();
+ await expect(thermal).toHaveValue('3');
+ expect(roofOf(await roofSnapshot(page)).find(entity=>entity.id===surface?.id)).toEqual(surface);
+});
+
+test('UI-R3 initializes uniform insets once and preserves blank, zero and ambiguous source choices',async ({page})=>{
+ await r4Hip(page,'40,30');
+ await selectR4Assembly(page);
+ const soffit=page.getByRole('region',{name:'Derive soffit surfaces'});
+ const insulation=page.getByRole('region',{name:'Derive insulation surfaces'});
+ const thermal=insulation.getByLabel('Uniform thermal inset (ft)');
+ const status=insulation.getByRole('status');
+ const soffitPreview=soffit.getByRole('button',{name:'Preview soffit derivation'});
+ const soffitApply=soffit.getByRole('button',{name:'Apply soffit derivation'});
+ await soffit.getByText('Soffit',{exact:true}).click();
+ await insulation.getByText('Thermal insulation',{exact:true}).click();
+ await expect(thermal).toHaveValue('');
+ await soffit.getByLabel('Uniform overhang (ft)').fill('2');
+ await soffitPreview.click();
+ await soffitApply.click();
+ await expect(thermal).toHaveValue('2');
+ await expect(status).toHaveText('Thermal insets initialized from soffit depths. 2 ft on all four sides.');
+ for(const side of sides)await expect(insulation.getByLabel(side+' thermal inset (ft)',{exact:true})).toHaveValue('2');
+ for(const label of ['Derived insulation basis','Derived insulation material','Derived insulation thickness (inches)']){
+  await expect(insulation.getByLabel(label,{exact:true})).toHaveValue('');
+ }
+ expect(roofOf(await roofSnapshot(page)).some(entity=>entity.kind==='roofSurface'&&entity.purpose==='insulation')).toBe(false);
+ page.once('dialog',dialog=>dialog.accept());
+ await soffit.getByRole('button',{name:'Remove derived soffit group'}).click();
+ await expect(thermal).toHaveValue('2');
+ await expect(status).toBeEmpty();
+ await expect(insulation.getByRole('button',{name:/soffit depths|physical overhang/})).toHaveCount(0);
+ await thermal.fill('0');
+ await insulation.getByText('Individual thermal insets',{exact:true}).click();
+ const north=insulation.getByLabel('north thermal inset (ft)',{exact:true});
+ await north.fill('');
+ await soffitPreview.click();
+ await soffitApply.click();
+ await expect(north).toHaveValue('');
+ await expect(insulation.getByLabel('east thermal inset (ft)',{exact:true})).toHaveValue('0');
+ await expect(status).toHaveText('Current soffit depths differ from the thermal insets.');
+
+ const document=await roofSnapshot(page);
+ const workspace=document.workspaces.find(candidate=>candidate.type==='roof')!;
+ const source=roofOf(document).filter(entity=>entity.kind!=='roofSurface');
+ const planeIds=source.filter(entity=>entity.kind==='roofPlane').map(entity=>entity.id);
+ const reference=rectangularRoof(source,planeIds);
+ const spec:DerivationSpec={version:1,groupId:'synthetic-north-soffit',planeIds,
+  edgeIds:sides.flatMap(side=>reference.boundary[side].edgeIds),purpose:'soffit',basis:'horizontal',
+  depths:{north:2,east:0,south:0,west:0},exclusions:[],boundaryConfirmed:false,cornersConfirmed:false};
+ const northGroup=replaceDerivedRoofGroup(source,spec,()=> 'synthetic-north-strip');
+ workspace.measurements=replaceDerivedRoofGroup(northGroup,{
+  ...spec,groupId:'synthetic-south-soffit',depths:{north:0,east:0,south:3,west:0},
+ },()=> 'synthetic-south-strip');
+ page.once('dialog',dialog=>dialog.accept());
+ await page.locator('[title="Import JSON Project"] input[type=file]').setInputFiles({
+  name:'ambiguous-soffit-sources.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(document)),
+ });
+ await expect(entities(page)).toHaveCount(16);
+ await selectR4Assembly(page);
+ await insulation.getByText('Thermal insulation',{exact:true}).click();
+ await expect(thermal).toHaveValue('');
+ await expect(status).toBeEmpty();
+ await expect(insulation.getByRole('button',{name:/soffit depths|physical overhang/})).toHaveCount(0);
+});
+
+test('F01 bulk assigns eaves after pending soffit and confirmed insulation are committed',async ({page},testInfo)=>{
+ await r4Hip(page,'40,30');
+ await selectR4Assembly(page);
+ const soffit=page.getByRole('region',{name:'Derive soffit surfaces'});
+ await soffit.getByText('Soffit',{exact:true}).click();
+ await soffit.getByLabel('Uniform overhang (ft)').fill('2');
+ await soffit.getByRole('button',{name:'Preview soffit derivation'}).click();
+ await expect(soffit.getByText(/Pending applicability: 264.00 SF/)).toBeVisible();
+ await soffit.getByRole('button',{name:'Apply soffit derivation'}).click();
+
+ const insulation=page.getByRole('region',{name:'Derive insulation surfaces'});
+ await insulation.getByText('Thermal insulation',{exact:true}).click();
+ await expect(insulation.getByLabel('Uniform thermal inset (ft)')).toHaveValue('2');
+ await insulation.getByLabel('Derived insulation basis').selectOption('horizontal');
+ await insulation.getByLabel('Derived insulation material').selectOption('blown fiberglass');
+ await insulation.getByLabel('Derived insulation thickness (inches)').fill('30');
+ await insulation.getByRole('button',{name:'Preview insulation derivation'}).click();
+ await insulation.getByRole('button',{name:'Confirm and apply insulation'}).click();
+ const before=await roofSnapshot(page);
+ const fixture=testInfo.outputPath('pending-soffit-confirmed-insulation.json');
+ await writeFile(fixture,JSON.stringify(before,null,2));
+ const original=roofOf(before);
+ const confirmed=original.find(entity=>entity.kind==='roofSurface'&&entity.purpose==='insulation');
+ expect(confirmed).toMatchObject({depthFt:2.5,surfaceBasis:'horizontal',insulationType:'blown fiberglass',derivation:{boundaryConfirmed:true}});
+ const pending=original.filter((entity):entity is Extract<RoofEntity,{kind:'roofSurface'}>=>entity.kind==='roofSurface'&&entity.purpose==='soffit');
+ expect(pending).toHaveLength(4);
+ expect(pending.every(entity=>entity.derivation?.pendingApplicability)).toBe(true);
+
+ const bulk=page.getByRole('region',{name:'Bulk perimeter assemblies'});
+ await bulk.getByText('Fascia and eavestrough',{exact:true}).click();
+ const assignments=['Bulk fascia','Bulk eavestrough','Bulk soffit run'].map(name=>bulk.getByLabel(name,{exact:true}));
+ const propose=async()=>{
+  for(const assignment of assignments){
+   await expect(assignment).toHaveValue('unspecified');
+   await assignment.selectOption('included');
+  }
+  await bulk.getByRole('checkbox',{name:/Explicitly exclude/}).check();
+  await bulk.getByRole('button',{name:'Preview assignments'}).click();
+ };
+ await propose();
+ await expect(bulk.getByText('Proposed derived soffit: 264.00 SF.',{exact:true})).toBeVisible();
+ await expect(bulk.getByText(/Confirmed insulation will be preserved/)).toBeVisible();
+ await expect(bulk.getByRole('checkbox',{name:/Confirm corner treatment/})).toHaveCount(0);
+ expect(roofOf(await roofSnapshot(page))).toEqual(original);
+ await bulk.getByRole('button',{name:'Cancel assignments'}).click();
+ expect(roofOf(await roofSnapshot(page))).toEqual(original);
+ await propose();
+ await bulk.getByRole('button',{name:'Apply assignments'}).click();
+ for(const assignment of assignments)await expect(assignment).toHaveValue('included');
+ const applied=await roofSnapshot(page);
+ const after=roofOf(applied);
+ expect(after.find(entity=>entity.id===confirmed?.id)).toEqual(confirmed);
+ for(const piece of pending){
+  const {pendingApplicability:_pending,...resolved}=piece.derivation!;
+  expect(after.find(entity=>entity.id===piece.id)).toEqual({
+   ...piece,derivation:resolved,
+  });
+ }
+ await roofView(page,'Quantities').click();
+ const quantities=page.getByRole('region',{name:'Roof quantities',exact:true});
+ for(const expected of ['Fascia140.00 LF','Eavestrough140.00 LF','Soffit run140.00 LF','Soffit area264.00 SF','Insulation area936.00 SF','ridge edge length10.00 LF']){
+  await expect(quantities).toContainText(expected);
+ }
+ await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();
+ expect(roofOf(await roofSnapshot(page))).toEqual(original);
+ await page.getByTitle('Redo (Ctrl+Y)',{exact:true}).click();
+ expect(roofOf(await roofSnapshot(page))).toEqual(after);
+ page.once('dialog',dialog=>dialog.accept());
+ await page.locator('[title="Import JSON Project"] input[type=file]').setInputFiles({
+  name:'reconciled-roof.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(applied)),
+ });
+ await expect(page.getByLabel('Quantity scope')).toHaveValue('workspace');
+ await expect(quantities).toContainText('Soffit area264.00 SF');
+ expect(roofOf(await roofSnapshot(page))).toEqual(after);
+});
+
+test('F01 assignment review renews mixed-corner confirmation and rejects a stale reconciled proposal',async ({page})=>{
+ await r4Hip(page,'40,30');
+ const roof=roofOf(await roofSnapshot(page));
+ const northY=Math.min(...roof.filter(entity=>entity.kind==='roofPlane').flatMap(plane=>plane.polygon.map(point=>point.y)));
+ const north=roof.find(entity=>entity.kind==='roofEdge'&&entity.edgeType==='eave'&&entity.start.y===northY&&entity.end.y===northY)!;
+ await page.getByLabel('Select roof entity').selectOption(north.id);
+ await page.getByLabel('Classification',{exact:true}).selectOption('rake');
+ await selectR4Assembly(page);
+ const soffit=page.getByRole('region',{name:'Derive soffit surfaces'});
+ await soffit.getByText('Soffit',{exact:true}).click();
+ await soffit.getByLabel('Uniform overhang (ft)').fill('2');
+ await soffit.getByRole('button',{name:'Preview soffit derivation'}).click();
+ await soffit.getByRole('button',{name:'Apply soffit derivation'}).click();
+ const pending=roofOf(await roofSnapshot(page));
+
+ const bulk=page.getByRole('region',{name:'Bulk perimeter assemblies'});
+ await bulk.getByText('Fascia and eavestrough',{exact:true}).click();
+ const bulkPreview=bulk.getByRole('button',{name:'Preview assignments'});
+ const apply=bulk.getByRole('button',{name:'Apply assignments'});
+ const corners=bulk.getByRole('checkbox',{name:/Confirm corner treatment/});
+ await bulk.getByLabel('Bulk soffit run').selectOption('included');
+ await bulkPreview.click();
+ await expect(apply).toBeDisabled();
+ await corners.check();
+ await expect(bulk.getByText('Proposed derived soffit: 184.00 SF + pending.',{exact:true})).toBeVisible();
+ await bulk.getByRole('checkbox',{name:/Explicitly exclude/}).check();
+ await expect(corners).toHaveCount(0);
+ await bulkPreview.click();
+ await expect(corners).not.toBeChecked();
+ await expect(apply).toBeDisabled();
+ await corners.check();
+ await expect(bulk.getByText('Proposed derived soffit: 184.00 SF.',{exact:true})).toBeVisible();
+ expect(roofOf(await roofSnapshot(page))).toEqual(pending);
+ await apply.click();
+ const applied=roofOf(await roofSnapshot(page));
+ expect(applied.filter(entity=>entity.kind==='roofSurface'&&entity.purpose==='soffit')).toHaveLength(3);
+
+ await bulk.getByLabel('Target classification').selectOption('rake');
+ await bulk.getByLabel('Bulk soffit run').selectOption('included');
+ await bulkPreview.click();
+ await expect(bulk.getByText('Proposed derived soffit: 264.00 SF.',{exact:true})).toBeVisible();
+ await roofView(page,'Geometry').click();
+ await page.getByLabel('Select roof entity').selectOption(roof.find(entity=>entity.kind==='roofPlane')!.id);
+ await page.getByText('Advanced geometry and source',{exact:true}).click();
+ await page.getByLabel('Source reference').fill('Updated synthetic reference');
+ await page.getByLabel('Source reference').press('Tab');
+ const changed=roofOf(await roofSnapshot(page));
+ expect(changed).not.toEqual(applied);
+ await apply.click();
+ await expect(bulk.getByRole('alert')).toHaveText('Roof changed. Preview assignments again.');
+ await expect(bulk.getByText(/Assignments applied to/)).toHaveCount(0);
+ expect(roofOf(await roofSnapshot(page))).toEqual(changed);
 });
