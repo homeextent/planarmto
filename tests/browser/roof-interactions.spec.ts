@@ -2320,11 +2320,131 @@ test('DER-B reviews irregular overhangs, retains excluded depths, and requires r
  const finished=await roofSnapshot(page);
  const pieces=roofOf(finished).filter(e=>e.kind==='roofSurface');
  expect(pieces).toHaveLength(6);
- expect(pieces.every(e=>e.derivation?.version===2&&e.derivation.cornersConfirmed)).toBe(true);
+ expect(pieces.every(e=>e.derivation?.version===2&&e.derivation.purpose==='soffit'&&e.derivation.cornersConfirmed)).toBe(true);
  const rows=measureRoof('roof',roofOf(finished)).rows.filter(row=>row.code==='roof.soffit.area');
  expect(rows.filter(row=>row.status==='unquantified')).toHaveLength(1);
  expect(rows.reduce((sum,row)=>sum+(row.status==='measured'?row.quantity:0),0)).toBe(184);
  expect(finished.workspaces.find(w=>w.type==='floor')).toEqual(doc.workspaces.find(w=>w.type==='floor'));
  await reopen(finished,'der-b-finished-v2.json');
  expect(await savedRoof()).toEqual(roofOf(finished));
+});
+
+test('DER-C reviews independent irregular insulation, persists it, and copies physical depths only into a draft',async ({page},testInfo)=>{
+ const {generateConfirmedRoof}=await import('../../src/engine/measurements/polygonRoof');
+ const {buildPolygonRoofCandidate}=await import('../../src/engine/measurements/polygonRoof/adapter');
+ const result=generateConfirmedRoof([[0,0],[40,0],[40,20],[20,20],[20,30],[0,30]],6);
+ if(!result.ok)throw Error('Expected a verified analytical L roof');
+ let id=0;
+ const generated=buildPolygonRoofCandidate(result.geometry,{
+  workspaceId:'synthetic',existingEntities:[],allocateId:()=> 'der-c-browser-'+ ++id,
+ }).entities;
+ const firstEdge=generated.find(e=>e.kind==='roofEdge'&&e.edgeType==='eave')!.id;
+ const source:RoofEntity[]=JSON.parse(JSON.stringify(generated.map(e=>e.kind==='roofEdge'&&e.edgeType==='eave'?
+  {...e,applicability:{...e.applicability,soffit:'excluded' as const},
+   ...(e.id===firstEdge?{physicalOverhang:{version:1,depthFt:2}}:{})}:e)));
+ const doc=await roofSnapshot(page);
+ doc.workspaces.find(w=>w.type==='roof')!.measurements=source;
+ const reopen=async(document:ProjectDocument,name:string)=>{
+  await writeFile(testInfo.outputPath(name),JSON.stringify(document,null,2));
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('[title="Import JSON Project"] input[type=file]').setInputFiles(testInfo.outputPath(name));
+  await expect(page.getByLabel('Select roof entity')).toHaveValue('');
+ };
+ const selectAssembly=async()=>{
+  await roofView(page,'Construction').click();
+  await page.getByLabel('Select roof entity').selectOption(source[0].id);
+  await page.getByRole('button',{name:'Select entire roof assembly',exact:true}).click();
+ };
+ const snapshot=async()=>roofOf(await roofSnapshot(page));
+ const thermalSurfaces=(entities:RoofEntity[])=>entities.filter((e):e is Extract<RoofEntity,{kind:'roofSurface'}>=>
+  e.kind==='roofSurface'&&e.purpose==='insulation');
+ await reopen(doc,'der-c-incomplete-physical.json');
+ await selectAssembly();
+ const thermal=page.getByRole('region',{name:'Derive insulation surfaces'});
+ await thermal.getByText('Thermal insulation',{exact:true}).click();
+ const uniform=thermal.getByLabel('Uniform thermal inset (ft)',{exact:true});
+ const preview=thermal.getByRole('button',{name:'Preview insulation derivation'});
+ const apply=thermal.getByRole('button',{name:'Confirm and apply insulation'});
+ const cancel=thermal.getByRole('button',{name:'Cancel insulation derivation'});
+ await expect(uniform).toHaveValue('');
+ await expect(thermal.getByRole('button',{name:/physical overhang depths|updated soffit depths/})).toHaveCount(0);
+ const basis=thermal.getByLabel('Derived insulation basis');
+ await basis.selectOption('horizontal');
+ await thermal.getByLabel('Derived insulation material').selectOption('closed cell foam');
+ await thermal.getByLabel('Derived insulation thickness (inches)').fill('6');
+ await preview.click();
+ await expect(thermal.getByRole('alert')).toContainText('Enter a nonnegative thermal inset');
+ await uniform.fill('0');
+ await preview.click();
+ await expect(thermal.getByText('Horizontal insulation: 1000.00 SF',{exact:true})).toBeVisible();
+ await cancel.click();
+ await expect(uniform).toHaveValue('0');
+ await thermal.getByText('Individual thermal insets',{exact:true}).click();
+ await thermal.getByLabel(/Roof edge \d+ thermal inset \(ft\)/).first().fill('1');
+ await preview.click();
+ await expect(thermal.getByText('Horizontal insulation: 960.00 SF',{exact:true})).toBeVisible();
+ expect(await snapshot()).toEqual(source);
+ await uniform.fill('2');
+ await basis.selectOption('sloped');
+ await thermal.getByText('Thermal exclusions',{exact:true}).click();
+ await thermal.getByRole('button',{name:'Add thermal exclusion'}).click();
+ for(const [field,value] of [['x','8'],['y','2'],['width','10'],['depth','10']]){
+  await thermal.getByLabel('Exclusion 1 '+field+' (ft)',{exact:true}).fill(value);
+ }
+ await preview.click();
+ await expect(thermal.getByText('Sloped insulation: 711.07 SF',{exact:true})).toBeVisible();
+ await expect(thermal.getByText('Foam: 4266.42 BF',{exact:true})).toBeVisible();
+ await expect(thermal.getByText(/Net projected footprint: 636.00 SF/)).toBeVisible();
+ expect(await snapshot()).toEqual(source);
+
+ const bulk=page.getByRole('region',{name:'Bulk perimeter assemblies'});
+ await bulk.getByText('Fascia and eavestrough',{exact:true}).click();
+ await bulk.getByLabel('Bulk fascia',{exact:true}).selectOption('included');
+ await bulk.getByRole('button',{name:'Preview assignments'}).click();
+ await bulk.getByRole('button',{name:'Apply assignments'}).click();
+ const beforeApply=await snapshot();
+ await expect(apply).toBeDisabled();
+ await expect(thermal.getByText('Roof changed. Preview again.',{exact:true})).toBeVisible();
+ await preview.click();
+ await apply.click();
+ const committed=await roofSnapshot(page);
+ const savedPieces=thermalSurfaces(roofOf(committed));
+ expect(savedPieces.length).toBeGreaterThan(1);
+ expect(savedPieces.every(e=>e.derivation?.version===2&&e.derivation.purpose==='insulation'&&e.derivation.boundaryConfirmed)).toBe(true);
+ expect(committed.workspaces.find(w=>w.type==='floor')).toEqual(doc.workspaces.find(w=>w.type==='floor'));
+ await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();
+ expect(await snapshot()).toEqual(beforeApply);
+ await page.getByTitle('Redo (Ctrl+Y)',{exact:true}).click();
+ expect(await snapshot()).toEqual(roofOf(committed));
+
+ await selectAssembly();
+ const soffit=page.getByRole('region',{name:'Derive soffit surfaces'});
+ await soffit.getByText('Soffit',{exact:true}).click();
+ await soffit.getByLabel('Uniform overhang (ft)').fill('3');
+ await soffit.getByRole('button',{name:'Preview soffit derivation'}).click();
+ await soffit.getByRole('button',{name:'Apply soffit derivation'}).click();
+ const physical=await roofSnapshot(page);
+ expect(thermalSurfaces(roofOf(physical))).toEqual(savedPieces);
+ expect(roofOf(physical).filter(e=>e.kind==='roofEdge'&&e.physicalOverhang?.depthFt===3)).toHaveLength(6);
+ expect(roofOf(physical).filter(e=>e.kind==='roofSurface'&&e.purpose==='soffit')).toHaveLength(0);
+
+ await reopen(physical,'der-c-confirmed-with-physical.json');
+ expect(await snapshot()).toEqual(roofOf(physical));
+ await selectAssembly();
+ await thermal.getByText('Thermal insulation',{exact:true}).click();
+ await expect(uniform).toHaveValue('2');
+ await thermal.getByRole('button',{name:'Copy physical overhang depths',exact:true}).click();
+ await expect(uniform).toHaveValue('3');
+ await preview.click();
+ await expect(thermal.getByText(/Net projected footprint: 516.00 SF/)).toBeVisible();
+ await cancel.click();
+ expect(thermalSurfaces(await snapshot())).toEqual(savedPieces);
+
+ page.once('dialog',dialog=>dialog.accept());
+ await thermal.getByRole('button',{name:'Remove derived insulation group'}).click();
+ await page.getByRole('button',{name:'Clear selection',exact:true}).click();
+ await selectAssembly();
+ await thermal.getByText('Thermal insulation',{exact:true}).click();
+ await expect(uniform).toHaveValue('3');
+ await expect(thermal.getByRole('status')).toContainText('initialized from physical overhang depths');
 });

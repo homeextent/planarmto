@@ -87,10 +87,10 @@ export function orthogonalRoofSource(entities:RoofEntity[],planeIds:string[]) {
  if(planes.some(p=>!roofPolygonContained(p.polygon,perimeter))||Math.abs(covered-area)>EPS*Math.max(1,area)){
   throw Error('Source roof planes do not cover the complete exterior footprint.');
  }
- return {segments,perimeter,outer:polygonEnvelope(perimeter)};
+ return {segments,perimeter,outer:polygonEnvelope(perimeter),planes};
 }
 
-function insetPerimeter(points:Point[],runs:Run[],depths:number[]) {
+function insetPerimeter(points:Point[],runs:Run[],depths:number[],dimensionLabel:string) {
  const n=points.length;
  const normals=runs.map((r,i)=>{
   const a=points[i],b=points[(i+1)%n];
@@ -106,7 +106,7 @@ function insetPerimeter(points:Point[],runs:Run[],depths:number[]) {
  if(!simplePolygon(inner)||signedArea(inner)<=0||runs.some((r,i)=>{
   const j=(i+1)%n,axis=r.horizontal?'x':'y';
   return (inner[j][axis]-inner[i][axis])*Math.sign(points[j][axis]-points[i][axis])<=EPS;
- }))throw Error('Overhang depths collapse, reverse or intersect the interior footprint.');
+ }))throw Error(dimensionLabel+' collapse, reverse or intersect the interior footprint.');
 
  // An orthogonal intersection can first occur only at endpoint coordinate equality.
  // Check every crossing event along the simultaneous inset, including transient collisions.
@@ -119,7 +119,7 @@ function insetPerimeter(points:Point[],runs:Run[],depths:number[]) {
   const intermediate=points.map((p,i)=>({
    x:p.x+(inner[i].x-p.x)*fraction,y:p.y+(inner[i].y-p.y)*fraction,
   }));
-  if(!simplePolygon(intermediate))throw Error('Overhang depths change the interior footprint topology.');
+  if(!simplePolygon(intermediate))throw Error(dimensionLabel+' change the interior footprint topology.');
  }
  return inner;
 }
@@ -144,16 +144,24 @@ function verifyPartition(outer:Point[],inner:Point[],strips:Bounds[]) {
  }
 }
 
-/** Mitered inward offset with horizontal runs owning the rectangular corner contribution. */
-export function orthogonalOverhang(source:ReturnType<typeof orthogonalRoofSource>,edgeDepths:ReadonlyMap<string,number>) {
+/** Shared mitered inset, independent of finish applicability. */
+export function orthogonalInset(source:ReturnType<typeof orthogonalRoofSource>,edgeDepths:ReadonlyMap<string,number>,thermal=false) {
  const runs=perimeterRuns(source.segments),outer=source.perimeter;
  const depths=runs.map(({segments})=>{
   const depth=edgeDepths.get(segments[0].edgeId);
-  if(depth===undefined||!Number.isFinite(depth)||depth<0)throw Error('Enter a nonnegative horizontal depth for every exterior segment.');
-  if(segments.some(s=>edgeDepths.get(s.edgeId)!==depth))throw Error('Adjacent collinear roof segments must have equal overhang depths.');
+  if(depth===undefined||!Number.isFinite(depth)||depth<0)throw Error(thermal?
+   'Enter a nonnegative thermal inset for every exterior segment.':'Enter a nonnegative horizontal depth for every exterior segment.');
+  if(segments.some(s=>edgeDepths.get(s.edgeId)!==depth))throw Error(thermal?
+   'Adjacent collinear roof segments must have equal thermal insets.':'Adjacent collinear roof segments must have equal overhang depths.');
   return depth;
  });
- const inner=insetPerimeter(outer,runs,depths);
+ const inner=insetPerimeter(outer,runs,depths,thermal?'Thermal insets':'Overhang depths');
+ return {runs,depths,inner};
+}
+
+/** Horizontal runs own the rectangular corner contribution. */
+export function orthogonalOverhang(source:ReturnType<typeof orthogonalRoofSource>,edgeDepths:ReadonlyMap<string,number>) {
+ const {runs,depths,inner}=orthogonalInset(source,edgeDepths),outer=source.perimeter;
  const n=runs.length;
  const concave=(i:number)=>{
   const a=outer[(i+n-1)%n],b=outer[i],c=outer[(i+1)%n];

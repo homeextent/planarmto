@@ -1,6 +1,6 @@
 import type React from 'react';
 import {v4 as uuidv4} from 'uuid';
-import {rectangularRoof,insetRoof,sides,thermalRectangles,thermalPieces,type ThermalPiece,replaceDerivedRoofGroup,removeDerivedRoofGroup,reconcileDerivedSoffit,applySoffitDerivation,previewSoffitGeometry,soffitDerivationSource,rectangularCornerTreatment,orthogonalCornerTreatment,type RectangularDerivationSpec,type Side,type Depths,type Bounds,type DerivationSpec} from '../engine/measurements/roofDerivation';
+import {sides,thermalDerivationSource,thermalDerivationFootprint,type OrthogonalThermalSpec,replaceDerivedRoofGroup,removeDerivedRoofGroup,reconcileDerivedSoffit,applySoffitDerivation,previewSoffitGeometry,soffitDerivationSource,rectangularCornerTreatment,orthogonalCornerTreatment,type RectangularDerivationSpec,type Side,type Depths,type Bounds,type DerivationSpec} from '../engine/measurements/roofDerivation';
 import {roofAssemblyMembers} from '../engine/measurements/roofSelection';
 import {useEffect,useMemo,useState} from 'react';
 import type {ActiveTool,SelectionState} from '../types';
@@ -58,12 +58,13 @@ function readDepths(draft:DepthDraft):Depths {
  }
  return depths;
 }
-function commonDepth(depths:DepthDraft):string|null {
- const north=depths.north;
- if(sides.every(side=>depths[side]===north))return north;
- const value=Number(north);
- return north!==''&&Number.isFinite(value)&&sides.every(side=>depths[side]!==''&&Number(depths[side])===value)?north:null;
+function commonDepthValue(values:string[]):string|null {
+ const first=values[0]??'';
+ if(values.every(depth=>depth===first))return first;
+ const value=Number(first);
+ return first!==''&&Number.isFinite(value)&&values.every(depth=>depth!==''&&Number(depth)===value)?first:null;
 }
+const commonDepth=(depths:DepthDraft)=>commonDepthValue(sides.map(side=>depths[side]));
 function RoofDepthFields({depths,onChange,thermal=false}:{depths:DepthDraft;onChange:(draft:DepthDraft)=>void;thermal?:boolean}){
  const common=commonDepth(depths);
  const uniformLabel=thermal?'Uniform thermal inset (ft)':'Uniform overhang (ft)';
@@ -250,7 +251,7 @@ function BulkAssemblies({entities,workspaceId,onChange,names}:{entities:RoofEnti
   {preview.others.map(edge=><p key={edge.id}>{names.get(edge.id)} · {edge.edgeType}</p>)}
  </>}
  {preview.reconciledSoffit&&<>
-  <p>Derived soffit will follow these assignments.{preview.source.some(entity=>entity.kind==='roofSurface'&&entity.purpose==='insulation'&&entity.derivation?.version===1&&entity.derivation.boundaryConfirmed)
+  <p>Derived soffit will follow these assignments.{preview.source.some(entity=>entity.kind==='roofSurface'&&entity.purpose==='insulation'&&entity.derivation?.purpose==='insulation'&&entity.derivation.boundaryConfirmed)
    ?' Confirmed insulation will be preserved.':''}</p>
   {preview.soffitQuantity&&<p>Proposed derived soffit: {preview.soffitQuantity}.</p>}
   {preview.requiresCornerConfirmation&&<label className="flex gap-2 items-start"><input type="checkbox" disabled={preview.source!==entities}
@@ -379,149 +380,183 @@ function DerivedSoffit({entities,planeIds,workspaceId,names,onChange}:{entities:
 const insulationMaterials=['blown cellulose','blown fiberglass','fiberglass batt','mineral wool batt','closed cell foam','open cell foam','other'];
 type ExclusionDraft=Record<'x'|'y'|'width'|'depth',string>;
 type ThermalInsetDraft={
- depths:DepthDraft;
+ depths:Record<string,string>;
  origin:'saved'|'manual'|'soffit'|'copied';
  soffitKey:string|null;
 };
-const unspecifiedDepths=depthDraft(()=>'');
-const recordedDepths=(depths:Depths)=>depthDraft(side=>String(depths[side]));
-function soffitDepthFeedback(origin:ThermalInsetDraft['origin'],depths:DepthDraft,physicalOnly:boolean):string {
- const common=commonDepth(depths);
+type ThermalSpec=RectangularDerivationSpec|OrthogonalThermalSpec;
+function recordedThermalInsets(spec:ThermalSpec):Record<string,string>{
+ return spec.version===1?depthDraft(side=>String(spec.depths[side])):
+  Object.fromEntries(spec.edgeInsets.map(({edgeId,depthFt})=>[edgeId,String(depthFt)]));
+}
+function soffitDepthFeedback(origin:ThermalInsetDraft['origin'],values:string[],physicalOnly:boolean,irregular:boolean):string {
+ const common=commonDepthValue(values);
  const source=physicalOnly?'physical overhang depths':'soffit depths';
+ const extent=irregular?' ft on all perimeter segments.':' ft on all four sides.';
  if(origin==='soffit'){
   return common===null?'Thermal insets initialized from individual '+source+'.':
-   'Thermal insets initialized from '+source+'. '+common+' ft on all four sides.';
+   'Thermal insets initialized from '+source+'. '+common+extent;
  }
  if(origin==='copied'){
   const label=physicalOnly?'Physical overhang depths':'Soffit depths';
   return common===null?'Individual '+source+' copied. Review the thermal insets.':
-   label+' copied. '+common+' ft on all four sides.';
+   label+' copied. '+common+extent;
  }
  return '';
 }
-function DerivedInsulation({entities,planeIds,onChange}:{entities:RoofEntity[];planeIds:string[];onChange:(e:RoofEntity[])=>boolean}){
+function DerivedInsulation({entities,planeIds,workspaceId,names,onChange}:{entities:RoofEntity[];planeIds:string[];workspaceId:string;names:Map<string,string>;onChange:(e:RoofEntity[])=>boolean}){
  const sameScope=(e:RoofEntity):e is Surface=>e.kind==='roofSurface'&&!!e.derivation&&e.derivation.planeIds.length===planeIds.length&&planeIds.every(id=>e.derivation!.planeIds.includes(id));
  const matching=entities.filter(sameScope).filter(e=>e.purpose==='insulation');
  const groupIds=[...new Set(matching.map(e=>e.derivation!.groupId))];
  const derivation=matching[0]?.derivation;
- const existing=derivation?.version===1?derivation:undefined;
+ const existing=derivation?.purpose==='insulation'?derivation:undefined;
+ const resolved=useMemo(()=>{
+  try{return {source:thermalDerivationSource(entities,planeIds),error:null}}
+  catch(err){return {source:null,error:err instanceof Error?err.message:String(err)}}
+ },[entities,planeIds]);
+ const {source}=resolved;
+ // Legacy rectangular records keep their established controls when reopened.
+ const irregular=source?.version===2;
+ const insetKeys=irregular?source.segments.map(segment=>segment.edgeId):sides;
+ const physicalDepths=useMemo(()=>{
+  if(!source)return null;
+  const edges=new Map(entities.flatMap(e=>e.kind==='roofEdge'&&e.physicalOverhang?[[e.id,e.physicalOverhang.depthFt] as const]:[]));
+  const fields=source.version===1?sides.map(side=>[side,source.boundary[side].edgeIds] as const):
+   source.segments.map(segment=>[segment.edgeId,[segment.edgeId]] as const);
+  const entries=fields.map(([key,edgeIds])=>{
+   const depth=edges.get(edgeIds[0]);
+   return [key,depth!==undefined&&edgeIds.every(id=>edges.get(id)===depth)?String(depth):null] as const;
+  });
+  return entries.some(([,value])=>value===null)?null:Object.fromEntries(entries) as Record<string,string>;
+ },[entities,source]);
  const soffitGroups=new Map(entities.filter(sameScope).filter(e=>e.purpose==='soffit').map(e=>[e.derivation!.groupId,e.derivation!]));
  const legacy=soffitGroups.size===1?soffitGroups.values().next().value:undefined;
- const physicalDepths=useMemo(()=>{
-  if(!entities.some(e=>e.kind==='roofEdge'&&e.physicalOverhang))return null;
-  try{
-   const r=rectangularRoof(entities,planeIds,false);
-   const edges=new Map(entities.flatMap(e=>e.kind==='roofEdge'?[[e.id,e.physicalOverhang?.depthFt] as const]:[]));
-   const entries=sides.map(side=>{
-    const depths=r.boundary[side].edgeIds.map(id=>edges.get(id));
-    if(depths[0]===undefined||!depths.every(depth=>depth===depths[0]))throw Error('Incomplete physical overhangs');
-    return [side,depths[0]] as const;
-   });
-   return Object.fromEntries(entries) as Depths;
-  }catch{return null}
- },[entities,planeIds]);
- const soffit=useMemo(()=>physicalDepths?{depths:physicalDepths}:legacy?.version===1?legacy:undefined,[physicalDepths,legacy]);
+ const soffit=useMemo(()=>physicalDepths??(!irregular&&legacy?.version===1?recordedThermalInsets(legacy):null),[physicalDepths,irregular,legacy]);
  const physicalOnly=physicalDepths!==null&&soffitGroups.size===0;
- const soffitKey=soffit?JSON.stringify([legacy?.groupId??null,...sides.map(side=>soffit.depths[side])]):null;
+ const soffitKey=soffit?JSON.stringify([legacy?.groupId??null,soffit]):null;
  const [insets,setInsets]=useState<ThermalInsetDraft|null>(()=>existing?{
-  depths:recordedDepths(existing.depths),origin:'saved',soffitKey,
- }:soffit?{depths:recordedDepths(soffit.depths),origin:'soffit',soffitKey}:null);
+  depths:recordedThermalInsets(existing),origin:'saved',soffitKey,
+ }:soffit?{depths:soffit,origin:'soffit',soffitKey}:null);
  useEffect(()=>{
   if(!soffit)return;
-  // A soffit can be applied while the insulation editor is already mounted.
-  setInsets(current=>current??{depths:recordedDepths(soffit.depths),origin:'soffit',soffitKey});
+  // Newly committed physical depths can initialize an untouched thermal draft.
+  setInsets(current=>current??{depths:soffit,origin:'soffit',soffitKey});
  },[soffit,soffitKey]);
- const depths=insets?.depths??unspecifiedDepths;
- const matchesSoffit=soffit&&sides.every(side=>depths[side]!==''&&Number(depths[side])===soffit.depths[side]);
+ const depths=insets?.depths??Object.fromEntries(insetKeys.map(key=>[key,'']));
+ const values=insetKeys.map(key=>depths[key]??'');
+ const matchesSoffit=soffit&&insetKeys.every(key=>depths[key]!==''&&Number(depths[key])===Number(soffit[key]));
  const differingSoffit=!!(soffit&&insets&&!matchesSoffit&&(insets.soffitKey!==soffitKey||insets.origin==='saved'));
  const sourceFeedback=differingSoffit?(physicalOnly?'Current physical overhang depths differ from the thermal insets.':'Current soffit depths differ from the thermal insets.'):
-  insets&&matchesSoffit?soffitDepthFeedback(insets.origin,depths,physicalOnly):'';
+  insets&&matchesSoffit?soffitDepthFeedback(insets.origin,values,physicalOnly,irregular):'';
  const [basis,setBasis]=useState<''|'horizontal'|'sloped'>(existing?.basis??'');
  const [material,setMaterial]=useState(existing?.material??'');
  const [thickness,setThickness]=useState(existing?.thicknessFt===undefined?'':String(existing.thicknessFt*12));
  const [exclusions,setExclusions]=useState<ExclusionDraft[]>(()=>{
   if(!existing)return [];
-  try{const r=rectangularRoof(entities,planeIds,false),inner=insetRoof(r.outer,existing.depths).inner;return existing.exclusions.map(b=>({x:String(b.xmin-inner.xmin),y:String(b.ymin-inner.ymin),width:String(b.xmax-b.xmin),depth:String(b.ymax-b.ymin)}));}catch{return []}
+  try{
+   const {bounds}=thermalDerivationFootprint(entities,existing);
+   return existing.exclusions.map(b=>({x:String(b.xmin-bounds.xmin),y:String(b.ymin-bounds.ymin),width:String(b.xmax-b.xmin),depth:String(b.ymax-b.ymin)}));
+  }catch{return []}
  });
- const [preview,setPreview]=useState<{source:RoofEntity[];spec:Omit<RectangularDerivationSpec,'boundaryConfirmed'>;outer:Bounds;inner:Bounds;pieces:ThermalPiece[];projected:number;measured:number;pending:number;excluded:number}|null>(null);
+ const [preview,setPreview]=useState<{
+  source:RoofEntity[];next:RoofEntity[];spec:ThermalSpec;footprint:ReturnType<typeof thermalDerivationFootprint>;
+  pieces:Surface[];projected:number;measured:number;pending:number;excluded:number;foam:number;foamPending:number;
+ }|null>(null);
  const [error,setError]=useState('');
  const [editing,setEditing]=useState(false);
  const reset=()=>{setPreview(null);setError('')};
+ const changeInsets=(draft:Record<string,string>)=>{
+  setInsets({depths:draft,origin:'manual',soffitKey:insets?insets.soffitKey:soffitKey});
+  reset();
+ };
  const makePreview=()=>{
-  setPreview(null);setError('');
+  reset();
   try{
    if(groupIds.length>1)throw Error('Multiple insulation groups match this scope. Reconcile before replacing.');
-   const r=rectangularRoof(entities,planeIds,false);
-   const d=readDepths(depths);
+   if(!source)throw Error(resolved.error??'Select a supported roof boundary.');
    if(!basis||!material)throw Error('Choose an explicit insulation surface basis and material.');
-   const depthFt=thickness.trim()===''?undefined:Number(thickness)/12;
-   if(depthFt!==undefined&&(!Number.isFinite(depthFt)||depthFt<=0))throw Error('Enter positive thickness in inches or leave unspecified.');
-   const inset=insetRoof(r.outer,d),inner=inset.inner;
-   const boxes=exclusions.map((b:ExclusionDraft)=>{
+   const thicknessFt=thickness.trim()===''?undefined:Number(thickness)/12;
+   if(thicknessFt!==undefined&&(!Number.isFinite(thicknessFt)||thicknessFt<=0))throw Error('Enter positive thickness in inches or leave unspecified.');
+   const common={groupId:existing?.groupId??'derived:'+uuidv4(),planeIds:[...planeIds],purpose:'insulation' as const,basis,exclusions:[],boundaryConfirmed:true,material,thicknessFt};
+   let spec:ThermalSpec;
+   if(source.version===1){
+    spec={...common,version:1,edgeIds:sides.flatMap(side=>source.boundary[side].edgeIds),
+     depths:readDepths(depthDraft(side=>depths[side]??'')),cornersConfirmed:false};
+   }else{
+    const edgeInsets=source.segments.map(({edgeId})=>{
+     const depthFt=Number(depths[edgeId]);
+     if(!depths[edgeId]?.trim()||!Number.isFinite(depthFt)||depthFt<0)throw Error('Enter a nonnegative thermal inset for each exterior segment, including explicit zero.');
+     return {edgeId,depthFt};
+    });
+    spec={...common,version:2,edgeIds:edgeInsets.map(entry=>entry.edgeId),edgeInsets};
+   }
+   const footprint=thermalDerivationFootprint(entities,spec);
+   const {bounds}=footprint;
+   spec.exclusions=exclusions.map(b=>{
     if([b.x,b.y,b.width,b.depth].some(v=>v.trim()===''||!Number.isFinite(Number(v))))throw Error('Complete every thermal exclusion dimension.');
-    const x=inner.xmin+Number(b.x),y=inner.ymin+Number(b.y);
+    const x=bounds.xmin+Number(b.x),y=bounds.ymin+Number(b.y);
     return {xmin:x,ymin:y,xmax:x+Number(b.width),ymax:y+Number(b.depth)};
    });
-   const rects=thermalRectangles(inner,boxes);
-   const pieces=thermalPieces(rects,[...r.planes].sort((a,b)=>a.id.localeCompare(b.id)),basis);
-   const projected=pieces.reduce((n,p)=>n+p.projectedSF,0),measured=pieces.reduce((n,p)=>n+(p.actualSF??0),0),pending=pieces.filter(p=>p.actualSF===null).length;
-   const spec:Omit<RectangularDerivationSpec,'boundaryConfirmed'>={version:1,groupId:existing?.groupId??'derived:'+uuidv4(),planeIds:[...planeIds],edgeIds:sides.flatMap(side=>r.boundary[side].edgeIds),depths:d,purpose:'insulation',basis,exclusions:boxes,cornersConfirmed:false,material,thicknessFt:depthFt};
-   setPreview({source:entities,spec,outer:r.outer,inner,pieces,projected,measured,pending,excluded:inset.interiorSF-projected});
+   const next=replaceDerivedRoofGroup(entities,spec,uuidv4);
+   const pieces=next.filter((e):e is Surface=>e.kind==='roofSurface'&&e.derivation?.groupId===spec.groupId);
+   const pieceIds=new Set(pieces.map(piece=>piece.id));
+   const rows=measureRoof(workspaceId,next).rows.filter(row=>pieceIds.has(row.elementId));
+   const areaRows=rows.filter(row=>row.unit==='SF'),foamRows=rows.filter(row=>row.unit==='BF');
+   const total=(items:typeof rows)=>items.reduce((sum,row)=>row.status==='measured'?sum+row.quantity:sum,0);
+   const pendingCount=(items:typeof rows)=>items.filter(row=>row.status==='unquantified').length;
+   const projected=pieces.reduce((sum,p)=>sum+projectedArea(p.polygon),0);
+   setPreview({source:entities,next,spec,footprint,pieces,projected,measured:total(areaRows),pending:pendingCount(areaRows),
+    excluded:spec.exclusions.reduce((sum,b)=>sum+(b.xmax-b.xmin)*(b.ymax-b.ymin),0),foam:total(foamRows),foamPending:pendingCount(foamRows)});
   }catch(err){setError(err instanceof Error?err.message:String(err))}
  };
  const confirmAndApply=()=>{
   if(!preview||preview.source!==entities)return;
-  try{
-   const next=replaceDerivedRoofGroup(preview.source,{...preview.spec,boundaryConfirmed:true},uuidv4);
-   const generated=next.filter((e):e is Surface=>e.kind==='roofSurface'&&e.derivation?.groupId===preview.spec.groupId);
-   const matches=generated.length===preview.pieces.length&&generated.every((surface,index)=>{
-    const piece=preview.pieces[index];
-    return surface.pitchRise===piece.pitchRise&&surface.polygon.length===piece.polygon.length&&
-     surface.polygon.every((point,i)=>point.x===piece.polygon[i].x&&point.y===piece.polygon[i].y);
-   });
-   if(!matches)throw Error('Insulation geometry changed. Preview the footprint again.');
-   if(!onChange(next))throw Error('Derivation rejected. Review roof measurements.');
-   setInsets({depths:recordedDepths(preview.spec.depths),origin:'saved',soffitKey});
-   reset();setEditing(false);
-  }catch(err){setError(err instanceof Error?err.message:String(err))}
+  if(!onChange(preview.next)){setError('Derivation rejected. Review roof measurements.');return}
+  setInsets({depths:recordedThermalInsets(preview.spec),origin:'saved',soffitKey});
+  reset();setEditing(false);
  };
  const updateExclusion=(index:number,key:keyof ExclusionDraft,value:string)=>{setExclusions(old=>old.map((b,i)=>i===index?{...b,[key]:value}:b));reset()};
  return <section aria-label="Derive insulation surfaces" data-roof-review={editing || preview || error ? true : undefined} onChange={()=>setEditing(true)} className="rounded border border-slate-700 p-2 space-y-2 text-xs">
  <RoofDisclosure label="Thermal insulation" review={!!preview||!!error}>
  <p>{planeIds.length} source roof plane(s) · {existing?'Replace existing derivation':'New derivation'}</p>
- <p className="text-slate-400">Confirm actual thermal limits. Physical overhangs do not depend on finished soffit applicability. Roof openings are not automatic thermal exclusions. Use manual insulation surfaces for irregular thermal boundaries.</p>
+ <p className="text-slate-400">Confirm actual thermal limits. Physical overhangs do not depend on finished soffit applicability. Roof openings are not automatic thermal exclusions. Use manual insulation surfaces for unsupported thermal boundaries.</p>
  {soffit&&<button className="rounded bg-slate-700 px-2 py-1" onClick={()=>{
   setEditing(true);
-  setInsets({depths:recordedDepths(soffit.depths),origin:'copied',soffitKey});
+  setInsets({depths:soffit,origin:'copied',soffitKey});
   reset();
  }}>{physicalOnly?'Copy physical overhang depths':differingSoffit?'Use updated soffit depths':'Copy physical overhang depths from soffit'}</button>}
  <p role="status" className={differingSoffit?'text-amber-300':'text-teal-300'}>{sourceFeedback}</p>
- <RoofDepthFields thermal depths={depths} onChange={draft=>{
-  setInsets({depths:draft,origin:'manual',soffitKey:insets?insets.soffitKey:soffitKey});
-  reset();
- }}/>
+ {irregular?<>
+  <label className="block">Uniform thermal inset (ft)<input type="number" min="0" step="any" className={field}
+   value={commonDepthValue(values)??''} onChange={event=>changeInsets(Object.fromEntries(insetKeys.map(key=>[key,event.target.value])))}/></label>
+  <RoofDisclosure label="Individual thermal insets">
+   {source.segments.map(({edgeId})=><label key={edgeId} className="block">{names.get(edgeId)} thermal inset (ft)
+    <input type="number" min="0" step="any" className={field} value={depths[edgeId]??''}
+     onChange={event=>changeInsets({...depths,[edgeId]:event.target.value})}/></label>)}
+  </RoofDisclosure>
+ </>:<RoofDepthFields thermal depths={depthDraft(side=>depths[side]??'')} onChange={changeInsets}/>}
  <label className="block">Insulation surface basis<select aria-label="Derived insulation basis" className={field} value={basis} onChange={e=>{setBasis(e.target.value as typeof basis);reset()}}><option value="">Choose basis</option><option value="horizontal">Horizontal ceiling / attic</option><option value="sloped">Sloped roof deck</option></select></label>
  <label className="block">Insulation material<select aria-label="Derived insulation material" className={field} value={material} onChange={e=>{setMaterial(e.target.value);reset()}}><option value="">Choose material</option>{insulationMaterials.map(m=><option key={m}>{m}</option>)}</select></label>
  <label className="block">Thickness (inches, optional)<input aria-label="Derived insulation thickness (inches)" type="number" min="0.000001" step="any" className={field} value={thickness} onChange={e=>{setThickness(e.target.value);reset()}}/></label>
  <p className="text-slate-400">Material does not determine measurement basis. Foam board feet require thickness; missing thickness remains pending.</p>
  <RoofDisclosure label="Thermal exclusions">
- <p className="text-slate-400">Rectangles located in feet from the inner footprint's upper-left corner, x right and y down. Confirm garages, porches and other unconditioned areas against drawings.</p>
+ <p className="text-slate-400">Rectangles located in feet from the inner footprint's upper-left bounding corner, x right and y down. Confirm garages, porches and other unconditioned areas against drawings.</p>
  {exclusions.map((b,i)=><div key={i} className="rounded border border-slate-700 p-1 space-y-1"><div className="grid grid-cols-2 gap-1">{(['x','y','width','depth'] as const).map(k=><label key={k} className="capitalize">{k} (ft)<input aria-label={'Exclusion '+(i+1)+' '+k+' (ft)'} type="number" min="0" step="any" className={field} value={b[k]} onChange={e=>updateExclusion(i,k,e.target.value)}/></label>)}</div><button className="text-red-300" onClick={()=>{setEditing(true);setExclusions(old=>old.filter((_,j)=>i!==j));reset()}}>Remove exclusion {i+1}</button></div>)}
  <button className="rounded bg-slate-700 px-2 py-1" onClick={()=>{setEditing(true);setExclusions(old=>[...old,{x:'',y:'',width:'',depth:''}]);reset()}}>Add thermal exclusion</button>
  </RoofDisclosure>
  <button className="rounded bg-sky-800 px-2 py-1" onClick={makePreview}>Preview insulation derivation</button>
  {preview&&<div className="rounded border border-sky-700 p-2 space-y-1">
  <p className="font-semibold">Review insulation derivation</p>
- <svg role="img" aria-label="Insulation derivation plan" viewBox={[preview.outer.xmin,preview.outer.ymin,preview.outer.xmax-preview.outer.xmin,preview.outer.ymax-preview.outer.ymin].join(' ')} className="w-full max-h-48 bg-slate-950 rounded">
- <rect x={preview.outer.xmin} y={preview.outer.ymin} width={preview.outer.xmax-preview.outer.xmin} height={preview.outer.ymax-preview.outer.ymin} fill="#334155"/>
- {preview.pieces.map((p,i)=><polygon key={i} points={p.polygon.map(q=>q.x+','+q.y).join(' ')} fill={p.actualSF===null?'#fbbf24':'#c084fc'} stroke="#0f172a" strokeWidth=".6" vectorEffect="non-scaling-stroke"/>)}
+ <svg role="img" aria-label="Insulation derivation plan" viewBox={[preview.footprint.outer.xmin,preview.footprint.outer.ymin,preview.footprint.outer.xmax-preview.footprint.outer.xmin,preview.footprint.outer.ymax-preview.footprint.outer.ymin].join(' ')} className="w-full max-h-48 bg-slate-950 rounded">
+ <polygon points={preview.footprint.perimeter.map(q=>q.x+','+q.y).join(' ')} fill="#334155"/>
+ {preview.pieces.map(p=><polygon key={p.id} points={p.polygon.map(q=>q.x+','+q.y).join(' ')} fill={p.pitchRise===null?'#fbbf24':'#c084fc'} stroke="#0f172a" strokeWidth=".6" vectorEffect="non-scaling-stroke"/>)}
  {preview.spec.exclusions.map((b,i)=><rect key={i} x={b.xmin} y={b.ymin} width={b.xmax-b.xmin} height={b.ymax-b.ymin} fill="#64748b"/>)}
- <rect x={preview.inner.xmin} y={preview.inner.ymin} width={preview.inner.xmax-preview.inner.xmin} height={preview.inner.ymax-preview.inner.ymin} fill="none" stroke="#cbd5e1" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
+ <polygon points={preview.footprint.inner.map(q=>q.x+','+q.y).join(' ')} fill="none" stroke="#cbd5e1" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
  </svg>
  <p>Excluded thermal footprint: {preview.excluded.toFixed(2)} SF</p><p>Net projected footprint: {preview.projected.toFixed(2)} SF</p>
  <p className="font-semibold text-purple-300">{preview.spec.basis==='horizontal'?'Horizontal':'Sloped'} insulation: {preview.pending===preview.pieces.length?'Not quantified':preview.measured.toFixed(2)+' SF'}{preview.pending&&preview.pending<preview.pieces.length?' + pending':''}</p>
  {preview.pending>0&&<p className="text-amber-300">{preview.pending} surface piece(s) require source roof pitch.</p>}
- {preview.spec.material?.includes('foam')?<p>Foam: {preview.spec.thicknessFt===undefined||preview.pending===preview.pieces.length?'Not quantified':(preview.measured*preview.spec.thicknessFt*12).toFixed(2)+' BF'}{preview.pending&&preview.spec.thicknessFt!==undefined&&preview.measured>0?' + pending':''}</p>:preview.spec.thicknessFt!==undefined&&<p>Geometric volume (reference only): {preview.pending===preview.pieces.length?'Not quantified':(preview.measured*preview.spec.thicknessFt).toFixed(2)+' CF'}{preview.pending&&preview.pending<preview.pieces.length?' + pending':''}; no procurement or R-value calculation.</p>}
+ {preview.spec.material?.includes('foam')?<p>Foam: {preview.foamPending===preview.pieces.length?'Not quantified':preview.foam.toFixed(2)+' BF'}{preview.foamPending>0&&preview.foamPending<preview.pieces.length?' + pending':''}</p>:preview.spec.thicknessFt!==undefined&&<p>Geometric volume (reference only): {preview.pending===preview.pieces.length?'Not quantified':(preview.measured*preview.spec.thicknessFt).toFixed(2)+' CF'}{preview.pending&&preview.pending<preview.pieces.length?' + pending':''}; no procurement or R-value calculation.</p>}
  <p>{preview.pieces.length} derived surface piece(s)</p>
  <p>Confirm that the proposed insulation footprint, exclusions and measurement basis match the project drawings.</p>
  <div className="flex flex-wrap gap-2"><button className="rounded bg-emerald-800 px-2 py-1 disabled:opacity-40" disabled={preview.source!==entities}
@@ -657,7 +692,7 @@ export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,select
  <div className={view==='Construction'?'space-y-3':'space-y-3 [&>div:not(:has([data-roof-review]))]:hidden'}>
  <div key={workspaceId}><BulkAssemblies entities={entities} workspaceId={workspaceId} names={names} onChange={onChange}/></div>
  {sourceIds.length>0&&<div key={workspaceId+sourceKey}><DerivedSoffit entities={entities} planeIds={sourceIds} workspaceId={workspaceId} names={names} onChange={onChange}/></div>}
- {sourceIds.length>0&&<div key={workspaceId+sourceKey+'-insulation'}><DerivedInsulation entities={entities} planeIds={sourceIds} onChange={onChange}/></div>}
+ {sourceIds.length>0&&<div key={workspaceId+sourceKey+'-insulation'}><DerivedInsulation entities={entities} planeIds={sourceIds} workspaceId={workspaceId} names={names} onChange={onChange}/></div>}
  </div>
  {view==='Quantities'&&<section aria-label="Roof quantities" className="space-y-3">
  <label className="block text-xs">Quantity scope<select className={field} value={scopeValue} onChange={event=>chooseScope(event.target.value)}>
