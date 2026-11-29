@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] — Increments B and C.1A–C.1C (staging release train)
 
+### C.1S-B1 Roof interface R1–R3 and R3-F01
+
+- R1 aligns rectangular and polygon assembly pitch controls and adds selection-aware quantities with shared construction and parent-plane opening attribution.
+- R2 defaults new Roof openings to Included and refines uniform depth entry, soffit corner confirmation, copied-depth feedback, explicit thermal confirmation and assignment status.
+- R3 shows committed and mixed perimeter assignments, provides explicit non-target exclusions and initializes an untouched thermal inset draft from an unambiguous committed soffit. Saved insulation and deliberate overrides take priority.
+- R3-F01 reconciles affected derived soffit during bulk applicability review and Apply. Existing validation, contextual corner confirmation and one undoable transaction protect the confirmed insulation and reviewed construction. The owner accepted R1–R3 and F01 locally and closed R3-OBS-01. [Acceptance evidence](docs/c1s-b1-roof-interface-evidence.md#development-v7-acceptance)
+
 ### C.1S-B1 — Roof local review candidate
 
 - Organized the Roof inspector into Construction, Geometry and Quantities while preserving active specialist drafts and existing transaction mechanisms.

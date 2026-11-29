@@ -1,9 +1,27 @@
 # PlanarMTO Coding Agent Transition and Completion Package
 
-The [current material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) supersede earlier estimating scope and milestone sequencing. Earlier evidence and measurement contracts below are retained. C.1S is next planned and separately authorized.
+The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) govern current scope and milestone sequencing. Earlier transition and validation records follow the current handoff.
 
-Historical transition record. The original first task, branch-cleanup manifest and baseline describe the 2026-11-25 handoff. Current work follows [AGENTS.md](../AGENTS.md) and the [roadmap](../ROADMAP.md). The current candidate and acceptance gate are in the [technical evidence register](c1c-r5-technical-evidence.md).
-Date 2026-11-25. Owner approved transition to hybrid ChatGPT/Codex model, documentation and safe branch housekeeping. This is a repository-controlled handoff, not a release or authorization to merge.
+## Development V8 handoff
+
+Start from the local E06 documentation commit on `feature/c1s-b1-roof-interface-alignment`. Its parent is the accepted R3-F01 application commit `c58da0b1864064f7db4c9e92c2f5fadd102ddafa`. Verify the branch, full HEAD and clean index and working tree before acting on the next authorization.
+
+| Reference | Verified at E06 closeout |
+| --- | --- |
+| Repository and local path | `homeextent/planarmto` · `/media/jeremy/MEDIA/dev/repos/planarmto` |
+| Accepted R1 and R2 application commits | `155025aceabddd04668040d69d5d9ea3a6fc8e5c` and `b952ec70fa286d52ef7c4f8326470075e17b2276` |
+| Published feature head | `cbe1def02ff25e089dbfd727409201cb44fb59d5` |
+| Integrated staging | `4f83e938439e3e023b7908fec4fb8d1f7c1283a4` |
+| Main and production | `0423cb605d99d32b6a537f01e7115157388b9ccd` · v2.15.1 |
+| PR and schema | [PR #16](https://github.com/homeextent/planarmto/pull/16) is open and draft against staging · project schema v3 |
+
+The owner accepted R1–R3 and R3-F01 and closed R3-OBS-01. Use the [V7 acceptance record](c1s-b1-roof-interface-evidence.md#development-v7-acceptance) for the owner practical sequence, independent review, retained automated evidence and local Docker limitation. The accepted application is the authority for regression comparisons.
+
+Coordinate ROOF-DER-01 and ROOF-DER-02 ahead of expanded Roof generation. Prepare a coordinated specification for the requested ROOF-UI-12 and ROOF-UI-13 refinements, including coordination of dimension handling with ROOF-UI-03. Preserve the Roof ledger, solver and verifier, exact dimensional drafting, OST-A, schema v3 and persistence, PDF calibration, supplier synchronization, rates, historical labour data, Floor functionality and frozen Foundation R5.12. The owner separately authorizes implementation, publication, staging integration and production release. [Upcoming Roof work](../ROADMAP.md#subsequent-roof-and-tracking-work) · [Execution protocol](../DEVELOPER.md#governing-workflow)
+
+## Historical transition record
+
+The original first task, branch cleanup manifest and baseline below describe the 2026-11-25 handoff to the hybrid ChatGPT/Codex model. [Foundation technical evidence](c1c-r5-technical-evidence.md)
 
 ## Immediate checkpoint
 Repo homeextent/planarmto; local /media/jeremy/MEDIA/dev/repos/planarmto; active feature/c1c-foundation-measurement, draft PR #12 to staging. Pre-handoff HEAD e5e9748c6d8d4ad1ad362863e36f1dceba95ae65; staging a064baeeb13b3ede95faf04e9aad19a7ab413882; main 0423cb605d99d32b6a537f01e7115157388b9ccd; production 2.15.1; future 2.16.0 separately gated. Schema 3. CI #186 run 45670433567 job 139403930112 independently verified exact pre-handoff commit: 17 persistence +23 architecture +7 lifecycle +5 contracts +50 roof +110 foundation +76 Chromium = 288/288, all supplementary stages passed. New docs-only handoff HEAD must be verified independently; do not assume CI result. Local owner actual SHA not independently established. No merge approval.
@@ -67,9 +85,11 @@ Remote audit confirmed PR #12 only open; all other listed PRs merged and all ten
 
 ## Current checkpoint and stop gates
 
+This section records the historical Development V5 checkpoint and its stop gates. The [Development V8 handoff](#development-v8-handoff) governs the current local baseline.
+
 The owner technically accepted C2A-P-R1 and F01 at unpublished application checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. The local application commit preserves the exact accepted 16-path implementation, with direct parent `beabdcd37ccabe5a9555ede5bad57ad299cd98ae`. Retain the original C2A-P-R1 and F01 archives as distinct evidence, with content-identity verification in the V5 closeout review package. Foundation R5.12 remains frozen. The historical C.1C cleanup manifest and first-task instructions remain archival.
 
-The owner approved the V5 documentation closeout. The current accepted application checkpoint is OST-A at `625466d3036c0678f2d878160c19bcd5751506d7` on `feature/c1s-b1-roof-interface-alignment`. Its direct parent is the V5 documentation checkpoint `12d147a9e260d120ff397db9151c53f44a3a3811`. The separate documentation closeout follows the accepted application commit. Preserve both identities across handoffs. Independent ChatGPT closeout review precedes separately authorized remote publication. Staging integration and production release retain separate gates.
+The owner approved the V5 documentation closeout. OST-A was accepted at `625466d3036c0678f2d878160c19bcd5751506d7` on `feature/c1s-b1-roof-interface-alignment`. Its direct parent is the V5 documentation checkpoint `12d147a9e260d120ff397db9151c53f44a3a3811`. Independent ChatGPT closeout review preceded separately authorized remote publication. Staging integration and production release retain separate gates.
 
 Foundation R5.12 remains frozen. Floor functionality, the authoritative Roof ledger, solver, topology verifier, persistence and schema v3 remain protected. Production remains v2.15.1. OBS-20C remains open and deferred. C2B, I4 and P1B remain deferred, and historical mathematical qualification remains closed. [OST architecture](../SYSTEM_BIBLE.md#universal-object-snap-tracking). [Subsequent work](../ROADMAP.md#subsequent-roof-and-tracking-work).
 

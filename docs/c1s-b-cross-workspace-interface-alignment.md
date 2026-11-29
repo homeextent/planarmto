@@ -415,6 +415,14 @@ The following remain outside scope:
 - New purchasing or supplier catalogue functionality.
 - Cross-workspace ownership reconciliation.
 
+### Accepted Roof interface refinements
+
+Development V7 closed Roof interface R1–R3 and R3-F01 within R01–R14. The refinements share a pitch control across rectangular and polygon creation, scope the complete authoritative ledger by selection, and default newly created openings to Included while preserving saved treatments and parent-plane deduction ownership. [Accepted increments](c1s-b1-roof-interface-evidence.md#development-v7-acceptance)
+
+Bulk edge assignments use current classifications and recorded construction applicability. Where affected derived soffit exists, the reviewed candidate includes reconciled strips and requests corner confirmation for mixed applicability when required. The final transaction preserves confirmed insulation and validates the full edge and surface proposal. An untouched thermal inset draft can use the exact depths of one matching recorded soffit. Saved inputs, deliberate overrides and explicit thermal boundary confirmation govern committed insulation. Physical overhang and finished soffit inclusion are separate specifications. [Construction architecture](../SYSTEM_BIBLE.md#roof-construction-specifications-and-dependent-surfaces)
+
+R15 continues to constrain the accepted implementation. Irregular orthogonal soffit and thermal derivation are required future capabilities under ROOF-DER-01 and ROOF-DER-02. They take priority over expanded Roof generation and require separate specification and implementation authorization. [Upcoming Roof work](../ROADMAP.md#subsequent-roof-and-tracking-work)
+
 ## 7. C.1S-B2 Floor requirements
 
 B2 requires separate implementation authorization after B1 review.

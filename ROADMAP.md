@@ -6,11 +6,13 @@ Owner-approved development direction. Deliver accurate drawing-driven material t
 
 ## Current baseline and evidence
 
+C.1S-B1 Roof interface R1–R3 and R3-F01 are owner accepted locally at application checkpoint `c58da0b1864064f7db4c9e92c2f5fadd102ddafa`. R3-OBS-01 is closed. The Development V7 documentation closeout is the local Development V8 handoff baseline. [Acceptance record](docs/c1s-b1-roof-interface-evidence.md#development-v7-acceptance) · [Development V8 handoff](docs/coding-agent-transition.md#development-v8-handoff)
+
 C.1B staging integration: owner accepted `fb60747f83183016694f4c54ac2dbc609087f5e5` (10/10 local checks; CI #129, 127/127 tests). Documentation-only head `8d707902adbf7365ef6e78a64bdab90ce634732e` passed [CI #132](https://github.com/homeextent/planarmto/actions/runs/45544873706) (127/127, job 138971962757). [PR #10](https://github.com/homeextent/planarmto/pull/10) merged into staging at `3649f546cbf0a6e19b831753181cc8616330c22c`; owner confirmed clean synchronized local staging and successful post-merge CI #133. Merge and branch identity independently verified; CI #133 is owner-reported, with exact run ID/job logs not independently retrieved because the commit lookup omits push runs. No production promotion; main remains v2.15.1 at `0423cb6`.
 
 C.1C owner accepted R5.12 at `49deaa8d7b7801efd8bc0a89021e3fe4b41b7896`, with 342 reported local cases and [CI #204](https://github.com/homeextent/planarmto/actions/runs/45926069625). [formal acceptance and deferred-refinement register](docs/c1c-local-acceptance.md#formal-owner-acceptance).
 
-The owner technically accepted C2A-P-R1 and F01 at unpublished application checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. Production remains v2.15.1 and schema v3 remains in force. Foundation R5.12 remains frozen and Floor functionality remains protected. The owner accepted OST-A-R1, Amendment A and OST-A-R1-F01 at unpublished application checkpoint `625466d3036c0678f2d878160c19bcd5751506d7` after all four practical contractor checks passed. Isolated WordPress integration remains an outstanding release-readiness requirement. [OST-A acceptance](docs/coding-agent-transition.md#ost-a-acceptance-evidence). OBS-20C remains open and deferred. C2B, I4 and P1B remain deferred.
+The owner technically accepted C2A-P-R1 and F01 at application checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. Production remains v2.15.1 and schema v3 remains in force. Foundation R5.12 remains frozen and Floor functionality remains protected. The owner accepted OST-A-R1, Amendment A and OST-A-R1-F01 at application checkpoint `625466d3036c0678f2d878160c19bcd5751506d7` after all four practical contractor checks passed. Isolated WordPress integration remains a release-readiness requirement for the accepted local Roof candidate. OBS-20C remains open and deferred. C2B, I4 and P1B remain deferred. [OST-A acceptance](docs/coding-agent-transition.md#ost-a-acceptance-evidence)
 
 ## Milestone register
 
@@ -23,7 +25,8 @@ The owner technically accepted C2A-P-R1 and F01 at unpublished application check
 | C.1C | Foundation drafting and measurement | Complete. Owner accepted at R5.12 and integrated through PR #12. [staging CI #206](https://github.com/homeextent/planarmto/actions/runs/45928716470) passed |
 | C.1D | Site drafting and measurement | Deferred |
 | C.1S | Cross-workspace standardization | C.1S-A assessment complete. C2A-P-R1 and its F01 technically accepted locally. [R1 specification](docs/c1s-b-cross-workspace-interface-alignment.md) |
-| OST-A | Universal Object Snap Tracking, Roof-first | Functionally complete and owner accepted locally. Publication and integration are separately gated |
+| C.1S-B1-UI | Roof interface and construction workflow refinements | R1–R3 and R3-F01 owner accepted locally. Publication and integration are separately gated |
+| OST-A | Universal Object Snap Tracking, Roof-first | Owner accepted and included in published draft PR #16. Staging integration is separately gated |
 | C.1E | Integrated material measurement coordination | Cross-workspace ownership, completeness, duplicate prevention and compatible material identities, specifications and units |
 | C.2 | Dedicated material takeoff reporting and optional material pricing | Future workspace and consolidated Reporting, purchasing adjustments, CSV/PDF, Material Catalogue & Pricing and safe supplier synchronization adaptation |
 | v2.16.0 | Standalone material takeoff production release, with C.1D deferred | Separately authorized following integrated acceptance |
@@ -47,13 +50,15 @@ General irregular automatic roof skeleton generation, complex thermal boundaries
 
 ## Subsequent Roof and tracking work
 
-Each item requires a reviewed specification and separate implementation authorization. The owner approved the product direction for ROOF-UI-01 and ROOF-UI-02.
+The owner approved ROOF-DER-01 and ROOF-DER-02 as required upcoming capabilities and prioritized them ahead of expanded Roof generation. Each item below requires a coordinated technical specification and separate implementation authorization. Retain automatic initial thermal insets, deliberate overrides and explicit thermal boundary confirmation. Thermal insulation remains independent of finished soffit inclusion.
 
 | ID | Scope |
 |---|---|
-| ROOF-UI-01 | Align rectangular and polygon assembly pitch controls with sensible defaults, whole-number increments and support for deliberately entered fractional pitches. |
-| ROOF-UI-02 | Provide explicit workspace-wide and individual entity or assembly quantity scope. Preserve authoritative ledger calculations, shared physical entity attribution, deductions and pending measurement semantics. |
-| ROOF-UI-03 | Present contractor-readable imperial dimensions and consistent metric dimensions. Preserve canonical stored values. |
+| ROOF-DER-01 | Automatic soffit derivation from irregular orthogonal Roof perimeters. Required upcoming capability. |
+| ROOF-DER-02 | Automatic thermal insulation derivation from irregular orthogonal Roof footprints. Required upcoming capability. |
+| ROOF-UI-03 | Coordinate contractor-readable inch and feet-inch dimensions and consistent metric dimensions. Preserve canonical stored values. |
+| ROOF-UI-12 | Pending coordinated specification. Propose a standard 16-inch physical soffit overhang when soffit run is explicitly included and there is neither a saved depth nor a deliberate override. Coordinate dimension entry and display with ROOF-UI-03. |
+| ROOF-UI-13 | Pending coordinated specification. Rename Fascia and eavestrough to Roof perimeter construction. |
 | ROOF-GEN-01 | Specify automatic intersecting gable generation as a future capability. |
 | ROOF-GEN-02 | Specify automatic mixed hip/gable generation as a separate future capability. |
 | OST-B | Adopt the shared tracker during coordinated Floor development. |
@@ -67,4 +72,4 @@ Use isolated feature/documentation branches and PRs to staging, exact-head CI, t
 
 C.1C is complete and frozen at R5.12 on staging `3be2cf482179a2a60bb232f7fbf07a26134b3145`. [CI #208](https://github.com/homeextent/planarmto/actions/runs/45930203888) passed.
 
-C.1S-A established the basis for limited interface alignment without redeveloping either workspace. The owner approved C.1S-B R1 and separately authorized the B1 Roof local candidate from staging `4f83e938439e3e023b7908fec4fb8d1f7c1283a4` ([CI #210](https://github.com/homeextent/planarmto/actions/runs/45935980565)). The [B1 review register](docs/c1s-b1-roof-interface-evidence.md) records local evidence and owner practical checks. The owner accepted the OST-A local candidate. Independent closeout review precedes any separately authorized publication. Publication, staging integration, B2, C.1E, C.2 and production release retain separate authorization gates.
+The Development V7 local closeout preserves the accepted Roof application and prepares the Development V8 handoff. Draft PR #16 is open and unmerged against staging `4f83e938439e3e023b7908fec4fb8d1f7c1283a4`. Publication, staging integration, the next Roof increment, B2, C.1E, C.2 and production release retain separate authorization gates. [Development V8 handoff](docs/coding-agent-transition.md#development-v8-handoff)

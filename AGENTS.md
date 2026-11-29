@@ -16,11 +16,11 @@ Node 22; locked npm dependencies. Read .github/workflows/validate.yml as current
 
 ## Current checkpoint and authorization gates
 
-The owner technically accepted C2A-P-R1 and F01 at unpublished application checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. The application checkpoint was created on `feature/c1s-b1-roof-interface-alignment` from `beabdcd37ccabe5a9555ede5bad57ad299cd98ae` and verified against the 16 accepted implementation identities. The owner approved the coordinated V5 documentation closeout. Remote publication, staging integration and production release each require separate authorization.
+The owner accepted C.1S-B1-UI-R1 through R3 and R3-F01 and closed R3-OBS-01. The accepted local Roof application is `c58da0b1864064f7db4c9e92c2f5fadd102ddafa` on `feature/c1s-b1-roof-interface-alignment`. The E06 documentation commit is the Development V8 handoff baseline. Remote publication, staging integration, subsequent implementation and production release each require separate authorization. [Development V8 handoff](docs/coding-agent-transition.md#development-v8-handoff) · [Roof acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v7-acceptance)
 
 Foundation R5.12 is frozen. Protect Floor functionality, existing Roof quantity and persistence authority, schema v3, supplier synchronization, rates and historical labour data. Production remains v2.15.1. All four OST-A practical contractor workflows passed. Isolated WordPress integration remains a release-readiness requirement because Docker was unavailable locally. Keep mathematical qualification closed. OBS-20C remains open and deferred, C2B is deferred unless practical need is demonstrated, and I4 and P1B remain deferred.
 
-The owner accepted OST-A-R1, Amendment A and OST-A-R1-F01 at local application checkpoint `625466d3036c0678f2d878160c19bcd5751506d7`. Floor adoption (OST-B) is planned for coordinated Floor development. Foundation adoption (OST-C) requires separate authorization. Review the closeout before any separately authorized publication or subsequent development. [Architecture](SYSTEM_BIBLE.md#universal-object-snap-tracking). [Acceptance evidence](docs/coding-agent-transition.md#ost-a-acceptance-evidence).
+ROOF-DER-01 and ROOF-DER-02 are required future capabilities ahead of expanded Roof generation. ROOF-UI-12 and ROOF-UI-13 await coordinated specification, including dimension handling under ROOF-UI-03. Floor tracking adoption (OST-B) is planned for coordinated Floor development, and Foundation tracking adoption (OST-C) requires separate authorization. [Roadmap](ROADMAP.md#subsequent-roof-and-tracking-work)
 
 ## Development execution and resource efficiency
 

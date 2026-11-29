@@ -1,5 +1,7 @@
 # C.1S-B1 — Roof local candidate review
 
+The [Development V7 acceptance record](#development-v7-acceptance) is the current Roof interface baseline. The earlier candidate and workflow records below describe their respective checkpoints.
+
 ## Authority
 
 The owner approved local B1 implementation and automated validation against [C.1S-B R1](c1s-b-cross-workspace-interface-alignment.md), including decisions D01–D07, S-D01–S-D04 and B1-I01–B1-I03. Baseline staging was `4f83e938439e3e023b7908fec4fb8d1f7c1283a4`, validated by [CI #210](https://github.com/homeextent/planarmto/actions/runs/45935980565). Development is isolated on `feature/c1s-b1-roof-interface-alignment`. Publication and exact-head candidate CI require separate authorization. Independent review, owner practical acceptance and staging integration are pending. The supplied R1 text contains the D01–D07 decision statements. S-D01–S-D04 and B1-I01–B1-I03 were referenced and approved by identifier, and their separately numbered statements were absent from the supplied attachments. This record preserves the supplied text and the explicit implementation clauses without reconstructing additional decision wording.
@@ -102,3 +104,35 @@ Owner-approved C1A corrects the confirmed off-grid normalization rejection for t
 ## R4-I3.1-C1B exact keyboard closure
 
 C1B-R1 and supplemental D09 add exact signed dimensional evidence, mixed off-grid alignment, independent replay and bounded world realization to automatic polygon Roof tracing. Existing generator, ledger, transaction and protected workspace contracts remain in place. The original exact 12-inch compound fraction rejects in the Roof path and retains its historical legacy parser result. See the [C1B integration record](c1s-b1-r4-integration.md#r4-i31-c1b-exact-keyboard-closure). I3 remains conditionally accepted and owner practical acceptance remains pending.
+
+## Development V7 acceptance
+
+The owner accepted C.1S-B1-UI-R1 through R3 and R3-F01, including closure of R3-OBS-01. The accepted application history is on `feature/c1s-b1-roof-interface-alignment`. The [Development V8 handoff](coding-agent-transition.md#development-v8-handoff) records the branch references and authorization gates.
+
+| Increment | Local application checkpoint | Accepted capability |
+| --- | --- | --- |
+| R1 · ROOF-UI-01 and ROOF-UI-02 | `155025aceabddd04668040d69d5d9ea3a6fc8e5c` | Common rectangular and polygon pitch controls. Selection-aware Roof quantities, shared physical construction attribution and parent-plane opening deductions. |
+| R2 · ROOF-UI-04 through ROOF-UI-09 | `b952ec70fa286d52ef7c4f8326470075e17b2276` | Included as the default for new Roof openings, with saved treatments preserved. Uniform depth synchronization, contextual soffit corner confirmation, visible copied-depth feedback, integrated thermal confirmation, and draft and applied assignment feedback. |
+| R3 · ROOF-UI-10 and ROOF-UI-11, with F01 | `c58da0b1864064f7db4c9e92c2f5fadd102ddafa` | Committed and mixed assignment display, explicit non-target exclusions, and initial thermal insets from an unambiguous committed soffit. Saved insulation and deliberate overrides take priority. F01 reconciles affected derived soffit in the reviewed bulk applicability candidate, preserves confirmed insulation and surviving piece identities, and requires mixed-corner confirmation when applicable. Apply validates and records the complete candidate in one history transaction. |
+
+**Owner practical verification.** R1 and R2 technical and practical acceptance is complete, including the carried-forward R1 derived construction checks. The final R3 screenshots confirmed the reference construction quantities with edge applicability specified first and soffit and insulation derived afterward.
+
+**Independent source review.** R3-D01–D12 and F01-D01–D06 passed. The F01 correction for assigning edge applicability after soffit and insulation were committed was verified through independent implementation review and automated reproduction and regression testing. The owner accepted R3 and F01 and closed R3-OBS-01 based on the combined evidence.
+
+**Codex-reported automated execution.** Node 22.23.5 with locked dependencies passed 484/484 prescribed Node cases, 132/132 Chromium cases and 6/6 focused F01 Chromium cases. TypeScript, production build, PHP lint, PDF worker checks and whitespace checks passed. The dependency audit reported zero vulnerabilities. Docker was unavailable for local isolated WordPress integration. The Vite bundle-size warning was nonblocking. Checkpoint preservation matched all four committed blobs to the final candidate's SHA-256 inventory and reused its validation.
+
+The practical reference is a **40 ft × 30 ft hip at 6:12** with **2 ft physical overhang** and horizontal blown fiberglass insulation at **30 inches**.
+
+| Reference quantity | Result |
+| --- | ---: |
+| Gross projected roof | 1,200.00 SF |
+| Gross sloped roof | 1,341.64 SF |
+| Fascia | 140.00 LF |
+| Eavestrough | 140.00 LF |
+| Soffit run | 140.00 LF |
+| Soffit area | 264.00 SF |
+| Horizontal insulation | 936.00 SF |
+| Ridge | 10.00 LF |
+| Hip length | 90.00 LF |
+
+Automatic soffit and insulation derivation currently requires a rectangular source footprint. Conflicting applicability within one rectangular side requires manual resolution. Automatic reconciliation blocks a proposal that would eliminate every derived soffit piece, preserving the saved physical overhangs for deliberate review. Finished soffit applicability controls the soffit quantities independently of physical overhang dimensions and the confirmed thermal boundary. [Roof construction contract](../SYSTEM_BIBLE.md#roof-construction-specifications-and-dependent-surfaces)
