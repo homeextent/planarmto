@@ -2655,7 +2655,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     else if(activeTool==='roof_opening'){
       const parent=roofEntities.find(e=>e.id===selection.id&&e.kind==='roofPlane');
       if(!parent){alert('Select the parent roof plane before drafting an opening.');return;}
-      entity={...base,kind:'roofOpening',polygon,planeId:parent.id,deduction:'unspecified'};
+      entity={...base,kind:'roofOpening',polygon,planeId:parent.id,deduction:'included'};
     }else if(activeTool==='roof_soffit'||activeTool==='roof_insulation')entity={...base,kind:'roofSurface',polygon,purpose:activeTool==='roof_soffit'?'soffit':'insulation',pitchRise:null};
     else return;
     try{validateRoofTopology([...roofEntities,entity]);}
