@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] — Increments B and C.1A–C.1C (staging release train)
 
+### DER-B and DER-B-F01 — Local Roof soffit checkpoint
+
+- Derive horizontal soffit from supported generated orthogonal roofs using uniform overhangs or individual segment depths. Finished soffit applicability and independently confirmed thermal geometry retain separate controls.
+- Save physical overhang depths on the source edges even when all finished soffit is excluded. Validate complete depths during Roof edits, project transactions and JSON read/write. Schema v3 supports existing rectangular derivation records.
+- The owner accepted the independent technical reviews and closed DER-B-OBS-01. DER-B-E01 preserved the accepted application and validation evidence locally. [Checkpoint evidence](docs/c1s-b1-roof-interface-evidence.md#development-v8-der-b-technical-acceptance)
+
 ### C.1S-B1 Roof interface R1–R3 and R3-F01
 
 - R1 aligns rectangular and polygon assembly pitch controls and adds selection-aware quantities with shared construction and parent-plane opening attribution.

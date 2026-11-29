@@ -16,11 +16,11 @@ Node 22; locked npm dependencies. Read .github/workflows/validate.yml as current
 
 ## Current checkpoint and authorization gates
 
-The owner accepted C.1S-B1-UI-R1 through R3 and R3-F01 and closed R3-OBS-01. The accepted local Roof application is `c58da0b1864064f7db4c9e92c2f5fadd102ddafa` on `feature/c1s-b1-roof-interface-alignment`. The E06 documentation commit is the Development V8 handoff baseline. Remote publication, staging integration, subsequent implementation and production release each require separate authorization. [Development V8 handoff](docs/coding-agent-transition.md#development-v8-handoff) · [Roof acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v7-acceptance)
+The owner accepted the independent DER-B and DER-B-F01 technical reviews and closed DER-B-OBS-01. DER-B-E01 preserves the accepted application at `b24e82c62f803f303c417c03840b3ffbd470ecb2` on `feature/c1s-b1-roof-interface-alignment`. Remote publication, staging integration, subsequent implementation and production release each require separate authorization. [Development V8 handoff](docs/coding-agent-transition.md#development-v8-handoff) · [Roof technical acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v8-der-b-technical-acceptance)
 
 Foundation R5.12 is frozen. Protect Floor functionality, existing Roof quantity and persistence authority, schema v3, supplier synchronization, rates and historical labour data. Production remains v2.15.1. All four OST-A practical contractor workflows passed. Isolated WordPress integration remains a release-readiness requirement because Docker was unavailable locally. Keep mathematical qualification closed. OBS-20C remains open and deferred, C2B is deferred unless practical need is demonstrated, and I4 and P1B remain deferred.
 
-ROOF-DER-01 and ROOF-DER-02 are required future capabilities ahead of expanded Roof generation. ROOF-UI-12 and ROOF-UI-13 await coordinated specification, including dimension handling under ROOF-UI-03. Floor tracking adoption (OST-B) is planned for coordinated Floor development, and Foundation tracking adoption (OST-C) requires separate authorization. [Roadmap](ROADMAP.md#subsequent-roof-and-tracking-work)
+DER-B delivers bounded ROOF-DER-01. ROOF-DER-02 is allocated to DER-C and requires separate implementation authorization. The coordinated DER-D inspector work includes ROOF-UI-03 and ROOF-UI-12 through ROOF-UI-14. Floor tracking adoption (OST-B) is planned for coordinated Floor development, and Foundation tracking adoption (OST-C) requires separate authorization. [Roadmap](ROADMAP.md#subsequent-roof-and-tracking-work)
 
 ## Development execution and resource efficiency
 

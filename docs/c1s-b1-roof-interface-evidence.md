@@ -135,4 +135,28 @@ The practical reference is a **40 ft × 30 ft hip at 6:12** with **2 ft physical
 | Ridge | 10.00 LF |
 | Hip length | 90.00 LF |
 
-Automatic soffit and insulation derivation currently requires a rectangular source footprint. Conflicting applicability within one rectangular side requires manual resolution. Automatic reconciliation blocks a proposal that would eliminate every derived soffit piece, preserving the saved physical overhangs for deliberate review. Finished soffit applicability controls the soffit quantities independently of physical overhang dimensions and the confirmed thermal boundary. [Roof construction contract](../SYSTEM_BIBLE.md#roof-construction-specifications-and-dependent-surfaces)
+At the V7 checkpoint, automatic soffit and insulation derivation required a rectangular source footprint. Conflicting applicability within one rectangular side required manual resolution. At that checkpoint, reconciliation blocked proposals that would eliminate every derived soffit piece to preserve the saved physical overhangs. Finished soffit applicability controls the soffit quantities independently of physical overhang dimensions and the confirmed thermal boundary. [Roof construction contract](../SYSTEM_BIBLE.md#roof-construction-specifications-and-dependent-surfaces)
+
+## Development V8 DER-B technical acceptance
+
+The owner accepted the independent DER-B and DER-B-F01 technical reviews, closed DER-B-OBS-01 and authorized DER-B-E01. The local application checkpoint is `b24e82c62f803f303c417c03840b3ffbd470ecb2` on `feature/c1s-b1-roof-interface-alignment`. Its parent is the E06 starting baseline `b20ce310cdbd12c984622317bfd5ebd55972ab2f`. E01 verified all ten candidate paths against the refreshed SHA-256 manifest before staging, against the staged blobs and again against the committed blobs. The documentation checkpoint contains the acceptance and handoff record.
+
+DER-B derives horizontal soffit from supported generated orthogonal assemblies and stores physical depths on source edges independently of finished applicability. The dimensional contract preserves explicit zero, V1 rectangular reconstruction and schema v3. V2 segment-associated derivation reuses the established Roof ledger and source identities. The bounded offset rejects unsupported or topology-changing geometry, including unequal depths on adjacent collinear segments. The existing rectangular thermal workflow retains uniform and individual inputs and confirmed thermal boundaries. Automatic irregular thermal derivation belongs to DER-C.
+
+DER-B-OBS-01 reproduced a collapsed 10 ft inset on a physical-only L. Preview rejected it, while the workspace transaction and both JSON boundaries accepted it. F01 extended the committed validation path to reject the same complete specification at all three boundaries. Valid all-excluded, explicit-zero and incomplete records retain their distinct meanings. Deleting an exterior edge can leave an incomplete specification, and automatic soffit derivation requires a complete boundary.
+
+| Validation record | Local results |
+|---|---|
+| DER-B baseline | 486 Node tests across six suites, 10 focused Chromium tests, TypeScript, production build, dependency audit, PHP lint and PDF worker checks passed. |
+| DER-B-F01 accepted candidate | 360 Node tests across Roof, persistence, project document and workspace lifecycle suites, 3 focused Chromium tests, TypeScript, production build and whitespace checks passed. |
+| E01 identity verification | Ten application and test blobs matched the validated F01 worktree. The documentation checkpoint reused application results. |
+
+Portable evidence and original browser failure traces are preserved in the local archive `/media/jeremy/MEDIA/dev/archive/planarmto/der-b-e01`. The records include synthetic fixtures, command logs, first-run failures, corrective dispositions and the two candidate manifests.
+
+| Preserved record | SHA-256 |
+|---|---|
+| `planarmto-der-b-review.tar.gz` | `57420327a20667a65d4f3ee96f90439342196229467386733ca81e0c184c2b1c` |
+| `planarmto-der-b-f01-review.tar.gz` | `b617b14b5cec15ae654a1daf1020465a7308b40f1ea5ffa2400575645988631a` |
+| `der-b-f01-candidate.sha256` | `53f7880183201da44e6ae01934147aacad1cb16b614f4537e2c4af8baaf0fe2b` |
+
+The owner decision is technical acceptance. Practical production-preview acceptance, exact-head CI and isolated WordPress integration remain applicable at their later gates. Docker was unavailable for the local WordPress check. Remote publication, staging integration, production release and DER-C implementation each require separate authorization. [Development V8 handoff](coding-agent-transition.md#development-v8-handoff)

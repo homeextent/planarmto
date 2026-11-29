@@ -4,7 +4,13 @@ The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-ta
 
 ## Development V8 handoff
 
-Start from the local E06 documentation commit on `feature/c1s-b1-roof-interface-alignment`. Its parent is the accepted R3-F01 application commit `c58da0b1864064f7db4c9e92c2f5fadd102ddafa`. Verify the branch, full HEAD and clean index and working tree before acting on the next authorization.
+Start from the DER-B-E01 documentation checkpoint on `feature/c1s-b1-roof-interface-alignment`. Its parent is the technically accepted DER-B and DER-B-F01 application at `b24e82c62f803f303c417c03840b3ffbd470ecb2`. Verify the branch, full HEAD and clean index and worktree before acting on a new authorization.
+
+The owner accepted both independent technical reviews and closed DER-B-OBS-01. DER-B-E01 matched all ten application and test files against the accepted SHA-256 manifest, then preserved the distinct DER-B and F01 evidence archives and original Chromium diagnostics. DER-C, DER-D, remote publication, staging integration and production release require separate authorization. Practical preview acceptance and exact-head CI remain applicable at their later gates. [Technical acceptance and archive identities](c1s-b1-roof-interface-evidence.md#development-v8-der-b-technical-acceptance)
+
+### Development V8 starting baseline (E06)
+
+The E06 documentation commit `b20ce310cdbd12c984622317bfd5ebd55972ab2f` was the starting point for DER-B. Its parent is the accepted R3-F01 application `c58da0b1864064f7db4c9e92c2f5fadd102ddafa`.
 
 | Reference | Verified at E06 closeout |
 | --- | --- |
@@ -17,7 +23,7 @@ Start from the local E06 documentation commit on `feature/c1s-b1-roof-interface-
 
 The owner accepted R1–R3 and R3-F01 and closed R3-OBS-01. Use the [V7 acceptance record](c1s-b1-roof-interface-evidence.md#development-v7-acceptance) for the owner practical sequence, independent review, retained automated evidence and local Docker limitation. The accepted application is the authority for regression comparisons.
 
-Coordinate ROOF-DER-01 and ROOF-DER-02 ahead of expanded Roof generation. Prepare a coordinated specification for the requested ROOF-UI-12 and ROOF-UI-13 refinements, including coordination of dimension handling with ROOF-UI-03. Preserve the Roof ledger, solver and verifier, exact dimensional drafting, OST-A, schema v3 and persistence, PDF calibration, supplier synchronization, rates, historical labour data, Floor functionality and frozen Foundation R5.12. The owner separately authorizes implementation, publication, staging integration and production release. [Upcoming Roof work](../ROADMAP.md#subsequent-roof-and-tracking-work) · [Execution protocol](../DEVELOPER.md#governing-workflow)
+The E06 handoff prioritized ROOF-DER-01 and ROOF-DER-02 ahead of expanded Roof generation and called for coordinated Roof inspector refinements. Preserve the Roof ledger, solver and verifier, exact dimensional drafting, OST-A, schema v3 and persistence, PDF calibration, supplier synchronization, rates, historical labour data, Floor functionality and frozen Foundation R5.12. The owner separately authorizes implementation, publication, staging integration and production release. [Upcoming Roof work](../ROADMAP.md#subsequent-roof-and-tracking-work) · [Execution protocol](../DEVELOPER.md#governing-workflow)
 
 ## Historical transition record
 
