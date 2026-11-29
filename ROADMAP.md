@@ -74,4 +74,4 @@ Use isolated feature/documentation branches and PRs to staging, exact-head CI, t
 
 C.1C is complete and frozen at R5.12 on staging `3be2cf482179a2a60bb232f7fbf07a26134b3145`. [CI #208](https://github.com/homeextent/planarmto/actions/runs/45930203888) passed.
 
-DER-B-E01 preserves the accepted Roof application and the Development V8 evidence locally. DER-C requires separate authorization. Draft PR #16 is open and unmerged against staging `4f83e938439e3e023b7908fec4fb8d1f7c1283a4`. Publication, staging integration, the next Roof increment, B2, C.1E, C.2 and production release retain separate authorization gates. [Development V8 handoff](docs/coding-agent-transition.md#development-v8-handoff)
+DER-B-E01 preserves the accepted Roof application and the Development V8 evidence locally. DER-C is the next functional increment and requires separate authorization. Draft PR #16 is open and unmerged against staging `4f83e938439e3e023b7908fec4fb8d1f7c1283a4`. Publication, staging integration, B2, C.1E, C.2 and production release retain separate authorization gates. [Development V8 handoff](docs/coding-agent-transition.md#development-v8-handoff)

@@ -143,6 +143,8 @@ The owner accepted the independent DER-B and DER-B-F01 technical reviews, closed
 
 DER-B derives horizontal soffit from supported generated orthogonal assemblies and stores physical depths on source edges independently of finished applicability. The dimensional contract preserves explicit zero, V1 rectangular reconstruction and schema v3. V2 segment-associated derivation reuses the established Roof ledger and source identities. The bounded offset rejects unsupported or topology-changing geometry, including unequal depths on adjacent collinear segments. The existing rectangular thermal workflow retains uniform and individual inputs and confirmed thermal boundaries. Automatic irregular thermal derivation belongs to DER-C.
 
+The owner confirmed that ChatGPT Development V8-08 independently inspected the live candidate through Homeextent Local Repository Access. All ten file SHA-256 identities matched the refreshed manifest exactly. DER-C is the next separately gated functional increment. The independent **Uniform thermal inset (ft)** input, individual thermal inset exceptions, explicit zero and confirmed thermal boundaries carry forward. ROOF-UI-14 remains in the DER-D sequence.
+
 DER-B-OBS-01 reproduced a collapsed 10 ft inset on a physical-only L. Preview rejected it, while the workspace transaction and both JSON boundaries accepted it. F01 extended the committed validation path to reject the same complete specification at all three boundaries. Valid all-excluded, explicit-zero and incomplete records retain their distinct meanings. Deleting an exterior edge can leave an incomplete specification, and automatic soffit derivation requires a complete boundary.
 
 | Validation record | Local results |

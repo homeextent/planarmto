@@ -4,9 +4,9 @@ The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-ta
 
 ## Development V8 handoff
 
-Start from the DER-B-E01 documentation checkpoint on `feature/c1s-b1-roof-interface-alignment`. Its parent is the technically accepted DER-B and DER-B-F01 application at `b24e82c62f803f303c417c03840b3ffbd470ecb2`. Verify the branch, full HEAD and clean index and worktree before acting on a new authorization.
+Start from the latest DER-B-E01 documentation checkpoint on `feature/c1s-b1-roof-interface-alignment`. The technically accepted DER-B and DER-B-F01 application is `b24e82c62f803f303c417c03840b3ffbd470ecb2`. Verify the branch, full HEAD and clean index and worktree before acting on a new authorization.
 
-The owner accepted both independent technical reviews and closed DER-B-OBS-01. DER-B-E01 matched all ten application and test files against the accepted SHA-256 manifest, then preserved the distinct DER-B and F01 evidence archives and original Chromium diagnostics. DER-C, DER-D, remote publication, staging integration and production release require separate authorization. Practical preview acceptance and exact-head CI remain applicable at their later gates. [Technical acceptance and archive identities](c1s-b1-roof-interface-evidence.md#development-v8-der-b-technical-acceptance)
+The owner accepted both independent technical reviews and closed DER-B-OBS-01. ChatGPT Development V8-08 independently matched all ten file hashes against the refreshed manifest through Homeextent Local Repository Access. E01 preserved the DER-B and F01 evidence archives and original Chromium diagnostics. DER-C is the next separately gated functional increment. Preserve independent thermal inset inputs and the DER-D allocation for ROOF-UI-14. Publication, staging integration and production release retain their separate gates. Practical preview acceptance and exact-head CI remain applicable at their later gates. [Technical acceptance and archive identities](c1s-b1-roof-interface-evidence.md#development-v8-der-b-technical-acceptance)
 
 ### Development V8 starting baseline (E06)
 
