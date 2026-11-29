@@ -28,6 +28,12 @@ Retain portable evidence archives for historical qualification, material accepta
 
 Operational instructions are maintained separately in the owner-held **Homeextent Local Repository Access** infrastructure README.
 
+## Homeextent hybrid development
+
+The owner retains product direction, scope, practical acceptance and release authority. ChatGPT coordinates architecture, specifications and independent review. Codex executes authorized local implementation, validation and repository operations. GitHub is the published technical authority.
+
+Use commercially proportionate validation focused on the affected behavior. Reuse accepted assessments and test results for content-identical local checkpoints. Repeat qualification when a governing gate requires it or new evidence gives a concrete reason. Preserve approved checkpoints and validation evidence across conversation handoffs. Conclude substantive development reports with **Final Recommendation**, **Next Step** and **Required Owner Action**.
+
 ## Local commands
 
 Repository: homeextent/planarmto. Local path: /media/jeremy/MEDIA/dev/repos/planarmto. Use Node 22 (CI parity). Stop previous dev/preview process with Ctrl+C before dependency installation or builds. The branch preparation example requires an authorized scope and a clean worktree. Preserve active unpublished candidates in place until their separately authorized checkpoint.
@@ -74,7 +80,7 @@ Use the exact run ID to retrieve job details and logs. Do not merge against stal
 
 ## Architecture and storage
 
-**Production:** `main` remains v2.15.1. **Integrated staging:** C.1A–C.1C are integrated with schema v3. Foundation C.1C is complete and frozen at owner-accepted R5.12. **Accepted local application:** C2A-P-R1 and F01 are preserved at unpublished checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. This checkpoint carries verified content-identical local evidence. Publication, coordinated V acceptance and exact-HEAD validation at the applicable gate remain separate.
+**Production:** `main` remains v2.15.1. **Integrated staging:** C.1A–C.1C are integrated with schema v3. Foundation C.1C is complete and frozen at owner-accepted R5.12. **Accepted local application:** OST-A-R1, Amendment A and OST-A-R1-F01 are preserved at `625466d3036c0678f2d878160c19bcd5751506d7`. The seven committed paths match the accepted candidate and all four OST-A practical workflows passed. The earlier C2A-P-R1 and its F01 remain preserved at `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. Publication, staging integration and production release have separate gates. Exact-HEAD CI and isolated WordPress integration remain applicable. [OST-A acceptance evidence](docs/coding-agent-transition.md#ost-a-acceptance-evidence).
 
 Four optional typed workspaces have independent geometry and calibration with shared project settings and rates. The Roof and Foundation specialist engines are implemented. Site drafting remains deferred. Preserve Floor functionality and its formula regressions. Unquantified is not zero; assignment is not completeness. Dedicated material reporting remains gated at C.2. Historical legacy and unversioned records are retired and unsupported records are export-only, without automatic deletion. Explicit v2 preview migration is bounded, with a separate v3 recovery key. Do not remove historical data as part of normal development.
 

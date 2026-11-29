@@ -29,7 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - C1B-R1 adds exact cross-unit dimensions and keyboard perimeter closure to automatic polygon Roof drafts. D09 enforces the exact compound-inch boundary in that path. [Integration evidence](docs/c1s-b1-r4-integration.md#r4-i31-c1b-exact-keyboard-closure).
 
-- C2A-P-R1 integrates exact confirmed-dimension evidence into polygon Roof Preview and preserves pointer-only dispatch, independent verification, atomic Apply and authoritative ledger parity. F01 removes experimental arithmetic instrumentation while preserving arithmetic and guards. Both are owner-accepted technically at unpublished application checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. Coordinated V contractor acceptance and isolated WordPress integration remain outstanding. [V5 checkpoint](docs/coding-agent-transition.md#current-checkpoint-and-stop-gates).
+- C2A-P-R1 integrates exact confirmed-dimension evidence into polygon Roof Preview and preserves pointer-only dispatch, independent verification, atomic Apply and authoritative ledger parity. F01 removes experimental arithmetic instrumentation while preserving arithmetic and guards. Both are owner-accepted technically at unpublished application checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. At the V5 checkpoint, coordinated V contractor acceptance and isolated WordPress integration were outstanding. [V5 checkpoint](docs/coding-agent-transition.md#current-checkpoint-and-stop-gates).
+
+### OST-A — Roof-first Object Snap Tracking, owner accepted locally
+
+- Added endpoint hover acquisition, single-reference horizontal and vertical guides, and a hold-S temporary override for supported Roof placement. Exact transient tracking retains confirmed coordinates and uses existing Roof generation and transaction paths.
+- OST-A-R1-F01 preserves the distinction between alignment and polygon closure. Browser focus loss clears tracking feedback and releases the temporary override while preserving valid drafting direction.
+- The owner accepted OST-A-R1, Amendment A and F01 at `625466d3036c0678f2d878160c19bcd5751506d7` after four practical workflows. Publication and staging integration remain separately gated. [Acceptance evidence](docs/coding-agent-transition.md#ost-a-acceptance-evidence).
 
 ### Development workflow — documentation
 

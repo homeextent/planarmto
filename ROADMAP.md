@@ -10,7 +10,7 @@ C.1B staging integration: owner accepted `fb60747f83183016694f4c54ac2dbc609087f5
 
 C.1C owner accepted R5.12 at `49deaa8d7b7801efd8bc0a89021e3fe4b41b7896`, with 342 reported local cases and [CI #204](https://github.com/homeextent/planarmto/actions/runs/45926069625). [formal acceptance and deferred-refinement register](docs/c1c-local-acceptance.md#formal-owner-acceptance).
 
-The owner technically accepted C2A-P-R1 and F01 at unpublished application checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. Production remains v2.15.1 and schema v3 remains in force. Foundation R5.12 remains frozen and Floor functionality remains protected. Practical contractor acceptance remains pending coordinated V testing. Isolated WordPress integration remains an outstanding release-readiness requirement. OBS-20C remains open and deferred. C2B, I4 and P1B remain deferred.
+The owner technically accepted C2A-P-R1 and F01 at unpublished application checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. Production remains v2.15.1 and schema v3 remains in force. Foundation R5.12 remains frozen and Floor functionality remains protected. The owner accepted OST-A-R1, Amendment A and OST-A-R1-F01 at unpublished application checkpoint `625466d3036c0678f2d878160c19bcd5751506d7` after all four practical contractor checks passed. Isolated WordPress integration remains an outstanding release-readiness requirement. [OST-A acceptance](docs/coding-agent-transition.md#ost-a-acceptance-evidence). OBS-20C remains open and deferred. C2B, I4 and P1B remain deferred.
 
 ## Milestone register
 
@@ -22,7 +22,8 @@ The owner technically accepted C2A-P-R1 and F01 at unpublished application check
 | C.1B | Roof drafting and measurement | Owner accepted and staging integrated. [Record](docs/c1b-roof-measurement.md) |
 | C.1C | Foundation drafting and measurement | Complete. Owner accepted at R5.12 and integrated through PR #12. [staging CI #206](https://github.com/homeextent/planarmto/actions/runs/45928716470) passed |
 | C.1D | Site drafting and measurement | Deferred |
-| C.1S | Cross-workspace standardization | C.1S-A assessment complete. C2A-P-R1 and F01 technically accepted locally. Coordinated V practical acceptance pending. [R1 specification](docs/c1s-b-cross-workspace-interface-alignment.md) |
+| C.1S | Cross-workspace standardization | C.1S-A assessment complete. C2A-P-R1 and its F01 technically accepted locally. [R1 specification](docs/c1s-b-cross-workspace-interface-alignment.md) |
+| OST-A | Universal Object Snap Tracking, Roof-first | Functionally complete and owner accepted locally. Publication and integration are separately gated |
 | C.1E | Integrated material measurement coordination | Cross-workspace ownership, completeness, duplicate prevention and compatible material identities, specifications and units |
 | C.2 | Dedicated material takeoff reporting and optional material pricing | Future workspace and consolidated Reporting, purchasing adjustments, CSV/PDF, Material Catalogue & Pricing and safe supplier synchronization adaptation |
 | v2.16.0 | Standalone material takeoff production release, with C.1D deferred | Separately authorized following integrated acceptance |
@@ -44,6 +45,20 @@ The System Bible governs [material takeoff, reporting and pricing](SYSTEM_BIBLE.
 
 General irregular automatic roof skeleton generation, complex thermal boundaries and unsupported soffit geometry remain manual; no new runtime dependency or approximate fallback. General site grading, cut/fill, hardscape and landscaping drafting are future C.1D work. Preserve source data and optional workspace contracts; no destructive migration or automatic deletion. No structural engineering design, automatic topographic model, procurement claims or new hosting commitments implied.
 
+## Subsequent Roof and tracking work
+
+Each item requires a reviewed specification and separate implementation authorization. The owner approved the product direction for ROOF-UI-01 and ROOF-UI-02.
+
+| ID | Scope |
+|---|---|
+| ROOF-UI-01 | Align rectangular and polygon assembly pitch controls with sensible defaults, whole-number increments and support for deliberately entered fractional pitches. |
+| ROOF-UI-02 | Provide explicit workspace-wide and individual entity or assembly quantity scope. Preserve authoritative ledger calculations, shared physical entity attribution, deductions and pending measurement semantics. |
+| ROOF-UI-03 | Present contractor-readable imperial dimensions and consistent metric dimensions. Preserve canonical stored values. |
+| ROOF-GEN-01 | Specify automatic intersecting gable generation as a future capability. |
+| ROOF-GEN-02 | Specify automatic mixed hip/gable generation as a separate future capability. |
+| OST-B | Adopt the shared tracker during coordinated Floor development. |
+| OST-C | Adopt the shared tracker in Foundation under separate authorization. Foundation R5.12 remains frozen. |
+
 ## Release and closure protocol
 
 Use isolated feature/documentation branches and PRs to staging, exact-head CI, technical review and owner local production-preview acceptance for visible changes. Document-only changes require no visual acceptance. Before milestone closure review all five governing root files and applicable detailed specifications; record exact accepted source, CI run IDs, owner decisions, merge SHA, post-merge CI, limitations and waivers. Distinguish independently verified evidence from owner reports. Avoid endless documentation-only CI loops: record immutable evidence for the accepted implementation and milestone merge; subsequent housekeeping PR validation is tracked by its own PR. No main changes, deployment or version bump without separate release approval. Production v2.15.1 remains until explicitly approved v2.16.0 release and live verification.
@@ -52,4 +67,4 @@ Use isolated feature/documentation branches and PRs to staging, exact-head CI, t
 
 C.1C is complete and frozen at R5.12 on staging `3be2cf482179a2a60bb232f7fbf07a26134b3145`. [CI #208](https://github.com/homeextent/planarmto/actions/runs/45930203888) passed.
 
-C.1S-A established the basis for limited interface alignment without redeveloping either workspace. The owner approved C.1S-B R1 and separately authorized the B1 Roof local candidate from staging `4f83e938439e3e023b7908fec4fb8d1f7c1283a4` ([CI #210](https://github.com/homeextent/planarmto/actions/runs/45935980565)). The [B1 review register](docs/c1s-b1-roof-interface-evidence.md) records local evidence and owner practical checks. Universal Object Snap Tracking is the next development priority, with temporary snap override mandatory. The first Development V6 technical assignment is a separately authorized read-only assessment of existing capabilities. Implementation requires a separately reviewed specification and owner authorization. The owner approved V5 documentation closeout. Development V6 initialization requires separate authorization. Publication, B2, C.1E, C.2 and production release are separately gated.
+C.1S-A established the basis for limited interface alignment without redeveloping either workspace. The owner approved C.1S-B R1 and separately authorized the B1 Roof local candidate from staging `4f83e938439e3e023b7908fec4fb8d1f7c1283a4` ([CI #210](https://github.com/homeextent/planarmto/actions/runs/45935980565)). The [B1 review register](docs/c1s-b1-roof-interface-evidence.md) records local evidence and owner practical checks. The owner accepted the OST-A local candidate. Independent closeout review precedes any separately authorized publication. Publication, staging integration, B2, C.1E, C.2 and production release retain separate authorization gates.

@@ -18,19 +18,19 @@ Node 22; locked npm dependencies. Read .github/workflows/validate.yml as current
 
 The owner technically accepted C2A-P-R1 and F01 at unpublished application checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. The application checkpoint was created on `feature/c1s-b1-roof-interface-alignment` from `beabdcd37ccabe5a9555ede5bad57ad299cd98ae` and verified against the 16 accepted implementation identities. The owner approved the coordinated V5 documentation closeout. Remote publication, staging integration and production release each require separate authorization.
 
-Foundation R5.12 is frozen. Protect Floor functionality, existing Roof quantity and persistence authority, schema v3, supplier synchronization, rates and historical labour data. Production remains v2.15.1. Practical contractor acceptance is pending coordinated V testing. Isolated WordPress integration remains a release-readiness requirement because Docker was unavailable for C2A-P/F01. Keep mathematical qualification closed. OBS-20C remains open and deferred, C2B is deferred unless practical need is demonstrated, and I4 and P1B remain deferred.
+Foundation R5.12 is frozen. Protect Floor functionality, existing Roof quantity and persistence authority, schema v3, supplier synchronization, rates and historical labour data. Production remains v2.15.1. All four OST-A practical contractor workflows passed. Isolated WordPress integration remains a release-readiness requirement because Docker was unavailable locally. Keep mathematical qualification closed. OBS-20C remains open and deferred, C2B is deferred unless practical need is demonstrated, and I4 and P1B remain deferred.
 
-Universal Object Snap Tracking is the next development priority, with temporary snap override mandatory. The first Development V6 technical assignment is a separately authorized read-only assessment of existing capabilities. Implementation requires a separately reviewed specification and owner authorization. V6 initialization and the first read-only assessment require separate authorization following the verified local checkpoint and handoff. [Standing requirement](SYSTEM_BIBLE.md#universal-object-snap-tracking).
+The owner accepted OST-A-R1, Amendment A and OST-A-R1-F01 at local application checkpoint `625466d3036c0678f2d878160c19bcd5751506d7`. Floor adoption (OST-B) is planned for coordinated Floor development. Foundation adoption (OST-C) requires separate authorization. Review the closeout before any separately authorized publication or subsequent development. [Architecture](SYSTEM_BIBLE.md#universal-object-snap-tracking). [Acceptance evidence](docs/coding-agent-transition.md#ost-a-acceptance-evidence).
 
 ## Development execution and resource efficiency
 
 - Use repository documentation as the authoritative source of project context.
 - Follow mandatory reading requirements, but avoid repeatedly reviewing unchanged documentation within the same session.
 - Limit repository analysis to the approved implementation scope.
-- Prefer targeted automated tests during iterative development. Run the complete required validation suite at milestone completion, integration gates and when shared architecture is affected.
+- Use commercially proportionate validation. Run targeted tests during development and the prescribed suite for application milestones, shared architecture changes and integration gates. Reuse accepted validation for a content-identical application checkpoint and check documentation-only closeout with path, identity and whitespace checks.
 - Summarize successful command output. Preserve complete diagnostic logs locally and inspect relevant excerpts when required.
 - Avoid reinvestigating resolved issues unless new evidence warrants reconsideration.
-- Prefer concise progress reports and consolidated implementation summaries.
+- Prefer concise progress reports and consolidated implementation summaries. Preserve verified checkpoints and evidence across conversation handoffs. Conclude substantive development reports with Final Recommendation, Next Step and Required Owner Action.
 - Avoid unnecessary parallel agents, duplicated analysis and redundant test execution.
 - Resource efficiency must not supersede correctness, security, data integrity, regression coverage or existing authorization requirements.
 
