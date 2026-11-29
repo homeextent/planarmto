@@ -903,6 +903,163 @@ async function moveRoofCursor(page:Page,x:number,y:number){
  if(!box)throw Error('Roof canvas not visible');
  await page.mouse.move(box.x+x,box.y+y);
 }
+function roofTrackingPaint(page:Page,x:number,y:number,guide=false){
+ return page.locator('canvas').first().evaluate((canvas:HTMLCanvasElement,{x,y,guide})=>{
+  const ratio=canvas.width/canvas.getBoundingClientRect().width;
+  const pixels=canvas.getContext('2d')!.getImageData((x-8)*ratio,(y-8)*ratio,16*ratio,16*ratio).data;
+  for(let i=0;i<pixels.length;i+=4){
+   // Thin horizontal dashes can cover only part of a pixel. The guide probe uses an area clear of roof edges.
+   if(pixels[i]<46&&pixels[i+1]>(guide?150:196)&&pixels[i+2]>(guide?177:218))return true;
+  }
+  return false;
+ },{x,y,guide});
+}
+async function expectAcquiredRoofReference(page:Page,x:number,y:number){
+ await expect.poll(()=>roofTrackingPaint(page,x,y)).toBe(true);
+}
+
+test('OST alignment to the starting vertex does not close an exact Roof perimeter',async ({page})=>{
+ const panel=await polygonAssembly(page,false);
+ const gridOn=page.getByTitle('Grid Snap: ON (Node snap remains active)',{exact:true});
+ if(await gridOn.count())await gridOn.click();
+ for(const [x,y] of [[248,246],[488,246],[488,438],[248,438]])await clickCanvas(page,x,y);
+ await moveRoofCursor(page,248,246);
+ await expectAcquiredRoofReference(page,248,246);
+ // Release the directly snapped endpoint, then approach within tracking range on the y axis only.
+ await moveRoofCursor(page,280,272);
+ await clickCanvas(page,259,257);
+ await expect(page.getByRole('alert')).toContainText('This vertex already exists.');
+ await expect(panel.getByRole('button',{name:'Preview',exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:'Close perimeter',exact:true}).click();
+ await expect(panel.getByRole('button',{name:'Preview',exact:true})).toBeVisible();
+});
+
+test('OST acquires an exact draft endpoint and uses its ordinate through Preview and Apply',async ({page})=>{
+ const panel=await polygonAssembly(page,false);
+ const gridOn=page.getByTitle('Grid Snap: ON (Node snap remains active)',{exact:true});
+ if(await gridOn.count())await gridOn.click();
+ await clickCanvas(page,248,246);
+ await moveRoofCursor(page,327,246);
+ await dimensions(page,'1 m');
+ await clickCanvas(page,327,342);
+ await clickCanvas(page,440,342);
+ await clickCanvas(page,440,438);
+ await moveRoofCursor(page,327,246);
+ await expectAcquiredRoofReference(page,327,246);
+ await clickCanvas(page,335,438);
+ await clickCanvas(page,327,534);
+ await clickCanvas(page,248,534);
+ await page.getByRole('button',{name:'Close perimeter',exact:true}).click();
+ await panel.getByRole('button',{name:'6:12',exact:true}).click();
+ await panel.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(panel.getByRole('status')).toContainText('8 roof planes');
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+ await panel.getByRole('button',{name:'Apply',exact:true}).click();
+ const committed=roofOf(await roofSnapshot(page));
+ const projected=measureRoof('r',committed).rows.reduce((sum,row)=>
+  sum+(row.status==='measured'&&row.code==='roof.projected'?row.quantity:0),0);
+ expect(projected).toBeCloseTo(32+8*(1250/381),8);
+ await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();
+ expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
+});
+
+test('OST hold-S restores stationary placement and tracking works for a specialist vertex destination',async ({page})=>{
+ const gridOn=page.getByTitle('Grid Snap: ON (Node snap remains active)',{exact:true});
+ if(await gridOn.count())await gridOn.click();
+ await rectangle(page);
+ await page.getByRole('button',{name:'Rectangular roof plane',exact:true}).click();
+ await clickCanvas(page,100,180);
+ await moveRoofCursor(page,250,250);
+ await expectAcquiredRoofReference(page,250,250);
+ await moveRoofCursor(page,180,258);
+ const live=page.getByLabel('Live drafting dimensions');
+ const off=page.getByText('Snaps temporarily off',{exact:true});
+ await expect(live).toHaveText('Live: 3.33 × 2.92 ft');
+ await page.keyboard.press('Shift+s');
+ await expect(off).toHaveCount(0);
+ await page.keyboard.down('s');
+ await expect(off).toBeVisible();
+ await expect(live).toHaveText('Live: 3.33 × 3.25 ft');
+ await page.keyboard.up('s');
+ await expect(live).toHaveText('Live: 3.33 × 2.92 ft');
+ await expect.poll(()=>roofTrackingPaint(page,215,250,true)).toBe(true);
+ await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+ await expect.poll(()=>roofTrackingPaint(page,215,250,true)).toBe(false);
+ await expect.poll(()=>roofTrackingPaint(page,250,250)).toBe(false);
+ await expect(live).toHaveText('Live: 3.33 × 2.92 ft');
+ await moveRoofCursor(page,250,250);
+ await expectAcquiredRoofReference(page,250,250);
+ await moveRoofCursor(page,180,258);
+ await expect(live).toHaveText('Live: 3.33 × 2.92 ft');
+ await page.keyboard.down('s');
+ await expect(off).toBeVisible();
+ await page.evaluate(()=>{
+  Object.defineProperty(document,'hidden',{configurable:true,value:true});
+  try{document.dispatchEvent(new Event('visibilitychange'));}
+  finally{Reflect.deleteProperty(document,'hidden');}
+ });
+ await expect(off).toHaveCount(0);
+ await expect(live).toHaveText('Live: 3.33 × 3.25 ft');
+ await expect.poll(()=>roofTrackingPaint(page,215,250,true)).toBe(false);
+ await expect.poll(()=>roofTrackingPaint(page,250,250)).toBe(false);
+ await page.keyboard.up('s');
+ const field=page.getByLabel('Dimensions',{exact:true});
+ await field.focus();
+ await field.press('s');
+ await expect(field).toHaveValue('s');
+ await expect(off).toHaveCount(0);
+ await field.blur();
+ await moveRoofCursor(page,250,250);
+ await expectAcquiredRoofReference(page,250,250);
+ await clickCanvas(page,180,258);
+ const planes=roofOf(await roofSnapshot(page)).filter(entity=>entity.kind==='roofPlane');
+ expect(planes).toHaveLength(2);
+ expect(planes[1].polygon[2].y).toBe(planes[0].polygon[0].y);
+ await page.getByText('Specialist Drawing Tools',{exact:true}).click();
+ await page.getByRole('button',{name:'Edit vertex',exact:true}).click();
+ await expect(page.getByText('Hold S to bypass snaps',{exact:true})).toHaveCount(0);
+ await clickCanvas(page,180,180);
+ await page.keyboard.down('s');
+ await expect(off).toBeVisible();
+ await page.keyboard.up('s');
+ await moveRoofCursor(page,250,250);
+ await expectAcquiredRoofReference(page,250,250);
+ await clickCanvas(page,242,200);
+ const moved=roofOf(await roofSnapshot(page)).filter(entity=>entity.kind==='roofPlane');
+ expect(moved[1].polygon[1].x).toBe(planes[0].polygon[0].x);
+ expect(moved[1].polygon[1].y).not.toBe(planes[1].polygon[1].y);
+});
+
+test('OST hold-S commits an off-grid corner and restores grid snapping for the next placement',async ({page})=>{
+ await page.getByTitle('1 Foot Snap (12")',{exact:true}).click();
+ const gridOff=page.getByTitle('Grid Snap: OFF (Node snap remains active)',{exact:true});
+ if(await gridOff.count())await gridOff.click();
+ const tool=page.getByRole('button',{name:'Rectangular roof plane',exact:true});
+ const live=page.getByLabel('Live drafting dimensions');
+ await tool.click();
+ await clickCanvas(page,248,246);
+ await moveRoofCursor(page,323,329);
+ await expect(live).toHaveText('Live: 3.00 × 3.00 ft');
+ await page.keyboard.down('s');
+ await expect(page.getByText('Snaps temporarily off',{exact:true})).toBeVisible();
+ await clickCanvas(page,323,329);
+ await page.keyboard.up('s');
+ const [plane]=roofOf(await roofSnapshot(page));
+ expect(plane.kind).toBe('roofPlane');
+ if(plane.kind!=='roofPlane')throw Error('Expected a committed roof plane');
+ expect(plane.polygon[2].x-plane.polygon[0].x).toBeCloseTo(75/24,8);
+ expect(plane.polygon[2].y-plane.polygon[0].y).toBeCloseTo(83/24,8);
+ await tool.click();
+ await clickCanvas(page,440,246);
+ await moveRoofCursor(page,515,329);
+ await expect(live).toHaveText('Live: 3.00 × 3.00 ft');
+ await clickCanvas(page,515,329);
+ const planes=roofOf(await roofSnapshot(page)).filter(entity=>entity.kind==='roofPlane');
+ expect(planes).toHaveLength(2);
+ expect(planes[1].polygon[2].x-planes[1].polygon[0].x).toBe(3);
+ expect(planes[1].polygon[2].y-planes[1].polygon[0].y).toBe(3);
+});
+
 async function traceExactRoofL(page:Page){
  for(let i=0;i<4;i++)await page.getByTitle('Zoom Out',{exact:true}).click();
  await clickCanvas(page,250,180);

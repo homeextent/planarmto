@@ -7,6 +7,7 @@ export type Exact=[bigint,bigint];
 export type Step=Readonly<{id:string;axis:Axis}&(
   |{kind:'pointer';point:World}
   |{kind:'alignment';along:number;reference:string}
+  |{kind:'tracking';reference:string}
   |{kind:'dimension';sign:1|-1;text:string;mode:'imperial'|'metric';accepted:Rational}
 )>;
 export type Closing=Readonly<{axis:Axis;dimension?:Dimension}>;
@@ -19,9 +20,16 @@ export class Rejection extends Error {}
 export const reject=(code:string):never=>{throw new Rejection(code)};
 export const coordinate=(axis:Axis)=>axis==='x'?0:1;
 const dimensionSteps=(d:Draft)=>d.closingDimension?[...d.steps,d.closingDimension]:d.steps;
+function stepInputs(step:Step){
+  switch(step.kind){
+    case 'dimension': return [step.accepted];
+    case 'pointer': return step.point.map(pointer);
+    case 'alignment': return [pointer(step.along)];
+    case 'tracking': return [];
+  }
+}
 function encoding(d:Draft){
-  return lattice([...d.anchor.point.map(pointer),...dimensionSteps(d).flatMap(s=>s.kind==='dimension'
-    ?[s.accepted]:s.kind==='pointer'?s.point.map(pointer):[pointer(s.along)])]);
+  return lattice([...d.anchor.point.map(pointer),...dimensionSteps(d).flatMap(stepInputs)]);
 }
 
 export function reconstruct(d:Draft){
@@ -42,8 +50,11 @@ export function reconstruct(d:Draft){
       if(sum(grid.encode(pointer(s.point[j])),-origin[j])!==previous[j])reject('pointer-axis-conflict');
     }else{
       const reference=vertices.get(s.reference)??reject('unknown-reference');
-      if(reference[j]!==previous[j])reject('alignment-conflict');
-      next[i]=sum(grid.encode(pointer(s.along)),-origin[i]);
+      if(s.kind==='tracking')next[i]=reference[i];
+      else{
+        if(reference[j]!==previous[j])reject('alignment-conflict');
+        next[i]=sum(grid.encode(pointer(s.along)),-origin[i]);
+      }
     }
     if(next[i]===previous[i])reject('zero-segment');
     vertices.set(s.id,next);
@@ -109,10 +120,10 @@ export function independent(d:Draft){
     if(s.kind!=='dimension')return s;
     const value=length(s.text,s.mode==='metric');
     if(compare(value,s.accepted)!==0n)throw Error('Confirmed dimension evidence does not match its original input.');
-    return {...s,value};
+    return {...s,accepted:value};
   });
-  const grid=lattice([...d.anchor.point.map(pointer),...records.flatMap(s=>s.kind==='dimension'
-    ?[s.value]:s.kind==='pointer'?s.point.map(pointer):[pointer(s.along)])]);
+  const grid=lattice([...d.anchor.point.map(pointer),...records.flatMap(stepInputs)]);
+  const references=new Map([[d.anchor.id,-1]]);
   function world(index:number,axis:Axis):bigint{
     let added=0n;
     for(let i=index;i>=0;i--){
@@ -120,12 +131,17 @@ export function independent(d:Draft){
       if(s.kind==='pointer')return sum(grid.encode(pointer(s.point[axisIndex[axis]])),added);
       if(s.axis!==axis)continue;
       if(s.kind==='alignment')return sum(grid.encode(pointer(s.along)),added);
-      added=sum(added,BigInt(s.sign)*grid.encode(s.value));
+      if(s.kind==='tracking'){
+        const reference=references.get(s.reference);
+        if(reference===undefined||reference>=i)throw Error('invalid-tracking-evidence');
+        i=reference+1;
+        continue;
+      }
+      added=sum(added,BigInt(s.sign)*grid.encode(s.accepted));
     }
     return sum(grid.encode(pointer(d.anchor.point[axisIndex[axis]])),added);
   }
   const ring:Exact[]=[];
-  const references=new Map([[d.anchor.id,-1]]);
   const origin=d.anchor.point.map(v=>grid.encode(pointer(v)));
   const point=(i:number)=>[sum(world(i,'x'),-origin[0]),sum(world(i,'y'),-origin[1])] as Exact;
   ring.push(point(-1));

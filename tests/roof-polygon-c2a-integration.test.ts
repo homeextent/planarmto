@@ -6,6 +6,8 @@ import {polygonRoofPreviewIsCurrent, type RoofPolygonContext} from '../src/compo
 import {generateConfirmedRoof, isVerifiedPolygonRoof, verifyPolygonRoof, getDimensionalSupports, type VerifiedPolygonRoof} from '../src/engine/measurements/polygonRoof';
 import {buildPolygonRoofCandidate} from '../src/engine/measurements/polygonRoof/adapter';
 import {snapshotConfirmed} from '../src/engine/measurements/polygonRoof/confirmedSnapshot';
+import {independent} from '../src/engine/roofPolygonDraftCore';
+import {text} from '../src/engine/roofPolygonDimensions';
 import {dimensionalInput} from '../src/engine/measurements/polygonRoof/dimensional';
 import {solve} from '../src/engine/measurements/polygonRoof/solver';
 import {measureRoof} from '../src/engine/measurements/roofMeasurements';
@@ -33,6 +35,72 @@ const generate = (ring: readonly World[], pitch: number, draft?: Draft) => {
 };
 const lFixture = reference('Q02');
 const lDraft = hydrate(lFixture.dimensioned!);
+
+test('OST tracking preserves exact draft references, independent replay and authoritative quantities', () => {
+  const tracking = {kind:'tracking', id:'f', axis:'x', reference:'b'} as const;
+  const draft: Draft = {
+    anchor:{id:'a', point:[0,0]}, revision:7, closure:{axis:'y'},
+    steps:[
+      confirm({kind:'dimension', id:'b', axis:'x', sign:1, text:'1 m', mode:'metric'}),
+      {kind:'alignment', id:'c', axis:'y', along:4, reference:'b'},
+      {kind:'alignment', id:'d', axis:'x', along:8, reference:'c'},
+      {kind:'alignment', id:'e', axis:'y', along:8, reference:'d'},
+      tracking,
+      {kind:'alignment', id:'g', axis:'y', along:12, reference:'f'},
+      {kind:'tracking', id:'h', axis:'x', reference:'a'},
+    ],
+  };
+  const snapshot = snapshotConfirmed(draft);
+  assert.deepEqual(snapshot.steps[4], tracking);
+  assert.notEqual(snapshot.steps[4], tracking);
+  assert.ok(Object.isFrozen(snapshot.steps[4]));
+  for (const axis of ['x','y'] as const) {
+    const candidate: Draft = axis === 'x' ? snapshot : {
+      ...snapshot, closure:{axis:'x'},
+      steps:snapshot.steps.map(step => ({...step, axis:step.axis === 'x' ? 'y' : 'x'})),
+    };
+    const {grid,ring} = reconstruct(candidate);
+    const along = axis === 'x' ? 0 : 1;
+    assert.equal(text(grid.exact(ring[5][along])), '1250/381');
+    assert.equal(ring[5][along], ring[1][along]);
+    assert.equal(ring[5][1-along], ring[4][1-along]);
+    assert.deepEqual(independent(candidate).ring, ring);
+  }
+  for (const reference of ['missing','f','g']) {
+    const invalid = {...draft, steps:draft.steps.map(step => step === tracking ? {...tracking, reference} : step)};
+    assert.throws(() => snapshotConfirmed(invalid), /Invalid confirmed draft/);
+    assert.throws(() => reconstruct(invalid), /unknown-reference/);
+    assert.throws(() => independent(invalid), /invalid-tracking-evidence/);
+  }
+  const duplicate = {...draft, steps:draft.steps.map(step => step === tracking ? {...tracking, id:'b'} : step)};
+  assert.throws(() => snapshotConfirmed(duplicate), /Invalid confirmed draft/);
+  assert.throws(() => reconstruct(duplicate), /duplicate-reference/);
+  const extraField = {...draft, steps:draft.steps.map(step => step === tracking ? {...tracking, along:2} : step)};
+  assert.throws(() => snapshotConfirmed(extraField), /Invalid confirmed draft/);
+  const stationary = {...draft, steps:draft.steps.map(step => step === tracking ? {...tracking, reference:'e'} : step)};
+  assert.throws(() => reconstruct(stationary), /zero-segment/);
+  assert.throws(() => independent(stationary), /invalid-evidence/);
+  const exact = generate(world(snapshot), 6, snapshot);
+  assert.ok(getDimensionalSupports(exact.geometry));
+  const context: RoofPolygonContext = {
+    projectId:'p', projectGeneration:0, workspaceId:'roof', entities:[], identities:new Set(), calibration:null,
+  };
+  const input = {ring:world(snapshot), pitch:6, revision:draft.revision, evidence:draft};
+  const preview = {geometry:exact.geometry, evidence:exact.evidence, context, entities:[], revision:draft.revision};
+  const differentReference = {...draft, steps:draft.steps.map(step => step === tracking ? {...tracking, reference:'c'} : step)};
+  assert.deepEqual(world(differentReference),input.ring);
+  assert.ok(polygonRoofPreviewIsCurrent(preview,context,input));
+  assert.equal(polygonRoofPreviewIsCurrent(preview,context,{...input,evidence:differentReference}),false);
+  const projected = 32 + 8 * (1250 / 381);
+  checkLedger(exact.geometry, {id:'OST tracking', pitch:6, expect:'ok', projected, gross:projected * Math.hypot(1, 0.5)});
+  const pointer: Draft = {...snapshot, steps:[
+    {kind:'pointer', id:'b', axis:'x', point:[1250/381,0]}, ...snapshot.steps.slice(1),
+  ]};
+  const ring = world(pointer);
+  const worldOnly = generate(ring, 6, pointer);
+  assert.equal(getDimensionalSupports(worldOnly.geometry), undefined);
+  assert.deepEqual(worldOnly.geometry, generate(ring, 6).geometry);
+});
 
 function checkLedger(geometry: VerifiedPolygonRoof, fixture: Fixture) {
   let id = 0;

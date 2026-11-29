@@ -23,6 +23,7 @@ import { generateRectangularRoof, type RoofConfig } from '../engine/measurements
 import {projectedArea, validateRoofTopology, polygonDraftError } from '../engine/measurements/roofMeasurements';
 import { parseDimension, exactEndpoint, exactRectangleCorner, rectanglePoints, orthoPoint, resizeRectangle } from '../engine/precisionDrafting';
 import { roofPoints, roofSnap, type RoofSnap, boundaryAt, moveRoofVertex, segmentDistance } from '../engine/measurements/roofEditing';
+import { ENDPOINT_CAPTURE_PX, ENDPOINT_RELEASE_PX, ObjectSnapTracking, type TrackingAxis, type TrackingReference } from '../engine/objectSnapTracking';
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import {
   FloorplanState,
@@ -216,6 +217,14 @@ function splitWallAtPoint(
 // Define constants for sticky OSNAP hysteresis
 const SNAP_CAPTURE_RADIUS_PX = 15;
 const SNAP_BREAKOUT_RADIUS_PX = 30;
+type RoofTrackingReference = TrackingReference & {draftId?: string};
+const EMPTY_ROOF_POINTS: Point2D[] = [];
+type RoofPlacement = Omit<RoofSnap, 'type'> & {
+  type: RoofSnap['type'] | 'tracking';
+  selected?: Point2D;
+  axis?: TrackingAxis;
+  reference?: RoofTrackingReference;
+};
 
 export const CadCanvas: React.FC<CadCanvasProps> = ({
   state,
@@ -291,7 +300,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const provisionalSequence=useRef(0);
   const polygonAssembly=activeTool==='roof_generate'&&assemblyMode==='polygon';
   const [exactPerimeter,setExactPerimeter]=useState<{draft:Draft;points:Point2D[]}|null>(null);
-  const roofDraft=polygonAssembly?(exactPerimeter?.draft.closure?[]:exactPerimeter?.points??[]):legacyRoofDraft;
+  const roofDraft=polygonAssembly?(exactPerimeter?.draft.closure?EMPTY_ROOF_POINTS:exactPerimeter?.points??EMPTY_ROOF_POINTS):legacyRoofDraft;
   const generationOutline=polygonAssembly?(exactPerimeter?.draft.closure?exactPerimeter.points:null):legacyGenerationOutline;
   const acceptPerimeter=(draft:Draft|null)=>{
     const points=draft?realize(draft,reconstruct(draft)).world.map(([x,y])=>({x,y})):[];
@@ -309,8 +318,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   const roofMode=activeTool==='roof_plane'?(roofPlaneMode??'rectangle'):activeTool==='roof_generate'?assemblyMode:roofAreaMode;
   const roofSourceSelection=polygonAssembly?undefined:selection.id;
-  const [roofTarget,setRoofTarget]=useState<RoofSnap|null>(null);
+  const [roofTarget,setRoofTarget]=useState<RoofPlacement|null>(null);
   const roofLock=useRef<RoofSnap|null>(null);
+  const [roofTracking]=useState(()=>new ObjectSnapTracking<RoofTrackingReference>());
+  const [roofAcquired,setRoofAcquired]=useState<RoofTrackingReference|null>(null);
+  const [roofOverride,setRoofOverride]=useState(false);
+  const roofPointer=useRef<Point2D|null>(null);
+  const roofDwellTimer=useRef<number|undefined>(undefined);
   const [dimensionA,setDimensionText]=useState('');
   const dimensionOverflow=useRef(false);
   const setDimensionA=(value:React.SetStateAction<string>)=>{dimensionOverflow.current=false;setDimensionText(value);};
@@ -321,6 +335,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const draftDirection=useRef<Point2D|null>(null);
   const [dimensionError,setDimensionError]=useState('');
   const [roofVertex, setRoofVertex] = useState<number | null>(null);
+  const roofAreaTool=['roof_plane','roof_opening','roof_soffit','roof_insulation','roof_generate'].includes(activeTool);
+  const roofPlacementActive=!!roofEntities&&!generationOutline&&(
+    roofAreaTool&&!(activeTool==='roof_generate'&&!polygonAssembly&&selection.type==='roof')&&
+    (activeTool!=='roof_opening'||roofEntities.some(e=>e.id===selection.id&&e.kind==='roofPlane'))||
+    activeTool==='roof_vertex'&&roofVertex!==null
+  );
+  const committedRoofReferences=useMemo(()=>roofEntities?.flatMap(entity=>roofPoints(entity)
+    .map((point,index)=>({id:'entity:'+entity.id+':'+index,point,entityId:entity.id,index})))??[],[roofEntities]);
+  const roofReferences=useMemo(()=>{
+    if(!roofPlacementActive)return [];
+    const draftIds=exactPerimeter&&polygonAssembly?
+      [exactPerimeter.draft.anchor.id,...exactPerimeter.draft.steps.map(step=>step.id)]:[];
+    const draft=roofDraft.map((point,index):RoofTrackingReference=>{
+      const draftId=draftIds[index];
+      return {id:'draft:'+(draftId??index),point,draftId};
+    });
+    return [...draft,...committedRoofReferences.filter(ref=>
+      activeTool!=='roof_vertex'||ref.entityId!==selection.id||ref.index!==roofVertex)];
+  },[roofPlacementActive,roofDraft,exactPerimeter,polygonAssembly,committedRoofReferences,activeTool,selection.id,roofVertex]);
   useEffect(()=>{
     if(polygonAssembly){setDimensionA('');draftDirection.current=null;setDimensionError('');}
   },[state.settings.unitSystem,polygonAssembly]);
@@ -2514,6 +2547,30 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
         if(roofCursor){const a=roofDraft[roofDraft.length-1],q=worldToScreen(roofCursor.x,roofCursor.y);ctx.fillStyle='#fef3c7';ctx.font='12px sans-serif';ctx.fillText(roofMode==='rectangle'?formatLength(Math.abs(a.x-roofCursor.x))+' × '+formatLength(Math.abs(a.y-roofCursor.y)):formatLength(distance(a,roofCursor)),q.x,q.y-18);}
       }
+      if(roofAcquired){
+        const anchor=worldToScreen(roofAcquired.point.x,roofAcquired.point.y);
+        ctx.save();
+        ctx.strokeStyle='#22d3ee';
+        ctx.lineWidth=1.5;
+        if(roofTarget?.type==='tracking'){
+          const point=worldToScreen(roofTarget.point.x,roofTarget.point.y);
+          ctx.setLineDash([5,4]);
+          ctx.beginPath();
+          ctx.moveTo(anchor.x,anchor.y);
+          ctx.lineTo(point.x,point.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.strokeRect(point.x-3,point.y-3,6,6);
+        }
+        ctx.beginPath();
+        ctx.moveTo(anchor.x,anchor.y-6);
+        ctx.lineTo(anchor.x+6,anchor.y);
+        ctx.lineTo(anchor.x,anchor.y+6);
+        ctx.lineTo(anchor.x-6,anchor.y);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
       if(roofTarget&&(roofTarget.type==='node'||roofTarget.type==='edge')){const q=worldToScreen(roofTarget.point.x,roofTarget.point.y);ctx.strokeStyle=roofTarget.type==='node'?'#4ade80':'#fbbf24';ctx.lineWidth=2;ctx.beginPath();ctx.arc(q.x,q.y,12,0,Math.PI*2);ctx.stroke();ctx.fillStyle=ctx.strokeStyle;ctx.fillText(roofTarget.type==='node'?'LOCKED':'EDGE',q.x,q.y+23);}
       ctx.restore();
     }
@@ -2555,7 +2612,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     marqueeStart,
     marqueeEnd,
     traceCorrection,correctionVertex,cornerCursor,foundationEntities,visibleFoundation,foundationPreview,primaryDraft,primaryTrace,assemblyDraftOutline,validPerimeterCandidate,perimeterOutline,foundationStart,foundationCursor,foundationGuide,foundationVertices,foundationMarquee,wallReference,wallReferenceWidth,
-    roofEntities, roofDraft, roofCursor, roofVertex, roofMode, roofTarget, generationOutline, paintedRoofPreview, roofMarquee,
+    roofEntities, roofDraft, roofCursor, roofVertex, roofMode, roofTarget, roofAcquired, generationOutline, paintedRoofPreview, roofMarquee,
   ]);
 
   useEffect(() => {
@@ -2600,33 +2657,141 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setRoofDraft([]);setRoofCursor(null);onToolChange('select');onSelect({type:'roof',id});
     }
   };
-  const getRoofSnap=(raw:Point2D):RoofSnap & {selected?:Point2D;axis?:'x'|'y'}=>{
+  const resolveRoofPlacement=(raw:Point2D):RoofPlacement=>{
     const start=roofDraft[roofDraft.length-1];
     const constrained=!!start&&roofMode==='polygon'&&(polygonAssembly||state.settings.orthoMode&&['roof_plane','roof_opening','roof_soffit','roof_insulation'].includes(activeTool));
+    const constrainedPoint=constrained?orthoPoint(start,raw):raw;
+    const axis=constrainedPoint.x!==start?.x?'x':'y';
+    if(roofPlacementActive&&roofTracking.overridden)return {point:constrainedPoint,type:'free',axis};
+    const capture=ENDPOINT_CAPTURE_PX/transform.scale, release=ENDPOINT_RELEASE_PX/transform.scale;
+    const eligible=(point:Point2D)=>!constrained||Math.abs(point.x-start.x)<1e-6||Math.abs(point.y-start.y)<1e-6;
+    const lockNode=(point:Point2D):RoofSnap=>{
+      const target:RoofSnap={point,type:'node'};
+      roofLock.current=target;
+      roofTracking.releaseGuide();
+      return target;
+    };
     if(roofMode==='polygon'&&roofDraft.length>=3){
       const first=roofDraft[0];
       const locked=roofLock.current?.type==='node'&&distance(roofLock.current.point,first)<1e-6;
       const gridTarget=state.settings.gridSnap?snapPointToGrid(raw,state.settings.gridSnapSize):raw;
       // A click on the same grid cell as the first vertex must close the draft,
       // even when grid spacing is larger than the screen-space capture radius.
-      if(distance(raw,first)<=(locked?30:15)/transform.scale||distance(gridTarget,first)<=1e-6){
-        const target:RoofSnap={point:first,type:'node'};roofLock.current=target;return target;
-      }
+      if(distance(raw,first)<=(locked?release:capture)||distance(gridTarget,first)<=1e-6)return lockNode(first);
     }
     if(roofMode==='polygon'){
-      const draftNode=roofDraft.find(q=>distance(raw,q)<=15/transform.scale&&(!constrained||Math.abs(q.x-start.x)<1e-6||Math.abs(q.y-start.y)<1e-6));
-      if(draftNode){const target:RoofSnap={point:draftNode,type:'node'};roofLock.current=target;return target;}
+      const draftNode=roofDraft.find(q=>distance(raw,q)<=capture&&eligible(q));
+      if(draftNode)return lockNode(draftNode);
     }
-    const target=roofSnap(raw,roofEntities||[],15/transform.scale,state.settings.gridSnap?state.settings.gridSnapSize:null,roofLock.current,30/transform.scale,q=>!constrained||Math.abs(q.x-start.x)<1e-6||Math.abs(q.y-start.y)<1e-6);
+    const target=roofSnap(raw,roofEntities||[],capture,state.settings.gridSnap?state.settings.gridSnapSize:null,roofLock.current,release,eligible);
+    roofLock.current=target.type==='node'?target:null;
+    if(target.type==='node'||target.type==='edge')roofTracking.releaseGuide();
+    else if(roofPlacementActive){
+      const guide=roofTracking.project(raw,transform.scale,constrained?{axis,start}:undefined);
+      if(guide)return {...guide,type:'tracking'};
+    }
     if(polygonAssembly&&constrained){
-      roofLock.current=target.type==='node'?target:null;
       const selected=target.point;
       const point=orthoPoint(start,selected);
       return {...target,point,selected,axis:point.x!==start.x?'x':'y'};
     }
-    if(constrained&&(polygonAssembly||target.type==='grid'||target.type==='free'))target.point=orthoPoint(start,target.point);
-    roofLock.current=target.type==='node'?target:null;return target;
+    if(constrained&&(target.type==='grid'||target.type==='free'))return {...target,point:orthoPoint(start,target.point)};
+    return target;
   };
+  const cancelRoofDwell=()=>window.clearTimeout(roofDwellTimer.current);
+  const placeRoofPointer=(raw:Point2D)=>{
+    const target=resolveRoofPlacement(raw);
+    cancelRoofDwell();
+    roofTracking.clearHover();
+    return target;
+  };
+  const resetRoofTracking=(direction:'clear'|'preserve'|'restore'='clear')=>{
+    cancelRoofDwell();
+    const screen=roofPointer.current;
+    const wasOverridden=roofTracking.overridden;
+    roofTracking.reset();
+    roofPointer.current=null;
+    roofLock.current=null;
+    setRoofAcquired(null);
+    setRoofOverride(false);
+    setRoofTarget(null);
+    if(direction==='clear')setRoofCursor(null);
+    else if(direction==='restore'&&screen&&wasOverridden)setRoofCursor(resolveRoofPlacement(screenToWorld(screen.x,screen.y)).point);
+    roofLock.current=null;
+  };
+  const refreshRoofPlacement=(screen:Point2D,hover:boolean)=>{
+    const raw=screenToWorld(screen.x,screen.y);
+    if(roofPlacementActive){
+      if(hover){
+        cancelRoofDwell();
+        const delay=roofTracking.hover(raw,transform.scale,roofReferences,performance.now());
+        if(delay!==null)roofDwellTimer.current=window.setTimeout(()=>{
+          if(roofPointer.current)roofPlacementEvents.current.refreshRoofPlacement(roofPointer.current,true);
+        },Math.ceil(delay));
+      }
+      setRoofAcquired(roofTracking.acquired);
+    }
+    const target=resolveRoofPlacement(raw);
+    setRoofTarget(target);
+    setRoofCursor(target.point);
+  };
+  const roofPlacementEvents=useRef({refreshRoofPlacement,resetRoofTracking,dimensionA});
+  roofPlacementEvents.current={refreshRoofPlacement,resetRoofTracking,dimensionA};
+  useEffect(()=>{
+    if(!roofEntities)return;
+    resetRoofTracking();
+    return cancelRoofDwell;
+  },[roofEntities,roofPlacementActive,activeTool,roofMode,roofVertex,selection.id,state.activeProjectId,
+    state.underlay?.id,state.underlay?.feetPerPixel]);
+  useEffect(()=>{
+    if(!roofPlacementActive)return;
+    roofTracking.retainEligible(roofReferences);
+    setRoofAcquired(roofTracking.acquired);
+    if(roofPointer.current)refreshRoofPlacement(roofPointer.current,false);
+  },[roofPlacementActive,roofReferences,transform,state.settings.gridSnap,state.settings.gridSnapSize,state.settings.orthoMode]);
+  useEffect(()=>{
+    if(!roofPlacementActive)return;
+    const blocked=(target:EventTarget|null)=>target instanceof HTMLElement&&
+      (target.isContentEditable||!!target.closest('input, textarea, select, [role="textbox"], [role="dialog"]'));
+    const setOverride=(active:boolean)=>{
+      if(!roofTracking.setOverride(active))return;
+      cancelRoofDwell();
+      roofLock.current=null;
+      setRoofOverride(active);
+      if(roofPointer.current)roofPlacementEvents.current.refreshRoofPlacement(roofPointer.current,false);
+    };
+    let keyCode:string|null=null;
+    const restore=()=>{keyCode=null;setOverride(false);};
+    const down=(event:KeyboardEvent)=>{
+      if(event.ctrlKey||event.metaKey||event.altKey||event.shiftKey){restore();return;}
+      if(event.defaultPrevented||event.repeat||event.isComposing||event.key.toLowerCase()!=='s'||
+        roofPlacementEvents.current.dimensionA||blocked(event.target)||
+        document.querySelector('[aria-modal="true"]'))return;
+      keyCode=event.code;
+      setOverride(true);
+    };
+    const up=(event:KeyboardEvent)=>{
+      if(keyCode!==null&&(keyCode?event.code===keyCode:event.key.toLowerCase()==='s'))restore();
+    };
+    const focus=(event:FocusEvent)=>{if(blocked(event.target))restore();};
+    const blur=()=>{
+      keyCode=null;
+      roofPlacementEvents.current.resetRoofTracking('preserve');
+    };
+    const visibility=()=>{if(document.hidden)blur();};
+    window.addEventListener('keydown',down);
+    window.addEventListener('keyup',up);
+    window.addEventListener('blur',blur);
+    window.addEventListener('focusin',focus);
+    document.addEventListener('visibilitychange',visibility);
+    return ()=>{
+      window.removeEventListener('keydown',down);
+      window.removeEventListener('keyup',up);
+      window.removeEventListener('blur',blur);
+      window.removeEventListener('focusin',focus);
+      document.removeEventListener('visibilitychange',visibility);
+    };
+  },[roofPlacementActive,roofTracking]);
   const addRoofPoint=(point:Point2D)=>{
     if(roofMode==='rectangle'&&roofDraft.length===1){try{finishRoofPolygon(rectanglePoints(roofDraft[0],point));}catch(err){setDimensionError(String(err));}return;}
     if(roofDraft.some(q=>distance(point,q)<=1e-6)){setPolygonError('This vertex already exists. Choose a different point or close at the first vertex.');return;}
@@ -2804,7 +2969,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setPrimaryTrace(entity);setFoundationVertices([]);setFoundationCursor(null);setCorrection(null);setDimensionError('');return;
     }if(!onFoundationChange([...foundationEntities,entity]))throw Error('Foundation polygon rejected');setFoundationVertices([]);setFoundationCursor(null);setDimensionA('');draftDirection.current=null;setDimensionError('');onSelect({type:'foundation',id});}catch(err){setDimensionError(err instanceof Error?err.message:String(err));}};
   const addFoundationVertex=(p:Point2D):boolean=>{if(foundationVertices.length>=3&&distance(p,foundationVertices[0])<=1e-8){finishFoundationPolygon();return false}if(foundationVertices.some(v=>distance(v,p)<=1e-8)){setDimensionError('Choose a different polygon vertex');return false}setFoundationVertices(v=>[...v,p]);setDimensionError('');return true;};
-  const roofAreaTool=['roof_plane','roof_opening','roof_soffit','roof_insulation','roof_generate'].includes(activeTool);
   const rectangularDraft=rectanglePerimeterTool||(foundationTool&&foundationArea(activeTool)&&!foundationPolygon)||activeTool==='wall_rect'||activeTool==='room_box'||(roofAreaTool&&roofMode==='rectangle');
   const dimensionStart=foundationTool?(rectanglePerimeterTool?(perimeterOutline?'Configure rectangle or enter exact width,depth':foundationStart?'Click opposite corner or enter width,depth':'Click first rectangle corner'):foundationPolygon?foundationVertices[foundationVertices.length-1]:foundationStart):roofAreaTool?roofDraft[roofDraft.length-1]:activeTool==='wall_pen'?(state.nodes.find(n=>n.id===activeWallStartNodeId)||pendingWallStart):rectangularDraft?roomBoxStart:null;
   const dimensionToward=foundationTool?foundationCursor:roofAreaTool?roofCursor:draftMousePos;
@@ -2899,6 +3063,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // Pan with Middle Click or Shift/Space drag
     if (e.button === 1 || (e.button === 0 && e.altKey)) {
+      if(roofPlacementActive)resetRoofTracking();
       setIsPanning(true);
       setPanStart({ x: clientX, y: clientY });
       return;
@@ -2924,8 +3089,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (roofEntities && onRoofChange && (activeTool.startsWith('roof_') || activeTool==='select')) {
       const tolerance=10/transform.scale;
       if(generationOutline||(activeTool==='roof_generate'&&!polygonAssembly&&selection.type==='roof'))return;
-      const roofSnapResult=getRoofSnap(rawWorld);
-      const snapped=roofSnapResult.point;
       if(activeTool==='roof_edge'){
         const existing=roofEntities.find(q=>q.kind==='roofEdge'&&segmentDistance(rawWorld,q.start,q.end).distance<=tolerance);
         if(existing){onToolChange('select');onSelect({type:'roof',id:existing.id});return;}
@@ -2939,7 +3102,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const entity=roofEntities.find(q=>q.id===selection.id);
         if(!entity||!('polygon' in entity)){alert('Select a roof polygon first.');return;}
         if(roofVertex===null){const i=entity.polygon.findIndex(p=>distance(p,rawWorld)<=tolerance);if(i>=0)setRoofVertex(i);}
-        else {try {const next=moveRoofVertex(roofEntities,entity.id,roofVertex,snapped);if(onRoofChange(next))setRoofVertex(null);}catch(err){alert(err instanceof Error?err.message:String(err));}}
+        else {try {const next=moveRoofVertex(roofEntities,entity.id,roofVertex,placeRoofPointer(rawWorld).point);if(onRoofChange(next))setRoofVertex(null);}catch(err){alert(err instanceof Error?err.message:String(err));}}
         return;
       }
       if(activeTool==='select'){
@@ -2953,7 +3116,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
       }else {
         if(activeTool==='roof_opening'&&!roofEntities.some(q=>q.id===selection.id&&q.kind==='roofPlane')){alert('Select the parent roof plane first.');return;}
-        if(roofMode==='polygon'&&roofDraft.length>=3&&distance(snapped,roofDraft[0])<=1e-6){
+        const roofSnapResult=placeRoofPointer(rawWorld);
+        const snapped=roofSnapResult.point;
+        if(roofSnapResult.type!=='tracking'&&roofMode==='polygon'&&roofDraft.length>=3&&distance(snapped,roofDraft[0])<=1e-6){
           const last=roofDraft[roofDraft.length-1],first=roofDraft[0];
           if(!polygonAssembly&&state.settings.orthoMode&&Math.abs(last.x-first.x)>1e-6&&Math.abs(last.y-first.y)>1e-6){setPolygonError('Closing edge is diagonal. Use Finish polygon to deliberately close it.');return;}
           finishRoofPolygon();return;
@@ -2969,9 +3134,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               if(draft.closingDimension)throw Error('Close the perimeter or remove the closing dimension.');
               const start=roofDraft.at(-1)!;
               const axis=roofSnapResult.axis??(snapped.x!==start.x?'x':'y');
-              const step=roofSnapResult.type==='node'
-                ?{kind:'pointer' as const,id,axis,point:[(roofSnapResult.selected??snapped).x,(roofSnapResult.selected??snapped).y] as const}
-                :{kind:'alignment' as const,id,axis,along:snapped[axis],reference:draft.steps.at(-1)?.id??draft.anchor.id};
+              const reference=roofSnapResult.reference?.draftId;
+              const selected=roofSnapResult.selected??snapped;
+              const step=reference!==undefined
+                ?{kind:'tracking' as const,id,axis,reference}
+                :roofSnapResult.type==='node'
+                  ?{kind:'pointer' as const,id,axis,point:[selected.x,selected.y] as const}
+                  :{kind:'alignment' as const,id,axis,along:snapped[axis],reference:draft.steps.at(-1)?.id??draft.anchor.id};
               acceptPerimeter({...draft,steps:[...draft.steps,step],revision:draft.revision+1});
             }
           }catch(error){setPolygonError(polygonRoofMessage(error instanceof Error?error.message:''));}
@@ -3303,7 +3472,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
     if(foundationTool){if(!perimeterOutline){const p=foundationSnap(rawWorld,true);setFoundationCursor(p);}return;}
-    if(roofEntities&&activeTool.startsWith('roof_')) {const target=getRoofSnap(rawWorld);setRoofTarget(target);setRoofCursor(target.point);return;}
+    if(roofEntities&&activeTool.startsWith('roof_')) {
+      if(!generationOutline){
+        if(roofPlacementActive)roofPointer.current={x:clientX,y:clientY};
+        refreshRoofPlacement({x:clientX,y:clientY},true);
+      }
+      return;
+    }
     // Check for underlay hover
     if (state.underlay && state.underlay.isVisible && !state.underlay.isLocked && underlayImageRef.current) {
       const uw = underlayImageRef.current.naturalWidth * state.underlay.feetPerPixel;
@@ -3613,7 +3788,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
-        onMouseLeave={()=>{if(roofDrag.current)clearRoofDrag();if(foundationDrag.current)clearFoundationDrag();}}
+        onMouseLeave={()=>{
+          if(roofPlacementActive)resetRoofTracking('restore');
+          if(roofDrag.current)clearRoofDrag();
+          if(foundationDrag.current)clearFoundationDrag();
+        }}
         onDoubleClick={handleDoubleClick}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -3775,6 +3954,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {foundationPolygon&&foundationVertices.length>=(perimeterTool?4:3)&&<button className="bg-sky-700 px-2 py-1 rounded" onClick={finishFoundationPolygon}>Finish foundation polygon</button>}
         {foundationTool&&!primaryTrace&&foundationArea(activeTool)&&<select aria-label="Foundation drawing mode" title="Choose rectangle or polygon for this component" value={foundationMode} onChange={e=>setFoundationMode(e.target.value as 'rectangle'|'polygon')} className="bg-slate-800 rounded px-2 py-1"><option value="rectangle">Rectangle</option><option value="polygon">Polygon</option></select>}
         {roofDraft.length>=3&&<button className="bg-sky-700 px-2 py-1 rounded" onClick={()=>finishRoofPolygon()}>{polygonAssembly?'Close perimeter':'Finish polygon'}</button>}
+        {roofPlacementActive&&<span role="status">{roofOverride?'Snaps temporarily off':'Hold S to bypass snaps'}</span>}
         {roofAreaTool&&activeTool!=='roof_generate'&&activeTool!=='roof_plane'&&<select aria-label="Roof drawing mode" value={roofMode} onChange={e=>setRoofMode(e.target.value as 'rectangle'|'polygon')} className="bg-slate-800 rounded px-2 py-1"><option value="rectangle">Rectangle</option><option value="polygon">Polygon</option></select>}
         {/* Precision Grid Snapping Selector */}
         <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg px-1.5 py-0.5">

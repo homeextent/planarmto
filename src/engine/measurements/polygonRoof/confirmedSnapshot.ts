@@ -50,6 +50,10 @@ function step(value:unknown):Step {
   if(typeof a.along!=='number'||!Number.isFinite(a.along))return invalid();
   return Object.freeze({kind,id:id(a.id),axis:axis(a.axis),along:a.along,reference:id(a.reference)});
  }
+ if(kind==='tracking'){
+  const t=record(value,['kind','id','axis','reference']);
+  return Object.freeze({kind,id:id(t.id),axis:axis(t.axis),reference:id(t.reference)});
+ }
  if(kind!=='dimension')return invalid();
  const d=record(value,['kind','id','axis','sign','text','mode','accepted']);
  const a=record(d.accepted,['n','d']);
@@ -75,7 +79,7 @@ export function snapshotConfirmed(value:unknown):Draft{
  const steps:Step[]=[];
  for (const value of arrayValues(d.steps, 127)) {
   const item=step(value);
-  if(ids.has(item.id)||item.kind==='alignment'&&!ids.has(item.reference))return invalid();
+  if(ids.has(item.id)||'reference' in item&&!ids.has(item.reference))return invalid();
   ids.add(item.id);
   steps.push(item);
  }
