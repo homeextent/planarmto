@@ -1,5 +1,5 @@
 import type {RoofEntity,Point} from './measurementTypes';
-import {validateRoofTopology} from './roofMeasurements';
+import {validateCommittedRoofTopology,validateRoofTopology} from './roofMeasurements';
 /** Explicit assembly membership; legacy source labels never imply grouping. */
 export function roofAssemblyMembers(entities:RoofEntity[],selectedId:string):string[]{
  const selected=entities.find(e=>e.id===selectedId);
@@ -23,7 +23,7 @@ export function planRoofDeletion(entities:RoofEntity[],selectedIds:string[]):Roo
  for(const e of entities)if(e.kind==='roofSurface'&&e.derivation&&(removal.has(e.id)||e.derivation.planeIds.some(id=>removal.has(id))||e.derivation.edgeIds.some(id=>removal.has(id))))derivedGroups.add(e.derivation.groupId);
  for(const e of entities)if(e.kind==='roofSurface'&&e.derivation&&derivedGroups.has(e.derivation.groupId))removal.add(e.id);
  const remaining=entities.filter(e=>!removal.has(e.id));
- validateRoofTopology(remaining);
+ validateCommittedRoofTopology(remaining);
  return {selectedIds:[...selected],dependentIds:entities.filter(e=>removal.has(e.id)&&!selected.has(e.id)).map(e=>e.id),removed:entities.filter(e=>removal.has(e.id)),remaining};
 }
 /** World-coordinate CAD window/crossing selection. Touching counts as crossing. */

@@ -3,7 +3,7 @@ import { validateFoundationAssemblies, validateFoundationPresets } from './measu
 import { PROJECT_CHARACTER_BUDGET, UNDERLAY_CHARACTER_BUDGET } from './projectBudget';
 import type { FloorplanState, ProjectSettings } from '../types';
 import { validateFoundationTopology } from './measurements/foundationTopology';
-import { validateRoofTopology } from './measurements/roofMeasurements';
+import { validateCommittedRoofTopology } from './measurements/roofMeasurements';
 import type { RoofEntity, FoundationEntity } from './measurements/measurementTypes';
 import { validateSpecialistEntities } from './measurements/measurementTypes';
 import type { SpecialistEntity, ScopeAssignment } from './measurements/measurementTypes';
@@ -125,7 +125,7 @@ function validateDocument(value: unknown): asserts value is ProjectDocument {
     ids.set(w.id, w.type as WorkspaceType);
     validateGeometry(w.geometry);
     validateSpecialistEntities(w.type as string, w.measurements);
-    if(w.type==='roof')validateRoofTopology(w.measurements as RoofEntity[]);
+    if(w.type==='roof')validateCommittedRoofTopology(w.measurements as RoofEntity[]);
     if(w.type==='foundation')validateFoundationTopology(w.measurements as FoundationEntity[]);
     if (w.foundationAssemblies !== undefined) {
       requireValue(w.type === 'foundation', 'only foundation workspaces own assembly records');

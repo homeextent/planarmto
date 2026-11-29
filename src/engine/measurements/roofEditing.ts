@@ -1,6 +1,6 @@
 import {resizeRectangle} from '../precisionDrafting';
 import type {Point,RoofEntity} from './measurementTypes';
-import {validateRoofTopology,boundaryIntervals,roofBoundaryOwners,verticalChange} from './roofMeasurements';
+import {validateCommittedRoofTopology,validateRoofTopology,boundaryIntervals,roofBoundaryOwners,verticalChange} from './roofMeasurements';
 export const roofPoints=(e:RoofEntity):Point[]=>'polygon' in e?e.polygon:[e.start,e.end];
 export const segmentDistance=(p:Point,a:Point,b:Point)=>{
  const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;
@@ -47,7 +47,7 @@ export function moveRoofVertex(entities:RoofEntity[],id:string,index:number,next
   if(e.kind==='roofPlane'&&q.kind==='roofEdge'&&q.planeIds.includes(id))return {...q,start:same(q.start)?next:q.start,end:same(q.end)?next:q.end};
   return q;
  });
- validateRoofTopology(moved);return moved;
+ validateCommittedRoofTopology(moved);return moved;
 }
 
 export function resizeRoofRectangle(entities:RoofEntity[],id:string,width:number,depth:number):RoofEntity[]{

@@ -1,10 +1,10 @@
 import type React from 'react';
 import {v4 as uuidv4} from 'uuid';
-import {rectangularRoof,insetRoof,sides,thermalRectangles,thermalPieces,type ThermalPiece,replaceDerivedRoofGroup,removeDerivedRoofGroup,reconcileDerivedSoffit,type Side,type Depths,type Bounds,type DerivationSpec} from '../engine/measurements/roofDerivation';
+import {rectangularRoof,insetRoof,sides,thermalRectangles,thermalPieces,type ThermalPiece,replaceDerivedRoofGroup,removeDerivedRoofGroup,reconcileDerivedSoffit,applySoffitDerivation,previewSoffitGeometry,soffitDerivationSource,rectangularCornerTreatment,orthogonalCornerTreatment,type RectangularDerivationSpec,type Side,type Depths,type Bounds,type DerivationSpec} from '../engine/measurements/roofDerivation';
 import {roofAssemblyMembers} from '../engine/measurements/roofSelection';
 import {useEffect,useMemo,useState} from 'react';
 import type {ActiveTool,SelectionState} from '../types';
-import type {RoofEntity,Applicability} from '../engine/measurements/measurementTypes';
+import type {RoofEntity,Applicability,Point} from '../engine/measurements/measurementTypes';
 import {resizeRoofRectangle} from '../engine/measurements/roofEditing';
 import {resizeRectangle} from '../engine/precisionDrafting';
 import {measureRoof,projectedArea,edgeLength} from '../engine/measurements/roofMeasurements';
@@ -101,6 +101,7 @@ type BulkReview=BulkProposal&{
  reconciledSoffit:boolean;
  requiresCornerConfirmation:boolean;
  soffitQuantity:string|null;
+ cornerTreatments:string[];
 };
 const assemblyLabels:Record<AssemblyKey,string>={fascia:'Fascia',gutter:'Eavestrough',soffit:'Soffit run'};
 const applicabilityLabels:Record<Applicability,string>={included:'Included',excluded:'Excluded',unspecified:'Unspecified'};
@@ -141,7 +142,7 @@ function BulkAssemblies({entities,workspaceId,onChange,names}:{entities:RoofEnti
  };
  const reviewAssignments=(proposal:BulkProposal,confirmCorners=false):BulkReview=>{
   const reconciliation=reconcileDerivedSoffit(proposal.source,proposal.proposed,confirmCorners,uuidv4);
-  const {next,groupIds,requiresCornerConfirmation}=reconciliation;
+  const {next,groupIds,requiresCornerConfirmation,cornerTreatments}=reconciliation;
   const rows=next?measureRoof(workspaceId,next).rows:[];
   let soffitQuantity:string|null=null;
   if(next&&groupIds.length){
@@ -153,9 +154,9 @@ function BulkAssemblies({entities,workspaceId,onChange,names}:{entities:RoofEnti
     if(row.status==='measured'){measured+=row.quantity;known++;}
     else unquantified++;
    }
-   soffitQuantity=known?formatRoofQuantity(measured,'SF',false)+(unquantified?' + pending':''):'Not quantified (applicability pending)';
+   soffitQuantity=known?formatRoofQuantity(measured,'SF',false)+(unquantified?' + pending':''):unquantified?'Not quantified (applicability pending)':'0.00 SF (physical overhangs retained)';
   }
-  return {...proposal,next,reconciledSoffit:groupIds.length>0,requiresCornerConfirmation,soffitQuantity};
+  return {...proposal,next,reconciledSoffit:groupIds.length>0,requiresCornerConfirmation,cornerTreatments,soffitQuantity};
  };
  const previewAssignments=()=>{
   if(!targets.length||!pending)return;
@@ -249,12 +250,12 @@ function BulkAssemblies({entities,workspaceId,onChange,names}:{entities:RoofEnti
   {preview.others.map(edge=><p key={edge.id}>{names.get(edge.id)} · {edge.edgeType}</p>)}
  </>}
  {preview.reconciledSoffit&&<>
-  <p>Existing derived soffit will follow these assignments.{preview.source.some(entity=>entity.kind==='roofSurface'&&entity.purpose==='insulation'&&entity.derivation?.boundaryConfirmed)
+  <p>Derived soffit will follow these assignments.{preview.source.some(entity=>entity.kind==='roofSurface'&&entity.purpose==='insulation'&&entity.derivation?.version===1&&entity.derivation.boundaryConfirmed)
    ?' Confirmed insulation will be preserved.':''}</p>
   {preview.soffitQuantity&&<p>Proposed derived soffit: {preview.soffitQuantity}.</p>}
   {preview.requiresCornerConfirmation&&<label className="flex gap-2 items-start"><input type="checkbox" disabled={preview.source!==entities}
    checked={preview.source===entities&&preview.next!==null} onChange={event=>confirmSoffitCorners(event.target.checked)}/>
-   Confirm corner treatment: the north and south soffit runs include the corners. East and west runs stop at the inner boundary.
+   {preview.cornerTreatments.join(' ')}
   </label>}
  </>}
  <div className="flex gap-2"><button className="bg-sky-700 rounded px-2 py-1 disabled:opacity-40" disabled={!preview.next} onClick={applyAssignments}>Apply assignments</button>
@@ -266,66 +267,112 @@ function BulkAssemblies({entities,workspaceId,onChange,names}:{entities:RoofEnti
  </section>
 }
 type Surface=Extract<RoofEntity,{kind:'roofSurface'}>;
-function DerivedSoffit({entities,planeIds,onChange}:{entities:RoofEntity[];planeIds:string[];onChange:(e:RoofEntity[])=>boolean}){
+function DerivedSoffit({entities,planeIds,workspaceId,names,onChange}:{entities:RoofEntity[];planeIds:string[];workspaceId:string;names:Map<string,string>;onChange:(e:RoofEntity[])=>boolean}){
  const matching=entities.filter((e):e is Surface=>e.kind==='roofSurface'&&e.purpose==='soffit'&&!!e.derivation&&e.derivation.planeIds.length===planeIds.length&&planeIds.every(id=>e.derivation!.planeIds.includes(id)));
  const groupIds=[...new Set(matching.map(e=>e.derivation!.groupId))];
  const existing=matching[0]?.derivation;
- const [depths,setDepths]=useState(()=>depthDraft(side=>existing?String(existing.depths[side]):''));
- const [preview,setPreview]=useState<{source:RoofEntity[];next:RoofEntity[]|null;spec:DerivationSpec;mixed:boolean;outer:Bounds;inner:Bounds;pieces:ReturnType<typeof insetRoof>['pieces'];statuses:Record<Side,Applicability>;interiorSF:number;interiorLF:number;overhangSF:number;includedSF:number;pendingSF:number}|null>(null);
+ const resolved=useMemo(()=>{
+  try{return {source:soffitDerivationSource(entities,planeIds),error:null}}
+  catch(err){return {source:null,error:err instanceof Error?err.message:String(err)}}
+ },[entities,planeIds]);
+ const {source}=resolved;
+ const [draft,setDraft]=useState<Record<string,string>|null>(null);
+ const committed=new Map(entities.flatMap(e=>e.kind==='roofEdge'&&e.physicalOverhang?[[e.id,e.physicalOverhang.depthFt] as const]:[]));
+ const rectangularDepths=depthDraft(side=>{
+  const edgeIds=source?.version===1?source.boundary[side].edgeIds:[];
+  const depth=committed.get(edgeIds[0]);
+  if(edgeIds.some(id=>committed.has(id)))return depth!==undefined&&edgeIds.every(id=>committed.get(id)===depth)?String(depth):'';
+  return groupIds.length===1&&existing?.version===1?String(existing.depths[side]):'';
+ });
+ const segmentDraft=source?.version===2?Object.fromEntries(source.segments.map(segment=>{
+  const depth=committed.get(segment.edgeId);
+  return [segment.edgeId,depth===undefined?'':String(depth)];
+ })):null;
+ const [preview,setPreview]=useState<{
+  source:RoofEntity[];next:RoofEntity[];spec:DerivationSpec;geometry:ReturnType<typeof previewSoffitGeometry>;
+  confirmed:boolean;includedSF:number;pendingSF:number;
+ }|null>(null);
  const [error,setError]=useState('');
  const [editing,setEditing]=useState(false);
  const reset=()=>{setPreview(null);setError('')};
+ const cancel=()=>{reset();setEditing(false)};
+ const clear=()=>{cancel();setDraft(null)};
+ const edit=(value:Record<string,string>)=>{setEditing(true);setDraft(value);reset()};
  const makePreview=()=>{
   reset();
   try{
    if(groupIds.length>1)throw Error('Multiple derived soffit groups match this selection. Reconcile them before replacing.');
-   const r=rectangularRoof(entities,planeIds);
-   const d=readDepths(depths);
-   const inset=insetRoof(r.outer,d);
-   const statuses=Object.fromEntries(sides.map(side=>[side,r.boundary[side].soffit])) as Record<Side,Applicability>;
-   const includedSF=inset.pieces.filter(p=>statuses[p.side]==='included').reduce((n,p)=>n+p.projectedSF,0);
-   const pendingSF=inset.pieces.filter(p=>statuses[p.side]==='unspecified').reduce((n,p)=>n+p.projectedSF,0);
-   const mixed=new Set(inset.pieces.map(p=>statuses[p.side])).size>1;
-   const spec:DerivationSpec={version:1,groupId:existing?.groupId??'derived:'+uuidv4(),planeIds:[...planeIds],edgeIds:sides.flatMap(side=>r.boundary[side].edgeIds),depths:d,purpose:'soffit',basis:'horizontal',exclusions:[],boundaryConfirmed:false,cornersConfirmed:false};
-   let next:RoofEntity[]|null=null;
-   if(!includedSF&&!pendingSF)setError('No included or pending soffit surface. No geometry will be created.');
-   else if(!mixed){try{next=replaceDerivedRoofGroup(entities,spec,uuidv4)}catch(err){setError(err instanceof Error?err.message:String(err))}}
-   setPreview({source:entities,next,spec,mixed,outer:r.outer,inner:inset.inner,pieces:inset.pieces,statuses,interiorSF:inset.interiorSF,interiorLF:inset.interiorLF,overhangSF:inset.overhangSF,includedSF,pendingSF});
+   if(!source)throw Error(resolved.error);
+   const common={groupId:existing?.groupId??'derived:'+uuidv4(),planeIds:[...planeIds],purpose:'soffit' as const,basis:'horizontal' as const,cornersConfirmed:false};
+   let spec:DerivationSpec;
+   if(source.version===1){
+    spec={...common,version:1,edgeIds:sides.flatMap(side=>source.boundary[side].edgeIds),
+     depths:readDepths((draft??rectangularDepths) as DepthDraft),exclusions:[],boundaryConfirmed:false};
+   }else{
+    const fields=draft??segmentDraft!;
+    const edgeDepths=source.segments.map(({edgeId})=>{
+     const depthFt=Number(fields[edgeId]);
+     if(!fields[edgeId]?.trim()||!Number.isFinite(depthFt)||depthFt<0){
+      throw Error('Enter a nonnegative horizontal depth in feet for each exterior segment, including explicit zero.');
+     }
+     return {edgeId,depthFt};
+    });
+    spec={...common,version:2,edgeIds:edgeDepths.map(entry=>entry.edgeId),edgeDepths};
+   }
+   const geometry=previewSoffitGeometry(entities,spec);
+   const next=applySoffitDerivation(entities,{...spec,cornersConfirmed:geometry.requiresCornerConfirmation},uuidv4);
+   const pieceIds=new Set(next.filter(e=>e.kind==='roofSurface'&&e.derivation?.groupId===spec.groupId).map(e=>e.id));
+   const includedSF=measureRoof(workspaceId,next).rows.reduce((sum,row)=>
+    row.code==='roof.soffit.area'&&row.status==='measured'&&pieceIds.has(row.elementId)?sum+row.quantity:sum,0);
+   const pendingSF=geometry.pieces.reduce((sum,p)=>p.applicability==='unspecified'?sum+p.projectedSF:sum,0);
+   setPreview({source:entities,next,spec,geometry,confirmed:false,includedSF,pendingSF});
   }catch(err){setError(err instanceof Error?err.message:String(err))}
  };
- const confirmCorners=(checked:boolean)=>{
-  if(!preview?.mixed||preview.source!==entities)return;
-  const spec={...preview.spec,cornersConfirmed:checked};
-  try{
-   setPreview({...preview,spec,next:checked?replaceDerivedRoofGroup(entities,spec,uuidv4):null});
-   setError('');
-  }catch(err){setError(err instanceof Error?err.message:String(err))}
- };
- return <section aria-label="Derive soffit surfaces" data-roof-review={editing || preview || error ? true : undefined} onChange={()=>setEditing(true)} className="rounded border border-slate-700 p-2 space-y-2 text-xs">
+ const values=draft??segmentDraft??{};
+ const segmentValues=source?.version===2?source.segments.map(s=>values[s.edgeId]??''):[];
+ const uniformSegmentDepth=segmentValues.every(value=>value===segmentValues[0])?segmentValues[0]:'';
+ const label=(pieceKey:string)=>names.get(pieceKey)??pieceKey;
+ const points=(polygon:Point[])=>polygon.map(p=>p.x+','+p.y).join(' ');
+ return <section aria-label="Derive soffit surfaces" data-roof-review={editing || preview || error ? true : undefined} className="rounded border border-slate-700 p-2 space-y-2 text-xs">
  <RoofDisclosure label="Soffit" review={!!preview||!!error}>
  <p>{planeIds.length} source roof plane(s) · {existing?'Replace existing derivation':'New derivation'}</p>
- <p className="text-slate-400">Rectangular classified roof only. Enter horizontal overhang depths in feet, not sloped lengths. For irregular or sloped soffits use Soffit area in the toolbar.</p>
- <RoofDepthFields depths={depths} onChange={draft=>{setDepths(draft);reset()}}/>
+ <p className="text-slate-400">Enter horizontal physical overhang depths in feet. Use Soffit area in the toolbar for unsupported or sloped soffits.</p>
+ {source?.version===2?<>
+  <label className="block">Uniform overhang (ft)<input type="number" min="0" step="any" className={field}
+   value={uniformSegmentDepth??''} onChange={event=>edit(Object.fromEntries(source.segments.map(s=>[s.edgeId,event.target.value])))}/></label>
+  <RoofDisclosure label="Individual overhang depths">
+   {source.segments.map(s=><label key={s.edgeId} className="block">{label(s.edgeId)} overhang (ft)
+    <input type="number" min="0" step="any" className={field} value={values[s.edgeId]??''}
+     onChange={event=>edit({...values,[s.edgeId]:event.target.value})}/></label>)}
+  </RoofDisclosure>
+ </>:<RoofDepthFields depths={(draft??rectangularDepths) as DepthDraft} onChange={edit}/>}
  <button className="rounded bg-sky-800 px-2 py-1" onClick={makePreview}>Preview soffit derivation</button>
- {preview&&<div className="rounded border border-sky-700 p-2 space-y-1">
+ {preview&&<div className="rounded border border-slate-700 p-2 space-y-1">
  <p className="font-semibold">Review soffit derivation</p>
- <svg role="img" aria-label="Soffit derivation plan" viewBox={[preview.outer.xmin,preview.outer.ymin,preview.outer.xmax-preview.outer.xmin,preview.outer.ymax-preview.outer.ymin].join(' ')} className="w-full max-h-48 bg-slate-950 rounded">
- <rect x={preview.outer.xmin} y={preview.outer.ymin} width={preview.outer.xmax-preview.outer.xmin} height={preview.outer.ymax-preview.outer.ymin} fill="#334155"/>
- {preview.pieces.map(p=><polygon key={p.side} points={p.polygon.map(q=>q.x+','+q.y).join(' ')} fill={preview.statuses[p.side]==='included'?'#2dd4bf':preview.statuses[p.side]==='excluded'?'#64748b':'#fbbf24'}/>)}
- <rect x={preview.inner.xmin} y={preview.inner.ymin} width={preview.inner.xmax-preview.inner.xmin} height={preview.inner.ymax-preview.inner.ymin} fill="#0f172a" stroke="#cbd5e1" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
+ <svg role="img" aria-label="Soffit derivation plan" viewBox={[preview.geometry.outer.xmin,preview.geometry.outer.ymin,
+  preview.geometry.outer.xmax-preview.geometry.outer.xmin,preview.geometry.outer.ymax-preview.geometry.outer.ymin].join(' ')} className="w-full max-h-48 bg-slate-950 rounded">
+ <polygon points={points(preview.geometry.perimeter)} fill="#334155"/>
+ {preview.geometry.pieces.map(p=><polygon key={p.pieceKey} points={points(p.polygon)} fill={p.applicability==='included'?'#2dd4bf':p.applicability==='excluded'?'#64748b':'#fbbf24'}/>)}
+ <polygon points={points(preview.geometry.interior)} fill="#0f172a" stroke="#cbd5e1" strokeWidth="1" vectorEffect="non-scaling-stroke"/>
  </svg>
- <p>Physical overhang: {preview.overhangSF.toFixed(2)} SF</p><p>Interior footprint: {preview.interiorSF.toFixed(2)} SF · {preview.interiorLF.toFixed(2)} LF perimeter (reference only, not confirmed thermal scope)</p>
- {preview.pieces.map(p=><p key={p.side} className="capitalize">{p.side}: {p.projectedSF.toFixed(2)} SF · {preview.statuses[p.side]}</p>)}
+ <p>Physical overhang: {preview.geometry.overhangSF.toFixed(2)} SF</p><p>Interior footprint: {preview.geometry.interiorSF.toFixed(2)} SF · {preview.geometry.interiorLF.toFixed(2)} LF perimeter (reference only, not confirmed thermal scope)</p>
+ {preview.geometry.pieces.map(p=><p key={p.pieceKey} className="capitalize">{label(p.pieceKey)}: {p.projectedSF.toFixed(2)} SF · {p.applicability}</p>)}
  <p className="font-semibold text-teal-300">Included soffit: {preview.includedSF.toFixed(2)} SF</p>
  {preview.pendingSF>0&&<p className="text-amber-300">Pending applicability: {preview.pendingSF.toFixed(2)} SF (geometry retained; quantity unquantified)</p>}
- {preview.mixed&&<label className="flex gap-2 items-start"><input type="checkbox" disabled={preview.source!==entities}
-  checked={preview.source===entities&&preview.spec.cornersConfirmed} onChange={event=>confirmCorners(event.target.checked)}/>
-  Confirm corner treatment: the north and south soffit runs include the corners. East and west runs stop at the inner boundary.
+ {preview.includedSF===0&&preview.pendingSF===0&&<p>Apply to save the physical overhang depths without finished soffit surfaces.</p>}
+ {preview.geometry.requiresCornerConfirmation&&<label className="flex gap-2 items-start"><input type="checkbox" disabled={preview.source!==entities}
+  checked={preview.confirmed} onChange={event=>setPreview({...preview,confirmed:event.target.checked})}/>
+  {preview.spec.version===1?rectangularCornerTreatment:orthogonalCornerTreatment}
  </label>}
- <div className="flex flex-wrap gap-2"><button className="rounded bg-emerald-800 px-2 py-1 disabled:opacity-40" disabled={!preview.next||preview.source!==entities} onClick={()=>{if(preview.source!==entities||!preview.next)return;if(onChange(preview.next)){reset();setEditing(false)}else setError('Derivation rejected. Review roof measurements.')}}>Apply soffit derivation</button><button className="rounded bg-slate-700 px-2 py-1" onClick={()=>{reset();setEditing(false)}}>Cancel soffit derivation</button></div>
+ <div className="flex flex-wrap gap-2"><button className="rounded bg-emerald-800 px-2 py-1 disabled:opacity-40"
+  disabled={preview.source!==entities||preview.geometry.requiresCornerConfirmation&&!preview.confirmed}
+  onClick={()=>{
+   if(preview.source!==entities||preview.geometry.requiresCornerConfirmation&&!preview.confirmed)return;
+   if(onChange(preview.next))clear();else setError('Derivation rejected. Review roof measurements.');
+  }}>Apply soffit derivation</button><button className="rounded bg-slate-700 px-2 py-1" onClick={cancel}>Cancel soffit derivation</button></div>
  {preview.source!==entities&&<p className="text-amber-300">Roof changed. Preview again.</p>}
  </div>}
- {existing&&groupIds.length===1&&<button className="rounded bg-red-900 px-2 py-1" onClick={()=>{try{if(window.confirm('Remove this complete derived soffit group? Source roof geometry is preserved.')&&onChange(removeDerivedRoofGroup(entities,existing.groupId)))reset()}catch(err){setError(err instanceof Error?err.message:String(err))}}}>Remove derived soffit group</button>}
+ {existing&&groupIds.length===1&&<button className="rounded bg-red-900 px-2 py-1" onClick={()=>{try{if(window.confirm('Remove this complete derived soffit group? Source roof geometry is preserved.')&&onChange(removeDerivedRoofGroup(entities,existing.groupId)))clear()}catch(err){setError(err instanceof Error?err.message:String(err))}}}>Remove derived soffit group</button>}
  {error&&<p role="alert" className="text-amber-300">{error}</p>}
  </RoofDisclosure></section>;
 }
@@ -338,15 +385,17 @@ type ThermalInsetDraft={
 };
 const unspecifiedDepths=depthDraft(()=>'');
 const recordedDepths=(depths:Depths)=>depthDraft(side=>String(depths[side]));
-function soffitDepthFeedback(origin:ThermalInsetDraft['origin'],depths:DepthDraft):string {
+function soffitDepthFeedback(origin:ThermalInsetDraft['origin'],depths:DepthDraft,physicalOnly:boolean):string {
  const common=commonDepth(depths);
+ const source=physicalOnly?'physical overhang depths':'soffit depths';
  if(origin==='soffit'){
-  return common===null?'Thermal insets initialized from individual soffit depths.':
-   'Thermal insets initialized from soffit depths. '+common+' ft on all four sides.';
+  return common===null?'Thermal insets initialized from individual '+source+'.':
+   'Thermal insets initialized from '+source+'. '+common+' ft on all four sides.';
  }
  if(origin==='copied'){
-  return common===null?'Individual soffit depths copied. Review the thermal insets.':
-   'Soffit depths copied. '+common+' ft on all four sides.';
+  const label=physicalOnly?'Physical overhang depths':'Soffit depths';
+  return common===null?'Individual '+source+' copied. Review the thermal insets.':
+   label+' copied. '+common+' ft on all four sides.';
  }
  return '';
 }
@@ -354,10 +403,26 @@ function DerivedInsulation({entities,planeIds,onChange}:{entities:RoofEntity[];p
  const sameScope=(e:RoofEntity):e is Surface=>e.kind==='roofSurface'&&!!e.derivation&&e.derivation.planeIds.length===planeIds.length&&planeIds.every(id=>e.derivation!.planeIds.includes(id));
  const matching=entities.filter(sameScope).filter(e=>e.purpose==='insulation');
  const groupIds=[...new Set(matching.map(e=>e.derivation!.groupId))];
- const existing=matching[0]?.derivation;
+ const derivation=matching[0]?.derivation;
+ const existing=derivation?.version===1?derivation:undefined;
  const soffitGroups=new Map(entities.filter(sameScope).filter(e=>e.purpose==='soffit').map(e=>[e.derivation!.groupId,e.derivation!]));
- const soffit=soffitGroups.size===1?soffitGroups.values().next().value:undefined;
- const soffitKey=soffit?JSON.stringify([soffit.groupId,...sides.map(side=>soffit.depths[side])]):null;
+ const legacy=soffitGroups.size===1?soffitGroups.values().next().value:undefined;
+ const physicalDepths=useMemo(()=>{
+  if(!entities.some(e=>e.kind==='roofEdge'&&e.physicalOverhang))return null;
+  try{
+   const r=rectangularRoof(entities,planeIds,false);
+   const edges=new Map(entities.flatMap(e=>e.kind==='roofEdge'?[[e.id,e.physicalOverhang?.depthFt] as const]:[]));
+   const entries=sides.map(side=>{
+    const depths=r.boundary[side].edgeIds.map(id=>edges.get(id));
+    if(depths[0]===undefined||!depths.every(depth=>depth===depths[0]))throw Error('Incomplete physical overhangs');
+    return [side,depths[0]] as const;
+   });
+   return Object.fromEntries(entries) as Depths;
+  }catch{return null}
+ },[entities,planeIds]);
+ const soffit=useMemo(()=>physicalDepths?{depths:physicalDepths}:legacy?.version===1?legacy:undefined,[physicalDepths,legacy]);
+ const physicalOnly=physicalDepths!==null&&soffitGroups.size===0;
+ const soffitKey=soffit?JSON.stringify([legacy?.groupId??null,...sides.map(side=>soffit.depths[side])]):null;
  const [insets,setInsets]=useState<ThermalInsetDraft|null>(()=>existing?{
   depths:recordedDepths(existing.depths),origin:'saved',soffitKey,
  }:soffit?{depths:recordedDepths(soffit.depths),origin:'soffit',soffitKey}:null);
@@ -369,8 +434,8 @@ function DerivedInsulation({entities,planeIds,onChange}:{entities:RoofEntity[];p
  const depths=insets?.depths??unspecifiedDepths;
  const matchesSoffit=soffit&&sides.every(side=>depths[side]!==''&&Number(depths[side])===soffit.depths[side]);
  const differingSoffit=!!(soffit&&insets&&!matchesSoffit&&(insets.soffitKey!==soffitKey||insets.origin==='saved'));
- const sourceFeedback=differingSoffit?'Current soffit depths differ from the thermal insets.':
-  insets&&insets.soffitKey===soffitKey&&matchesSoffit?soffitDepthFeedback(insets.origin,depths):'';
+ const sourceFeedback=differingSoffit?(physicalOnly?'Current physical overhang depths differ from the thermal insets.':'Current soffit depths differ from the thermal insets.'):
+  insets&&matchesSoffit?soffitDepthFeedback(insets.origin,depths,physicalOnly):'';
  const [basis,setBasis]=useState<''|'horizontal'|'sloped'>(existing?.basis??'');
  const [material,setMaterial]=useState(existing?.material??'');
  const [thickness,setThickness]=useState(existing?.thicknessFt===undefined?'':String(existing.thicknessFt*12));
@@ -378,7 +443,7 @@ function DerivedInsulation({entities,planeIds,onChange}:{entities:RoofEntity[];p
   if(!existing)return [];
   try{const r=rectangularRoof(entities,planeIds,false),inner=insetRoof(r.outer,existing.depths).inner;return existing.exclusions.map(b=>({x:String(b.xmin-inner.xmin),y:String(b.ymin-inner.ymin),width:String(b.xmax-b.xmin),depth:String(b.ymax-b.ymin)}));}catch{return []}
  });
- const [preview,setPreview]=useState<{source:RoofEntity[];spec:Omit<DerivationSpec,'boundaryConfirmed'>;outer:Bounds;inner:Bounds;pieces:ThermalPiece[];projected:number;measured:number;pending:number;excluded:number}|null>(null);
+ const [preview,setPreview]=useState<{source:RoofEntity[];spec:Omit<RectangularDerivationSpec,'boundaryConfirmed'>;outer:Bounds;inner:Bounds;pieces:ThermalPiece[];projected:number;measured:number;pending:number;excluded:number}|null>(null);
  const [error,setError]=useState('');
  const [editing,setEditing]=useState(false);
  const reset=()=>{setPreview(null);setError('')};
@@ -400,7 +465,7 @@ function DerivedInsulation({entities,planeIds,onChange}:{entities:RoofEntity[];p
    const rects=thermalRectangles(inner,boxes);
    const pieces=thermalPieces(rects,[...r.planes].sort((a,b)=>a.id.localeCompare(b.id)),basis);
    const projected=pieces.reduce((n,p)=>n+p.projectedSF,0),measured=pieces.reduce((n,p)=>n+(p.actualSF??0),0),pending=pieces.filter(p=>p.actualSF===null).length;
-   const spec:Omit<DerivationSpec,'boundaryConfirmed'>={version:1,groupId:existing?.groupId??'derived:'+uuidv4(),planeIds:[...planeIds],edgeIds:sides.flatMap(side=>r.boundary[side].edgeIds),depths:d,purpose:'insulation',basis,exclusions:boxes,cornersConfirmed:false,material,thicknessFt:depthFt};
+   const spec:Omit<RectangularDerivationSpec,'boundaryConfirmed'>={version:1,groupId:existing?.groupId??'derived:'+uuidv4(),planeIds:[...planeIds],edgeIds:sides.flatMap(side=>r.boundary[side].edgeIds),depths:d,purpose:'insulation',basis,exclusions:boxes,cornersConfirmed:false,material,thicknessFt:depthFt};
    setPreview({source:entities,spec,outer:r.outer,inner,pieces,projected,measured,pending,excluded:inset.interiorSF-projected});
   }catch(err){setError(err instanceof Error?err.message:String(err))}
  };
@@ -429,7 +494,7 @@ function DerivedInsulation({entities,planeIds,onChange}:{entities:RoofEntity[];p
   setEditing(true);
   setInsets({depths:recordedDepths(soffit.depths),origin:'copied',soffitKey});
   reset();
- }}>{differingSoffit?'Use updated soffit depths':'Copy physical overhang depths from soffit'}</button>}
+ }}>{physicalOnly?'Copy physical overhang depths':differingSoffit?'Use updated soffit depths':'Copy physical overhang depths from soffit'}</button>}
  <p role="status" className={differingSoffit?'text-amber-300':'text-teal-300'}>{sourceFeedback}</p>
  <RoofDepthFields thermal depths={depths} onChange={draft=>{
   setInsets({depths:draft,origin:'manual',soffitKey:insets?insets.soffitKey:soffitKey});
@@ -591,7 +656,7 @@ export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,select
  {view==='Construction'&&!sourceIds.length&&<p className="text-xs text-slate-400">Select a roof plane or its assembly to derive surfaces, or use the toolbar to trace a soffit or insulation area.</p>}
  <div className={view==='Construction'?'space-y-3':'space-y-3 [&>div:not(:has([data-roof-review]))]:hidden'}>
  <div key={workspaceId}><BulkAssemblies entities={entities} workspaceId={workspaceId} names={names} onChange={onChange}/></div>
- {sourceIds.length>0&&<div key={workspaceId+sourceKey}><DerivedSoffit entities={entities} planeIds={sourceIds} onChange={onChange}/></div>}
+ {sourceIds.length>0&&<div key={workspaceId+sourceKey}><DerivedSoffit entities={entities} planeIds={sourceIds} workspaceId={workspaceId} names={names} onChange={onChange}/></div>}
  {sourceIds.length>0&&<div key={workspaceId+sourceKey+'-insulation'}><DerivedInsulation entities={entities} planeIds={sourceIds} onChange={onChange}/></div>}
  </div>
  {view==='Quantities'&&<section aria-label="Roof quantities" className="space-y-3">

@@ -240,11 +240,11 @@ test('R4 sloped clipping rejects concave planes and overlapping thermal rectangl
  assert.throws(()=>thermalPieces([outer,outer],[plane('p')],'horizontal'),/overlap/);
 });
 
-import {reconstructRoofSurfaces,type DerivationSpec} from '../src/engine/measurements/roofDerivation';
+import {reconstructRoofSurfaces,applySoffitDerivation,previewSoffitGeometry,soffitDerivationSource,type RectangularDerivationSpec,type OrthogonalDerivationSpec} from '../src/engine/measurements/roofDerivation';
 type DerivedSurface=Extract<RoofEntity,{kind:'roofSurface'}>;
 const sourceRoof=(w=40,pitch=6):RoofEntity[]=>generated(w,30,{pitch}).map(e=>e.kind==='roofPlane'?{...e,roofGroupId:'roof-group'}:e.kind==='roofEdge'?{...e,roofGroupId:'roof-group',applicability:{...e.applicability,soffit:e.edgeType==='eave'?'included':'excluded'}}:e);
 function derivedFixture(source:RoofEntity[],purpose:'soffit'|'insulation',basis:'horizontal'|'sloped'='horizontal'){
- const spec:DerivationSpec={version:1,groupId:'derived-'+purpose,planeIds:ids(source),edgeIds:source.filter(e=>e.kind==='roofEdge'&&e.planeIds.length===1).map(e=>e.id),depths:uniform(2),purpose,basis,exclusions:[],boundaryConfirmed:true,cornersConfirmed:true,...(purpose==='insulation'?{material:'closed cell foam',thicknessFt:.5}:{})};
+ const spec:RectangularDerivationSpec={version:1,groupId:'derived-'+purpose,planeIds:ids(source),edgeIds:source.filter(e=>e.kind==='roofEdge'&&e.planeIds.length===1).map(e=>e.id),depths:uniform(2),purpose,basis,exclusions:[],boundaryConfirmed:true,cornersConfirmed:true,...(purpose==='insulation'?{material:'closed cell foam',thicknessFt:.5}:{})};
  const surfaces:DerivedSurface[]=reconstructRoofSurfaces(source,spec).map((p,i)=>({...base(spec.groupId+'-'+i),kind:'roofSurface',purpose,polygon:p.polygon,pitchRise:p.pitchRise,surfaceBasis:basis,insulationType:spec.material,depthFt:spec.thicknessFt,derivation:{...spec,pieceKey:p.pieceKey,...(p.pendingApplicability?{pendingApplicability:true as const}:{})}}));
  return {spec,surfaces};
 }
@@ -295,7 +295,7 @@ test('R4 soffit applicability change requires reconciliation; mixed corners requ
 test('R4 derived identity and consistent group parameters validated',()=>{
  const source=sourceRoof(),s=derivedFixture(source,'soffit'),first=s.surfaces[0],second=s.surfaces[1];
  assert.throws(()=>validateRoofTopology([...source,first,{...second,derivation:{...second.derivation!,pieceKey:first.derivation!.pieceKey}},...s.surfaces.slice(2)]),/duplicate derivation piece/);
- assert.throws(()=>validateRoofTopology([...source,{...first,derivation:{...first.derivation!,depths:uniform(3)}},...s.surfaces.slice(1)]),/inconsistent derivation group parameters/);
+ assert.throws(()=>validateRoofTopology([...source,{...first,derivation:{...(first.derivation as Extract<NonNullable<DerivedSurface['derivation']>,{version:1}>),depths:uniform(3)}},...s.surfaces.slice(1)]),/inconsistent derivation group parameters/);
  assert.throws(()=>validateRoofTopology(source.map(e=>e.kind==='roofEdge'?{...e,roofGroupId:'missing-group'}:e)),/roof group has no plane/);
 });
 test('R4 derived metadata survives project JSON and history restoration; stale import and edit refused',()=>{
@@ -344,14 +344,14 @@ test('F01 reconciles all affected groups and preserves other Roof construction',
  for(const spec of [firstSpec,secondSpec]){
   const before=groupSurfaces(committed,spec.groupId),after=groupSurfaces(next,spec.groupId);
   assert.deepEqual(after.map(e=>[e.id,e.physicalId,e.assemblyId,e.polygon]),before.map(e=>[e.id,e.physicalId,e.assemblyId,e.polygon]));
-  assert.deepEqual(after.map(e=>e.derivation!.depths),before.map(e=>e.derivation!.depths));
+  assert.deepEqual(after.map(e=>e.derivation?.version===1?e.derivation.depths:undefined),before.map(e=>e.derivation?.version===1?e.derivation.depths:undefined));
  }
  near(value(next,'roof.soffit.area'),548);
  near(value(next,'roof.insulation.horizontal'),936);
  assert.deepEqual(committed,snapshot);
 });
 
-test('F01 retains mixed-corner confirmation and rejects empty and conflicting side proposals',()=>{
+test('F01 retains mixed-corner confirmation, preserves overhangs on exclusion and rejects conflicting side proposals',()=>{
  const source=sourceRoof(),{spec,surfaces}=derivedFixture(source,'soffit');
  const committed=[...source,...surfaces];
  const reference=rectangularRoof(source,spec.planeIds);
@@ -377,7 +377,29 @@ test('F01 retains mixed-corner confirmation and rejects empty and conflicting si
  assert.equal(restoredPieces.find(e=>e.derivation?.pieceKey==='north')?.id,'f01-piece-1');
  for(const piece of mixedPieces)assert.equal(restoredPieces.find(e=>e.derivation?.pieceKey===piece.derivation?.pieceKey)?.id,piece.id);
  near(value(restored,'roof.soffit.area'),264);
- assert.throws(()=>reconcileDerivedSoffit(committed,change(committed,id=>spec.edgeIds.includes(id),'excluded'),true,allocate),/discard its saved overhang depths/);
+ const excluded=reconcileDerivedSoffit(committed,change(committed,id=>spec.edgeIds.includes(id),'excluded'),false,allocate).next!;
+ assert.equal(groupSurfaces(excluded,spec.groupId).length,0);
+ const exterior=excluded.filter(entity=>entity.kind==='roofEdge'&&spec.edgeIds.includes(entity.id));
+ assert.equal(exterior.length,4);
+ assert.ok(exterior.every(entity=>entity.kind==='roofEdge'&&entity.physicalOverhang?.depthFt===2));
+ assert.ok(source.every(entity=>entity.kind!=='roofEdge'||entity.physicalOverhang===undefined));
+ const proposed=change(excluded,id=>spec.edgeIds.includes(id),'included');
+ assert.strictEqual(reconcileDerivedSoffit(excluded,proposed,false,allocate).next,proposed);
+ assert.equal(measureRoof('roof',proposed).rows.filter(row=>row.code==='roof.soffit.area').length,0);
+ near(value(applySoffitDerivation(proposed,spec,allocate),'roof.soffit.area'),264);
+
+ const thermalSpec={...derivedFixture(source,'insulation').spec,depths:uniform(0)};
+ const independentlyConfirmed=replaceDerivedRoofGroup(committed,thermalSpec,allocate);
+ const thermal=groupSurfaces(independentlyConfirmed,thermalSpec.groupId)[0];
+ near(value(independentlyConfirmed,'roof.insulation.horizontal'),1200);
+ const thermalOnly=reconcileDerivedSoffit(independentlyConfirmed,change(independentlyConfirmed,id=>spec.edgeIds.includes(id),'excluded'),false,allocate).next!;
+ const widened=applySoffitDerivation(thermalOnly,{...spec,depths:uniform(3)},allocate);
+ const both=applySoffitDerivation(change(widened,id=>spec.edgeIds.includes(id),'included'),{...spec,depths:uniform(3)},allocate);
+ near(value(both,'roof.soffit.area'),384);
+ for(const candidate of [thermalOnly,widened,both,removeDerivedRoofGroup(both,spec.groupId)]){
+  assert.strictEqual(groupSurfaces(candidate,thermalSpec.groupId)[0],thermal);
+  near(value(candidate,'roof.insulation.horizontal'),1200);
+ }
 
  const gable=generated(40,30,{type:'gable',ridge:'horizontal'});
  const gableSoffit=derivedFixture(gable,'soffit');
@@ -612,4 +634,211 @@ test('Roof quantity scope retains parent-plane opening rows and leaves individua
  near(amounts(a.id).get('roof.covering')!,196*slopeFactor(6));
  near(amounts(b.id).get('roof.covering')!,195.83333333333333*slopeFactor(6));
  assert.deepEqual(resolve(opening.id).rows,[]);
+});
+
+import {generateConfirmedRoof} from '../src/engine/measurements/polygonRoof';
+import {buildPolygonRoofCandidate} from '../src/engine/measurements/polygonRoof/adapter';
+
+const derB_L:[number,number][]=[[0,0],[40,0],[40,20],[20,20],[20,30],[0,30]];
+const derB_U:[number,number][]=[[0,0],[50,0],[50,40],[35,40],[35,15],[15,15],[15,40],[0,40]];
+function generatedDerB(ring:[number,number][],soffit:'included'|'excluded'|'unspecified'='included'){
+ const generated=generateConfirmedRoof(ring,6);
+ if(!generated.ok)throw Error('diagnostic' in generated?generated.diagnostic.message:'Roof fixture generation failed');
+ let count=0;
+ return buildPolygonRoofCandidate(generated.geometry,{
+  workspaceId:'roof',existingEntities:[],allocateId:()=> 'der-b-source-'+ ++count,
+ }).entities.map(e=>e.kind==='roofEdge'&&e.planeIds.length===1?{...e,applicability:{...e.applicability,soffit}}:e);
+}
+function derBSpec(entities:RoofEntity[],depth:number|((start:Point,end:Point)=>number)):OrthogonalDerivationSpec{
+ const planeIds=ids(entities),source=soffitDerivationSource(entities,planeIds);
+ assert.equal(source.version,2);
+ if(source.version!==2)throw Error('Expected an irregular fixture');
+ const edgeDepths=source.segments.map(s=>({edgeId:s.edgeId,depthFt:typeof depth==='number'?depth:depth(s.start,s.end)}));
+ return {version:2,groupId:'derived-der-b',planeIds,edgeIds:edgeDepths.map(e=>e.edgeId),edgeDepths,purpose:'soffit',basis:'horizontal',cornersConfirmed:false};
+}
+
+test('DER-B02–05 verifies analytical L and U footprints, spatial partition, unequal and collapsed depths',()=>{
+ const entities=generatedDerB(derB_L);
+ near(value(entities,'roof.projected'),1000);
+ near(value(entities,'roof.edge.eave'),140);
+ for(const [depth,overhang,interior] of [[0,0,1000],[1,136,864],[4/3,1616/9,7384/9],[2,264,736],[3,384,616]]){
+  const geometry=previewSoffitGeometry(entities,derBSpec(entities,depth));
+  near(geometry.overhangSF,overhang);
+  near(geometry.interiorSF,interior);
+ }
+ const depth=2;
+ const l=previewSoffitGeometry(entities,derBSpec(entities,depth));
+ assert.deepEqual(l.interior,[{x:2,y:2},{x:38,y:2},{x:38,y:18},{x:18,y:18},{x:18,y:28},{x:2,y:28}]);
+ // Independent oracle samples every half-foot cell against explicit source and inset rectangles.
+ for(let x=-.75;x<41;x+=.5)for(let y=-.75;y<31;y+=.5){
+  const source=x>0&&x<40&&y>0&&y<30&&(x<20||y<20);
+  const inner=x>2&&x<38&&y>2&&y<28&&(x<18||y<18);
+  const coverage=l.pieces.filter(({polygon})=>x>polygon[0].x&&x<polygon[2].x&&y>polygon[0].y&&y<polygon[2].y);
+  assert.equal(coverage.length,Number(source&&!inner),`at ${x},${y}`);
+ }
+ const varied=previewSoffitGeometry(entities,derBSpec(entities,(a,b)=>a.y===b.y?({0:1,20:2,30:0})[a.y]:({0:2,20:4,40:3})[a.x]));
+ near(varied.interiorSF,763);
+ near(varied.overhangSF,237);
+ assert.deepEqual(varied.pieces.map(p=>p.projectedSF).sort((a,b)=>a-b),[40,40,48,51,58]);
+ const u=generatedDerB(derB_U);
+ const multiple=previewSoffitGeometry(u,derBSpec(u,2));
+ near(multiple.interiorSF,1056);
+ near(multiple.overhangSF,444);
+ assert.deepEqual(multiple.interior,[{x:2,y:2},{x:48,y:2},{x:48,y:38},{x:37,y:38},{x:37,y:13},{x:13,y:13},{x:13,y:38},{x:2,y:38}]);
+ assert.throws(()=>previewSoffitGeometry(entities,derBSpec(entities,10)),/reverse|collaps|perimeter/i);
+ assert.throws(()=>previewSoffitGeometry(u,derBSpec(u,(a,b)=>a.y===15&&b.y===15?14:2)),/collapse|intersect/i);
+ const partial=entities.filter(e=>e.kind!=='roofEdge'||e.id!==derBSpec(entities,2).edgeIds[0]);
+ assert.throws(()=>soffitDerivationSource(partial,ids(partial)),/closed loop/);
+ assert.throws(()=>soffitDerivationSource(entities,ids(entities).slice(1)),/all planes/);
+
+ const north=entities.find((e):e is Extract<RoofEntity,{kind:'roofEdge'}>=>
+  e.kind==='roofEdge'&&e.edgeType==='eave'&&e.start.y===0&&e.end.y===0)!;
+ const seam={x:20,y:0};
+ const split=entities.flatMap(e=>e===north?[{...north,end:seam},{...north,...base('split-eave'),start:seam}]:[e]);
+ const splitSpec=derBSpec(split,2);
+ const splitGeometry=previewSoffitGeometry(split,splitSpec);
+ near(splitGeometry.overhangSF,264);
+ assert.equal(splitGeometry.pieces.find(p=>p.pieceKey==='split-eave')?.projectedSF,40);
+ const unequal={...splitSpec,edgeDepths:splitSpec.edgeDepths.map(d=>d.edgeId==='split-eave'?{...d,depthFt:1}:d)};
+ assert.throws(()=>previewSoffitGeometry(split,unequal),/collinear/);
+});
+
+test('DER-B06–11 V2 source agreement, mixed scope, zero/excluded persistence, history and insulation isolation',()=>{
+ const source=generatedDerB(derB_L,'excluded');
+ const spec=derBSpec(source,2);
+ let serial=0;
+ const allocate=()=> 'der-b-piece-'+ ++serial;
+ const insulation:DerivedSurface={...base('retained-thermal'),kind:'roofSurface',polygon:rect(2,2,10,10),purpose:'insulation',
+  pitchRise:0,surfaceBasis:'horizontal',insulationType:'blown fiberglass'};
+ const original=[...source,insulation];
+ const excluded=applySoffitDerivation(original,spec,allocate);
+ const zero=applySoffitDerivation(original,derBSpec(source,0),allocate);
+ assert.equal(serial,0);
+ assert.equal(excluded.length,original.length);
+ assert.equal(zero.filter(e=>e.kind==='roofEdge'&&e.physicalOverhang?.depthFt===0).length,6);
+ assert.equal(excluded.filter(e=>e.kind==='roofEdge'&&e.physicalOverhang?.depthFt===2).length,6);
+ assert.ok(original.every(e=>e.kind!=='roofEdge'||e.physicalOverhang===undefined));
+
+ const doc=addWorkspace(createProjectDocument(createBlankProject(),'floor'),'roof','Roof','roof');
+ const before=replaceSpecialistEntities(doc,'roof',original);
+ const applied=replaceSpecialistEntities(before,'roof',excluded);
+ const reopened=deserializeProjectDocument(serializeProjectDocument(applied));
+ assert.equal(reopened.schemaVersion,3);
+ assert.deepEqual(reopened.workspaces[1].measurements,JSON.parse(JSON.stringify(excluded)));
+ assert.deepEqual(reopened.workspaces[0],before.workspaces[0]);
+ const undo=restoreWorkspaceSnapshot(applied,'roof',{view:workspaceRenderView(before),measurements:original});
+ assert.deepEqual(undo.workspaces[1].measurements,original);
+ const redo=restoreWorkspaceSnapshot(undo,'roof',{view:workspaceRenderView(applied),measurements:excluded});
+ assert.deepEqual(redo.workspaces[1].measurements,excluded);
+
+ const setScope=(entities:RoofEntity[],get:(id:string)=>'included'|'excluded'|'unspecified')=>entities.map(e=>
+  e.kind==='roofEdge'&&spec.edgeIds.includes(e.id)?{...e,applicability:{...e.applicability,soffit:get(e.id)}}:e);
+ const included=setScope(excluded,()=> 'included');
+ assert.strictEqual(reconcileDerivedSoffit(excluded,included,false,allocate).next,included);
+ assert.equal(measureRoof('roof',included).rows.filter(row=>row.code==='roof.soffit.area').length,0);
+ const committed=applySoffitDerivation(included,spec,allocate);
+ near(value(committed,'roof.soffit.area'),264);
+ const [firstId,secondId]=spec.edgeIds;
+ const proposal=setScope(committed,id=>id===firstId?'excluded':id===secondId?'unspecified':'included');
+ const review=reconcileDerivedSoffit(committed,proposal,false,allocate);
+ assert.equal(review.next,null);
+ assert.equal(review.requiresCornerConfirmation,true);
+ const mixed=reconcileDerivedSoffit(committed,proposal,true,allocate).next!;
+ const mixedPieces=groupSurfaces(mixed,spec.groupId);
+ assert.equal(mixedPieces.length,5);
+ assert.ok(mixedPieces.every(p=>p.derivation?.version===2&&p.derivation.cornersConfirmed));
+ assert.equal(mixedPieces.find(p=>p.derivation?.pieceKey===secondId)?.derivation?.pendingApplicability,true);
+ for(const p of mixedPieces)assert.equal(p.physicalId,groupSurfaces(committed,spec.groupId).find(s=>s.derivation?.pieceKey===p.derivation?.pieceKey)?.physicalId);
+ assert.equal(measureRoof('roof',mixed).rows.filter(row=>row.code==='roof.soffit.area'&&row.status==='unquantified').length,1);
+ const mixedDoc=replaceSpecialistEntities(reopened,'roof',mixed);
+ assert.deepEqual(deserializeProjectDocument(serializeProjectDocument(mixedDoc)).workspaces[1].measurements,JSON.parse(JSON.stringify(mixed)));
+ const allExcluded=reconcileDerivedSoffit(mixed,setScope(mixed,()=> 'excluded'),false,allocate).next!;
+ assert.deepEqual(allExcluded,excluded);
+ assert.strictEqual(allExcluded.find(e=>e.id===insulation.id),insulation);
+ const removed=removeDerivedRoofGroup(committed,spec.groupId);
+ assert.strictEqual(removed.find(e=>e.id===insulation.id),insulation);
+ assert.equal(removed.filter(e=>e.kind==='roofEdge'&&e.physicalOverhang?.depthFt===2).length,6);
+
+ const expectInvalid=(entities:RoofEntity[],pattern:RegExp)=>assert.throws(()=>replaceSpecialistEntities(doc,'roof',entities),pattern);
+ expectInvalid(committed.filter(e=>e.id!==firstId),/missing derivation source reference/);
+ expectInvalid(committed.map(e=>e.kind==='roofEdge'&&e.id===firstId?{...e,physicalOverhang:{version:1,depthFt:3}}:e),/disagree/);
+ expectInvalid(committed.map(e=>e.kind==='roofEdge'&&e.id===firstId?{...e,physicalOverhang:undefined}:e),/disagree/);
+ expectInvalid(committed.map(e=>e.kind==='roofEdge'&&e.edgeType==='hip'?{...e,physicalOverhang:{version:1,depthFt:2}}:e),/physical roof overhang/);
+ expectInvalid(committed.map(e=>e.kind==='roofEdge'&&e.id===firstId?{...e,physicalOverhang:{version:1,depthFt:Infinity}}:e),/physical roof overhang/);
+ expectInvalid(committed.map(e=>e.kind==='roofSurface'&&e.derivation?.version===2&&e.derivation.pieceKey===firstId?
+  {...e,derivation:{...e.derivation,edgeDepths:e.derivation.edgeDepths.map(entry=>entry.edgeId===firstId?{...entry,depthFt:1}:entry)}}:e),/inconsistent derivation group/);
+});
+
+test('DER-B-F01 validates complete physical-only L depths at transaction and JSON boundaries',()=>{
+ const source=generatedDerB(derB_L,'excluded');
+ const doc=addWorkspace(createProjectDocument(createBlankProject(),'floor'),'roof','Roof','roof');
+ const apply=(depth:number)=>applySoffitDerivation(source,derBSpec(source,depth),()=>assert.fail('No finished surface expected'));
+ const valid=apply(2);
+ const withRoof=(measurements:RoofEntity[])=>({...doc,workspaces:doc.workspaces.map(w=>w.id==='roof'?{...w,measurements}:w)});
+ const saved=serializeProjectDocument(replaceSpecialistEntities(doc,'roof',valid));
+ assert.deepEqual(deserializeProjectDocument(saved).workspaces[1].measurements,JSON.parse(JSON.stringify(valid)));
+
+ const collapsed=valid.map(e=>e.kind==='roofEdge'&&e.physicalOverhang?
+  {...e,physicalOverhang:{...e.physicalOverhang,depthFt:10}}:e);
+ const error=/Invalid committed physical roof overhang.*collapse/;
+ assert.throws(()=>replaceSpecialistEntities(doc,'roof',collapsed),error);
+ assert.throws(()=>serializeProjectDocument(withRoof(collapsed)),error);
+ assert.throws(()=>deserializeProjectDocument(JSON.stringify(withRoof(collapsed))),error);
+
+ const zero=apply(0);
+ const zeroRoundTrip=deserializeProjectDocument(serializeProjectDocument(withRoof(zero)));
+ assert.equal(zeroRoundTrip.workspaces[1].measurements.filter(e=>e.kind==='roofEdge'&&e.physicalOverhang?.depthFt===0).length,6);
+ assert.ok(zeroRoundTrip.workspaces[1].measurements.every(e=>e.kind!=='roofSurface'));
+ const edgeId=valid.find(e=>e.kind==='roofEdge'&&e.physicalOverhang)!.id;
+ const missing=collapsed.map(e=>e.kind==='roofEdge'&&e.id===edgeId?{...e,physicalOverhang:undefined}:e);
+ const incomplete=deserializeProjectDocument(serializeProjectDocument(withRoof(missing)));
+ assert.equal(incomplete.workspaces[1].measurements.filter(e=>e.kind==='roofEdge'&&e.physicalOverhang).length,5);
+ const incompleteEdge=incomplete.workspaces[1].measurements.find(e=>e.id===edgeId);
+ assert.ok(incompleteEdge?.kind==='roofEdge');
+ assert.equal(incompleteEdge.physicalOverhang,undefined);
+ const deletion=planRoofDeletion(valid,[edgeId]);
+ assert.deepEqual(deletion.removed.map(e=>e.id),[edgeId]);
+ assert.equal(deletion.remaining.filter(e=>e.kind==='roofEdge'&&e.physicalOverhang).length,5);
+ assert.doesNotThrow(()=>serializeProjectDocument(withRoof(deletion.remaining)));
+ assert.throws(()=>soffitDerivationSource(deletion.remaining,ids(deletion.remaining)),/closed loop/);
+});
+
+test('DER-B-F01 guards physical-only rectangular source edits with independent thermal geometry',()=>{
+ const footprint=plane('manual-physical',rect(0,0,10,10),0,null);
+ const source:RoofEntity[]=[footprint,...footprint.polygon.map((start,i):RoofEntity=>({
+  ...base('physical-edge-'+i),kind:'roofEdge',edgeType:'eave',planeIds:[footprint.id],
+  start,end:footprint.polygon[(i+1)%4],applicability:{soffit:'excluded'},physicalOverhang:{version:1,depthFt:2},
+ }))];
+ const thermalSpec:RectangularDerivationSpec={
+  version:1,groupId:'thermal',planeIds:[footprint.id],edgeIds:source.slice(1).map(e=>e.id),depths:uniform(0),purpose:'insulation',
+  basis:'horizontal',exclusions:[],boundaryConfirmed:true,cornersConfirmed:false,material:'blown fiberglass',
+ };
+ const withThermal=replaceDerivedRoofGroup(source,thermalSpec,()=> 'thermal-piece');
+ const doc=addWorkspace(createProjectDocument(createBlankProject(),'floor'),'roof','Roof','roof');
+ const saved=deserializeProjectDocument(serializeProjectDocument(replaceSpecialistEntities(doc,'roof',withThermal)));
+ const entities=saved.workspaces[1].measurements as RoofEntity[];
+ near(value(entities,'roof.insulation.horizontal'),100);
+ assert.ok(entities.every(e=>e.kind!=='roofSurface'||e.purpose==='insulation'));
+ assert.throws(()=>moveRoofVertex(source,footprint.id,1,{x:9,y:1}),/Invalid committed physical roof overhang/);
+ assert.doesNotThrow(()=>moveRoofVertex(source,footprint.id,1,footprint.polygon[1]));
+
+ // A coherent orthogonal source contraction preserves references but collapses the same saved depths.
+ const narrow=(p:Point)=>({...p,x:p.x*.4});
+ const narrowed=source.map(e=>e.kind==='roofPlane'?{...e,polygon:e.polygon.map(narrow)}:
+  e.kind==='roofEdge'?{...e,start:narrow(e.start),end:narrow(e.end)}:e);
+ assert.throws(()=>replaceSpecialistEntities(doc,'roof',narrowed),/Invalid committed physical roof overhang.*positive interior/);
+ near(value(entities,'roof.insulation.horizontal'),100);
+
+ // The manual V1 workflow can span multiple adjacent planes with no seam classification.
+ const left=plane('left-manual',rect(0,0,5,10),0,null),right=plane('right-manual',rect(5,0,5,10),0,null);
+ const perimeter=[[0,0],[5,0],[10,0],[10,10],[5,10],[0,10]].map(([x,y])=>({x,y}));
+ const joined:RoofEntity[]=[left,right,...perimeter.map((start,i):RoofEntity=>({
+  ...base('joined-edge-'+i),kind:'roofEdge',edgeType:'eave',planeIds:[[0,4,5].includes(i)?left.id:right.id],
+  start,end:perimeter[(i+1)%6],applicability:{soffit:'excluded'},physicalOverhang:{version:1,depthFt:2},
+ }))];
+ assert.doesNotThrow(()=>serializeProjectDocument(replaceSpecialistEntities(doc,'roof',joined)));
+ const inconsistent=joined.map((e):RoofEntity=>e.kind==='roofEdge'&&e.id==='joined-edge-0'?
+  {...e,physicalOverhang:{version:1,depthFt:3}}:e);
+ const cornerContact=plane('corner-contact',rect(10,10,5,5),0,null);
+ assert.throws(()=>replaceSpecialistEntities(doc,'roof',[...inconsistent,cornerContact]),/rectangular side needs one physical overhang depth/);
 });
