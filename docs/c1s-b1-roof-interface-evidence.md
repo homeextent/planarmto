@@ -162,3 +162,27 @@ Portable evidence and original browser failure traces are preserved in the local
 | `der-b-f01-candidate.sha256` | `53f7880183201da44e6ae01934147aacad1cb16b614f4537e2c4af8baaf0fe2b` |
 
 The owner decision is technical acceptance. Practical production-preview acceptance, exact-head CI and isolated WordPress integration remain applicable at their later gates. Docker was unavailable for the local WordPress check. Remote publication, staging integration, production release and DER-C implementation each require separate authorization. [Development V8 handoff](coding-agent-transition.md#development-v8-handoff)
+
+## Development V8 DER-C technical acceptance
+
+Development V8-13 independently inspected the live corrected source, regression assertions, repository state and changed-path inventory through Homeextent Local Repository Access. All six source and test file SHA-256 identities matched the refreshed manifest. In Development V8-14 and V8-15, the owner accepted the DER-C and DER-C-F01 reviews and the 6/6 identity result, closed DER-C-OBS-01 and authorized DER-C-E01.
+
+DER-A, DER-B, DER-B-F01, DER-B-OBS-01 and DER-B-E01 are closed. The accepted DER-C scope comprises C1 irregular thermal footprint geometry, C2 independent thermal persistence, C3 integration into the existing insulation inspector, and F01 historical metadata compatibility. F01 reproduced both V1 rectangular purposes accepting project JSON with missing corner confirmation. The corrected validator requires a boolean for V1 soffit and insulation and V2 soffit. V2 insulation retains its independent boundary confirmation and excludes corner confirmation.
+
+The accepted local application checkpoint is `083de5e2bfb5c7cd79d028a3f7c672dc3c7ae8ac` on `feature/c1s-b1-roof-interface-alignment`. Its parent is `7832a0964ff7d93d18125490a3d5de91167a8f47`. DER-C-E01 matched the six accepted file identities in the original worktree, the staged blobs and the application commit. The subsequent documentation checkpoint retains those same application bytes.
+
+| Codex-executed validation | Local results |
+| --- | --- |
+| DER-C | Node 22.23.5. All 490 Node tests across six suites and 11 focused Chromium cases passed. TypeScript, production build and whitespace checks passed. The existing Vite bundle-size warning was nonblocking. |
+| DER-C-F01 | All 317 focused Roof and persistence tests passed on Node 22.23.5, including the corrected historical reopen fixtures and DER-B and DER-B-F01 regressions. TypeScript and whitespace checks passed. |
+| DER-C-E01 | Reused application test evidence after verifying content identity. The local checkpoint checks ancestry, exact path inventories, relative links and whitespace. |
+
+The original DER-C and F01 archives, both manifests, the first-run Chromium trace and a reversible two-file F01 patch are preserved at `/media/jeremy/MEDIA/dev/archive/planarmto/der-c-e01`. The archives include implementation evidence, reproduction logs, validation commands, failures and corrective dispositions. Reversing the preserved patch reconstructs the original DER-C files from the accepted application bytes. The independently verified combined manifest and archive checksums are recorded alongside the evidence.
+
+| Preserved record | SHA-256 |
+| --- | --- |
+| `planarmto-der-c-review.tar.gz` | `fb5ab0a0800b6ee770d0a2455fa1995e9da828ba9c06200554883df7cd964498` |
+| `planarmto-der-c-f01-review.tar.gz` | `7c5e5f1b5f7cb92f28101b60d4f28d7c75b75980b41c3cff47c35451f6cee4d3` |
+| `der-c-f01-candidate.sha256` | `7faebdd12c9c4dbbf6fda53266a02b594f6d474e40523c9e47f2a17348c63658` |
+
+Technical acceptance covers supported classified orthogonal sources. Adjacent collinear segments require equal insets, and exclusions are axis-aligned rectangles contained by the actual thermal footprint. Practical contractor acceptance remains allocated to DER-E. Isolated WordPress integration remains outstanding, with Docker unavailable in prior local validation. Exact-head CI and applicable production-preview acceptance remain later gates. DER-D, publication, staging integration and production release each require separate authorization. [Development V9 handoff](coding-agent-transition.md#development-v9-handoff)

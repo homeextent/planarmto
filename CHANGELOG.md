@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] — Increments B and C.1A–C.1C (staging release train)
 
+### DER-C and DER-C-F01 — Local Roof insulation checkpoint
+
+- Derive horizontal ceiling or sloped deck insulation from supported irregular orthogonal Roof assemblies with independent thermal insets and deliberately specified rectangular exclusions. The Roof measurement ledger supplies areas, pending quantities and foam board feet.
+- Add V2 thermal metadata with independent perimeter inset dimensions and reconstructed source relationships. F01 restores boolean corner confirmation validation for historical V1 rectangular records. V2 soffit and thermal confirmation retain their separate rules.
+- Independent review matched all six accepted file identities. The owner accepted DER-C and DER-C-F01 and closed DER-C-OBS-01. DER-C-E01 preserves the application and evidence locally. [Checkpoint evidence](docs/c1s-b1-roof-interface-evidence.md#development-v8-der-c-technical-acceptance)
+
 ### DER-B and DER-B-F01 — Local Roof soffit checkpoint
 
 - Derive horizontal soffit from supported generated orthogonal roofs using uniform overhangs or individual segment depths. Finished soffit applicability and independently confirmed thermal geometry retain separate controls.
