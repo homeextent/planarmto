@@ -6,7 +6,7 @@ Applies to every developer and AI agent. Read README, ROADMAP, SYSTEM_BIBLE, DEV
 
 1. Define architecture, bounded scope and acceptance criteria. Do not expand dependencies, infrastructure, spending or release scope without authorization.
 2. Branch from validated staging (feature/<increment>-<description> or docs/<description>). Verify branch and repository before editing.
-3. Make logical commits on the isolated branch. Open draft PR targeting staging when substantially implemented. Intermediate feature commits need not trigger CI.
+3. Preserve local evidence and obtain independent review and owner technical disposition. Create local checkpoints only under applicable authorization. Remote publication, including a draft PR, requires separate owner authorization. Intermediate feature commits need not trigger CI.
 4. Review actual CI results for exact HEAD and resolve failures. Review safeguards, regression coverage and code; passing CI is not equivalent to browser acceptance.
 5. Obtain owner local production-preview acceptance for visible/interactive changes. Documentation-only changes do not require visual acceptance.
 6. Review all five governing root files (README, ROADMAP, SYSTEM_BIBLE, DEVELOPER, CHANGELOG) and applicable milestone documents at closure; update each wherever needed. Reconcile implemented capabilities, architecture, roadmap status, workflow, historical evidence and pending gates. Record accepted implementation/merge evidence without recursively requiring new documentation commits for every housekeeping CI. Keep Unreleased entries until separately authorized production version bump; record exact commit/run IDs, waivers, limitations and pending gates.
@@ -18,9 +18,19 @@ Apply the System Bible workspace interface and material takeoff standards when o
 
 C.1C implementation is frozen at owner-accepted R5.12. [PR #12](https://github.com/homeextent/planarmto/pull/12) merged into staging at `b4457da23c1e1aa9b899218d7b375b2af8520180`. Exact post-merge [staging CI #206](https://github.com/homeextent/planarmto/actions/runs/45928716470) passed all required stages, including isolated WordPress integration. The read-only C.1S-A Floor and Roof assessment is complete. The [C.1S-B1 Roof local candidate](docs/c1s-b1-roof-interface-evidence.md) has a separate publication gate. C.1E coordination, C.2 dedicated reporting and optional pricing, and production promotion require separate authorization. Preserve legacy rate profiles and supplier synchronization while assessing compatibility. [Governing architecture](SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries). [formal acceptance and deferred-refinement register](docs/c1c-local-acceptance.md#formal-owner-acceptance).
 
+## Independent local review
+
+The owner approves a bounded technical specification. ChatGPT prepares implementation instructions and the owner separately authorizes execution. Codex implements, validates and preserves local evidence. ChatGPT independently inspects the actual unpublished source where available and reconciles it with the retained evidence. The owner determines technical acceptance. Local checkpoint creation requires applicable separate authorization. Publication, merge, staging promotion and production release remain separately gated.
+
+Use the private read-only repository MCP connection for approved local source, including unpublished commits and uncommitted changes. Confirm the connection exposes repository tools. A connector name or successful demo call alone establishes only connector availability. Record branch, full HEAD and worktree status with `repository_status`. Use `git_show` for exact committed source, `git_diff` for committed, staged or unstaged changes and `read_file` for live content. Record SHA-256 identities for material unpublished files and recheck live status and identities if the checkout changes. If repository tools are unavailable in ChatGPT, use an existing connected conversation or establish the connection before claiming live source inspection. Codex uses direct local repository access independently of plugin availability.
+
+Retain portable evidence archives for historical qualification, material acceptance checkpoints and execution results that source inspection cannot recover. Preserve first-run failures and corrective dispositions. Where live inspection and durable cryptographic identities suffice, avoid duplicating full source snapshots. For C2A-P/F01, preserve both accepted archives as distinct records. Isolated WordPress integration remains a release-readiness requirement, and exact-HEAD CI and practical acceptance gates remain in force. [Development review authority](SYSTEM_BIBLE.md#development-review-authority).
+
+Operational instructions are maintained separately in the owner-held **Homeextent Local Repository Access** infrastructure README.
+
 ## Local commands
 
-Repository: homeextent/planarmto. Local path: /media/jeremy/MEDIA/dev/repos/planarmto. Use Node 22 (CI parity). Stop previous dev/preview process with Ctrl+C before dependency installation or builds.
+Repository: homeextent/planarmto. Local path: /media/jeremy/MEDIA/dev/repos/planarmto. Use Node 22 (CI parity). Stop previous dev/preview process with Ctrl+C before dependency installation or builds. The branch preparation example requires an authorized scope and a clean worktree. Preserve active unpublished candidates in place until their separately authorized checkpoint.
 
 ```bash
 git status
@@ -64,7 +74,9 @@ Use the exact run ID to retrieve job details and logs. Do not merge against stal
 
 ## Architecture and storage
 
-Current staging authority: schema v3; C.1A and C.1B integrated, latter at 3649f54. Four optional typed workspaces with independent geometry/calibration; shared project settings/rates. Roof specialist engine is implemented; foundation and site contracts remain structural groundwork. Preserve existing floor formula regression tests. Unquantified is not zero; assignment is not completeness. No consolidated estimates/print until C.2. Historical legacy/unversioned records are retired, retained without automatic deletion, and unsupported records are export-only. Explicit v2 preview migration is bounded. Separate v3 recovery key. Do not remove historical data as part of normal development.
+**Production:** `main` remains v2.15.1. **Integrated staging:** C.1A–C.1C are integrated with schema v3. Foundation C.1C is complete and frozen at owner-accepted R5.12. **Accepted local application:** C2A-P-R1 and F01 are preserved at unpublished checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. This checkpoint carries verified content-identical local evidence. Publication, coordinated V acceptance and exact-HEAD validation at the applicable gate remain separate.
+
+Four optional typed workspaces have independent geometry and calibration with shared project settings and rates. The Roof and Foundation specialist engines are implemented. Site drafting remains deferred. Preserve Floor functionality and its formula regressions. Unquantified is not zero; assignment is not completeness. Dedicated material reporting remains gated at C.2. Historical legacy and unversioned records are retired and unsupported records are export-only, without automatic deletion. Explicit v2 preview migration is bounded, with a separate v3 recovery key. Do not remove historical data as part of normal development.
 
 src/utils/storage.ts selects authenticated WordPress REST or guest localStorage. REST namespace planarmto/v1 handles project CRUD, branding and rates; WordPress project data is user-scoped. Authenticated project failures surface without guest fallback. Full document validation and provisional per-image/project budgets apply. See SYSTEM_BIBLE for governing architecture.
 
@@ -74,11 +86,11 @@ Production remains v2.15.1 until separately authorized combined B/C release v2.1
 
 npm run build:zip creates ../../builds/planar-mto.zip relative to the repository root (verified packaging script). This is an offline backup of the selected committed release when run from a clean checkout; it is not a deployment approval. Preserve prior artifacts separately if needed, because the script replaces the existing ZIP. For a tracked-source backup, git archive -o ../planarMTO.zip HEAD. Review uncommitted/untracked data before creating wider backups. If /planarmto returns 404, investigate deployment and WordPress routing; permalink refresh is a separate administrative operation.
 
-## Current milestone evidence
+## Historical C.1A and Foundation R5 evidence
 
 PR #8 merged into staging at `c1a0bf7` after documentation-only candidate `3d0830e` passed CI #40 ([run 45462442984](https://github.com/homeextent/planarmto/actions/runs/45462442984)). Post-merge staging push [run 45462698052](https://github.com/homeextent/planarmto/actions/runs/45462698052), job 138689310248, completed successfully; owner CLI and job details verified. C.1A formally complete. Production `main` remains v2.15.1 at `0423cb6`.
 
-[R5.0A baseline stabilization](docs/c1c-functional-findings.md#r50a-formal-acceptance) passed independent review and owner acceptance at `cd782e7` on draft PR #12. The approved revised design at `1be740b` authorizes R5.3–R5.5 and R5.6 automated verification. The R5.6A bounded amendment covers detachment and trace correction. See the [technical register](docs/c1c-r5-technical-evidence.md) before independent and actual-plan owner review. C.1D is deferred. See [ROADMAP.md](ROADMAP.md).
+[R5.0A baseline stabilization](docs/c1c-functional-findings.md#r50a-formal-acceptance) passed independent review and owner acceptance at `cd782e7` on draft PR #12. The approved revised design at `1be740b` authorized R5.3–R5.5 and R5.6 automated verification at that stage. The R5.6A bounded amendment covers detachment and trace correction. The [technical register](docs/c1c-r5-technical-evidence.md) retains the interim validation and review history before formal R5.12 acceptance. C.1D is deferred. See [ROADMAP.md](ROADMAP.md).
 
 ## Evidence-driven debugging and browser regression protocol
 
@@ -100,5 +112,5 @@ Owner reported all ten R4-L01–L10 local acceptance checks passed on candidate 
 
 C.1B staging integration: owner accepted `fb60747f83183016694f4c54ac2dbc609087f5e5` (10/10 local checks; CI #129, 127/127 tests). Documentation-only head `8d707902adbf7365ef6e78a64bdab90ce634732e` passed [CI #132](https://github.com/homeextent/planarmto/actions/runs/45544873706) (127/127, job 138971962757). [PR #10](https://github.com/homeextent/planarmto/pull/10) merged into staging at `3649f546cbf0a6e19b831753181cc8616330c22c`; owner confirmed clean synchronized local staging and successful post-merge CI #133. Merge and branch identity independently verified; CI #133 is owner-reported, with exact run ID/job logs not independently retrieved because the commit lookup omits push runs. No production promotion; main remains v2.15.1 at `0423cb6`.
 
-## Hybrid agent transition — 2026-11-25
-Owner approved Codex local implementation with ChatGPT architecture/review. Follow [AGENTS.md](AGENTS.md) and [transition package](docs/coding-agent-transition.md). The C.1C feature branch and PR #12 preserve the original development history. Local-first validation before remote CI, exact HEAD evidence, owner acceptance and explicit staging authorization unchanged. The approved R5.3 design is implemented in the current technical candidate. Independent implementation review and practical owner acceptance are required before staging. Release remains separately gated. The guarded historical branch deletion manifest is the sole authorized exception for lease-protected deletion (not ref updates).
+## Historical hybrid agent transition — 2026-11-25
+Owner approved Codex local implementation with ChatGPT architecture/review. Follow [AGENTS.md](AGENTS.md) and [transition package](docs/coding-agent-transition.md). The C.1C feature branch and PR #12 preserve the original development history. Local-first validation before remote CI, exact HEAD evidence, owner acceptance and explicit staging authorization unchanged. At that checkpoint the approved R5.3 design was implemented, with independent implementation review and practical owner acceptance then pending before staging. Release remains separately gated. The guarded historical branch deletion manifest is the sole authorized exception for lease-protected deletion (not ref updates).

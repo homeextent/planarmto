@@ -22,7 +22,13 @@ React/TypeScript/Vite canvas, PHP WordPress plugin, Node 22, pinned Playwright. 
 ## Agent workflow
 Owner defines scope/acceptance; ChatGPT architecture/spec/independent review; Codex local implementation and tests; GitHub source/CI; owner final decision. Local-first debugging, no endless remote CI iterations. Read actual source and reproduce before changes. Stage intended files, inspect diff, logical commits; final exact HEAD CI, owner local preview acceptance, five root docs reconciliation, explicit staging merge, post-merge CI and local sync. Separate release authorization. No autonomous changes to main/staging. No production credentials, new spending or dependencies. If agent lacks a tool, report blocker and concrete safe fallback. Do not run parallel agents on same branch.
 
+### Independent review in Development V5
+
+The owner accepted the Homeextent Local Repository Access pilot after independent live ChatGPT verification in the infrastructure conversation and PlanarMTO Development V5. The private repository connection uses OpenAI Secure MCP Tunnel and a persistent user-level systemd service. Startup at login is configured, and operation after terminal closure and automatic daemon recovery were verified. Actual logout/login and reboot verification remain outstanding. The owner-held infrastructure README contains operational details. ChatGPT can inspect approved unpublished local source and diffs and reconcile them against retained execution evidence. Codex continues to work through direct local repository access. [Independent local review](../DEVELOPER.md#independent-local-review).
+
 ## Local launch and validation
+
+The commands below describe the original C.1C workflow. Preserve the active V5 worktree and obtain separate authorization for branch operations or publication.
 ```bash
 cd /media/jeremy/MEDIA/dev/repos/planarmto
 git status --short
@@ -61,7 +67,9 @@ Remote audit confirmed PR #12 only open; all other listed PRs merged and all ten
 
 ## Current checkpoint and stop gates
 
-R5.12 is the frozen owner-accepted C.1C application checkpoint. See the [formal acceptance and deferred register](c1c-local-acceptance.md#formal-owner-acceptance). [PR #12](https://github.com/homeextent/planarmto/pull/12) merged into staging at `b4457da23c1e1aa9b899218d7b375b2af8520180`. Exact post-merge [staging CI #206](https://github.com/homeextent/planarmto/actions/runs/45928716470) passed all required stages, including isolated WordPress integration. The next planned work is a separately authorized read-only C.1S Floor and Roof assessment. C.1E follows its own coordinated specification. C.2 and production release are separately gated. The historical cleanup manifest and first-task instructions above and below are archival.
+The owner technically accepted C2A-P-R1 and F01 at unpublished application checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. The local application commit preserves the exact accepted 16-path implementation, with direct parent `beabdcd37ccabe5a9555ede5bad57ad299cd98ae`. Retain the original C2A-P-R1 and F01 archives as distinct evidence, with content-identity verification in the V5 closeout review package. Foundation R5.12 remains frozen. The historical C.1C cleanup manifest and first-task instructions remain archival.
+
+The application checkpoint is complete. The owner approved the coordinated V5 documentation closeout. Practical contractor acceptance remains pending coordinated V testing. Isolated WordPress integration remains an outstanding release-readiness requirement. OBS-20C remains open and deferred. C2B, I4 and P1B remain deferred. Universal Object Snap Tracking is the next development priority, with temporary snap override mandatory. The first Development V6 technical assignment is a separately authorized read-only assessment of existing capabilities. Implementation requires a separately reviewed specification and owner authorization. V6 initialization, publication, staging and production remain separately gated. [Accepted architecture and limitations](../SYSTEM_BIBLE.md#c1s-b1-r4-i31-c2a-production-code-integration-unpublished).
 
 ## Archived first Codex task
 Read AGENTS.md and the transition package plus linked governing documents. Inspect current repository, verify branch/cleanliness/exact head and CI. Complete safe merged branch housekeeping per manifest if permissions permit. Reproduce baseline functional tests using local build and Playwright, recording exact source, selected kinds, actual quantities, diagnostics and evidence. Do not change production application code yet. Return baseline results, confirmed defects vs usability findings, remaining gaps and a bounded R5.0 implementation plan with the unresolved default/material/ownership decisions for owner/ChatGPT review. Preserve draft PR #12, staging and main. Stop at review gate.

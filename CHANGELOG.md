@@ -25,16 +25,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - R4-I3 adds orthogonal Polygon tracing, exact segment entry, transient Preview and atomic Apply to Create roof assembly. [I3 workflow evidence](docs/c1s-b1-r4-integration.md#r4-i3-contractor-workflow-integration).
 
-- R4-I3.1-C1A transfers the approved off-grid normalization correction. Functional validation passed on the bounded local implementation. The audited 32-vertex browser path exceeded the main-thread objective, so the implementation remains at the local performance stop. [C1A evidence](docs/c1s-b1-r4-integration.md#r4-i31-c1a-production-normalization-integration).
+- R4-I3.1-C1A transfers the approved off-grid normalization correction. Functional validation passed on the bounded local implementation. The audited 32-vertex browser path exceeded the main-thread objective at the original C1A checkpoint and triggered a local performance stop. The subsequent representative performance disposition was accepted. I4 and P1B remain deferred. [C1A evidence](docs/c1s-b1-r4-integration.md#r4-i31-c1a-production-normalization-integration).
 
 - C1B-R1 adds exact cross-unit dimensions and keyboard perimeter closure to automatic polygon Roof drafts. D09 enforces the exact compound-inch boundary in that path. [Integration evidence](docs/c1s-b1-r4-integration.md#r4-i31-c1b-exact-keyboard-closure).
+
+- C2A-P-R1 integrates exact confirmed-dimension evidence into polygon Roof Preview and preserves pointer-only dispatch, independent verification, atomic Apply and authoritative ledger parity. F01 removes experimental arithmetic instrumentation while preserving arithmetic and guards. Both are owner-accepted technically at unpublished application checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. Coordinated V contractor acceptance and isolated WordPress integration remain outstanding. [V5 checkpoint](docs/coding-agent-transition.md#current-checkpoint-and-stop-gates).
+
+### Development workflow — documentation
+
+- Closed the owner-accepted Homeextent Local Repository Access pilot after independent live ChatGPT verification. The private read-only connection supports independent review of approved unpublished source. [Independent local review](DEVELOPER.md#independent-local-review).
 
 ### Product direction — documentation
 - Established the planned standalone material takeoff and Reporting architecture, C.1S assessment sequence and optional material pricing. Preserved the existing HD Price Scraper, rate synchronization, CSV compatibility and historical labour data, and recorded separately gated TIG interoperability. Earlier estimating scope is archival where superseded. [Governing architecture](SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries).
 
 ### C.1C — Owner accepted and staging integrated
 - [PR #12](https://github.com/homeextent/planarmto/pull/12) merged into staging at `b4457da23c1e1aa9b899218d7b375b2af8520180`. Exact post-merge [staging CI #206](https://github.com/homeextent/planarmto/actions/runs/45928716470) passed all required stages, including isolated WordPress integration.
-- The owner accepted R5.12 and C.1C at `49deaa8d7b7801efd8bc0a89021e3fe4b41b7896`, with 342 reported local regressions and exact-candidate CI #204. Application development is frozen. [formal acceptance and deferred-refinement register](docs/c1c-local-acceptance.md#formal-owner-acceptance).
+- The owner accepted R5.12 and C.1C at `49deaa8d7b7801efd8bc0a89021e3fe4b41b7896`, with 342 reported local regressions and exact-candidate CI #204. Foundation development is frozen at R5.12. [formal acceptance and deferred-refinement register](docs/c1c-local-acceptance.md#formal-owner-acceptance).
 
 Earlier entries below describe their publication checkpoints.
 - R5.12 reuses the standard construction editor for unambiguous saved wall and linked-layer selections and standardizes display precision. [R5.12 specification](docs/c1c-r5-12-construction-editor.md).
