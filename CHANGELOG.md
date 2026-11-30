@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] — Increments B and C.1A–C.1C (staging release train)
 
+### DER-D-P01 — Local Roof contractor interface checkpoint
+
+- Display Roof construction section dimensions in inches or millimetres and exclusion geometry in feet or metres. Roof unit preferences leave history and canonical construction dimensions intact.
+- Offer eligible untouched soffit drafts an editable 16-inch physical overhang. The perimeter, soffit and thermal cards show committed specifications, incomplete inputs and pending drafts separately.
+- The owner technically accepted ROOF-UI-03 and ROOF-UI-12 through ROOF-UI-14 following independent portable review and 5/5 file identity verification. DER-D-E01 preserved the accepted local source and evidence. [Checkpoint evidence](docs/c1s-b1-roof-interface-evidence.md#development-v9-der-d-technical-acceptance)
+
 ### DER-C and DER-C-F01 — Local Roof insulation checkpoint
 
 - Derive horizontal ceiling or sloped deck insulation from supported irregular orthogonal Roof assemblies with independent thermal insets and deliberately specified rectangular exclusions. The Roof measurement ledger supplies areas, pending quantities and foam board feet.

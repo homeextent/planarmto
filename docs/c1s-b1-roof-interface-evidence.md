@@ -186,3 +186,41 @@ The original DER-C and F01 archives, both manifests, the first-run Chromium trac
 | `der-c-f01-candidate.sha256` | `7faebdd12c9c4dbbf6fda53266a02b594f6d474e40523c9e47f2a17348c63658` |
 
 Technical acceptance covers supported classified orthogonal sources. Adjacent collinear segments require equal insets, and exclusions are axis-aligned rectangles contained by the actual thermal footprint. Practical contractor acceptance remains allocated to DER-E. Isolated WordPress integration remains outstanding, with Docker unavailable in prior local validation. Exact-head CI and applicable production-preview acceptance remain later gates. DER-D, publication, staging integration and production release each require separate authorization. [Development V9 handoff](coding-agent-transition.md#development-v9-handoff)
+
+## Development V9 DER-D technical acceptance
+
+The owner accepted DER-D-P01 in Development V9-07 and authorized DER-D-E01. The accepted scope includes ROOF-UI-03 and ROOF-UI-12 through ROOF-UI-14, decision records DD-D01 through DD-D17 and validation evidence DV01 through DV17. Applicable construction dimensions display in inches or millimetres and thermal exclusions in feet or metres. Canonical feet, unedited precision, existing Floor and Foundation unit behavior and non-history Roof unit switching are preserved. Manual insulation thickness requires explicit confirmation. Eligible untouched drafts with finished soffit included can initialize to an editable 16 inches before reviewed Apply. The coordinated perimeter disclosure retains bulk and individual assignments for fascia, eavestrough and finished soffit runs. Independent Soffit and Thermal insulation cards use accessible collapsible disclosures and Roof canvas accents. They show committed summaries, pending drafts and incomplete physical depths while preserving confirmed thermal boundaries and reviewed transactions.
+
+| Review record | Result |
+| --- | --- |
+| V9-03 | Homeextent Local Repository Access returned `McpServerError: Session terminated`. |
+| V9-04 | ChatGPT independently reviewed the portable implementation patch, Codex validation records, automated assertions and visual evidence. |
+| V9-05 | Codex prepared the supplementary archive of all five working-tree files, the manifest and the repository identity receipt. |
+| V9-06 | ChatGPT confirmed 5/5 full-file SHA-256 identities, matched both manifests and reproduced the candidate by applying the patch to the controlling baseline. |
+| V9-07 | The owner accepted the independent technical review, approved this increment's portable review exception and authorized local evidence preservation and checkpoints. |
+
+The accepted application is `2e2032caa867a804c8bb8d03e35761297b77f323` on `feature/c1s-b1-roof-interface-alignment`, directly after `a656fc168691b75b764df706e0075a877a89e042`. DER-D-E01 matched all five records in the worktree, the staged blobs and the committed application.
+
+| Accepted candidate path | SHA-256 |
+| --- | --- |
+| `src/App.tsx` | `5364a60c5664fb80a93f485f8ea30b4bcbf6abdf1dcf3ce290c4af9b9d0da5da` |
+| `src/components/HeaderBar.tsx` | `432e18ccbfc666b63d21e33226370974f553ef31b28967083a34ee80ac990f83` |
+| `src/components/RoofWorkspace.tsx` | `a9d75c226f643bbb74f1a3fa699fa54a125b0d12cae435e14b9ea4af0bd83d8a` |
+| `src/components/roofQuantityPresentation.ts` | `4af495a81767639a67f622a657898b1d93d15af2ddd934527d486f3b471f2a60` |
+| `tests/browser/roof-interactions.spec.ts` | `e2adf3086897af0dde06c796282f6e87c85f53d4c83e6bfb1d0fb9a4b38f8d42` |
+
+| Codex validation | Result |
+| --- | --- |
+| DER-D-P01 on Node 22.23.5 | 493/493 Node tests across six suites and 23/23 focused Chromium tests passed. A separate, overlapping analytical and visual run passed 2/2. |
+| Additional checks | TypeScript, production build, whitespace, PHP lint and PDF worker checks passed. The audit reported zero vulnerabilities. The existing build warning was nonblocking. |
+| DER-D-E01 | Reused the accepted automated results after verifying identical application content. ChatGPT reviewed the prior results and assertions as evidence. |
+
+The originals and receipts are preserved at `/media/jeremy/MEDIA/dev/archive/planarmto/der-d-e01`. The review archive contains the portable patch, test results, commands, validation matrix and all six visual captures. The supplementary archive contains the full source files and their identity receipt. Both archived manifests match the accepted candidate manifest.
+
+| Preserved record | SHA-256 |
+| --- | --- |
+| `planarmto-der-d-review.tar.gz` | `ad9e936e6cea7243cc7c3e1fb4cd7b6ecfb37a8e1192056288eb29dade3f257d` |
+| `planarmto-der-d-source.tar.gz` | `bb67ed35de35f47cef48f4a6182e29d1ee01f397b8786db294f4c3ea9d3fa1fa` |
+| `accepted-candidate.sha256` | `a1934c455557e17142baf347fff20ff4d31212467c21658976ff041286723f38` |
+
+DER-E practical contractor acceptance and coordinated closeout require separate authorization. Isolated WordPress integration remains outstanding because Docker was unavailable. Remote publication, exact-head CI, staging integration and production release remain separate gates. [Development V9 handoff](coding-agent-transition.md#development-v9-handoff)
