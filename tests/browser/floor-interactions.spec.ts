@@ -37,6 +37,40 @@ test.beforeEach(async ({page})=>{
 });
 test.afterEach(async ({page})=>expect(errors.get(page)||[]).toEqual([]));
 
+test('history retains Floor wall properties and resets selection at the project boundary',async ({page})=>{
+  await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await click(page,250,250);
+  await click(page,490,250);
+  await exact(page,'15');
+  await page.keyboard.press('Escape');
+  await click(page,370,250);
+  const length=page.getByLabel('Wall centerline length');
+  const undo=page.getByTitle('Undo (Ctrl+Z)',{exact:true});
+  const redo=page.getByTitle('Redo (Ctrl+Y)',{exact:true});
+  await expect(length).toHaveValue('15');
+  const before=await snapshot(page);
+  await length.fill('18');
+  await length.press('Enter');
+  await expect(length).toHaveValue('18');
+  const after=await snapshot(page);
+  expect(floor(after).walls.map(wall=>wall.id)).toEqual(floor(before).walls.map(wall=>wall.id));
+  await length.press('Control+z');
+  await expect(length).toHaveValue('18');
+  await expect(redo).toBeDisabled();
+  await undo.click();
+  await expect(length).toHaveValue('15');
+  expect(floor(await snapshot(page))).toEqual(floor(before));
+  await page.keyboard.press('Control+y');
+  await expect(length).toHaveValue('18');
+  expect(floor(await snapshot(page))).toEqual(floor(after));
+  page.once('dialog',dialog=>dialog.accept());
+  await page.getByTitle('Start New Project',{exact:true}).click();
+  await expect(length).toHaveCount(0);
+  await expect(undo).toBeDisabled();
+  await expect(redo).toBeDisabled();
+  expect(floor(await snapshot(page)).walls).toHaveLength(0);
+});
+
 test('wall first anchor is transient and exact correction is one history entry',async ({page})=>{
   await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
   await click(page,250,250);

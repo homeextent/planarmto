@@ -81,6 +81,7 @@ import {
 import { useProject } from '../context/ProjectContext';
 
 interface CadCanvasProps {
+  historyRevision: number;
   foundationEntities?: FoundationEntity[];
   foundationPreview?: FoundationEntity[];
   assemblyDraftOutline?:Point2D[];
@@ -230,6 +231,7 @@ type RoofPlacement = Omit<RoofSnap, 'type'> & {
 };
 
 export const CadCanvas: React.FC<CadCanvasProps> = ({
+  historyRevision,
   state,
   onChange,
   activeTool,
@@ -337,6 +339,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const dimensionCommand=useRef<(value:string)=>void>(()=>{});
   const draftDirection=useRef<Point2D|null>(null);
   const [dimensionError,setDimensionError]=useState('');
+  useEffect(()=>{
+    recentRef.current=null;
+    setRecent(null);
+    setGenerationPreview(null);
+  },[historyRevision]);
   const [roofVertex, setRoofVertex] = useState<number | null>(null);
   const roofAreaTool=['roof_plane','roof_opening','roof_soffit','roof_insulation','roof_generate'].includes(activeTool);
   const roofPlacementActive=!!roofEntities&&!generationOutline&&(

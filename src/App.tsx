@@ -6,6 +6,7 @@ import { applyAssemblyPreview } from './engine/measurements/foundationAssemblyCo
 import type { AssemblyPreview, AssemblyTrace, FoundationPreset } from './engine/measurements/foundationAssemblyModel';
 import {planFoundationDeletion} from './engine/measurements/foundationDerivation';
 import {planRoofDeletion} from './engine/measurements/roofSelection';
+import { reconcileHistorySelection } from './engine/historySelection';
 import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import {
@@ -151,6 +152,7 @@ function AppContent() {
 
   // Selection State
   const [selection, setSelection] = useState<SelectionState>({ type: 'none' });
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [roofConstructionActivation, setRoofConstructionActivation] = useState<SelectionState>();
   const selectGeneratedRoof = (entities: readonly RoofEntity[]) => {
     const ids = entities.filter(entity => entity.kind==='roofPlane'||entity.kind==='roofEdge').map(entity=>entity.id);
@@ -284,25 +286,31 @@ function AppContent() {
       currentDocument.current=updated;setDocument(updated);setIsDirty(true);setStorageWarning('');return true;
     }catch(err){setStorageWarning(err instanceof Error?err.message:String(err));return false;}
   };
-  const restoreSnapshot = (snapshot:WorkspaceSnapshot) => {
+  const restoreSnapshot = useCallback((snapshot:WorkspaceSnapshot) => {
     const doc=currentDocument.current;
     const next=restoreWorkspaceSnapshot(doc,doc.activeWorkspaceId,snapshot);
-    currentDocument.current=next;setDocument(next);setIsDirty(true);setSelection({type:'none'});
-  };
+    currentDocument.current=next;
+    setDocument(next);
+    setIsDirty(true);
+    const restored=next.workspaces.find(workspace=>workspace.id===next.activeWorkspaceId)!;
+    setSelection(current=>reconcileHistorySelection(current,restored,activeWorkspace));
+    if(restored.type==='floor'||restored.type==='roof')setHistoryRevision(revision=>revision+1);
+    if(restored.type==='roof')setRoofConstructionActivation(undefined);
+  },[activeWorkspace]);
   const handleUndo = useCallback(() => {
     if (!history.length || currentDocument.current!==document) return;
     try{
       restoreSnapshot(history[history.length-1]);
       setRedoStack(prev=>[{view:state,measurements:activeWorkspace.measurements,foundationAssemblies:activeWorkspace.foundationAssemblies},...prev]);setHistory(prev=>prev.slice(0,-1));
     }catch(err){setStorageWarning(err instanceof Error?err.message:String(err))}
-  },[history,state,document,activeWorkspace]);
+  },[history,state,document,activeWorkspace,restoreSnapshot]);
   const handleRedo = useCallback(() => {
     if (!redoStack.length || currentDocument.current!==document) return;
     try{
       restoreSnapshot(redoStack[0]);
       setHistory(prev=>[...prev.slice(-30),{view:state,measurements:activeWorkspace.measurements,foundationAssemblies:activeWorkspace.foundationAssemblies}]);setRedoStack(prev=>prev.slice(1));
     }catch(err){setStorageWarning(err instanceof Error?err.message:String(err))}
-  },[redoStack,state,document,activeWorkspace]);
+  },[redoStack,state,document,activeWorkspace,restoreSnapshot]);
 
   const [assemblyDeletion,setAssemblyDeletion]=useState<{project:typeof document;workspaceId:string;parentId:string}>();
 
@@ -902,6 +910,7 @@ function AppContent() {
         {/* Center Interactive 2D CAD Canvas */}
         <CadCanvas
           key={workspaceEpoch}
+          historyRevision={activeWorkspace.type==='floor'||activeWorkspace.type==='roof'?historyRevision:0}
           foundationEntities={foundationEntities}
           foundationPreview={foundationGhost?.workspaceId===activeWorkspace.id&&foundationGhost.source===foundationEntities?foundationGhost.members:undefined}
           foundationFilter={visibleFoundationKind}
@@ -965,7 +974,7 @@ function AppContent() {
           }
           return true;
         }} onSelect={setSelection} onDelete={handleDeleteSelected}/>}
-        {roofEntities && <RoofInspector activateConstruction={roofConstructionActivation===selection?selection:undefined} onAssemblyHost={setRoofAssemblyHost} key={activeWorkspace.id} metric={state.settings.unitSystem==='metric'} workspaceId={activeWorkspace.id} entities={roofEntities} selection={selection} onChange={handleRoofChange} onSelect={setSelection} onDelete={handleDeleteSelected}
+        {roofEntities && <RoofInspector historyRevision={historyRevision} activateConstruction={roofConstructionActivation===selection?selection:undefined} onAssemblyHost={setRoofAssemblyHost} key={activeWorkspace.id} metric={state.settings.unitSystem==='metric'} workspaceId={activeWorkspace.id} entities={roofEntities} selection={selection} onChange={handleRoofChange} onSelect={setSelection} onDelete={handleDeleteSelected}
           onIdentifyEdges={ids=>setRoofEdgeIdentification(ids.length?{source:roofEntities,selection,workspaceId:activeWorkspace.id,ids}:undefined)}/>}
         {/* Right Real-time MTO Take-Off Matrix */}
         {reportable && <MtoMatrixPanel

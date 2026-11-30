@@ -104,6 +104,18 @@ test('wall inspector confirms dimensions and raw concrete quantity',async({page}
  await applyProperties(page);
  await expectWorkspaceQuantity(page,'7.90 CY');
  const e=(await snapshot(page))[0];expect(e).toMatchObject({kind:'foundationWall',heightFt:8,elevationFt:0,foundation:{centrelineConfirmed:true,baseElevationConfirmed:true}});
+ await showTab(page,'Geometry');
+ const selected=page.getByLabel('Select foundation entity');
+ await selected.selectOption(e.id);
+ await expect(selected).toHaveValue(e.id);
+ await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();
+ await expect(selected).toHaveValue('');
+ expect((await snapshot(page))[0].id).toBe(e.id);
+ await showTab(page,'Geometry');
+ await selected.selectOption(e.id);
+ await page.getByTitle('Redo (Ctrl+Y)',{exact:true}).click();
+ await expect(selected).toHaveValue('');
+ expect((await snapshot(page))[0]).toEqual(e);
 });
 test('foundation geometry remains isolated when switching to floor and back',async({page})=>{
  await place(page,'Slab',{x:250,y:250},{x:550,y:450},'40,30');

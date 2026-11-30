@@ -751,10 +751,10 @@ function DerivedInsulation({entities,planeIds,workspaceId,names,onChange,metric,
  </RoofDisclosure></section>;
 }
 
-export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,selection,onChange,onSelect,onDelete,onIdentifyEdges,activateConstruction}:{
+export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,selection,onChange,onSelect,onDelete,onIdentifyEdges,activateConstruction,historyRevision}:{
  onAssemblyHost:(host:HTMLDivElement|null)=>void;key?:string;workspaceId:string;metric:boolean;entities:RoofEntity[];
  selection:SelectionState;onChange:(e:RoofEntity[])=>boolean;onSelect:(s:SelectionState)=>void;onDelete:()=>void;
- onIdentifyEdges:(ids:string[])=>void;activateConstruction?:SelectionState;
+ onIdentifyEdges:(ids:string[])=>void;activateConstruction?:SelectionState;historyRevision:number;
 }){
  const [view,setView]=useState<RoofView>('Construction');
  useEffect(()=>{if(activateConstruction)setView('Construction')},[activateConstruction]);
@@ -867,7 +867,7 @@ export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,select
  {selectedIds.length>1&&<section aria-label="Roof selection" className="rounded border border-sky-700 p-2 space-y-2 text-xs"><p className="font-semibold">{selectedIds.length} roof entities selected</p><div className="flex flex-wrap gap-2"><button className="rounded bg-red-900 px-2 py-1" onClick={onDelete}>Delete selected assembly</button><button className="rounded bg-slate-700 px-2 py-1" onClick={()=>onSelect({type:'none'})}>Clear selection</button></div></section>}
  {e&&(e.kind==='roofPlane'||e.kind==='roofEdge')&&e.roofGroupId&&<button className="rounded bg-sky-800 px-2 py-1 text-xs" onClick={()=>onSelect({type:'roof',ids:roofAssemblyMembers(entities,e.id)})}>Select entire roof assembly</button>}
  </>}
- {e&&<div key={JSON.stringify(e)} className="space-y-2">
+ {e&&<div key={JSON.stringify([historyRevision,e])} className="space-y-2">
  <section key={String(metric)} aria-label="Selected roof geometry" hidden={view!=='Geometry'} className="space-y-2">
  {'polygon' in e&&<div className="text-xs">Projected polygon: {format(projectedArea(e.polygon),'SF')}</div>}
  {rectangle&&<><Numeric label={'Projected width ('+lengthUnit+')'} value={rectangle.width*lengthFactor} min={0.000001*lengthFactor} onCommit={v=>v!==null&&resize(v/lengthFactor,rectangle.depth)}/><Numeric label={'Projected depth ('+lengthUnit+')'} value={rectangle.depth*lengthFactor} min={0.000001*lengthFactor} onCommit={v=>v!==null&&resize(rectangle.width,v/lengthFactor)}/><p className="text-xs text-slate-400">First corner fixed; dependent geometry protected.</p></>}
@@ -916,7 +916,7 @@ export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,select
  {view==='Construction'&&!eligible&&(!e||e.kind==='roofPlane')&&<p className="text-xs text-slate-400">
  {selectedIds.length?'Select entire roof assembly for applicable assembly controls and automatic derivation.':'Select Roof geometry to review applicable construction.'}
  </p>}
- <div className="space-y-3">
+ <div key={historyRevision} className="space-y-3">
  {constructionScope?.edges.some(edge=>edge.edgeType!=='unclassified')?
   <div key={constructionKey} className={view==='Construction'?'space-y-3':'space-y-3 [&>section:not([data-roof-review])]:hidden'}>
    <BulkAssemblies entities={entities} scope={constructionScope} workspaceId={workspaceId} activateConstruction={activateConstruction} names={names} onChange={onChange} metric={metric}
