@@ -151,6 +151,9 @@ function AppContent() {
 
   // Selection State
   const [selection, setSelection] = useState<SelectionState>({ type: 'none' });
+  const [roofEdgeIdentification, setRoofEdgeIdentification] = useState<{
+    source: RoofEntity[]; selection: SelectionState; workspaceId: string; ids: string[];
+  }>();
 
   // Clipboard State
   const [clipboard, setClipboard] = useState<ClipboardState | null>(null);
@@ -906,6 +909,9 @@ function AppContent() {
           assemblyDraftOutline={activeTrace?.input.trace.vertices.map(v=>v.point)??(pendingCorrectionOutline?.workspaceId===activeWorkspace.id?pendingCorrectionOutline.points:undefined)}
           traceCorrection={traceEdit?.document===document?traceEdit:undefined}
           roofEntities={roofEntities}
+          identifiedRoofEdges={roofEdgeIdentification?.source===roofEntities &&
+            roofEdgeIdentification?.selection===selection && roofEdgeIdentification.workspaceId===activeWorkspace.id
+            ? roofEdgeIdentification.ids : undefined}
           roofPlaneMode={roofPlaneMode}
           roofAssemblyHost={roofAssemblyHost}
           readRoofPolygonContext={readRoofPolygonContext}
@@ -949,7 +955,8 @@ function AppContent() {
           }
           return true;
         }} onSelect={setSelection} onDelete={handleDeleteSelected}/>}
-        {roofEntities && <RoofInspector onAssemblyHost={setRoofAssemblyHost} key={activeWorkspace.id} metric={state.settings.unitSystem==='metric'} workspaceId={activeWorkspace.id} entities={roofEntities} selection={selection} onChange={handleRoofChange} onSelect={setSelection} onDelete={handleDeleteSelected}/>}
+        {roofEntities && <RoofInspector onAssemblyHost={setRoofAssemblyHost} key={activeWorkspace.id} metric={state.settings.unitSystem==='metric'} workspaceId={activeWorkspace.id} entities={roofEntities} selection={selection} onChange={handleRoofChange} onSelect={setSelection} onDelete={handleDeleteSelected}
+          onIdentifyEdges={ids=>setRoofEdgeIdentification(ids.length?{source:roofEntities,selection,workspaceId:activeWorkspace.id,ids}:undefined)}/>}
         {/* Right Real-time MTO Take-Off Matrix */}
         {reportable && <MtoMatrixPanel
           state={state}

@@ -94,6 +94,7 @@ interface CadCanvasProps {
   onConfigurePrimary?:(entity:FoundationEntity)=>void;
   onConfigureTracedAssembly?: (points:Point2D[],kind:'rectangle'|'orthogonal'|'slab',reference:RectangleReference)=>void;
   roofEntities?: RoofEntity[];
+  identifiedRoofEdges?: readonly string[];
   roofPlaneMode?: 'rectangle'|'polygon';
   roofAssemblyHost?: HTMLDivElement|null;
   readRoofPolygonContext?: () => RoofPolygonContext|null;
@@ -246,7 +247,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onFoundationChange,
   onConfigureTracedAssembly,standardPrimary,primaryDraft,onConfigurePrimary,
   traceCorrection,
-  roofEntities,roofPlaneMode,roofAssemblyHost,readRoofPolygonContext,reportPolygonRoofDraft,onApplyPolygonRoof,
+  roofEntities,identifiedRoofEdges,roofPlaneMode,roofAssemblyHost,readRoofPolygonContext,reportPolygonRoofDraft,onApplyPolygonRoof,
   onRoofChange,
   commitDraftPlacement,
 }) => {
@@ -2547,6 +2548,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
         if((selected||activeTool.startsWith('roof_'))&&'polygon' in e)for(const [i,p] of points.entries()){ctx.fillStyle=roofVertex===i?'#fbbf24':'#fff';ctx.fillRect(p.x-3,p.y-3,6,6);}
       }
+      if(identifiedRoofEdges?.length){
+        ctx.save();
+        ctx.lineCap='round';
+        for(const edge of roofEntities){
+          if(edge.kind!=='roofEdge'||!identifiedRoofEdges.includes(edge.id))continue;
+          const start=worldToScreen(edge.start.x,edge.start.y),end=worldToScreen(edge.end.x,edge.end.y);
+          ctx.beginPath();
+          ctx.moveTo(start.x,start.y);
+          ctx.lineTo(end.x,end.y);
+          ctx.strokeStyle='#0f172a';ctx.lineWidth=8;ctx.stroke();
+          ctx.strokeStyle='#facc15';ctx.lineWidth=4;ctx.stroke();
+        }
+        ctx.restore();
+      }
       if(roofMarquee){
         const a=worldToScreen(roofMarquee.start.x,roofMarquee.start.y),b=worldToScreen(roofMarquee.end.x,roofMarquee.end.y),crossing=roofMarquee.start.x>roofMarquee.end.x;
         ctx.save();ctx.strokeStyle=crossing?'#4ade80':'#38bdf8';ctx.fillStyle=crossing?'rgba(74,222,128,.10)':'rgba(56,189,248,.10)';ctx.lineWidth=1.5;ctx.setLineDash(crossing?[5,4]:[]);
@@ -2628,7 +2643,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     marqueeStart,
     marqueeEnd,
     traceCorrection,correctionVertex,cornerCursor,foundationEntities,visibleFoundation,foundationPreview,primaryDraft,primaryTrace,assemblyDraftOutline,validPerimeterCandidate,perimeterOutline,foundationStart,foundationCursor,foundationGuide,foundationVertices,foundationMarquee,wallReference,wallReferenceWidth,
-    roofEntities, roofDraft, roofCursor, roofVertex, roofMode, roofTarget, roofAcquired, generationOutline, paintedRoofPreview, roofMarquee,
+    roofEntities, identifiedRoofEdges, roofDraft, roofCursor, roofVertex, roofMode, roofTarget, roofAcquired, generationOutline, paintedRoofPreview, roofMarquee,
   ]);
 
   useEffect(() => {

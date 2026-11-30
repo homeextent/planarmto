@@ -1010,3 +1010,57 @@ test('DER-C-F01 keeps V2 soffit corner confirmation separate from V2 thermal met
   assert.throws(()=>deserializeProjectDocument(JSON.stringify(saved)),diagnostic);
  }
 });
+
+import {roofConstructionScope} from '../src/engine/measurements/roofSelection';
+import {canCoordinateRoofSoffit,roofConstructionAssignments} from '../src/engine/measurements/roofConstructionProposal';
+
+test('DER-F scopes complete assemblies, partial planes and shared edges by persistent identity',()=>{
+ let n=0;
+ const config:RoofConfig={type:'hip',pitch:6,direction:90,ridge:'horizontal'};
+ const first=generateRectangularRoof({x:0,y:0},{x:40,y:30},config,()=> 'scope-'+ ++n);
+ const other=generateRectangularRoof({x:60,y:0},{x:100,y:30},config,()=> 'scope-'+ ++n);
+ const all=[...first,...other];
+ const planes=first.filter(e=>e.kind==='roofPlane');
+ const shared=first.find(e=>e.kind==='roofEdge'&&e.planeIds.length===2);
+ assert.ok(shared?.kind==='roofEdge');
+ const complete=roofConstructionScope(all,first.map(e=>e.id));
+ assert.equal(complete?.kind,'assembly');
+ assert.deepEqual(complete?.edges,first.filter(e=>e.kind==='roofEdge'));
+ assert.equal(roofConstructionScope(all,[]) ,null);
+ assert.equal(roofConstructionScope(all,[shared.id]),null);
+ assert.equal(roofConstructionScope(all,[planes[0].id,other[0].id]),null);
+ const partial=roofConstructionScope(all,shared.planeIds.slice(0,1));
+ assert.equal(partial?.kind,'planes');
+ assert.ok(partial?.edges.length);
+ assert.ok(partial.edges.every(edge=>edge.planeIds.length===1));
+ assert.ok(roofConstructionScope(all,shared.planeIds)?.edges.includes(shared));
+ const unrelated=roofConstructionAssignments(all,complete!,'eave',{fascia:'included',soffit:'included'},true,[]);
+ assert.deepEqual(unrelated.proposed.slice(first.length),other);
+ assert.equal(canCoordinateRoofSoffit(all,complete!,unrelated.proposed),true);
+ assert.equal(canCoordinateRoofSoffit(all,partial!,unrelated.proposed),false);
+});
+
+test('DER-F standard exclusions are per-system and confirmed changes require deliberate review',()=>{
+ const baseline=generatedDerB(derB_L,'unspecified');
+ const exception=baseline.find(edge=>edge.kind==='roofEdge'&&edge.edgeType==='hip')!;
+ const all=baseline.map(edge=>edge.kind==='roofEdge'&&edge.id===exception.id?
+  {...edge,applicability:{fascia:'included' as const}}:edge);
+ const scope=roofConstructionScope(all,all.map(edge=>edge.id));
+ assert.ok(scope?.kind==='assembly');
+ const preview=roofConstructionAssignments(all,scope,'eave',{fascia:'included',gutter:'included'},true,[]);
+ assert.equal(preview.proposed.find(edge=>edge.id===exception.id)?.kind,'roofEdge');
+ for(const edge of preview.proposed)if(edge.kind==='roofEdge'){
+  if(['hip','ridge','valley'].includes(edge.edgeType)){
+   assert.equal(edge.applicability?.gutter,'excluded');
+   assert.equal(edge.applicability?.fascia??'unspecified',edge.id===exception.id?'included':'unspecified');
+  }
+  assert.notEqual(edge.applicability?.soffit,'excluded');
+ }
+ assert.equal(preview.conflicts.length,0);
+ const deliberate=roofConstructionAssignments(all,scope,'eave',{gutter:'included'},true,['fascia']);
+ assert.deepEqual(deliberate.conflicts.map(({edge,system,previous})=>[edge.id,system,previous]),
+  [[exception.id,'fascia','included']]);
+ const partial=roofConstructionScope(all,[scope.planeIds[0]]);
+ assert.ok(partial);
+ assert.equal(roofConstructionAssignments(all,partial,'eave',{gutter:'included'},true,[]).standardExclusions.length,0);
+});

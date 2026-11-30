@@ -1,8 +1,9 @@
 import type React from 'react';
 import {v4 as uuidv4} from 'uuid';
 import {sides,thermalDerivationSource,thermalDerivationFootprint,type OrthogonalThermalSpec,replaceDerivedRoofGroup,removeDerivedRoofGroup,reconcileDerivedSoffit,applySoffitDerivation,previewSoffitGeometry,soffitDerivationSource,rectangularCornerTreatment,orthogonalCornerTreatment,type RectangularDerivationSpec,type Side,type Depths,type Bounds,type DerivationSpec} from '../engine/measurements/roofDerivation';
-import {roofAssemblyMembers} from '../engine/measurements/roofSelection';
-import {useEffect,useId,useMemo,useState} from 'react';
+import {roofAssemblyMembers,roofConstructionScope,type RoofConstructionScope} from '../engine/measurements/roofSelection';
+import {canCoordinateRoofSoffit,roofConstructionAssignments,roofConstructionSystems,type RoofApplicabilityPatch} from '../engine/measurements/roofConstructionProposal';
+import {useEffect,useId,useMemo,useRef,useState} from 'react';
 import type {ActiveTool,SelectionState} from '../types';
 import type {RoofEntity,Applicability,Point} from '../engine/measurements/measurementTypes';
 import {resizeRoofRectangle} from '../engine/measurements/roofEditing';
@@ -43,18 +44,21 @@ export function RoofToolbar({activeTool,planeMode,onSelectTool,onPlaneMode}:{
 }
 
 const roofAccents={perimeter:'#4ade80',soffit:'#2dd4bf',insulation:'#c084fc'};
-function RoofDisclosure({label,review,accent,summary,notice,draft,initiallyOpen=false,children}:{
- label:string;review?:boolean;accent?:string;summary?:string;notice?:string;draft?:string;initiallyOpen?:boolean;children?:React.ReactNode;
+function RoofDisclosure({label,review,accent,summary,notice,draft,feedback,initiallyOpen=false,reveal,onToggle,children}:{
+ label:string;review?:boolean;accent?:string;summary?:string;notice?:string;draft?:string;feedback?:string;initiallyOpen?:boolean;reveal?:unknown;onToggle?:(open:boolean)=>void;children?:React.ReactNode;
 }){
- const [expanded,setExpanded]=useState(initiallyOpen);
- return <details open={expanded||review||false} style={accent?{borderInlineStartColor:accent}:undefined}
+ const [expansion,setExpansion]=useState({reveal,open:initiallyOpen||!!reveal});
+ const expanded=expansion.open||!!reveal&&expansion.reveal!==reveal;
+ useEffect(()=>{setExpansion(current=>current.reveal===reveal?current:{reveal,open:!!reveal||current.open})},[reveal]);
+ return <details open={expanded||!!review} onToggle={event=>onToggle?.(event.currentTarget.open)} style={accent?{borderInlineStartColor:accent}:undefined}
   className={accent?'rounded-lg border border-slate-700 border-l-4 bg-slate-800/50':undefined}>
   <summary className={accent?'cursor-pointer px-3 py-2.5 hover:bg-slate-700/60':'cursor-pointer font-semibold'}
-   onClick={event=>{event.preventDefault();if(!review)setExpanded(!expanded)}}>
+   onClick={event=>{event.preventDefault();if(!review)setExpansion({reveal,open:!expanded})}}>
    <span className="font-semibold">{label}</span>
    {summary&&<span className="mt-1 block text-slate-300">{summary}</span>}
    {notice&&<span className="mt-1 block text-amber-300">{notice}</span>}
    {draft&&<span className="mt-1 block text-amber-300">{draft}</span>}
+   {feedback&&<span role="alert" className="mt-1 block text-amber-300">{feedback}</span>}
   </summary>
   <div className={accent?'space-y-2 px-2 pb-2':'space-y-2 pt-2'}>{children}</div>
  </details>;
@@ -66,6 +70,10 @@ const standardOverhangFt=16/12;
 const sectionUnit=(metric:boolean):FoundationUnit=>metric?'mm':'in';
 const dimensionLabel=(feet:number,unit:FoundationUnit)=>displayFoundationDimension(feet,unit)+' '+unit;
 const validDepth=(value:string|undefined)=>!!value?.trim()&&Number.isFinite(Number(value))&&Number(value)>=0;
+function depthDraftNotice(values:string[],subject:string) {
+ if(values.some(value=>value!==''&&!validDepth(value)))return 'Invalid '+subject+' input';
+ if(values.some(value=>value===''))return 'Incomplete '+subject+' specification';
+}
 function readDepths(draft:DepthDraft):Depths {
  if(sides.some(side=>!validDepth(draft[side]))){
   throw Error('Enter a nonnegative horizontal depth for each side, including explicit zero.');
@@ -80,8 +88,9 @@ function commonDepthValue(values:string[]):string|null {
 }
 
 /** Draft values are canonical feet. Only an input edit can replace a stored value. */
-function RoofDimensionInput({label,value,unit,onChange,positive=false,onEnter}:{
- key?:string;label:string;value:string;unit:FoundationUnit;onChange:(feet:string)=>void;positive?:boolean;onEnter?:()=>void;
+function RoofDimensionInput({label,value,unit,onChange,positive=false,onEnter,description,interaction}:{
+ key?:string;label:string;value:string;unit:FoundationUnit;onChange:(feet:string)=>void;positive?:boolean;onEnter?:()=>void;description?:string;
+ interaction?:(kind:'focus'|'hover',active:boolean)=>void;
 }){
  const [edit,setEdit]=useState<{text:string;feet:string;unit:FoundationUnit}>();
  const diagnosticId=useId();
@@ -90,27 +99,45 @@ function RoofDimensionInput({label,value,unit,onChange,positive=false,onEnter}:{
   validDepth(value)?displayFoundationDimension(Number(value),unit):'';
  const fullLabel=label+' ('+unit+')';
  return <label className="block">{fullLabel}
-  <input aria-label={fullLabel} aria-invalid={invalid||undefined} aria-describedby={invalid?diagnosticId:undefined}
+  <input aria-label={fullLabel} aria-invalid={invalid||undefined} aria-describedby={[invalid?diagnosticId:'',description?diagnosticId+'-edge':''].filter(Boolean).join(' ')||undefined}
+   onPointerEnter={()=>interaction?.('hover',true)} onPointerLeave={()=>interaction?.('hover',false)}
+   onFocus={()=>interaction?.('focus',true)} onBlur={()=>interaction?.('focus',false)}
    inputMode="decimal" className={field} value={text}
    onChange={event=>{
     const text=event.target.value,n=parseFoundationDimension(text,unit);
     const feet=!text.trim()?'':n===null||n<0||positive&&n===0?'invalid':String(n);
     setEdit({text,feet,unit});onChange(feet);
    }} onKeyDown={event=>{if(event.key==='Enter'&&onEnter){event.preventDefault();onEnter()}}}/>
+  {description&&<span id={diagnosticId+'-edge'} className="block text-slate-400">{description}</span>}
   {invalid&&<span id={diagnosticId} className="block text-amber-300">{edit?.unit&&edit.unit!==unit?
    'Correct the invalid '+edit.unit+' entry using '+unit+'.':
    positive?'Enter a positive dimension.':'Enter a nonnegative dimension.'}</span>}
  </label>;
 }
-function RoofDepthFields({depths,onChange,thermal=false,unit,fields}:{depths:Record<string,string>;onChange:(draft:Record<string,string>)=>void;thermal?:boolean;unit:FoundationUnit;fields:{key:string;name:string}[]}){
+type RoofEdgeFeedback={
+ describe:(ids:string[])=>string;
+ identify:(kind:'focus'|'hover',field:string,ids:string[]|null)=>void;
+ clear:()=>void;
+};
+type DepthField={key:string;name:string;edgeIds:string[]};
+function depthFields(source:ReturnType<typeof soffitDerivationSource>|null,names:Map<string,string>):DepthField[]{
+ return source?.version===2 ? source.segments.map(({edgeId})=>({key:edgeId,name:names.get(edgeId)??edgeId,edgeIds:[edgeId]})):
+  sides.map(side=>({key:side,name:side,edgeIds:source?.boundary[side].edgeIds??[]}));
+}
+function RoofDepthFields({depths,onChange,thermal=false,unit,fields,edgeFeedback}:{depths:Record<string,string>;
+ onChange:(draft:Record<string,string>)=>void;thermal?:boolean;unit:FoundationUnit;fields:DepthField[];edgeFeedback:RoofEdgeFeedback;
+}){
+ const id=useId();
  const common=commonDepthValue(fields.map(({key})=>depths[key]??''));
  const term=thermal?'thermal inset':'overhang';
  return <>
   <RoofDimensionInput label={'Uniform '+term} unit={unit} value={common??''}
    onChange={feet=>onChange(Object.fromEntries(fields.map(({key})=>[key,feet])))}/>
   {common===null&&<p className="text-slate-400">Individual depths vary.</p>}
-  <RoofDisclosure label={thermal?'Individual thermal insets':'Individual overhang depths'}>
-   <div className="grid grid-cols-2 gap-1">{fields.map(({key,name})=><RoofDimensionInput key={key} label={name+' '+term}
+  <RoofDisclosure label={thermal?'Individual thermal insets':'Individual overhang depths'} onToggle={open=>{if(!open)edgeFeedback.clear()}}>
+   <div className="grid grid-cols-2 gap-1">{fields.map(({key,name,edgeIds})=><RoofDimensionInput key={key} label={name+' '+term}
+    description={edgeFeedback.describe(edgeIds)}
+    interaction={(kind,active)=>edgeFeedback.identify(kind,id+key,active?edgeIds:null)}
     unit={unit} value={depths[key]??''} onChange={feet=>onChange({...depths,[key]:feet})}/>)}</div>
   </RoofDisclosure>
  </>;
@@ -134,20 +161,24 @@ function Numeric({label,value,onCommit,min,max}:{label:string;value:number|null;
 }
 const options:Applicability[]=['unspecified','included','excluded'];
 type Edge=Extract<RoofEntity,{kind:'roofEdge'}>;
-const assemblyKeys=['fascia','gutter','soffit'] as const;
+const assemblyKeys=roofConstructionSystems;
 type AssemblyKey=typeof assemblyKeys[number];
-type BulkPatch=Partial<Record<AssemblyKey,Applicability>>;
+type BulkPatch=RoofApplicabilityPatch;
+type AssignmentChanges=ReturnType<typeof roofConstructionAssignments>;
 type BulkDraft={
  source:RoofEntity[];
  patch:BulkPatch;
  excludeOther:boolean;
  exclusions:Partial<Record<AssemblyKey,boolean>>;
+ standard?:boolean;
 };
-type BulkProposal={source:RoofEntity[];proposed:RoofEntity[];targets:Edge[];others:Edge[];patch:BulkPatch;excludedSystems:AssemblyKey[]};
+type BulkProposal=AssignmentChanges&{source:RoofEntity[];patch:BulkPatch;excludedSystems:AssemblyKey[];scope:RoofConstructionScope};
+type SoffitCoordination={proposal?:BulkProposal;reveal?:unknown;fallback?:boolean;onAccepted?:()=>void};
 type BulkReview=BulkProposal&{
  next:RoofEntity[]|null;
  reconciledSoffit:boolean;
  requiresCornerConfirmation:boolean;
+ cornersConfirmed:boolean;
  soffitQuantity:string|null;
  cornerTreatments:string[];
 };
@@ -158,27 +189,35 @@ function committedAssignment(edges:Edge[],system:AssemblyKey):Applicability|'mix
  const first=edges[0].applicability?.[system]??'unspecified';
  return edges.every(edge=>(edge.applicability?.[system]??'unspecified')===first)?first:'mixed';
 }
-function BulkAssemblies({entities,workspaceId,onChange,names,metric}:{entities:RoofEntity[];workspaceId:string;onChange:(e:RoofEntity[])=>boolean;names:Map<string,string>;metric:boolean}){
- const [classification,setClassification]=useState<Edge['edgeType']>('eave');
+function BulkAssemblies({entities,scope,workspaceId,onChange,names,metric,renderSoffit}:{entities:RoofEntity[];
+ scope:RoofConstructionScope;workspaceId:string;onChange:(e:RoofEntity[])=>boolean;names:Map<string,string>;metric:boolean;
+ renderSoffit:(coordination:SoffitCoordination)=>React.ReactNode;
+}){
+ const [classification,setClassification]=useState<Edge['edgeType']>(()=>scope.edges.find(edge=>edge.edgeType==='eave')?.edgeType??
+  scope.edges.find(edge=>edge.edgeType!=='unclassified')?.edgeType??'eave');
  const [draft,setDraft]=useState<BulkDraft|null>(null);
- const [preview,setPreview]=useState<BulkReview|null>(null);
- const [applied,setApplied]=useState<{source:RoofEntity[];expected:RoofEntity[]|null;message:string}|null>(null);
+ const [review,setPreview]=useState<BulkReview|null>(null);
+ const preview=review?.source===entities?review:null;
+ const [applied,setApplied]=useState<{source:RoofEntity[];expected:RoofEntity[]|null;message:string;reveal:boolean}|null>(null);
  const [error,setError]=useState('');
  const currentDraft=draft?.source===entities?draft:null;
- const edges=entities.filter((e):e is Edge=>e.kind==='roofEdge');
- const targets=edges.filter(e=>e.edgeType===classification);
- const others=edges.filter(e=>e.edgeType!==classification&&e.edgeType!=='unclassified');
- const patch=currentDraft?.patch??{};
- const changed=assemblyKeys.filter(key=>patch[key]!==undefined);
- const excludedSystems=currentDraft?.excludeOther&&others.length
-  ?assemblyKeys.filter(key=>currentDraft.exclusions[key]??(patch[key]!==undefined)):[];
- const pending=changed.length>0||excludedSystems.length>0;
+ const proposal=useMemo(()=>{
+  const patch=currentDraft?.patch??{};
+  const excludedSystems=currentDraft?.excludeOther
+   ?assemblyKeys.filter(key=>currentDraft.exclusions[key]??(patch[key]!==undefined)):[];
+  return {...roofConstructionAssignments(entities,scope,classification,patch,currentDraft?.standard??true,excludedSystems),
+   source:entities,patch,excludedSystems,scope};
+ },[currentDraft,entities,scope,classification]);
+ const {targets,others,patch,excludedSystems}=proposal;
+ const pending=Object.keys(patch).length>0||others.length>0&&excludedSystems.length>0;
+ const combined=useMemo(()=>proposal.patch.soffit==='included'&&
+  canCoordinateRoofSoffit(entities,scope,proposal.proposed),[entities,scope,proposal]);
  const appliedMessage=applied?.source===entities&&!applied.expected?applied.message:null;
  useEffect(()=>{
   if(!applied||applied.source===entities)return;
   // The transaction installs a detached workspace snapshot.
   setApplied(applied.expected&&JSON.stringify(applied.expected)===JSON.stringify(entities)
-   ?{source:entities,expected:null,message:applied.message}:null);
+   ?{...applied,source:entities,expected:null}:null);
  },[applied,entities]);
  const result=useMemo(()=>{try{return measureRoof(workspaceId,entities).rows}catch{return []}},[workspaceId,entities]);
  const actual=(e:Edge)=>result.find(r=>r.elementId===e.id&&r.code==='roof.edge.'+e.edgeType);
@@ -188,8 +227,8 @@ function BulkAssemblies({entities,workspaceId,onChange,names,metric}:{entities:R
   setDraft({...(currentDraft??{source:entities,patch:{},excludeOther:false,exclusions:{}}),...changes});
   setPreview(null);setError('');setApplied(null);
  };
- const reviewAssignments=(proposal:BulkProposal,confirmCorners=false):BulkReview=>{
-  const reconciliation=reconcileDerivedSoffit(proposal.source,proposal.proposed,confirmCorners,uuidv4);
+ const reviewAssignments=(proposal:BulkProposal):BulkReview=>{
+  const reconciliation=reconcileDerivedSoffit(proposal.source,proposal.proposed,true,uuidv4);
   const {next,groupIds,requiresCornerConfirmation,cornerTreatments}=reconciliation;
   const rows=next?measureRoof(workspaceId,next).rows:[];
   let soffitQuantity:string|null=null;
@@ -204,55 +243,36 @@ function BulkAssemblies({entities,workspaceId,onChange,names,metric}:{entities:R
    }
    soffitQuantity=known?formatRoofQuantity(measured,'SF',metric)+(unquantified?' + pending':''):unquantified?'Not quantified (applicability pending)':formatRoofQuantity(0,'SF',metric)+' (physical overhangs retained)';
   }
-  return {...proposal,next,reconciledSoffit:groupIds.length>0,requiresCornerConfirmation,cornerTreatments,soffitQuantity};
+  return {...proposal,next,reconciledSoffit:groupIds.length>0,requiresCornerConfirmation,cornersConfirmed:false,cornerTreatments,soffitQuantity};
  };
  const previewAssignments=()=>{
   if(!targets.length||!pending)return;
-  const targetIds=new Set(targets.map(edge=>edge.id));
-  const otherIds=new Set(others.map(edge=>edge.id));
-  const exclusions:BulkPatch={};
-  for(const key of excludedSystems)exclusions[key]='excluded';
-  const proposed=entities.map(entity=>{
-   if(entity.kind!=='roofEdge')return entity;
-   const changes=targetIds.has(entity.id)?patch:otherIds.has(entity.id)?exclusions:{};
-   if(!assemblyKeys.some(key=>changes[key]!==undefined&&changes[key]!==(entity.applicability?.[key]??'unspecified')))return entity;
-   return {...entity,applicability:{...entity.applicability,...changes}};
-  });
   try{
-   if(proposed.every((entity,index)=>entity===entities[index]))throw Error('The saved assignments already match this proposal.');
-   setPreview(reviewAssignments({source:entities,proposed,targets,others:excludedSystems.length?others:[],patch,excludedSystems}));
-   setError('');
-  }catch(err){setError(err instanceof Error?err.message:String(err))}
- };
- const confirmSoffitCorners=(checked:boolean)=>{
-  if(!preview||preview.source!==entities)return;
-  try{
-   setPreview(reviewAssignments(preview,checked));
+   if(proposal.proposed.every((entity,index)=>entity===entities[index]))throw Error('The saved assignments already match this proposal.');
+   setPreview(reviewAssignments(proposal));
    setError('');
   }catch(err){setError(err instanceof Error?err.message:String(err))}
  };
  const applyAssignments=()=>{
-  if(!preview)return;
-  if(preview.source!==entities){
-   cancel();setError('Roof changed. Preview assignments again.');return;
-  }
-  if(!preview.next)return;
+  if(!preview?.next||preview.requiresCornerConfirmation&&!preview.cornersConfirmed)return;
   if(!onChange(preview.next)){setError('Assignment rejected. Review roof measurements.');return;}
   const target=classification==='eave'
    ?preview.targets.length+(preview.targets.length===1?' eave':' eaves')
    :preview.targets.length+' '+classification+(preview.targets.length===1?' edge':' edges');
-  const exclusions=preview.others.length>0?' Selected systems excluded on '+preview.others.length+
+  const exclusions=preview.excludedSystems.length>0?' Selected systems excluded on '+preview.others.length+
    (preview.others.length===1?' other classified edge.':' other classified edges.'):'';
   cancel();
-  setApplied({source:entities,expected:preview.next,message:Object.keys(preview.patch).length
+  setApplied({source:entities,expected:preview.next,reveal:preview.patch.soffit==='included',message:Object.keys(preview.patch).length
    ?'Assignments applied to '+target+'.'+exclusions
    :'Selected systems excluded on '+preview.others.length+(preview.others.length===1?' other classified edge.':' other classified edges.')});
  };
- return <section aria-label="Roof perimeter construction" data-roof-review={currentDraft || preview || error ? true : undefined} className="space-y-2 text-xs">
- <RoofDisclosure label="Roof perimeter construction" accent={roofAccents.perimeter} review={!!preview||!!error}
+ return <><section aria-label="Roof perimeter construction" data-roof-review={currentDraft || review || error ? true : undefined} className="space-y-2 text-xs">
+ <RoofDisclosure label="Roof perimeter construction" accent={roofAccents.perimeter} review={!!preview}
   summary={targets.length?classification+' · '+assemblyKeys.map(key=>assemblyLabels[key]+' '+applicabilityLabels[committedAssignment(targets,key)]).join(' · '):'No applicable '+classification+' edges'}
   notice={targets.length&&assemblyKeys.some(key=>targets.some(edge=>(edge.applicability?.[key]??'unspecified')==='unspecified'))?'Applicability pending':undefined}
-  draft={pending?'Pending assignment draft':undefined}>
+  draft={pending?'Pending assignment draft':undefined}
+  feedback={error||(review&&!preview?'Roof changed. Preview assignments again.':undefined)}>
+ <p>{scope.label}</p>
  <label className="block">Target classification<select aria-label="Target classification" className={field} value={classification} onChange={event=>{
   setClassification(event.target.value as Edge['edgeType']);cancel();
  }}>{['eave','rake','ridge','hip','valley','abutment','parapet'].map(value=><option key={value}>{value}</option>)}</select></label>
@@ -274,9 +294,12 @@ function BulkAssemblies({entities,workspaceId,onChange,names,metric}:{entities:R
    </select>
   </label>;
  })}
+ {proposal.defaults.length>0&&<label className="flex items-start gap-2"><input type="checkbox" checked={currentDraft?.standard??true}
+  onChange={event=>edit({standard:event.target.checked})}/>Apply standard interior-edge exclusions</label>}
+ {proposal.defaults.length>0&&<p className="text-slate-400">Exclude eligible unspecified hips, ridges and valleys for each system specified in this proposal.</p>}
  {targets.length>0&&others.length>0&&<>
   <label className="flex items-start gap-2"><input type="checkbox" checked={currentDraft?.excludeOther??false}
-   onChange={event=>edit({excludeOther:event.target.checked,exclusions:{}})}/>Explicitly exclude systems on other classified edges</label>
+   onChange={event=>edit({excludeOther:event.target.checked,exclusions:{}})}/>Explicitly exclude systems on classified edges outside the {classification} targets</label>
   {currentDraft?.excludeOther&&<fieldset className="space-y-1 pl-4">
    <legend>Systems to exclude on other edges</legend>
    {assemblyKeys.map(key=><label key={key} className="flex items-start gap-2"><input type="checkbox"
@@ -284,18 +307,22 @@ function BulkAssemblies({entities,workspaceId,onChange,names,metric}:{entities:R
     onChange={event=>edit({exclusions:{...currentDraft.exclusions,[key]:event.target.checked}})}/>{assemblyLabels[key]}</label>)}
   </fieldset>}
  </>}
- <p className="text-slate-400">Unclassified edges remain pending. Existing assignments on non-target edges remain unchanged unless explicitly excluded above.</p>
+ <p className="text-slate-400">Unclassified edges remain pending. Standard exclusions affect eligible unspecified interior edges. Deliberate exclusions on other edges are listed for review.</p>
+ {combined&&<p className="text-teal-300">Continue in Soffit to review assignments and overhangs together.</p>}
+ {applied?.reveal&&appliedMessage&&<p className="text-teal-300">Review the physical depths in Soffit and preview any required construction.</p>}
  {pending&&<p role="status" className="text-amber-300">Assignment changes not yet applied.</p>}
- <div className="flex flex-wrap gap-2">
+ {!combined&&<div className="flex flex-wrap gap-2">
   <button className="rounded bg-sky-800 px-2 py-1 disabled:opacity-40" disabled={!targets.length||!pending} onClick={previewAssignments}>Preview assignments</button>
   {!preview&&currentDraft&&<button className="bg-slate-700 rounded px-2 py-1" onClick={cancel}>Cancel assignments</button>}
- </div>
+ </div>}
+ {combined&&<button className="bg-slate-700 rounded px-2 py-1" onClick={cancel}>Cancel assignments</button>}
  {preview&&<div className="border border-sky-700 rounded p-2 space-y-1">
  <p className="font-semibold">Review assignment changes</p>
  <p>{preview.targets.length} target edges · {length(preview.targets)}</p>
  {preview.targets.map(edge=><p key={edge.id}>{names.get(edge.id)} · {edge.edgeType}</p>)}
  {assemblyKeys.map(key=>{const value=preview.patch[key];return value&&<p key={key}>{assemblyLabels[key]} · {applicabilityLabels[value]}</p>})}
- {preview.others.length>0&&<>
+ <AssignmentExceptions proposal={preview} names={names}/>
+ {preview.excludedSystems.length>0&&preview.others.length>0&&<>
   <p>Explicit exclusions: {preview.others.length} other classified edges</p>
   <p>{preview.excludedSystems.map(key=>assemblyLabels[key]).join(', ')}</p>
   {preview.others.map(edge=><p key={edge.id}>{names.get(edge.id)} · {edge.edgeType}</p>)}
@@ -305,20 +332,41 @@ function BulkAssemblies({entities,workspaceId,onChange,names,metric}:{entities:R
    ?' Confirmed insulation will be preserved.':''}</p>
   {preview.soffitQuantity&&<p>Proposed derived soffit: {preview.soffitQuantity}.</p>}
   {preview.requiresCornerConfirmation&&<label className="flex gap-2 items-start"><input type="checkbox" disabled={preview.source!==entities}
-   checked={preview.source===entities&&preview.next!==null} onChange={event=>confirmSoffitCorners(event.target.checked)}/>
+   checked={preview.cornersConfirmed} onChange={event=>setPreview({...preview,cornersConfirmed:event.target.checked})}/>
    {preview.cornerTreatments.join(' ')}
   </label>}
  </>}
- <div className="flex gap-2"><button className="bg-sky-700 rounded px-2 py-1 disabled:opacity-40" disabled={!preview.next} onClick={applyAssignments}>Apply assignments</button>
+ <div className="flex gap-2"><button className="bg-sky-700 rounded px-2 py-1 disabled:opacity-40" disabled={!preview.next||preview.requiresCornerConfirmation&&!preview.cornersConfirmed} onClick={applyAssignments}>Apply assignments</button>
  <button className="bg-slate-700 rounded px-2 py-1" onClick={cancel}>Cancel assignments</button></div>
  </div>}
- {error&&<p role="alert" className="text-amber-300">{error}</p>}
  </RoofDisclosure>
  {appliedMessage&&<p role="status" className="text-teal-300">{appliedMessage}</p>}
  </section>
+ {renderSoffit({proposal:combined?proposal:undefined,reveal:applied?.reveal&&appliedMessage?appliedMessage:undefined,
+  fallback:!!applied?.reveal&&!!appliedMessage,onAccepted:cancel})}
+ </>
+}
+function AssignmentExceptions({proposal,names}:{proposal:BulkProposal;names:Map<string,string>}){
+ return <>
+  {proposal.standardExclusions.length>0&&<div>
+   <p>Standard interior-edge exclusions</p>
+   {proposal.standardExclusions.map(({edge,system})=><p key={edge.id+system}>
+    {names.get(edge.id)} · {edge.edgeType} · {assemblyLabels[system]}
+   </p>)}
+  </div>}
+  {proposal.conflicts.length>0&&<div className="text-amber-300">
+   <p>Review changes to confirmed applicability</p>
+   {proposal.conflicts.map(({edge,system,previous})=><p key={edge.id+system}>
+    {names.get(edge.id)} · {edge.edgeType} · {assemblyLabels[system]} · {applicabilityLabels[previous]} → {applicabilityLabels[(proposal.targets.some(target=>target.id===edge.id)?proposal.patch[system]:undefined)??'excluded']}
+   </p>)}
+  </div>}
+ </>;
 }
 type Surface=Extract<RoofEntity,{kind:'roofSurface'}>;
-function DerivedSoffit({entities,planeIds,workspaceId,names,onChange,metric}:{entities:RoofEntity[];planeIds:string[];workspaceId:string;names:Map<string,string>;onChange:(e:RoofEntity[])=>boolean;metric:boolean}){
+function DerivedSoffit({entities,planeIds,workspaceId,names,onChange,metric,coordination,edgeFeedback}:{entities:RoofEntity[];
+ planeIds:string[];workspaceId:string;names:Map<string,string>;onChange:(e:RoofEntity[])=>boolean;metric:boolean;
+ key?:string;coordination?:SoffitCoordination;edgeFeedback:RoofEdgeFeedback;
+}){
  const matching=entities.filter((e):e is Surface=>e.kind==='roofSurface'&&e.purpose==='soffit'&&!!e.derivation&&e.derivation.planeIds.length===planeIds.length&&planeIds.every(id=>e.derivation!.planeIds.includes(id)));
  const groupIds=[...new Set(matching.map(e=>e.derivation!.groupId))];
  const existing=matching[0]?.derivation;
@@ -331,8 +379,7 @@ function DerivedSoffit({entities,planeIds,workspaceId,names,onChange,metric}:{en
  const unit=sectionUnit(metric);
  const edgeById=new Map(entities.flatMap(e=>e.kind==='roofEdge'?[[e.id,e] as const]:[]));
  const segments=source?.version===2?source.segments:undefined;
- const fields=segments?segments.map(segment=>({key:segment.edgeId,name:names.get(segment.edgeId)??segment.edgeId})):
-  sides.map(side=>({key:side,name:side}));
+ const fields=depthFields(source,names);
  const sourceEdgeIds=source?.version===1?sides.flatMap(side=>source.boundary[side].edgeIds):segments?.map(segment=>segment.edgeId)??
   [...edgeById.values()].filter(edge=>edge.planeIds.length===1&&planeIds.includes(edge.planeIds[0])).map(edge=>edge.id);
  const finishEdges=sourceEdgeIds.flatMap(id=>edgeById.get(id)??[]);
@@ -352,17 +399,19 @@ function DerivedSoffit({entities,planeIds,workspaceId,names,onChange,metric}:{en
  const conflictingSide=source?.version===1?sides.find(side=>new Set(source.boundary[side].edgeIds.map(
   id=>edgeById.get(id)?.applicability?.soffit??'unspecified')).size>1):undefined;
  const eligible=!!source&&!hasPhysical&&!matching.length&&!conflictingSide&&finishEdges.some(edge=>edge.applicability?.soffit==='included');
+ const coordinated=coordination?.proposal;
  const [standardRetained,setStandardRetained]=useState(eligible);
  useEffect(()=>{if(eligible)setStandardRetained(true)},[eligible]);
- const standard=!!source&&!draft&&!hasPhysical&&!matching.length&&(standardRetained||eligible);
+ const standard=!!source&&!draft&&!hasPhysical&&!matching.length&&(standardRetained||eligible||!!coordinated);
  const values=draft??(standard?Object.fromEntries(fields.map(({key})=>[key,String(standardOverhangFt)])):committedDepths);
  const common=commonDepthValue(Object.values(committedDepths));
  const physicalSummary=complete?(common===null?'Confirmed individual depths':'Confirmed overhang '+dimensionLabel(Number(common),unit)):
   incomplete?'Incomplete physical overhang specification':hasPhysical?'Retained physical depths':'No physical overhang specification';
- const [preview,setPreview]=useState<{
-  source:RoofEntity[];next:RoofEntity[];spec:DerivationSpec;geometry:ReturnType<typeof previewSoffitGeometry>;
-  confirmed:boolean;includedSF:number;pendingSF:number;
+ const [review,setPreview]=useState<{
+  source:RoofEntity[];assignment?:BulkProposal;next:RoofEntity[];spec:DerivationSpec;geometry:ReturnType<typeof previewSoffitGeometry>;
+  confirmed:boolean;includedSF:number;pendingSF:number;lengths?:{system:AssemblyKey;feet:number;pending:boolean}[];
  }|null>(null);
+ const preview=review?.source===entities&&review.assignment===coordinated?review:null;
  const [error,setError]=useState('');
  const [editing,setEditing]=useState(false);
  const reset=()=>{setPreview(null);setError('')};
@@ -386,22 +435,33 @@ function DerivedSoffit({entities,planeIds,workspaceId,names,onChange,metric}:{en
     });
     spec={...common,version:2,edgeIds:edgeDepths.map(entry=>entry.edgeId),edgeDepths};
    }
-   const geometry=previewSoffitGeometry(entities,spec);
-   const next=applySoffitDerivation(entities,{...spec,cornersConfirmed:geometry.requiresCornerConfirmation},uuidv4);
+   const input=coordinated?.proposed??entities;
+   const geometry=previewSoffitGeometry(input,spec);
+   const next=applySoffitDerivation(input,{...spec,cornersConfirmed:geometry.requiresCornerConfirmation},uuidv4);
    const pieceIds=new Set(next.filter(e=>e.kind==='roofSurface'&&e.derivation?.groupId===spec.groupId).map(e=>e.id));
-   const includedSF=measureRoof(workspaceId,next).rows.reduce((sum,row)=>
+   const rows=measureRoof(workspaceId,next).rows;
+   const includedSF=rows.reduce((sum,row)=>
     row.code==='roof.soffit.area'&&row.status==='measured'&&pieceIds.has(row.elementId)?sum+row.quantity:sum,0);
+   const scopeEdges=new Set(coordinated?.scope.edges.map(edge=>edge.id));
+   const codes={fascia:'roof.fascia',gutter:'roof.gutter',soffit:'roof.soffit.run'};
+   const lengths=coordinated&&assemblyKeys.map(system=>{
+    const scoped=rows.filter(row=>scopeEdges.has(row.elementId)&&row.code===codes[system]);
+    return {system,feet:scoped.reduce((sum,row)=>row.status==='measured'?sum+row.quantity:sum,0),
+     pending:scoped.some(row=>row.status==='unquantified')};
+   });
    const pendingSF=geometry.pieces.reduce((sum,p)=>p.applicability==='unspecified'?sum+p.projectedSF:sum,0);
-   setPreview({source:entities,next,spec,geometry,confirmed:false,includedSF,pendingSF});
+   setPreview({source:entities,assignment:coordinated,next,spec,geometry,confirmed:false,includedSF,pendingSF,lengths});
   }catch(err){setError(err instanceof Error?err.message:String(err))}
  };
  const label=(pieceKey:string)=>names.get(pieceKey)??pieceKey;
  const points=(polygon:Point[])=>polygon.map(p=>p.x+','+p.y).join(' ');
- return <section aria-label="Derive soffit surfaces" data-roof-review={editing || preview || error ? true : undefined} className="text-xs">
- <RoofDisclosure label="Soffit" accent={roofAccents.soffit} review={!!preview||!!error}
+ return <section aria-label="Derive soffit surfaces" data-roof-review={editing || review || error ? true : undefined} className="text-xs">
+ <RoofDisclosure label="Soffit" accent={roofAccents.soffit} review={!!preview} reveal={coordinated?true:!matching.length?coordination?.reveal:undefined} onToggle={open=>{if(!open)edgeFeedback.clear()}}
   summary={'Finished soffit '+applicabilityLabels[finish]+' · '+physicalSummary}
-  notice={resolved.error??(incomplete?'Depths required for '+missing.map(field=>field.name).join(', '):
-   conflictingSide?'Resolve conflicting finish assignments on the '+conflictingSide+' side.':undefined)}
+  feedback={error||(review&&!preview?'Roof changed. Preview again.':undefined)}
+  notice={resolved.error??(draft?depthDraftNotice(Object.values(draft),'overhang'):undefined)??
+   (incomplete?'Depths required for '+missing.map(field=>field.name).join(', '):
+    conflictingSide?'Resolve conflicting finish assignments on the '+conflictingSide+' side.':undefined)}
   draft={standard?'Standard draft · '+dimensionLabel(standardOverhangFt,unit)+' · Pending Apply':draft?'Pending overhang draft':undefined}>
  <p className="text-slate-400">Specify horizontal overhang depths. Use Soffit area in the toolbar for unsupported or sloped soffits.</p>
  {incomplete&&<p className="text-amber-300">Retained depths remain committed. Complete the missing depths individually or deliberately enter a uniform depth.</p>}
@@ -412,10 +472,21 @@ function DerivedSoffit({entities,planeIds,workspaceId,names,onChange,metric}:{en
   });
   return retained.length>0&&<p key={key} className="text-slate-300">Retained on {name} side · {retained.join(', ')}</p>;
  })}
- <RoofDepthFields depths={values} fields={fields} unit={unit} onChange={edit}/>
- <button className="rounded bg-sky-800 px-2 py-1" onClick={makePreview}>Preview soffit derivation</button>
+ {coordination?.fallback&&!matching.length&&<p className="text-teal-300">Review the overhang depths and preview soffit derivation.</p>}
+ <RoofDepthFields depths={values} fields={fields} unit={unit} onChange={edit} edgeFeedback={edgeFeedback}/>
+ <button className="rounded bg-sky-800 px-2 py-1" onClick={makePreview}>{coordinated?'Preview perimeter and soffit':'Preview soffit derivation'}</button>
  {preview&&<div className="rounded border border-slate-700 p-2 space-y-1">
- <p className="font-semibold">Review soffit derivation</p>
+ <p className="font-semibold">{preview.assignment?'Review perimeter and soffit construction':'Review soffit derivation'}</p>
+ {preview.assignment&&<>
+  <p>{preview.assignment.targets.length} target edges</p>
+  {preview.assignment.targets.map(edge=><p key={edge.id}>{names.get(edge.id)} · {edge.edgeType}</p>)}
+  {assemblyKeys.map(key=>{const value=preview.assignment?.patch[key];return value&&<p key={key}>{assemblyLabels[key]} · {applicabilityLabels[value]}</p>})}
+  {preview.lengths?.map(({system,feet,pending})=><p key={system}>
+   Proposed {assemblyLabels[system]}: {pending&&!feet?'Not quantified':formatRoofQuantity(feet,'LF',metric)}{pending&&feet>0?' + pending':''}
+  </p>)}
+  <AssignmentExceptions proposal={preview.assignment} names={names}/>
+  {preview.assignment.excludedSystems.length>0&&<p>Explicit exclusions on {preview.assignment.others.length} edges: {preview.assignment.excludedSystems.map(key=>assemblyLabels[key]).join(', ')}</p>}
+ </>}
  <svg role="img" aria-label="Soffit derivation plan" viewBox={[preview.geometry.outer.xmin,preview.geometry.outer.ymin,
   preview.geometry.outer.xmax-preview.geometry.outer.xmin,preview.geometry.outer.ymax-preview.geometry.outer.ymin].join(' ')} className="w-full max-h-48 bg-slate-950 rounded">
  <polygon points={points(preview.geometry.perimeter)} fill="#334155"/>
@@ -435,12 +506,10 @@ function DerivedSoffit({entities,planeIds,workspaceId,names,onChange,metric}:{en
   disabled={preview.source!==entities||preview.geometry.requiresCornerConfirmation&&!preview.confirmed}
   onClick={()=>{
    if(preview.source!==entities||preview.geometry.requiresCornerConfirmation&&!preview.confirmed)return;
-   if(onChange(preview.next))clear();else setError('Derivation rejected. Review roof measurements.');
-  }}>Apply soffit derivation</button><button className="rounded bg-slate-700 px-2 py-1" onClick={cancel}>Cancel soffit derivation</button></div>
- {preview.source!==entities&&<p className="text-amber-300">Roof changed. Preview again.</p>}
+   if(onChange(preview.next)){clear();if(preview.assignment)coordination?.onAccepted?.()}else setError('Derivation rejected. Review roof measurements.');
+  }}>{preview.assignment?'Apply perimeter and soffit':'Apply soffit derivation'}</button><button className="rounded bg-slate-700 px-2 py-1" onClick={cancel}>{preview.assignment?'Cancel coordinated review':'Cancel soffit derivation'}</button></div>
  </div>}
  {existing&&groupIds.length===1&&<button className="rounded bg-red-900 px-2 py-1" onClick={()=>{try{if(window.confirm('Remove this complete derived soffit group? Source roof geometry is preserved.')&&onChange(removeDerivedRoofGroup(entities,existing.groupId)))clear()}catch(err){setError(err instanceof Error?err.message:String(err))}}}>Remove derived soffit group</button>}
- {error&&<p role="alert" className="text-amber-300">{error}</p>}
  </RoofDisclosure></section>;
 }
 const insulationMaterials=['blown cellulose','blown fiberglass','fiberglass batt','mineral wool batt','closed cell foam','open cell foam','other'];
@@ -465,7 +534,9 @@ function soffitDepthFeedback(origin:ThermalInsetDraft['origin'],values:string[],
   'Physical overhang depths copied. '+dimensionLabel(Number(common),unit)+extent;
  return '';
 }
-function DerivedInsulation({entities,planeIds,workspaceId,names,onChange,metric}:{entities:RoofEntity[];planeIds:string[];workspaceId:string;names:Map<string,string>;onChange:(e:RoofEntity[])=>boolean;metric:boolean}){
+function DerivedInsulation({entities,planeIds,workspaceId,names,onChange,metric,edgeFeedback}:{entities:RoofEntity[];
+ planeIds:string[];workspaceId:string;names:Map<string,string>;onChange:(e:RoofEntity[])=>boolean;metric:boolean;edgeFeedback:RoofEdgeFeedback;
+}){
  const sameScope=(e:RoofEntity):e is Surface=>e.kind==='roofSurface'&&!!e.derivation&&e.derivation.planeIds.length===planeIds.length&&planeIds.every(id=>e.derivation!.planeIds.includes(id));
  const matching=entities.filter(sameScope).filter(e=>e.purpose==='insulation');
  const groupIds=[...new Set(matching.map(e=>e.derivation!.groupId))];
@@ -478,8 +549,7 @@ function DerivedInsulation({entities,planeIds,workspaceId,names,onChange,metric}
  const {source}=resolved;
  // Legacy rectangular records keep their established controls when reopened.
  const irregular=source?.version===2;
- const fields=irregular?source.segments.map(segment=>({key:segment.edgeId,name:names.get(segment.edgeId)??segment.edgeId})):
-  sides.map(side=>({key:side,name:side}));
+ const fields=depthFields(source,names);
  const insetKeys=fields.map(({key})=>key);
  const unit=sectionUnit(metric);
  const exclusionUnit=metric?'m':'ft';
@@ -522,10 +592,11 @@ function DerivedInsulation({entities,planeIds,workspaceId,names,onChange,metric}
    return existing.exclusions.map(b=>({x:String(b.xmin-bounds.xmin),y:String(b.ymin-bounds.ymin),width:String(b.xmax-b.xmin),depth:String(b.ymax-b.ymin)}));
   }catch{return []}
  });
- const [preview,setPreview]=useState<{
+ const [review,setPreview]=useState<{
   source:RoofEntity[];next:RoofEntity[];spec:ThermalSpec;footprint:ReturnType<typeof thermalDerivationFootprint>;
   pieces:Surface[];projected:number;measured:number;pending:number;excluded:number;foam:number;foamPending:number;
  }|null>(null);
+ const preview=review?.source===entities?review:null;
  const [error,setError]=useState('');
  const [editing,setEditing]=useState(false);
  const [dirty,setDirty]=useState(false);
@@ -590,10 +661,13 @@ function DerivedInsulation({entities,planeIds,workspaceId,names,onChange,metric}
    existing.exclusions.length?existing.exclusions.length+' thermal '+(existing.exclusions.length===1?'exclusion':'exclusions'):''].filter(Boolean).join(' · '):
   'No confirmed thermal specification';
  const unquantified=matching.some(e=>e.pitchRise===null||e.insulationType?.includes('foam')&&e.depthFt===undefined);
- return <section aria-label="Derive insulation surfaces" data-roof-review={editing || preview || error ? true : undefined} onChange={editThermal} className="text-xs">
+ return <section aria-label="Derive insulation surfaces" data-roof-review={editing || review || error ? true : undefined} onChange={editThermal} className="text-xs">
  <RoofDisclosure label="Thermal insulation" accent={roofAccents.insulation} summary={groupIds.length>1?'Multiple confirmed thermal groups':savedSummary}
-  notice={resolved.error??(unquantified?'Insulation quantities pending':undefined)}
-  draft={dirty||preview?'Pending thermal draft':insets?.origin==='soffit'?'Thermal inset draft · Pending confirmation':undefined} review={!!preview||!!error}>
+  feedback={error||(review&&!preview?'Roof changed. Preview again.':undefined)}
+  notice={resolved.error??(dirty?depthDraftNotice([...values,...exclusions.flatMap(entry=>Object.values(entry)),
+   ...(thickness?[thickness]:[])],'thermal')??(!basis||!material?'Incomplete thermal specification':undefined):undefined)??
+   (unquantified?'Insulation quantities pending':undefined)}
+  draft={dirty||preview?'Pending thermal draft':insets?.origin==='soffit'?'Thermal inset draft · Pending confirmation':undefined} review={!!preview} onToggle={open=>{if(!open)edgeFeedback.clear()}}>
  <p className="text-slate-400">Confirm thermal limits independently of finished soffit. Roof openings are separate from thermal exclusions.</p>
  {soffit&&<button className="rounded bg-slate-700 px-2 py-1" onClick={()=>{
   editThermal();
@@ -601,7 +675,7 @@ function DerivedInsulation({entities,planeIds,workspaceId,names,onChange,metric}
   reset();
  }}>{differingSoffit?'Use updated physical overhang depths':'Copy physical overhang depths'}</button>}
  <p role="status" className={differingSoffit?'text-amber-300':'text-teal-300'}>{sourceFeedback}</p>
- <RoofDepthFields thermal depths={depths} fields={fields} unit={unit} onChange={changeInsets}/>
+ <RoofDepthFields thermal depths={depths} fields={fields} unit={unit} onChange={changeInsets} edgeFeedback={edgeFeedback}/>
  <label className="block">Insulation surface basis<select aria-label="Derived insulation basis" className={field} value={basis} onChange={e=>{setBasis(e.target.value as typeof basis);reset()}}><option value="">Choose basis</option><option value="horizontal">Horizontal ceiling / attic</option><option value="sloped">Sloped roof deck</option></select></label>
  <label className="block">Insulation material<select aria-label="Derived insulation material" className={field} value={material} onChange={e=>{setMaterial(e.target.value);reset()}}><option value="">Choose material</option>{insulationMaterials.map(m=><option key={m}>{m}</option>)}</select></label>
  <RoofDimensionInput label="Derived insulation thickness" unit={unit} value={thickness} positive onChange={feet=>{setThickness(feet);reset()}}/>
@@ -632,28 +706,62 @@ function DerivedInsulation({entities,planeIds,workspaceId,names,onChange,metric}
  <div className="flex flex-wrap gap-2"><button className="rounded bg-emerald-800 px-2 py-1 disabled:opacity-40" disabled={preview.source!==entities}
   onClick={confirmAndApply}>Confirm and apply insulation</button><button className="rounded bg-slate-700 px-2 py-1"
   onClick={()=>{reset();setEditing(false)}}>Cancel insulation derivation</button></div>
- {preview.source!==entities&&<p className="text-amber-300">Roof changed. Preview again.</p>}
  </div>}
  {existing&&groupIds.length===1&&<button className="rounded bg-red-900 px-2 py-1" onClick={()=>{try{if(window.confirm('Remove this complete derived insulation group? Source roof geometry is preserved.')&&onChange(removeDerivedRoofGroup(entities,existing.groupId)))reset()}catch(err){setError(err instanceof Error?err.message:String(err))}}}>Remove derived insulation group</button>}
- {error&&<p role="alert" className="text-amber-300">{error}</p>}
  </RoofDisclosure></section>;
 }
 
-export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,selection,onChange,onSelect,onDelete}:{onAssemblyHost:(host:HTMLDivElement|null)=>void;key?:string;workspaceId:string;metric:boolean;entities:RoofEntity[];selection:SelectionState;onChange:(e:RoofEntity[])=>boolean;onSelect:(s:SelectionState)=>void;onDelete:()=>void}){
+export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,selection,onChange,onSelect,onDelete,onIdentifyEdges}:{
+ onAssemblyHost:(host:HTMLDivElement|null)=>void;key?:string;workspaceId:string;metric:boolean;entities:RoofEntity[];
+ selection:SelectionState;onChange:(e:RoofEntity[])=>boolean;onSelect:(s:SelectionState)=>void;onDelete:()=>void;
+ onIdentifyEdges:(ids:string[])=>void;
+}){
  const [view,setView]=useState<RoofView>('Construction');
  const byId=useMemo(()=>new Map(entities.map(entity=>[entity.id,entity])),[entities]);
- const selectedIds=selection.type==='roof'?(selection.ids??(selection.id?[selection.id]:[])).filter(id=>byId.has(id)):[];
+ const selectedIds=useMemo(()=>selection.type==='roof'?
+  (selection.ids??(selection.id?[selection.id]:[])).filter(id=>byId.has(id)):[],[selection,byId]);
  const e=selectedIds.length===1?byId.get(selectedIds[0]):undefined;
- const sourceIds=e?.kind==='roofSurface'&&e.derivation?e.derivation.planeIds:entities.filter(q=>q.kind==='roofPlane'&&selectedIds.includes(q.id)).map(q=>q.id);
+ const selectionKey=JSON.stringify(selectedIds.slice().sort());
+ const constructionScope=useMemo(()=>roofConstructionScope(entities,selectedIds),[entities,selectedIds]);
+ const derivation=e?.kind==='roofSurface'?e.derivation:undefined;
+ const sourceIds=useMemo(()=>derivation?.planeIds??(constructionScope?.kind==='assembly'||
+  e?.kind==='roofPlane'&&!e.roofGroupId?constructionScope?.planeIds??[]:[]),[derivation,constructionScope,e]);
+ const eligible=useMemo(()=>{
+  if(!sourceIds.length)return false;
+  try{soffitDerivationSource(entities,sourceIds);return true}catch{return false}
+ },[entities,sourceIds]);
+ const showSoffit=eligible&&(!derivation||derivation.purpose==='soffit');
+ const showThermal=eligible&&(!derivation||derivation.purpose==='insulation');
  const sourcePlanes=new Set(sourceIds);
  const sourceEdgeIds=entities.flatMap(q=>q.kind==='roofEdge'&&q.planeIds.length===1&&sourcePlanes.has(q.planeIds[0])?[q.id]:[]);
- const sourceKey=JSON.stringify([[...sourceIds].sort(),sourceEdgeIds.sort()]);
+ const sourceKey=JSON.stringify([selectionKey,[...sourceIds].sort(),sourceEdgeIds.sort()]);
+ const edgeInteraction=useRef<{
+  source:RoofEntity[];selection:SelectionState;focus?:{field:string;ids:string[]};hover?:{field:string;ids:string[]};
+ }>();
+ const clearEdgeFeedback=()=>{edgeInteraction.current=undefined;onIdentifyEdges([])};
 
  const derived=e?.kind==='roofSurface'?e.derivation:undefined;
  const rectangle=(()=>{if(derived||!e||!('polygon' in e)||e.polygon.length!==4)return null;const a=e.polygon[0],b=e.polygon[2],width=Math.abs(b.x-a.x),depth=Math.abs(b.y-a.y);try{resizeRectangle(e.polygon,width,depth);return {width,depth}}catch{return null}})();
  const resize=(w:number,d:number)=>{try{return !!e&&onChange(resizeRoofRectangle(entities,e.id,w,d))}catch(err){alert(err instanceof Error?err.message:String(err));return false}};
  const names=new Map(entities.map((q,i)=>[q.id,(q.kind==='roofPlane'?'Roof plane':q.kind==='roofEdge'?'Roof edge':q.kind==='roofOpening'?'Roof opening':q.purpose==='soffit'?'Soffit area':'Insulation area')+' '+(i+1)]));
  const result=useMemo(()=>{try{return measureRoof(workspaceId,entities)}catch(err){return {rows:[],warnings:[err instanceof Error?err.message:String(err)]}}},[workspaceId,entities]);
+ const edgeFeedback:RoofEdgeFeedback={
+  clear:clearEdgeFeedback,
+  identify:(kind,field,ids)=>{
+   const saved=edgeInteraction.current;
+   const current=saved?.source===entities&&saved.selection===selection?saved:{source:entities,selection};
+   if(ids?.length)current[kind]={field,ids};
+   else if(current[kind]?.field===field)delete current[kind];
+   edgeInteraction.current=current;
+   onIdentifyEdges(current.focus?.ids??current.hover?.ids??[]);
+  },
+  describe:ids=>ids.map(id=>{
+   const edge=byId.get(id);
+   if(edge?.kind!=='roofEdge')return '';
+   const row=result.rows.find(row=>row.elementId===id&&row.code==='roof.edge.'+edge.edgeType);
+   return edge.edgeType+' · '+(row?.status==='measured'?formatRoofQuantity(row.quantity,'LF',metric):'Length pending');
+  }).filter(Boolean).join(' / '),
+ };
  const update=(patch:Partial<RoofEntity>)=>{if(e)return onChange(entities.map(q=>q.id===e.id?{...q,...patch} as RoofEntity:q))};
  const selectedEdge=e?.kind==='roofEdge'?e:null;
  const edgeParents=selectedEdge?entities.filter((q):q is Extract<RoofEntity,{kind:'roofPlane'}>=>q.kind==='roofPlane'&&selectedEdge.planeIds.includes(q.id)):[];
@@ -709,7 +817,7 @@ export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,select
  <div role="group" aria-label="Roof inspector views" className="flex gap-1">
  {roofViews.map(option=><button key={option} type="button" data-roof-view aria-pressed={view===option}
   className={'rounded px-2 py-1 text-xs '+(view===option?'bg-sky-700':'bg-slate-800')}
-  onClick={()=>setView(option)}>{option}</button>)}
+  onClick={()=>{clearEdgeFeedback();setView(option)}}>{option}</button>)}
  </div>
  <div ref={onAssemblyHost} className="empty:hidden"/>
  {view!=='Quantities'&&<>
@@ -763,11 +871,20 @@ export function RoofInspector({onAssemblyHost,workspaceId,metric,entities,select
  </RoofDisclosure>}
  {!derived&&<button className="rounded bg-red-900 px-2 py-1 text-xs" onClick={onDelete}>Delete selected</button>}</section></div>}
  {view==='Geometry'&&!e&&<p className="text-xs text-slate-400">Select one roof item to review dimensions or use the drafting tools to trace or correct geometry.</p>}
- {view==='Construction'&&!sourceIds.length&&<p className="text-xs text-slate-400">Select a roof plane or its assembly to derive surfaces, or use the toolbar to trace a soffit or insulation area.</p>}
- <div className={view==='Construction'?'space-y-3':'space-y-3 [&>div:not(:has([data-roof-review]))]:hidden'}>
- <div key={workspaceId}><BulkAssemblies entities={entities} workspaceId={workspaceId} names={names} onChange={onChange} metric={metric}/></div>
- {sourceIds.length>0&&<div key={workspaceId+sourceKey}><DerivedSoffit entities={entities} planeIds={sourceIds} workspaceId={workspaceId} names={names} onChange={onChange} metric={metric}/></div>}
- {sourceIds.length>0&&<div key={workspaceId+sourceKey+'-insulation'}><DerivedInsulation entities={entities} planeIds={sourceIds} workspaceId={workspaceId} names={names} onChange={onChange} metric={metric}/></div>}
+ {view==='Construction'&&!eligible&&(!e||e.kind==='roofPlane')&&<p className="text-xs text-slate-400">
+ {selectedIds.length?'Select entire roof assembly for applicable assembly controls and automatic derivation.':'Select Roof geometry to review applicable construction.'}
+ </p>}
+ <div className="space-y-3">
+ {constructionScope?.edges.some(edge=>edge.edgeType!=='unclassified')?
+  <div key={selectionKey} className={view==='Construction'?'space-y-3':'space-y-3 [&>section:not([data-roof-review])]:hidden'}>
+   <BulkAssemblies entities={entities} scope={constructionScope} workspaceId={workspaceId} names={names} onChange={onChange} metric={metric}
+    renderSoffit={coordination=>showSoffit&&<DerivedSoffit key={sourceKey} entities={entities} planeIds={sourceIds} workspaceId={workspaceId}
+     names={names} onChange={onChange} metric={metric} coordination={coordination} edgeFeedback={edgeFeedback}/>}/>
+  </div>:
+  showSoffit&&<div key={sourceKey} className={view==='Construction'?'':'[&>section:not([data-roof-review])]:hidden'}><DerivedSoffit
+   entities={entities} planeIds={sourceIds} workspaceId={workspaceId} names={names} onChange={onChange} metric={metric} edgeFeedback={edgeFeedback}/></div>}
+ {showThermal&&<div key={sourceKey+'-insulation'} className={view==='Construction'?'':'[&>section:not([data-roof-review])]:hidden'}><DerivedInsulation
+  entities={entities} planeIds={sourceIds} workspaceId={workspaceId} names={names} onChange={onChange} metric={metric} edgeFeedback={edgeFeedback}/></div>}
  </div>
  {view==='Quantities'&&<section aria-label="Roof quantities" className="space-y-3">
  <label className="block text-xs">Quantity scope<select className={field} value={scopeValue} onChange={event=>chooseScope(event.target.value)}>

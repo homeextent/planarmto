@@ -58,3 +58,31 @@ export function roofWindowSelection(entities:RoofEntity[],start:Point,end:Point)
   return crosses(e.start,e.end);
  }).map(e=>e.id);
 }
+
+type RoofEdge = Extract<RoofEntity, {kind:'roofEdge'}>;
+
+export type RoofConstructionScope = {
+ kind: 'assembly' | 'planes';
+ label: string;
+ planeIds: string[];
+ edges: RoofEdge[];
+};
+
+export function roofConstructionScope(entities: RoofEntity[], selectedIds: string[]): RoofConstructionScope | null {
+ const selection = new Set(selectedIds);
+ const selected = entities.filter(entity => selection.has(entity.id));
+ const planes = selected.filter(entity => entity.kind === 'roofPlane');
+ if (!planes.length || selected.length !== selection.size) return null;
+ const groupId = planes[0].roofGroupId;
+ const allMembers = groupId ? roofAssemblyMembers(entities, planes[0].id) : [];
+ if (allMembers.length && allMembers.length === selection.size && allMembers.every(id => selection.has(id))) {
+  return {kind:'assembly', label:'Entire selected Roof assembly', planeIds:planes.map(plane => plane.id),
+   edges:selected.filter(entity => entity.kind === 'roofEdge')};
+ }
+ if (selected.length !== planes.length || planes.length > 1 &&
+  (!groupId || planes.some(plane => plane.roofGroupId !== groupId))) return null;
+ const edges = entities.filter((entity): entity is RoofEdge => entity.kind === 'roofEdge' && entity.planeIds.length > 0 &&
+  entity.planeIds.every(id => selection.has(id)));
+ return {kind:'planes', label:planes.length === 1 ? 'Selected Roof plane' : 'Selected Roof planes',
+  planeIds:planes.map(plane => plane.id), edges};
+}
