@@ -1,11 +1,81 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createBlankProject } from '../src/engine/samplePlans';
+import { createBlankProject, createModernTwoBedroomRancher } from '../src/engine/samplePlans';
+import { reconcileHistorySelection } from '../src/engine/historySelection';
+import { generateRectangularRoof } from '../src/engine/measurements/roofGenerator';
+import type { SelectionState } from '../src/types';
 import { createProjectDocument, workspaceFloorplan, workspaceRenderView, commitWorkspaceRenderView, deserializeProjectDocument, serializeProjectDocument } from '../src/engine/projectDocument';
 import { addWorkspace, selectWorkspace, renameWorkspace, moveWorkspace, removeWorkspace, updateWorkspaceView, normalizeProjectInput, canReportProjectEstimate, validateProjectBudget, validateBlueprintBudget, setScopeAssignment } from '../src/engine/workspaceController';
 
 const fresh = () => createProjectDocument(createBlankProject(), 'floor');
 const blueprint = (size = 100, scale = .01) => ({ src: 'data:image/png;base64,' + 'a'.repeat(size), worldX: 2, worldY: 3, feetPerPixel: scale, opacity: .5, isVisible: true, isLocked: false });
+
+test('history selection validates typed and mixed Floor identities and the underlay slot', () => {
+  const { nodes, walls } = createModernTwoBedroomRancher();
+  const [blank] = fresh().workspaces;
+  const floor = { ...blank, geometry: { ...blank.geometry, nodes, walls } };
+  const geometry = { ...floor.geometry, underlay: blueprint() };
+  const workspace = { ...floor, geometry };
+  const nodeId = geometry.nodes[0].id;
+  const wallId = geometry.walls[0].id;
+  const none = { type: 'none' };
+  const reconcile = (selection: SelectionState) => reconcileHistorySelection(selection, workspace, workspace);
+  const wall: SelectionState = { type: 'wall', id: wallId, ids: [wallId] };
+  const mixed: SelectionState = { type: 'multiple', ids: [wallId, nodeId, 'underlay_main'] };
+  const one: SelectionState = { type: 'multiple', id: nodeId, ids: [nodeId] };
+  const underlay: SelectionState = { type: 'underlay', id: 'underlay_main' };
+  for (const selection of [wall, mixed, one, underlay]) assert.equal(reconcile(selection), selection);
+  for (const selection of [
+    { type: 'none' },
+    { type: 'wall', id: nodeId },
+    { type: 'wall', id: wallId, ids: [nodeId] },
+    { type: 'multiple', ids: [wallId, 'missing'] },
+    { type: 'multiple', ids: [wallId, wallId] },
+    { type: 'multiple', id: nodeId, ids: [wallId, nodeId] },
+    { type: 'multiple', id: nodeId },
+    { type: 'multiple', ids: [] },
+    { type: 'multiple', ids: [' '] },
+    { type: 'roof', id: wallId },
+    { type: 'underlay', id: geometry.underlay.src },
+  ] satisfies SelectionState[]) assert.deepEqual(reconcile(selection), none);
+  const ambiguous = { ...workspace, geometry: { ...geometry, nodes: [...geometry.nodes, { ...geometry.nodes[0], id: wallId }] } };
+  assert.deepEqual(reconcileHistorySelection(mixed, ambiguous, workspace), none);
+  assert.deepEqual(reconcileHistorySelection(underlay, floor, workspace), none);
+  assert.deepEqual(reconcileHistorySelection(mixed, floor, workspace), none);
+});
+
+test('history selection retains only original Roof IDs and preserves frozen workspace clearing', () => {
+  const doc = addWorkspace(fresh(), 'roof', 'Roof', 'roof');
+  const roof = doc.workspaces[1];
+  let counter = 0;
+  const assembly = generateRectangularRoof({ x: 0, y: 0 }, { x: 40, y: 30 },
+    { type: 'hip', pitch: 6, direction: 90, ridge: 'horizontal' }, () => 'hist-' + ++counter);
+  const [plane] = assembly;
+  assert.equal(plane.kind, 'roofPlane');
+  const associated = { ...plane, id: 'opening', physicalId: 'opening', kind: 'roofOpening' as const,
+    planeId: plane.id, polygon: [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 1, y: 2 }] };
+  const before = { ...roof, measurements: assembly };
+  const after = { ...roof, measurements: [...assembly, associated] };
+  const structural: SelectionState = { type: 'roof', ids: assembly.map(entity => entity.id) };
+  const complete: SelectionState = { type: 'roof', ids: [...structural.ids!, associated.id] };
+  const single: SelectionState = { type: 'roof', id: plane.id };
+  const none = { type: 'none' };
+  assert.equal(reconcileHistorySelection(structural, after, before), structural);
+  assert.equal(reconcileHistorySelection(complete, after, after), complete);
+  assert.equal(reconcileHistorySelection(single, before, after), single);
+  assert.deepEqual(reconcileHistorySelection(complete, before, after), none);
+  const regrouped = { ...before, measurements: assembly.map(entity =>
+    entity.id !== plane.id ? entity : { ...plane, roofGroupId: 'different' }) };
+  assert.deepEqual(reconcileHistorySelection(structural, regrouped, before), none);
+  assert.deepEqual(reconcileHistorySelection({ type: 'multiple', ids: [plane.id] }, after, before), none);
+  const underlay: SelectionState = { type: 'underlay', id: 'underlay_main' };
+  const withUnderlay = { ...after, geometry: { ...after.geometry, underlay: blueprint() } };
+  assert.equal(reconcileHistorySelection(underlay, withUnderlay, withUnderlay), underlay);
+  for (const type of ['foundation', 'site'] as const) {
+    const workspace = { ...withUnderlay, type };
+    assert.deepEqual(reconcileHistorySelection(underlay, workspace, workspace), none);
+  }
+});
 test('workspace lifecycle maintains stable identity and order', () => {
   let doc = addWorkspace(fresh(), 'roof', 'Roof', 'roof');
   doc = addWorkspace(doc, 'site', 'Site', 'site');

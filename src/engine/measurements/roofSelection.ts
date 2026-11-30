@@ -1,5 +1,5 @@
 import type {RoofEntity,Point} from './measurementTypes';
-import {validateRoofTopology} from './roofMeasurements';
+import {validateCommittedRoofTopology,validateRoofTopology} from './roofMeasurements';
 /** Explicit assembly membership; legacy source labels never imply grouping. */
 export function roofAssemblyMembers(entities:RoofEntity[],selectedId:string):string[]{
  const selected=entities.find(e=>e.id===selectedId);
@@ -23,7 +23,7 @@ export function planRoofDeletion(entities:RoofEntity[],selectedIds:string[]):Roo
  for(const e of entities)if(e.kind==='roofSurface'&&e.derivation&&(removal.has(e.id)||e.derivation.planeIds.some(id=>removal.has(id))||e.derivation.edgeIds.some(id=>removal.has(id))))derivedGroups.add(e.derivation.groupId);
  for(const e of entities)if(e.kind==='roofSurface'&&e.derivation&&derivedGroups.has(e.derivation.groupId))removal.add(e.id);
  const remaining=entities.filter(e=>!removal.has(e.id));
- validateRoofTopology(remaining);
+ validateCommittedRoofTopology(remaining);
  return {selectedIds:[...selected],dependentIds:entities.filter(e=>removal.has(e.id)&&!selected.has(e.id)).map(e=>e.id),removed:entities.filter(e=>removal.has(e.id)),remaining};
 }
 /** World-coordinate CAD window/crossing selection. Touching counts as crossing. */
@@ -57,4 +57,44 @@ export function roofWindowSelection(entities:RoofEntity[],start:Point,end:Point)
   if('polygon' in e)return points.some((p,i)=>crosses(p,points[(i+1)%points.length]))||corners.some(p=>insidePolygon(p,points));
   return crosses(e.start,e.end);
  }).map(e=>e.id);
+}
+
+type RoofEdge = Extract<RoofEntity, {kind:'roofEdge'}>;
+
+export type RoofConstructionScope = {
+ kind: 'assembly' | 'planes';
+ label: string;
+ planeIds: string[];
+ edges: RoofEdge[];
+};
+
+export function roofConstructionScope(entities: RoofEntity[], selectedIds: string[]): RoofConstructionScope | null {
+ const selection = new Set(selectedIds);
+ const selected = entities.filter(entity => selection.has(entity.id));
+ const planes = selected.filter(entity => entity.kind === 'roofPlane');
+ if (!planes.length || selected.length !== selection.size) return null;
+ const groupId = planes[0].roofGroupId;
+ const allMembers = groupId ? roofAssemblyMembers(entities, planes[0].id) : [];
+ if (allMembers.length && allMembers.every(id => selection.has(id))) {
+  const members = new Set(allMembers);
+  const assemblyPlanes = new Set(entities.filter(entity => entity.kind === 'roofPlane' && members.has(entity.id)).map(entity => entity.id));
+  const assemblyEdges = entities.filter((entity): entity is RoofEdge => entity.kind === 'roofEdge' && members.has(entity.id));
+  const edgeIds = new Set(assemblyEdges.map(edge => edge.id));
+  const associated = selected.every(entity => {
+   if (members.has(entity.id)) return true;
+   if (entity.kind === 'roofOpening') return assemblyPlanes.has(entity.planeId);
+   if (entity.kind !== 'roofSurface' || !entity.derivation) return false;
+   const {planeIds,edgeIds: sourceEdges} = entity.derivation;
+   return planeIds.length > 0 && planeIds.every(id => assemblyPlanes.has(id)) &&
+    sourceEdges.length > 0 && sourceEdges.every(id => edgeIds.has(id));
+  });
+  if (associated) return {kind:'assembly', label:'Entire selected Roof assembly',
+   planeIds:[...assemblyPlanes], edges:assemblyEdges};
+ }
+ if (selected.length !== planes.length || planes.length > 1 &&
+  (!groupId || planes.some(plane => plane.roofGroupId !== groupId))) return null;
+ const edges = entities.filter((entity): entity is RoofEdge => entity.kind === 'roofEdge' && entity.planeIds.length > 0 &&
+  entity.planeIds.every(id => selection.has(id)));
+ return {kind:'planes', label:planes.length === 1 ? 'Selected Roof plane' : 'Selected Roof planes',
+  planeIds:planes.map(plane => plane.id), edges};
 }

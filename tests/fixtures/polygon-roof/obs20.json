@@ -1,0 +1,230 @@
+{
+  "positives": [
+    {
+      "name": "original",
+      "ring": [
+        [
+          2.0833333333333335,
+          4.166666666666667
+        ],
+        [
+          12.083333333333334,
+          4.166666666666667
+        ],
+        [
+          12.083333333333334,
+          11.666666666666666
+        ],
+        [
+          2.0833333333333335,
+          11.666666666666666
+        ]
+      ],
+      "pitch": 6,
+      "faces": 4,
+      "expected": {
+        "roof.projected": 75.0,
+        "roof.gross": 83.85254915624212,
+        "roof.edge.eave": 35.0,
+        "roof.edge.hip": 22.499999999999996,
+        "roof.edge.valley": 0,
+        "roof.edge.ridge": 2.5000000000000013
+      },
+      "oracle": "Analytic uniform-hip rectangle: ridge W-H, four equal hips with run H/2 along each axis and rise H/4. Dimensions derived as exact dyadic differences."
+    },
+    {
+      "name": "off-grid translated A",
+      "ring": [
+        [
+          2.1666666666666665,
+          4.166666666666667
+        ],
+        [
+          12.166666666666666,
+          4.166666666666667
+        ],
+        [
+          12.166666666666666,
+          11.666666666666666
+        ],
+        [
+          2.1666666666666665,
+          11.666666666666666
+        ]
+      ],
+      "pitch": 6,
+      "faces": 4,
+      "expected": {
+        "roof.projected": 74.99999999999999,
+        "roof.gross": 83.8525491562421,
+        "roof.edge.eave": 35.0,
+        "roof.edge.hip": 22.499999999999996,
+        "roof.edge.valley": 0,
+        "roof.edge.ridge": 2.5000000000000004
+      },
+      "oracle": "Analytic uniform-hip rectangle: ridge W-H, four equal hips with run H/2 along each axis and rise H/4. Dimensions derived as exact dyadic differences."
+    },
+    {
+      "name": "calibrated PDF",
+      "ring": [
+        [
+          6.725175280787718,
+          11.815549590642668
+        ],
+        [
+          25.63298873811718,
+          11.815549590642668
+        ],
+        [
+          25.63298873811718,
+          26.063937588844514
+        ],
+        [
+          6.725175280787718,
+          26.063937588844514
+        ]
+      ],
+      "pitch": 6,
+      "faces": 4,
+      "expected": {
+        "roof.projected": 269.4058623376525,
+        "roof.gross": 301.2049108619707,
+        "roof.edge.eave": 66.31240291106262,
+        "roof.edge.hip": 42.745163994605534,
+        "roof.edge.valley": 0,
+        "roof.edge.ridge": 4.659425459127617
+      },
+      "oracle": "Analytic uniform-hip rectangle: ridge W-H, four equal hips with run H/2 along each axis and rise H/4. Dimensions derived as exact dyadic differences."
+    },
+    {
+      "name": "well-separated off-grid L",
+      "ring": [
+        [
+          2.125,
+          -4.375
+        ],
+        [
+          52.125,
+          -4.375
+        ],
+        [
+          52.125,
+          15.625
+        ],
+        [
+          26.125,
+          15.625
+        ],
+        [
+          26.125,
+          41.625
+        ],
+        [
+          2.125,
+          41.625
+        ]
+      ],
+      "pitch": 6,
+      "faces": 6,
+      "expected": {
+        "roof.projected": 1624,
+        "roof.gross": 1815.6871977298292,
+        "roof.edge.eave": 192,
+        "roof.edge.hip": 87,
+        "roof.edge.valley": 15,
+        "roof.edge.ridge": 48
+      },
+      "oracle": "P0 F06 translated exactly by (+2.125,-4.375) ft, preserving geometry and analytical quantities."
+    },
+    {
+      "name": "fractional imperial",
+      "ring": [
+        [
+          2.0833333333333335,
+          4.166666666666667
+        ],
+        [
+          12.625,
+          4.166666666666667
+        ],
+        [
+          12.625,
+          11.666666666666668
+        ],
+        [
+          2.0833333333333335,
+          11.666666666666668
+        ]
+      ],
+      "pitch": 6,
+      "faces": 4,
+      "expected": {
+        "roof.projected": 79.06250000000001,
+        "roof.gross": 88.39456223553859,
+        "roof.edge.eave": 36.083333333333336,
+        "roof.edge.hip": 22.500000000000004,
+        "roof.edge.valley": 0,
+        "roof.edge.ridge": 3.0416666666666656
+      },
+      "oracle": "Analytic uniform-hip rectangle: ridge W-H, four equal hips with run H/2 along each axis and rise H/4. Dimensions derived as exact dyadic differences."
+    },
+    {
+      "name": "metric derived",
+      "ring": [
+        [
+          2.0833333333333335,
+          4.166666666666667
+        ],
+        [
+          12.083333333333332,
+          4.166666666666667
+        ],
+        [
+          12.083333333333332,
+          11.666666666666666
+        ],
+        [
+          2.0833333333333335,
+          11.666666666666666
+        ]
+      ],
+      "pitch": 6,
+      "faces": 4,
+      "expected": {
+        "roof.projected": 74.99999999999999,
+        "roof.gross": 83.8525491562421,
+        "roof.edge.eave": 34.99999999999999,
+        "roof.edge.hip": 22.499999999999996,
+        "roof.edge.valley": 0,
+        "roof.edge.ridge": 2.4999999999999996
+      },
+      "oracle": "Analytic uniform-hip rectangle: ridge W-H, four equal hips with run H/2 along each axis and rise H/4. Dimensions derived as exact dyadic differences."
+    }
+  ],
+  "capturedL": [
+    [
+      2.0833333333333335,
+      4.166666666666667
+    ],
+    [
+      22.083333333333332,
+      4.166666666666667
+    ],
+    [
+      22.083333333333332,
+      14.166666666666666
+    ],
+    [
+      12.083333333333334,
+      14.166666666666666
+    ],
+    [
+      12.083333333333334,
+      24.166666666666668
+    ],
+    [
+      2.0833333333333335,
+      24.166666666666668
+    ]
+  ]
+}

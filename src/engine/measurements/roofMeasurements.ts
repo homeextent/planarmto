@@ -1,4 +1,4 @@
-import {validateDerivedRoofSurfaces} from './roofDerivation';
+import {validateDerivedRoofSurfaces,validatePhysicalRoofOverhangs} from './roofDerivation';
 import type {Point,RoofEntity,QuantityContribution,Applicability} from './measurementTypes';
 import {validateSpecialistEntities,validateContributionSet} from './measurementTypes';
 type Plane=Extract<RoofEntity,{kind:'roofPlane'}>;
@@ -59,11 +59,11 @@ const interpolate=(a:Point,b:Point,t:number)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y
 function samples(a:Point,b:Point,polys:Point[][]):Point[]{
  const t=boundaryIntervals(a,b,polys);return t.slice(1).map((x,i)=>interpolate(a,b,(x+t[i])/2));
 }
-function contained(inner:Point[],outer:Point[]):boolean {
+export function roofPolygonContained(inner:Point[],outer:Point[]):boolean {
  return inner.every(p=>inside(p,outer))&&segments(inner).every(([a,b])=>samples(a,b,[outer]).every(p=>inside(p,outer)));
 }
 function overlap(a:Point[],b:Point[]):boolean {
- return contained(a,b)||contained(b,a)||a.some(p=>inside(p,b,false))||b.some(p=>inside(p,a,false))||segments(a).some(([p,q])=>samples(p,q,[b]).some(r=>inside(r,b,false)))||segments(b).some(([p,q])=>samples(p,q,[a]).some(r=>inside(r,a,false)));
+ return roofPolygonContained(a,b)||roofPolygonContained(b,a)||a.some(p=>inside(p,b,false))||b.some(p=>inside(p,a,false))||segments(a).some(([p,q])=>samples(p,q,[b]).some(r=>inside(r,a,false)))||segments(b).some(([p,q])=>samples(p,q,[a]).some(r=>inside(r,a,false)));
 }
 export function roofBoundaryOwners(a:Point,b:Point,planes:Plane[]):string[]{
  return planes.filter(p=>segments(p.polygon).some(([c,d])=>on(a,c,d)&&on(b,c,d))).map(p=>p.id);
@@ -93,7 +93,7 @@ export function validateRoofTopology(entities:RoofEntity[]):void {
  for(const [i,o] of openings.entries()){
   const p=planes.find(p=>p.id===o.planeId)!;
   if(projectedArea(o.polygon)>=projectedArea(p.polygon)-EPS)throw Error('Opening cannot consume entire roof plane');
-  if(!contained(o.polygon,p.polygon))throw Error('Opening outside parent plane: '+o.id);
+  if(!roofPolygonContained(o.polygon,p.polygon))throw Error('Opening outside parent plane: '+o.id);
   for(const q of openings.slice(i+1))if(q.planeId===o.planeId&&overlap(o.polygon,q.polygon))throw Error('Overlapping roof openings');
  }
  for(const [i,e] of edges.entries()){
@@ -112,6 +112,10 @@ export function validateRoofTopology(entities:RoofEntity[]):void {
   }
  }
  validateDerivedRoofSurfaces(entities);
+}
+export function validateCommittedRoofTopology(entities:RoofEntity[]):void {
+ validateRoofTopology(entities);
+ validatePhysicalRoofOverhangs(entities);
 }
 export function measureRoof(workspaceId:string,entities:RoofEntity[]):{rows:QuantityContribution[];warnings:string[]} {
  validateRoofTopology(entities);

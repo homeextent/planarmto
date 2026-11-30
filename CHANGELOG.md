@@ -12,12 +12,81 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] — Increments B and C.1A–C.1C (staging release train)
 
+### UX-HIST-01 — Local Undo/Redo working-context acceptance
+
+- Retain valid current Roof and Floor selections after Undo and Redo. Clear invalid or partially invalid selections and invalidate incompatible drafts and reviews. Foundation R5.12 retains its existing selection-clearing behavior.
+- The owner accepted UX-HIST-01-R1 technically and practically, with HP01 and HP02 passed. Coordinated C.1S-B1 Roof closeout remains pending. [UX-HIST-01 acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v11-ux-hist-01-final-acceptance)
+
+### DER-F-R1 and DER-F-R2 — Local Roof contractor workflow acceptance
+
+- Accepted contextual perimeter construction, graphical edge identification, nonblocking validation, reviewed combined perimeter and soffit construction, and eligible interior-edge exclusions.
+- Corrected complete assembly reselection with associated construction. Successful generation selects the assembly and opens Construction with eligible residential drafts, contextual Soffit and advanced physical-only overhang.
+- Recorded owner acceptance of FA01–FA07 and the separately gated shared UX-HIST-01 requirement. Coordinated integration closeout remains pending. [DER-F final acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v10-der-f-final-acceptance)
+
+### DER-E-E01 — Local practical acceptance record
+
+- Documented owner acceptance of principal Roof construction functionality across PA01–PA04, with the usability qualifications and outstanding coordinated closeout. Development V10 carries forward refinement specification and separate authorization gates. [Practical acceptance and handoff](docs/coding-agent-transition.md#development-v10-handoff)
+
+### DER-D-P01 — Local Roof contractor interface checkpoint
+
+- Display Roof construction section dimensions in inches or millimetres and exclusion geometry in feet or metres. Roof unit preferences leave history and canonical construction dimensions intact.
+- Offer eligible untouched soffit drafts an editable 16-inch physical overhang. The perimeter, soffit and thermal cards show committed specifications, incomplete inputs and pending drafts separately.
+- The owner technically accepted ROOF-UI-03 and ROOF-UI-12 through ROOF-UI-14 following independent portable review and 5/5 file identity verification. DER-D-E01 preserved the accepted local source and evidence. [Checkpoint evidence](docs/c1s-b1-roof-interface-evidence.md#development-v9-der-d-technical-acceptance)
+
+### DER-C and DER-C-F01 — Local Roof insulation checkpoint
+
+- Derive horizontal ceiling or sloped deck insulation from supported irregular orthogonal Roof assemblies with independent thermal insets and deliberately specified rectangular exclusions. The Roof measurement ledger supplies areas, pending quantities and foam board feet.
+- Add V2 thermal metadata with independent perimeter inset dimensions and reconstructed source relationships. F01 restores boolean corner confirmation validation for historical V1 rectangular records. V2 soffit and thermal confirmation retain their separate rules.
+- Independent review matched all six accepted file identities. The owner accepted DER-C and DER-C-F01 and closed DER-C-OBS-01. DER-C-E01 preserves the application and evidence locally. [Checkpoint evidence](docs/c1s-b1-roof-interface-evidence.md#development-v8-der-c-technical-acceptance)
+
+### DER-B and DER-B-F01 — Local Roof soffit checkpoint
+
+- Derive horizontal soffit from supported generated orthogonal roofs using uniform overhangs or individual segment depths. Finished soffit applicability and independently confirmed thermal geometry retain separate controls.
+- Save physical overhang depths on the source edges even when all finished soffit is excluded. Validate complete depths during Roof edits, project transactions and JSON read/write. Schema v3 supports existing rectangular derivation records.
+- The owner accepted the independent technical reviews and closed DER-B-OBS-01. DER-B-E01 preserved the accepted application and validation evidence locally. [Checkpoint evidence](docs/c1s-b1-roof-interface-evidence.md#development-v8-der-b-technical-acceptance)
+
+### C.1S-B1 Roof interface R1–R3 and R3-F01
+
+- R1 aligns rectangular and polygon assembly pitch controls and adds selection-aware quantities with shared construction and parent-plane opening attribution.
+- R2 defaults new Roof openings to Included and refines uniform depth entry, soffit corner confirmation, copied-depth feedback, explicit thermal confirmation and assignment status.
+- R3 shows committed and mixed perimeter assignments, provides explicit non-target exclusions and initializes an untouched thermal inset draft from an unambiguous committed soffit. Saved insulation and deliberate overrides take priority.
+- R3-F01 reconciles affected derived soffit during bulk applicability review and Apply. Existing validation, contextual corner confirmation and one undoable transaction protect the confirmed insulation and reviewed construction. The owner accepted R1–R3 and F01 locally and closed R3-OBS-01. [Acceptance evidence](docs/c1s-b1-roof-interface-evidence.md#development-v7-acceptance)
+
+### C.1S-B1 — Roof local review candidate
+
+- Organized the Roof inspector into Construction, Geometry and Quantities while preserving active specialist drafts and existing transaction mechanisms.
+- Grouped authoritative Roof ledger rows by compatible saved attributes and distinguished measured requirements, geometry references, equivalents and pending scope. [Local evidence and owner checks](docs/c1s-b1-roof-interface-evidence.md).
+
+- R2 makes Create roof assembly the primary Roof tool, moves configuration into Construction, and makes manual rectangle and polygon tracing directly accessible. [R2 local review](docs/c1s-b1-roof-interface-evidence.md#r2-local-candidate).
+
+- R4-I1 imports the qualified polygon Roof geometry engine and verified source metadata boundary. Contractor integration remains separately gated. [I1 record](docs/c1s-b1-r4-integration.md).
+
+- R4-I2 maps issued verified polygon Roof geometry to existing entities and validates the candidate through the authoritative ledger. The contractor workflow remains separately gated. [I2 record](docs/c1s-b1-r4-integration.md#r4-i2-entity-and-measurement-integration).
+
+- R4-I3 adds orthogonal Polygon tracing, exact segment entry, transient Preview and atomic Apply to Create roof assembly. [I3 workflow evidence](docs/c1s-b1-r4-integration.md#r4-i3-contractor-workflow-integration).
+
+- R4-I3.1-C1A transfers the approved off-grid normalization correction. Functional validation passed on the bounded local implementation. The audited 32-vertex browser path exceeded the main-thread objective at the original C1A checkpoint and triggered a local performance stop. The subsequent representative performance disposition was accepted. I4 and P1B remain deferred. [C1A evidence](docs/c1s-b1-r4-integration.md#r4-i31-c1a-production-normalization-integration).
+
+- C1B-R1 adds exact cross-unit dimensions and keyboard perimeter closure to automatic polygon Roof drafts. D09 enforces the exact compound-inch boundary in that path. [Integration evidence](docs/c1s-b1-r4-integration.md#r4-i31-c1b-exact-keyboard-closure).
+
+- C2A-P-R1 integrates exact confirmed-dimension evidence into polygon Roof Preview and preserves pointer-only dispatch, independent verification, atomic Apply and authoritative ledger parity. F01 removes experimental arithmetic instrumentation while preserving arithmetic and guards. Both are owner-accepted technically at unpublished application checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. At the V5 checkpoint, coordinated V contractor acceptance and isolated WordPress integration were outstanding. [V5 checkpoint](docs/coding-agent-transition.md#current-checkpoint-and-stop-gates).
+
+### OST-A — Roof-first Object Snap Tracking, owner accepted locally
+
+- Added endpoint hover acquisition, single-reference horizontal and vertical guides, and a hold-S temporary override for supported Roof placement. Exact transient tracking retains confirmed coordinates and uses existing Roof generation and transaction paths.
+- OST-A-R1-F01 preserves the distinction between alignment and polygon closure. Browser focus loss clears tracking feedback and releases the temporary override while preserving valid drafting direction.
+- The owner accepted OST-A-R1, Amendment A and F01 at `625466d3036c0678f2d878160c19bcd5751506d7` after four practical workflows. Publication and staging integration remain separately gated. [Acceptance evidence](docs/coding-agent-transition.md#ost-a-acceptance-evidence).
+
+### Development workflow — documentation
+
+- Closed the owner-accepted Homeextent Local Repository Access pilot after independent live ChatGPT verification. The private read-only connection supports independent review of approved unpublished source. [Independent local review](DEVELOPER.md#independent-local-review).
+
 ### Product direction — documentation
 - Established the planned standalone material takeoff and Reporting architecture, C.1S assessment sequence and optional material pricing. Preserved the existing HD Price Scraper, rate synchronization, CSV compatibility and historical labour data, and recorded separately gated TIG interoperability. Earlier estimating scope is archival where superseded. [Governing architecture](SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries).
 
 ### C.1C — Owner accepted and staging integrated
 - [PR #12](https://github.com/homeextent/planarmto/pull/12) merged into staging at `b4457da23c1e1aa9b899218d7b375b2af8520180`. Exact post-merge [staging CI #206](https://github.com/homeextent/planarmto/actions/runs/45928716470) passed all required stages, including isolated WordPress integration.
-- The owner accepted R5.12 and C.1C at `49deaa8d7b7801efd8bc0a89021e3fe4b41b7896`, with 342 reported local regressions and exact-candidate CI #204. Application development is frozen. [formal acceptance and deferred-refinement register](docs/c1c-local-acceptance.md#formal-owner-acceptance).
+- The owner accepted R5.12 and C.1C at `49deaa8d7b7801efd8bc0a89021e3fe4b41b7896`, with 342 reported local regressions and exact-candidate CI #204. Foundation development is frozen at R5.12. [formal acceptance and deferred-refinement register](docs/c1c-local-acceptance.md#formal-owner-acceptance).
 
 Earlier entries below describe their publication checkpoints.
 - R5.12 reuses the standard construction editor for unambiguous saved wall and linked-layer selections and standardizes display precision. [R5.12 specification](docs/c1c-r5-12-construction-editor.md).

@@ -6,9 +6,19 @@ Owner-approved development direction. Deliver accurate drawing-driven material t
 
 ## Current baseline and evidence
 
+C.1S-B1 Roof interface R1–R3 and R3-F01 are owner accepted locally at application checkpoint `c58da0b1864064f7db4c9e92c2f5fadd102ddafa`. R3-OBS-01 is closed. The Development V7 documentation closeout supplied the starting baseline for Development V8. DER-B and DER-B-F01 are technically accepted at `b24e82c62f803f303c417c03840b3ffbd470ecb2`. The owner closed DER-B-OBS-01 and authorized DER-B-E01 local preservation. [DER-B evidence](docs/c1s-b1-roof-interface-evidence.md#development-v8-der-b-technical-acceptance) · [V7 acceptance record](docs/c1s-b1-roof-interface-evidence.md#development-v7-acceptance) · [Development V8 handoff](docs/coding-agent-transition.md#development-v8-handoff)
+
+DER-C and DER-C-F01 are technically accepted at `083de5e2bfb5c7cd79d028a3f7c672dc3c7ae8ac`. The owner closed DER-C-OBS-01 after independent review and 6/6 file identity verification. [DER-C evidence](docs/c1s-b1-roof-interface-evidence.md#development-v8-der-c-technical-acceptance) · [Development V9 handoff](docs/coding-agent-transition.md#development-v9-handoff)
+
+DER-D-P01 is technically accepted at `2e2032caa867a804c8bb8d03e35761297b77f323` after approved portable independent review and 5/5 file identity verification. DER-D-E01 preserves the local checkpoint and evidence. DER-D is closed. DER-E principal construction functionality is owner accepted. [DER-D evidence](docs/c1s-b1-roof-interface-evidence.md#development-v9-der-d-technical-acceptance)
+
+DER-F-R1 and R2 are technically and practically accepted locally at the controlling R2 application `ec99a1c46984eef7739a8a0ad34678e674777097`. FA01–FA07 passed and DER-F-OBS-01 is resolved. Coordinated C.1S-B1 Roof milestone closeout remains pending. [DER-F evidence](docs/c1s-b1-roof-interface-evidence.md#development-v10-der-f-final-acceptance)
+
 C.1B staging integration: owner accepted `fb60747f83183016694f4c54ac2dbc609087f5e5` (10/10 local checks; CI #129, 127/127 tests). Documentation-only head `8d707902adbf7365ef6e78a64bdab90ce634732e` passed [CI #132](https://github.com/homeextent/planarmto/actions/runs/45544873706) (127/127, job 138971962757). [PR #10](https://github.com/homeextent/planarmto/pull/10) merged into staging at `3649f546cbf0a6e19b831753181cc8616330c22c`; owner confirmed clean synchronized local staging and successful post-merge CI #133. Merge and branch identity independently verified; CI #133 is owner-reported, with exact run ID/job logs not independently retrieved because the commit lookup omits push runs. No production promotion; main remains v2.15.1 at `0423cb6`.
 
 C.1C owner accepted R5.12 at `49deaa8d7b7801efd8bc0a89021e3fe4b41b7896`, with 342 reported local cases and [CI #204](https://github.com/homeextent/planarmto/actions/runs/45926069625). [formal acceptance and deferred-refinement register](docs/c1c-local-acceptance.md#formal-owner-acceptance).
+
+The owner technically accepted C2A-P-R1 and F01 at application checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. Production remains v2.15.1 and schema v3 remains in force. Foundation R5.12 remains frozen and Floor functionality remains protected. The owner accepted OST-A-R1, Amendment A and OST-A-R1-F01 at application checkpoint `625466d3036c0678f2d878160c19bcd5751506d7` after all four practical contractor checks passed. Isolated WordPress integration remains a release-readiness requirement for the accepted local Roof candidate. OBS-20C remains open and deferred. C2B, I4 and P1B remain deferred. [OST-A acceptance](docs/coding-agent-transition.md#ost-a-acceptance-evidence)
 
 ## Milestone register
 
@@ -20,7 +30,12 @@ C.1C owner accepted R5.12 at `49deaa8d7b7801efd8bc0a89021e3fe4b41b7896`, with 34
 | C.1B | Roof drafting and measurement | Owner accepted and staging integrated. [Record](docs/c1b-roof-measurement.md) |
 | C.1C | Foundation drafting and measurement | Complete. Owner accepted at R5.12 and integrated through PR #12. [staging CI #206](https://github.com/homeextent/planarmto/actions/runs/45928716470) passed |
 | C.1D | Site drafting and measurement | Deferred |
-| C.1S | Cross-workspace standardization | Next planned read-only Floor and Roof alignment assessment. Separately authorized |
+| C.1S | Cross-workspace standardization | C.1S-A assessment complete. C2A-P-R1 and its F01 technically accepted locally. [R1 specification](docs/c1s-b-cross-workspace-interface-alignment.md) |
+| C.1S-B1-UI | Roof interface and construction workflow refinements | R1–R3 and R3-F01 owner accepted locally. Publication and integration are separately gated |
+| DER-B | Orthogonal Roof soffit and independent physical overhangs | Technically accepted locally with DER-B-F01 and preserved under DER-B-E01 |
+| DER-C | Irregular orthogonal Roof thermal insulation and independent thermal specifications | Technically accepted locally with DER-C-F01 and preserved under DER-C-E01 |
+| DER-D | Coordinated Roof contractor construction inspector | Closed. ROOF-UI-03 and ROOF-UI-12 through ROOF-UI-14 technically accepted locally. |
+| OST-A | Universal Object Snap Tracking, Roof-first | Owner accepted and included in published draft PR #16. Staging integration is separately gated |
 | C.1E | Integrated material measurement coordination | Cross-workspace ownership, completeness, duplicate prevention and compatible material identities, specifications and units |
 | C.2 | Dedicated material takeoff reporting and optional material pricing | Future workspace and consolidated Reporting, purchasing adjustments, CSV/PDF, Material Catalogue & Pricing and safe supplier synchronization adaptation |
 | v2.16.0 | Standalone material takeoff production release, with C.1D deferred | Separately authorized following integrated acceptance |
@@ -42,6 +57,34 @@ The System Bible governs [material takeoff, reporting and pricing](SYSTEM_BIBLE.
 
 General irregular automatic roof skeleton generation, complex thermal boundaries and unsupported soffit geometry remain manual; no new runtime dependency or approximate fallback. General site grading, cut/fill, hardscape and landscaping drafting are future C.1D work. Preserve source data and optional workspace contracts; no destructive migration or automatic deletion. No structural engineering design, automatic topographic model, procurement claims or new hosting commitments implied.
 
+## Subsequent Roof and tracking work
+
+The owner prioritized ROOF-DER-01 and ROOF-DER-02 ahead of expanded Roof generation. DER-B and DER-C deliver bounded ROOF-DER-01 and ROOF-DER-02 at local technical checkpoints. Subsequent work requires its own authorized scope. Retain automatic initial thermal insets, deliberate overrides and explicit thermal boundary confirmation. Thermal insulation remains independent of finished soffit inclusion.
+
+| ID | Scope |
+|---|---|
+| ROOF-DER-01 | Automatic horizontal soffit derivation from supported generated irregular orthogonal Roof perimeters. Technically accepted locally in DER-B and DER-B-F01. |
+| ROOF-DER-02 | Automatic horizontal and sloped thermal insulation derivation from supported irregular orthogonal Roof footprints. Technically accepted locally in DER-C and DER-C-F01. |
+| ROOF-UI-03 | Technically accepted in DER-D. Applicable construction dimensions display in inches or millimetres with canonical feet, precision, explicit zero and exact drafting preserved. |
+| ROOF-UI-12 | Technically accepted in DER-D. Eligible untouched soffit drafts offer 16 inches when finished soffit is explicitly included. Confirmed depths, overrides and deliberately cleared inputs retain precedence. |
+| ROOF-UI-13 | Technically accepted in DER-D. Roof perimeter construction coordinates fascia, eavestrough and finished soffit run alongside independent soffit and thermal workflows. |
+| ROOF-UI-14 | Technically accepted in DER-D. Foundation-aligned Roof construction cards show committed applicability and dimensions, incomplete physical depths and pending drafts. |
+| DER-E | Principal construction functionality owner accepted across PA01–PA04. DER-F resolved its Roof usability follow-ups. |
+| DER-F | R1 and R2 scope complete. FA01–FA07 owner accepted locally. |
+| ROOF-UI-15 | Accepted in R1. Contextual perimeter controls and selected assignment scope with complete workspace context. |
+| ROOF-UI-16 | Accepted in R1. Canvas edge identification for individual overhangs and thermal insets. |
+| ROOF-UI-17 | Accepted in R1. Disclosure navigation during unresolved inputs and feedback in collapsed summaries. |
+| ROOF-UI-18 | Accepted in R1. Combined perimeter and Soffit review where eligible with reviewed sequential fallback. |
+| ROOF-UI-19 | Accepted in R1. Eligible per-system exclusions and confirmed exception protection. |
+| DER-F-OBS-01 | Resolved and practically accepted in R2. Canvas selection recognizes complete assemblies with verified associated construction. |
+| ROOF-UI-20 | Accepted in R2. Successful generation selects the committed assembly and opens Construction. |
+| ROOF-UI-21 | Accepted in R2. Eligible residential drafts, contextual Soffit and advanced physical-only overhang. |
+| UX-HIST-01 | Shared Undo/Redo working-context retention in Roof and Floor. Technically and practically accepted locally with HP01 and HP02 passed. [Acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v11-ux-hist-01-final-acceptance) |
+| ROOF-GEN-01 | Specify automatic intersecting gable generation as a future capability. |
+| ROOF-GEN-02 | Specify automatic mixed hip/gable generation as a separate future capability. |
+| OST-B | Adopt the shared tracker during coordinated Floor development. |
+| OST-C | Adopt the shared tracker in Foundation under separate authorization. Foundation R5.12 remains frozen. |
+
 ## Release and closure protocol
 
 Use isolated feature/documentation branches and PRs to staging, exact-head CI, technical review and owner local production-preview acceptance for visible changes. Document-only changes require no visual acceptance. Before milestone closure review all five governing root files and applicable detailed specifications; record exact accepted source, CI run IDs, owner decisions, merge SHA, post-merge CI, limitations and waivers. Distinguish independently verified evidence from owner reports. Avoid endless documentation-only CI loops: record immutable evidence for the accepted implementation and milestone merge; subsequent housekeeping PR validation is tracked by its own PR. No main changes, deployment or version bump without separate release approval. Production v2.15.1 remains until explicitly approved v2.16.0 release and live verification.
@@ -50,4 +93,4 @@ Use isolated feature/documentation branches and PRs to staging, exact-head CI, t
 
 C.1C is complete and frozen at R5.12 on staging `3be2cf482179a2a60bb232f7fbf07a26134b3145`. [CI #208](https://github.com/homeextent/planarmto/actions/runs/45930203888) passed.
 
-After independent documentation review and explicit staging merge authorization, the next planned task is a separately authorized, bounded read-only C.1S assessment. Assess Floor and Roof conformance against Foundation R5.12, presentation-only changes, deficient measurement contracts, reusable interface components, legacy MTO and labour dependencies, supplier rate compatibility, and risk to validated quantities. Consider whether C.1S implementation should stand alone or be combined with the opening stages of C.1E. Preserve existing validated transactions and assess the old Live MTO Matrix independently of historical pricing. The assessment and implementation are separately gated.
+DER-F and UX-HIST-01 are locally accepted. Independent review of the UX-HIST-01-E03 documentation checkpoint comes before coordinated C.1S-B1 Roof requirement and evidence reconciliation. Publication authorization, exact-head remote CI, isolated WordPress integration, separate staging integration authorization and separate production release authorization remain outstanding. Draft PR #16 remains the designated integration vehicle. B2, C.1E and C.2 retain their established gates. [Development V11 handoff](docs/coding-agent-transition.md#development-v11-handoff)

@@ -6,26 +6,47 @@ type Identity = { id: string; physicalId: string; assemblyId: string; source: Me
 export type Applicability = 'included'|'excluded'|'unspecified';
 /** Additive v3 metadata. Group identity is independent of quantity identity. */
 export type RoofDerivationBounds={xmin:number;ymin:number;xmax:number;ymax:number};
-export type RoofDerivationMetadata={
- version:1;
+export type RoofPhysicalOverhang={version:1;depthFt:number};
+type RoofDerivedPiece={
  groupId:string;
  planeIds:string[];
  edgeIds:string[];
+ pieceKey:string;
+ /** Omitted means included; unresolved soffit pieces retain geometry without measured quantity. */
+ pendingApplicability?:true;
+};
+export type RectangularRoofDerivation=RoofDerivedPiece & {
+ version:1;
+ cornersConfirmed:boolean;
  depths:Record<'north'|'east'|'south'|'west',number>;
  purpose:'soffit'|'insulation';
  basis:'horizontal'|'sloped';
  exclusions:RoofDerivationBounds[];
  boundaryConfirmed:boolean;
- cornersConfirmed:boolean;
  material?:string;
  thicknessFt?:number;
- pieceKey:string;
- /** Omitted means included; unresolved soffit pieces retain geometry without measured quantity. */
- pendingApplicability?:true;
 };
+export type OrthogonalRoofDerivation=RoofDerivedPiece & {
+ version:2;
+ purpose:'soffit';
+ cornersConfirmed:boolean;
+ basis:'horizontal';
+ edgeDepths:{edgeId:string;depthFt:number}[];
+};
+export type OrthogonalThermalDerivation=RoofDerivedPiece & {
+ version:2;
+ purpose:'insulation';
+ basis:'horizontal'|'sloped';
+ edgeInsets:{edgeId:string;depthFt:number}[];
+ boundaryConfirmed:boolean;
+ exclusions:RoofDerivationBounds[];
+ material:string;
+ thicknessFt?:number;
+};
+export type RoofDerivationMetadata=RectangularRoofDerivation|OrthogonalRoofDerivation|OrthogonalThermalDerivation;
 export type RoofEntity = Identity & (
   | { kind: 'roofPlane'; roofGroupId?: string; polygon: Point[]; pitchRise: number | null; slopeDegrees: number | null; elevationFt: number | null }
-  | { kind: 'roofEdge'; roofGroupId?: string; start: Point; end: Point; planeIds: string[]; applicability?: { fascia?: Applicability; gutter?: Applicability; soffit?: Applicability }; edgeType: 'eave'|'rake'|'ridge'|'hip'|'valley'|'abutment'|'parapet'|'unclassified' }
+  | { kind: 'roofEdge'; roofGroupId?: string; physicalOverhang?: RoofPhysicalOverhang; start: Point; end: Point; planeIds: string[]; applicability?: { fascia?: Applicability; gutter?: Applicability; soffit?: Applicability }; edgeType: 'eave'|'rake'|'ridge'|'hip'|'valley'|'abutment'|'parapet'|'unclassified' }
   | { kind: 'roofOpening'; polygon: Point[]; planeId: string; deduction?: Applicability }
   | { kind: 'roofSurface'; derivation?: RoofDerivationMetadata; polygon: Point[]; purpose: 'soffit'|'insulation'; pitchRise: number | null; depthFt?: number; insulationType?: string; surfaceBasis?: 'horizontal'|'sloped' }
 );
@@ -108,16 +129,39 @@ export function validateSpecialistEntities(type: string, entities: unknown): ass
     check(allowed[type as SpecialistKind].includes(e.kind),'entity incompatible with workspace');
     if(e.scopeApplicability!==undefined){const a=e.scopeApplicability;check(type==='foundation'&&obj(a)&&(a.status==='included'?a.reason===undefined:['excluded','pending'].includes(a.status)&&str(a.reason)),'invalid foundation scope applicability');}
     if(e.roofGroupId!==undefined)check((e.kind==='roofPlane'||e.kind==='roofEdge')&&str(e.roofGroupId),'invalid roof group identity');
+    if(e.physicalOverhang!==undefined){
+      const o=e.physicalOverhang;
+      check(e.kind==='roofEdge'&&Array.isArray(e.planeIds)&&e.planeIds.length===1&&['eave','rake','abutment','parapet'].includes(e.edgeType)&&
+        obj(o)&&o.version===1&&num(o.depthFt)&&o.depthFt>=0,'invalid physical roof overhang');
+    }
     if(e.derivation!==undefined){
       const d=e.derivation;
       const refs=(v:unknown)=>Array.isArray(v)&&v.length>0&&v.every(str)&&new Set(v).size===v.length;
-      check(e.kind==='roofSurface'&&obj(d)&&d.version===1&&str(d.groupId)&&str(d.pieceKey)&&refs(d.planeIds)&&refs(d.edgeIds),'invalid roof derivation identity/references');
-      check(obj(d.depths)&&Object.keys(d.depths).length===4&&['north','east','south','west'].every(k=>num(d.depths[k])&&d.depths[k]>=0),'invalid derivation depths');
-      check(d.purpose===e.purpose&&d.basis===e.surfaceBasis&&['horizontal','sloped'].includes(d.basis)&&typeof d.boundaryConfirmed==='boolean'&&typeof d.cornersConfirmed==='boolean','invalid derivation purpose/basis');
-      check(Array.isArray(d.exclusions)&&d.exclusions.every(b=>obj(b)&&[b.xmin,b.ymin,b.xmax,b.ymax].every(num)&&b.xmax>b.xmin&&b.ymax>b.ymin),'invalid derivation exclusions');
+      check(e.kind==='roofSurface'&&obj(d)&&(d.version===1||d.version===2)&&str(d.groupId)&&str(d.pieceKey)&&refs(d.planeIds)&&refs(d.edgeIds),'invalid roof derivation identity/references');
       check(d.pendingApplicability===undefined||(d.pendingApplicability===true&&d.purpose==='soffit'),'invalid derived pending applicability');
-      check(d.material===e.insulationType&&d.thicknessFt===e.depthFt,'derived surface material/thickness mismatch');
-      check(d.purpose==='soffit'?d.basis==='horizontal'&&d.exclusions.length===0&&d.material===undefined&&d.thicknessFt===undefined:d.boundaryConfirmed===true&&str(d.material),'invalid derivation confirmation');
+      const validExclusions=(value:unknown)=>Array.isArray(value)&&value.every(b=>obj(b)&&[b.xmin,b.ymin,b.xmax,b.ymax].every(num)&&b.xmax>b.xmin&&b.ymax>b.ymin);
+      if(d.version===2){
+        if(d.purpose==='insulation'){
+          check(e.purpose==='insulation'&&['horizontal','sloped'].includes(d.basis)&&d.basis===e.surfaceBasis&&d.boundaryConfirmed===true&&
+            str(d.material)&&d.material===e.insulationType&&d.thicknessFt===e.depthFt&&validExclusions(d.exclusions)&&
+            ['depths','edgeDepths','cornersConfirmed'].every(key=>d[key]===undefined),'invalid orthogonal thermal derivation');
+        }else{
+          check(d.purpose==='soffit'&&e.purpose==='soffit'&&d.basis==='horizontal'&&e.surfaceBasis==='horizontal'&&typeof d.cornersConfirmed==='boolean'&&
+            e.depthFt===undefined&&e.insulationType===undefined&&['depths','edgeInsets','exclusions','boundaryConfirmed','material','thicknessFt'].every(key=>d[key]===undefined),'invalid orthogonal soffit derivation');
+        }
+        const dimensions=d.purpose==='insulation'?d.edgeInsets:d.edgeDepths;
+        check(Array.isArray(dimensions)&&dimensions.length===d.edgeIds.length&&dimensions.every((entry:unknown)=>obj(entry)&&str(entry.edgeId)&&num(entry.depthFt)&&entry.depthFt>=0)&&
+          new Set(dimensions.map((entry:{edgeId:string})=>entry.edgeId)).size===d.edgeIds.length&&
+          dimensions.every((entry:{edgeId:string})=>d.edgeIds.includes(entry.edgeId)),'invalid orthogonal derivation edge dimensions');
+      }else{
+        check(typeof d.cornersConfirmed==='boolean','invalid derivation corner confirmation');
+        check(d.edgeDepths===undefined&&d.edgeInsets===undefined,'invalid rectangular derivation depths');
+        check(obj(d.depths)&&Object.keys(d.depths).length===4&&['north','east','south','west'].every(k=>num(d.depths[k])&&d.depths[k]>=0),'invalid derivation depths');
+        check(d.purpose===e.purpose&&d.basis===e.surfaceBasis&&['horizontal','sloped'].includes(d.basis)&&typeof d.boundaryConfirmed==='boolean','invalid derivation purpose/basis');
+        check(validExclusions(d.exclusions),'invalid derivation exclusions');
+        check(d.material===e.insulationType&&d.thicknessFt===e.depthFt,'derived surface material/thickness mismatch');
+        check(d.purpose==='soffit'?d.basis==='horizontal'&&d.exclusions.length===0&&d.material===undefined&&d.thicknessFt===undefined:d.boundaryConfirmed===true&&str(d.material),'invalid derivation confirmation');
+      }
     }
     if(e.foundation!==undefined){
       const f=e.foundation;
@@ -179,7 +223,12 @@ export function validateSpecialistEntities(type: string, entities: unknown): ass
       const key=JSON.stringify([d.groupId,d.pieceKey]);
       check(!derivationPieces.has(key),'duplicate derivation piece');derivationPieces.add(key);
       const {pieceKey,...spec}=d;
-      const canonical=JSON.stringify([spec.version,spec.planeIds,spec.edgeIds,spec.depths.north,spec.depths.east,spec.depths.south,spec.depths.west,spec.purpose,spec.basis,spec.exclusions.map((b:RoofDerivationBounds)=>[b.xmin,b.ymin,b.xmax,b.ymax]),spec.boundaryConfirmed,spec.cornersConfirmed,spec.material,spec.thicknessFt]);
+      const canonical=JSON.stringify(spec.version===2
+        ? [spec.version,[...spec.planeIds].sort(),[...spec.edgeIds].sort(),spec.purpose,
+          (spec.purpose==='insulation'?spec.edgeInsets:spec.edgeDepths).map((entry:{edgeId:string;depthFt:number})=>[entry.edgeId,entry.depthFt]).sort(),
+          spec.purpose==='insulation'?[spec.basis,spec.boundaryConfirmed,spec.material,spec.thicknessFt,
+            spec.exclusions.map((b:RoofDerivationBounds)=>[b.xmin,b.ymin,b.xmax,b.ymax]).sort()]:spec.cornersConfirmed]
+        : [spec.version,spec.planeIds,spec.edgeIds,spec.depths.north,spec.depths.east,spec.depths.south,spec.depths.west,spec.purpose,spec.basis,spec.exclusions.map((b:RoofDerivationBounds)=>[b.xmin,b.ymin,b.xmax,b.ymax]),spec.boundaryConfirmed,spec.cornersConfirmed,spec.material,spec.thicknessFt]);
       check(!derivationSpecs.has(d.groupId)||derivationSpecs.get(d.groupId)===canonical,'inconsistent derivation group parameters');
       derivationSpecs.set(d.groupId,canonical);
     }

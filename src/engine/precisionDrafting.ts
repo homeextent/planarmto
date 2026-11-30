@@ -1,16 +1,27 @@
 import type {Point} from './measurements/measurementTypes';
-// Canonical feet. Bare decimals follow active display units; explicit suffix overrides.
-export function parseDimension(input:string,metric=false):number|null {
+export function recognizeDimension(input:string) {
  const s=input.trim().toLowerCase().replace(/[′’]/g,"'").replace(/[″”]/g,'"');
  const scalar=/^(\d+(?:\.\d+)?|\.\d+)\s*(ft|feet|in|m|cm|mm|'|")?$/.exec(s);
+ if(scalar)return {kind:'scalar' as const, value:scalar[1],unit:scalar[2]};
+ const compound=/^(\d+(?:\.\d+)?)\s*'\s*(?:-\s*)?(?:(\d+(?:\.\d+)?)\s*)?(?:(\d+)\/(\d+)\s*)?"?$/.exec(s);
+ return compound?{kind:'compound' as const,feet:compound[1],inches:compound[2],numerator:compound[3],denominator:compound[4]}:null;
+}
+export function numericDimension(parsed:NonNullable<ReturnType<typeof recognizeDimension>>,metric=false):number|null {
  let n:number;
- if(scalar){const unit=scalar[2];n=Number(scalar[1])*(unit==='m'?1/.3048:unit==='cm'?.01/.3048:unit==='mm'?.001/.3048:unit==='in'||unit==='"'?1/12:unit?1:metric?1/.3048:1);}
- else {
- const f=/^(\d+(?:\.\d+)?)\s*'\s*(?:-\s*)?(?:(\d+(?:\.\d+)?)\s*)?(?:(\d+)\/(\d+)\s*)?"?$/.exec(s);
- if(!f)return null;
- const inches=Number(f[2]||0)+(f[3]?Number(f[3])/Number(f[4]):0);if(inches>=12)return null;n=Number(f[1])+inches/12;
+ if(parsed.kind==='scalar'){
+  const unit=parsed.unit;
+  n=Number(parsed.value)*(unit==='m'?1/.3048:unit==='cm'?.01/.3048:unit==='mm'?.001/.3048:unit==='in'||unit==='"'?1/12:unit?1:metric?1/.3048:1);
+ }else{
+  const inches=Number(parsed.inches||0)+(parsed.numerator?Number(parsed.numerator)/Number(parsed.denominator):0);
+  if(inches>=12)return null;
+  n=Number(parsed.feet)+inches/12;
  }
  return Number.isFinite(n)&&n>0?n:null;
+}
+// Canonical feet. Bare decimals follow active display units; explicit suffix overrides.
+export function parseDimension(input:string,metric=false):number|null {
+ const parsed=recognizeDimension(input);
+ return parsed?numericDimension(parsed,metric):null;
 }
 export function orthoPoint(start:Point,end:Point):Point {
  return Math.abs(end.x-start.x)>=Math.abs(end.y-start.y)?{x:end.x,y:start.y}:{x:start.x,y:end.y};

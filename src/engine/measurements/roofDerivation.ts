@@ -1,6 +1,8 @@
 /** R4-C pure geometry. No persistence or automatic scope assignment. Canonical feet. */
-import type {Point,RoofEntity,Applicability,RoofDerivationMetadata} from './measurementTypes';
-import {projectedArea,validateRoofTopology,slopeFactor} from './roofMeasurements';
+import type {Point,RoofEntity,Applicability,RectangularRoofDerivation,OrthogonalRoofDerivation,OrthogonalThermalDerivation} from './measurementTypes';
+import {orthogonalInset,orthogonalOverhang,orthogonalRoofSource} from './roofOrthogonalOverhang';
+import {orthogonalPolygonPieces,polygonEnvelope} from './foundationGeometry';
+import {boundaryIntervals,projectedArea,roofBoundaryOwners,roofPolygonContained,simplePolygon,validateRoofTopology,slopeFactor} from './roofMeasurements';
 type Plane=Extract<RoofEntity,{kind:'roofPlane'}>;
 type Edge=Extract<RoofEntity,{kind:'roofEdge'}>;
 export const sides=['north','east','south','west'] as const;
@@ -21,6 +23,9 @@ function conserve(actual:number,expected:number,message:string){
 }
 export function rectangularRoof(entities:RoofEntity[],planeIds:string[],requireConsistentSoffit=true){
  validateRoofTopology(entities.filter(e=>e.kind!=='roofSurface'));
+ return resolveRectangularRoof(entities,planeIds,requireConsistentSoffit);
+}
+function resolveRectangularRoof(entities:RoofEntity[],planeIds:string[],requireConsistentSoffit:boolean){
  const selected=new Set(planeIds);
  const planes=entities.filter((e):e is Plane=>e.kind==='roofPlane'&&selected.has(e.id));
  if(!planes.length||planes.length!==planeIds.length||selected.size!==planeIds.length)throw Error('Select distinct existing roof planes.');
@@ -122,22 +127,274 @@ export function thermalPieces(rectangles:Bounds[],planes:Plane[],basis:'horizont
 }
 
 type Surface=Extract<RoofEntity,{kind:'roofSurface'}>;
-export type DerivationSpec=Omit<RoofDerivationMetadata,'pieceKey'|'pendingApplicability'>;
+export type RectangularDerivationSpec=Omit<RectangularRoofDerivation,'pieceKey'|'pendingApplicability'>;
+export type OrthogonalDerivationSpec=Omit<OrthogonalRoofDerivation,'pieceKey'|'pendingApplicability'>;
+export type OrthogonalThermalSpec=Omit<OrthogonalThermalDerivation,'pieceKey'|'pendingApplicability'>;
+export type DerivationSpec=RectangularDerivationSpec|OrthogonalDerivationSpec|OrthogonalThermalSpec;
 type DerivedPiece=Pick<Surface,'polygon'|'pitchRise'> & {pieceKey:string;pendingApplicability?:true};
 const sameIds=(a:string[],b:string[])=>a.length===b.length&&new Set(a).size===a.length&&a.every(id=>b.includes(id));
-/** Reconstruct geometry from current source, never from saved quantity totals. */
-export function reconstructRoofSurfaces(entities:RoofEntity[],spec:DerivationSpec):DerivedPiece[]{
+
+function rectangularDerivationSource(entities:RoofEntity[],spec:RectangularDerivationSpec){
  const r=rectangularRoof(entities,spec.planeIds,spec.purpose==='soffit');
  const edgeIds=sides.flatMap(side=>r.boundary[side].edgeIds);
  if(!sameIds(spec.edgeIds,edgeIds))throw Error('Derived roof boundary references changed. Remove or rederive surfaces.');
- const inset=insetRoof(r.outer,spec.depths);
+ return {r,inset:insetRoof(r.outer,spec.depths)};
+}
+
+export function soffitDerivationSource(entities:RoofEntity[],planeIds:string[]){
+ validateRoofTopology(entities.filter(e=>e.kind!=='roofSurface'));
+ return resolveSoffitDerivationSource(entities,planeIds);
+}
+
+/** Resolve the classified perimeter of an already validated committed Roof workspace. */
+export const thermalDerivationSource=resolveSoffitDerivationSource;
+
+function resolveSoffitDerivationSource(entities:RoofEntity[],planeIds:string[]){
+ // Preserve the existing four-side contract, including its applicability consistency rule.
+ try{return {version:1 as const,...resolveRectangularRoof(entities,planeIds,false)}}
+ catch(rectangularError){
+  const selected=entities.find(e=>e.kind==='roofPlane'&&planeIds.includes(e.id));
+  if(selected?.kind!=='roofPlane'||!selected.roofGroupId)throw rectangularError;
+  return {version:2 as const,...orthogonalRoofSource(entities,planeIds)};
+ }
+}
+
+type SoffitStrip={pieceKey:string;edgeIds:string[];polygon:Point[];projectedSF:number;applicability:Applicability};
+export const rectangularCornerTreatment='Confirm corner treatment: the north and south soffit runs include the corners. East and west runs stop at the inner boundary.';
+export const orthogonalCornerTreatment='Confirm corner treatment: horizontal runs in the plan own the shared corner areas. Vertical runs end at the assigned corner boundaries.';
+
+export function previewSoffitGeometry(entities:RoofEntity[],spec:DerivationSpec){
+ if(spec.purpose!=='soffit'||spec.basis!=='horizontal')throw Error('Derived soffit must be horizontal.');
+ if(spec.version===1){
+  const {r,inset}=rectangularDerivationSource(entities,spec);
+  const pieces:SoffitStrip[]=inset.pieces.map(piece=>({
+   ...piece,pieceKey:piece.side,edgeIds:r.boundary[piece.side].edgeIds,applicability:r.boundary[piece.side].soffit,
+  }));
+  return {...inset,outer:r.outer,perimeter:rectanglePolygon(r.outer),interior:rectanglePolygon(inset.inner),pieces,
+   requiresCornerConfirmation:new Set(pieces.map(strip=>strip.applicability)).size>1,
+   edgeDepths:new Map(sides.flatMap(side=>r.boundary[side].edgeIds.map(id=>[id,spec.depths[side]] as const))),
+  };
+ }
+ const source=orthogonalRoofSource(entities,spec.planeIds);
+ const edgeIds=source.segments.map(s=>s.edgeId);
+ const edgeDepths=new Map(spec.edgeDepths.map(({edgeId,depthFt})=>[edgeId,depthFt]));
+ if(!sameIds(spec.edgeIds,edgeIds)||!sameIds(spec.edgeDepths.map(e=>e.edgeId),edgeIds)){
+  throw Error('Derived roof boundary references changed. Remove or rederive surfaces.');
+ }
+ const geometry=orthogonalOverhang(source,edgeDepths);
+ const pieces:SoffitStrip[]=geometry.pieces.map(piece=>({
+  ...piece,pieceKey:piece.edgeId,edgeIds:[piece.edgeId],polygon:rectanglePolygon(piece.bounds),
+ }));
+ return {...geometry,outer:source.outer,perimeter:source.perimeter,interior:geometry.inner,pieces,edgeDepths};
+}
+
+/** Called at committed boundaries after ordinary topology and derived groups have been validated. */
+export function validatePhysicalRoofOverhangs(entities:RoofEntity[]):void{
+ const exterior=entities.filter((e):e is Edge&{physicalOverhang:NonNullable<Edge['physicalOverhang']>}=>
+  e.kind==='roofEdge'&&e.physicalOverhang!==undefined);
+ if(!exterior.length)return;
+ const reconstructed=new Set(entities.flatMap(e=>e.kind==='roofSurface'&&e.purpose==='soffit'?e.derivation?.edgeIds??[]:[]));
+ const roots=new Set(exterior.filter(e=>!reconstructed.has(e.id)).map(e=>e.planeIds[0]));
+ if(!roots.size)return;
+
+ const planes=entities.filter((e):e is Plane=>e.kind==='roofPlane');
+ const polygons=planes.map(p=>p.polygon);
+ const byId=new Map(planes.map(p=>[p.id,p]));
+ const unspecifiedPlanes=new Set(entities.flatMap(e=>
+  e.kind==='roofEdge'&&e.planeIds.length===1&&!e.physicalOverhang?e.planeIds:[]));
+ const visited=new Set<string>();
+ for(const root of roots){
+  if(visited.has(root))continue;
+  const component=new Set([root]);
+  let complete=true;
+  // Follow shared runs even on manually joined planes without a classified seam.
+  // A corner-only contact does not join two physical specifications.
+  for(const id of component){
+   const polygon=byId.get(id)!.polygon;
+   let exteriorFt=0,exteriorSpans=0;
+   for(const [index,a] of polygon.entries()){
+    const b=polygon[(index+1)%polygon.length];
+    const cuts=boundaryIntervals(a,b,polygons);
+    const dx=b.x-a.x,dy=b.y-a.y,length=Math.hypot(dx,dy);
+    for(let i=1;i<cuts.length;i++){
+     const from=cuts[i-1],span=cuts[i]-from;
+     const sample=(fraction:number)=>({x:a.x+dx*(from+span*fraction),y:a.y+dy*(from+span*fraction)});
+     const owners=roofBoundaryOwners(sample(1/3),sample(2/3),planes);
+     if(owners.length===1){
+      exteriorFt+=length*span;
+      exteriorSpans++;
+     }else for(const owner of owners)component.add(owner);
+    }
+   }
+   const dimensioned=exterior.filter(e=>e.planeIds[0]===id);
+   const specifiedFt=dimensioned.reduce((sum,e)=>sum+Math.hypot(e.end.x-e.start.x,e.end.y-e.start.y),0);
+   // Validated single-owner, nonoverlapping edge records cover a subset of the actual exterior.
+   if(unspecifiedPlanes.has(id)||exteriorFt-specifiedFt>EPS*(exteriorSpans+dimensioned.length))complete=false;
+   visited.add(id);
+  }
+  if(!complete)continue;
+  try{
+   const source=resolveSoffitDerivationSource(entities,[...component]);
+   const depths=new Map(exterior.filter(e=>component.has(e.planeIds[0])).map(e=>[e.id,e.physicalOverhang.depthFt]));
+   if(source.version===1){
+    const sideDepths={} as Depths;
+    for(const side of sides){
+     const edgeIds=source.boundary[side].edgeIds;
+     const depth=depths.get(edgeIds[0]);
+     if(depth===undefined||edgeIds.some(id=>depths.get(id)!==depth))throw Error('Each rectangular side needs one physical overhang depth.');
+     sideDepths[side]=depth;
+    }
+    const {pieces}=insetRoof(source.outer,sideDepths);
+    validatePhysicalStrips(pieces,sides.some(side=>sideDepths[side]>0&&!pieces.some(p=>p.side===side)));
+   }else{
+    const {pieces}=orthogonalOverhang(source,depths);
+    validatePhysicalStrips(pieces.map(p=>({polygon:rectanglePolygon(p.bounds)})));
+   }
+  }catch(error){
+   throw Error('Invalid committed physical roof overhang. '+(error instanceof Error?error.message:String(error)));
+  }
+ }
+}
+
+function validatePhysicalStrips(pieces:readonly {polygon:Point[]}[],missingPositiveStrip=false){
+ if(missingPositiveStrip||pieces.some(piece=>!simplePolygon(piece.polygon))){
+  throw Error('An overhang strip is below the supported roof geometry tolerance.');
+ }
+}
+
+function verifyCommittedOverhangs(entities:RoofEntity[],spec:DerivationSpec,depths:ReadonlyMap<string,number>){
+ const edges=entities.filter((e):e is Edge=>e.kind==='roofEdge'&&depths.has(e.id));
+ if(spec.version===1&&!edges.some(e=>e.physicalOverhang!==undefined))return;
+ if(edges.length!==depths.size||edges.some(e=>e.physicalOverhang?.depthFt!==depths.get(e.id))){
+  throw Error('Derived soffit depths disagree with the committed physical overhangs.');
+ }
+}
+
+function soffitPieces(geometry:ReturnType<typeof previewSoffitGeometry>,confirmed:boolean):DerivedPiece[]{
+ if(geometry.requiresCornerConfirmation&&!confirmed)throw Error('Confirm mixed soffit corner allocation.');
+ return geometry.pieces.filter(strip=>strip.applicability!=='excluded').map(strip=>({
+  pieceKey:strip.pieceKey,polygon:strip.polygon,pitchRise:0,
+  ...(strip.applicability==='unspecified'?{pendingApplicability:true as const}:{})
+ }));
+}
+
+export function thermalDerivationFootprint(entities:RoofEntity[],spec:RectangularDerivationSpec|OrthogonalThermalSpec){
+ if(spec.version===1){
+  const {r,inset}=rectangularDerivationSource(entities,spec);
+  return {planes:r.planes,outer:r.outer,perimeter:rectanglePolygon(r.outer),inner:rectanglePolygon(inset.inner),bounds:inset.inner};
+ }
+ const source=orthogonalRoofSource(entities,spec.planeIds);
+ const edgeIds=source.segments.map(segment=>segment.edgeId);
+ if(!sameIds(spec.edgeIds,edgeIds)||!sameIds(spec.edgeInsets.map(entry=>entry.edgeId),edgeIds)){
+  throw Error('Derived roof boundary references changed. Remove or rederive surfaces.');
+ }
+ const depths=new Map(spec.edgeInsets.map(({edgeId,depthFt})=>[edgeId,depthFt]));
+ const {inner}=orthogonalInset(source,depths,true);
+ if(!roofPolygonContained(inner,source.perimeter))throw Error('Thermal inset extends outside the roof footprint.');
+ return {planes:source.planes,outer:source.outer,perimeter:source.perimeter,inner,bounds:polygonEnvelope(inner)};
+}
+
+function boundsIntersection(a:Bounds,b:Bounds):Bounds{
+ return {xmin:Math.max(a.xmin,b.xmin),xmax:Math.min(a.xmax,b.xmax),ymin:Math.max(a.ymin,b.ymin),ymax:Math.min(a.ymax,b.ymax)};
+}
+const positiveBounds=(b:Bounds)=>width(b)>0&&height(b)>0;
+
+function orthogonalThermalRectangles(inner:Point[],exclusions:Bounds[]):Bounds[]{
+ const domain=orthogonalPolygonPieces(inner);
+ if(exclusions.some(b=>!valid(b)||!roofPolygonContained(rectanglePolygon(b),inner))){
+  throw Error('Thermal exclusions must be valid rectangles inside the actual thermal footprint.');
+ }
+ for(const [i,b] of exclusions.entries()){
+  if(exclusions.slice(i+1).some(other=>positiveBounds(boundsIntersection(b,other))))throw Error('Thermal exclusions overlap.');
+  const covered=domain.map(cell=>boundsIntersection(cell,b)).filter(positiveBounds);
+  conserve(covered.reduce((sum,cell)=>sum+area(cell),0),area(b),'Thermal exclusion extends outside the actual thermal footprint.');
+ }
+ let cells=0;
+ const net=domain.flatMap(b=>{
+  const cuts=exclusions.map(e=>boundsIntersection(e,b)).filter(positiveBounds);
+  const xs=[...new Set([b.xmin,b.xmax,...cuts.flatMap(e=>[e.xmin,e.xmax])])].sort((a,z)=>a-z);
+  const ys=[...new Set([b.ymin,b.ymax,...cuts.flatMap(e=>[e.ymin,e.ymax])])].sort((a,z)=>a-z);
+  cells+=(xs.length-1)*(ys.length-1);
+  if(cells>10000)throw Error('Too many thermal subdivisions. Use manual surfaces.');
+  const kept:Bounds[]=[];
+  // Every disjoint cell belongs to one interior strip. Exclusion sides are cuts,
+  // so a cell is covered entirely or left entirely in the thermal footprint.
+  for(let i=1;i<xs.length;i++)for(let j=1;j<ys.length;j++){
+   const cell={xmin:xs[i-1],xmax:xs[i],ymin:ys[j-1],ymax:ys[j]};
+   if(cuts.some(e=>cell.xmin>=e.xmin&&cell.xmax<=e.xmax&&cell.ymin>=e.ymin&&cell.ymax<=e.ymax))continue;
+   if(!valid(cell))throw Error('A thermal region is below the supported roof geometry tolerance.');
+   kept.push(cell);
+  }
+  return kept;
+ });
+ if(!net.length)throw Error('Thermal exclusions consume the entire footprint.');
+ conserve(net.reduce((sum,b)=>sum+area(b),0),projectedArea(inner)-exclusions.reduce((sum,b)=>sum+area(b),0),'Thermal partition does not conserve area.');
+ return net;
+}
+
+function orderedPolygon(points:Point[]):Point[]{
+ const first=points.reduce((best,p,i)=>p.x<points[best].x||p.x===points[best].x&&p.y<points[best].y?i:best,0);
+ const ordered=[...points.slice(first),...points.slice(0,first)];
+ const signed=ordered.reduce((sum,p,i)=>{
+  const q=ordered[(i+1)%ordered.length],o=ordered[0];
+  return sum+(p.x-o.x)*(q.y-o.y)-(p.y-o.y)*(q.x-o.x);
+ },0);
+ return signed<0?[ordered[0],...ordered.slice(1).reverse()]:ordered;
+}
+
+/** Convex clipping stays on the existing path. Split concave generated faces into ears first. */
+function convexThermalFaces(polygon:Point[]):Point[][]{
+ const points=orderedPolygon(polygon);
+ if(convex(points))return [points];
+ const result:Point[][]=[];
+ while(points.length>3){
+  const ear=points.findIndex((b,i)=>{
+   const a=points[(i+points.length-1)%points.length],c=points[(i+1)%points.length];
+   return cross(a,b,c)>EPS&&!points.some(p=>p!==a&&p!==b&&p!==c&&
+    cross(a,b,p)>=-EPS&&cross(b,c,p)>=-EPS&&cross(c,a,p)>=-EPS);
+  });
+  if(ear<0)throw Error('Cannot partition a source roof plane for sloped insulation. Use manual surfaces.');
+  result.push([points[(ear+points.length-1)%points.length],points[ear],points[(ear+1)%points.length]]);
+  points.splice(ear,1);
+ }
+ if(projectedArea(points)>EPS)result.push(points);
+ conserve(result.reduce((sum,p)=>sum+projectedArea(p),0),projectedArea(polygon),'Source roof plane partition does not conserve area.');
+ return result;
+}
+
+function orthogonalThermalPieces(rectangles:Bounds[],planes:Plane[],basis:'horizontal'|'sloped'):DerivedPiece[]{
+ const piece=(points:Point[],pitchRise:number|null,planeId:string|null)=>{
+  const polygon=orderedPolygon(points);
+  return {polygon,pitchRise,pieceKey:JSON.stringify([planeId,polygon.map(p=>[p.x,p.y])])};
+ };
+ if(basis==='horizontal')return rectangles.map(b=>piece(rectanglePolygon(b),0,null));
+ if(planes.reduce((sum,p)=>sum+p.polygon.length,0)*rectangles.length>200000){
+  throw Error('Too many source subdivisions for automatic sloped insulation. Use manual surfaces.');
+ }
+ const faces=[...planes].sort((a,b)=>a.id.localeCompare(b.id)).map(plane=>({plane,parts:convexThermalFaces(plane.polygon)}));
+ return rectangles.flatMap(b=>{
+  const clipped=faces.flatMap(({plane,parts})=>parts.flatMap(part=>{
+   const polygon=clip(part,b);
+   return projectedArea(polygon)>EPS?[piece(polygon,plane.pitchRise,plane.id)]:[];
+  }));
+  conserve(clipped.reduce((sum,p)=>sum+projectedArea(p.polygon),0),area(b),'Roof planes do not cover the thermal boundary.');
+  return clipped;
+ });
+}
+
+/** Reconstruct geometry from current source, never from saved quantity totals. */
+export function reconstructRoofSurfaces(entities:RoofEntity[],spec:DerivationSpec):DerivedPiece[]{
  if(spec.purpose==='soffit'){
-  if(spec.basis!=='horizontal')throw Error('Derived soffit must be horizontal.');
-  if(new Set(inset.pieces.map(p=>r.boundary[p.side].soffit)).size>1&&!spec.cornersConfirmed)throw Error('Confirm mixed soffit corner allocation.');
-  // Retain unresolved strip geometry, but never treat it as measured scope.
-  return inset.pieces.filter(p=>r.boundary[p.side].soffit!=='excluded').map(p=>({pieceKey:p.side,polygon:p.polygon,pitchRise:0,...(r.boundary[p.side].soffit==='unspecified'?{pendingApplicability:true as const}:{})}));
+  const geometry=previewSoffitGeometry(entities,spec);
+  verifyCommittedOverhangs(entities,spec,geometry.edgeDepths);
+  return soffitPieces(geometry,spec.cornersConfirmed);
  }
  if(!spec.boundaryConfirmed||!spec.material)throw Error('Confirm thermal boundary and insulation material.');
+ if(spec.version===2){
+  const {inner,planes}=thermalDerivationFootprint(entities,spec);
+  return orthogonalThermalPieces(orthogonalThermalRectangles(inner,spec.exclusions),planes,spec.basis);
+ }
+ const {r,inset}=rectangularDerivationSource(entities,spec);
  const rects=thermalRectangles(inset.inner,spec.exclusions);
  return rects.flatMap((b,i)=>thermalPieces([b],[...r.planes].sort((a,b)=>a.id.localeCompare(b.id)),spec.basis).map(p=>({pieceKey:JSON.stringify([i,p.planeId??null]),polygon:p.polygon,pitchRise:p.pitchRise})));
 }
@@ -161,6 +418,50 @@ export function validateDerivedRoofSurfaces(entities:RoofEntity[]):void{
  }
 }
 
+function buildDerivedSurfaces(spec:DerivationSpec,expected:DerivedPiece[],previous:Surface[],id:()=>string):Surface[]{
+ const retained=new Map(previous.map(e=>[e.derivation!.pieceKey,e]));
+ return expected.map(p=>{
+  const prior=retained.get(p.pieceKey);
+  const key=prior?.id??id();
+  const parameters=spec.version===1
+   ? {...spec,depths:{...spec.depths},exclusions:spec.exclusions.map(b=>({...b}))}
+   : spec.purpose==='insulation'
+   ? {...spec,edgeInsets:spec.edgeInsets.map(entry=>({...entry})),exclusions:spec.exclusions.map(b=>({...b}))}
+   : {...spec,edgeDepths:spec.edgeDepths.map(entry=>({...entry}))};
+  return {
+   id:key,physicalId:prior?.physicalId??key,assemblyId:prior?.assemblyId??key,
+   source:prior?.source??{reference:'Derived '+spec.purpose,note:spec.version===1?'Confirmed rectangular roof derivation v1':'Confirmed orthogonal roof derivation v2'},
+   kind:'roofSurface',purpose:spec.purpose,surfaceBasis:spec.basis,
+   polygon:p.polygon.map(q=>({...q})),pitchRise:p.pitchRise,
+   ...(spec.purpose==='insulation'&&spec.material!==undefined?{insulationType:spec.material}:{}),
+   ...(spec.purpose==='insulation'&&spec.thicknessFt!==undefined?{depthFt:spec.thicknessFt}:{}),
+   derivation:{...parameters,planeIds:[...spec.planeIds],edgeIds:[...spec.edgeIds],pieceKey:p.pieceKey,...(p.pendingApplicability?{pendingApplicability:true as const}:{})}
+  };
+ });
+}
+function commitOverhangDepths(entities:RoofEntity[],depths:ReadonlyMap<string,number>):RoofEntity[]{
+ return entities.map(e=>{
+  if(e.kind!=='roofEdge')return e;
+  const depthFt=depths.get(e.id);
+  return depthFt===undefined||e.physicalOverhang?.depthFt===depthFt?e:{...e,physicalOverhang:{version:1,depthFt}};
+ });
+}
+
+/** Commit physical dimensions and any finished surfaces as a single validated candidate. */
+export function applySoffitDerivation(entities:RoofEntity[],spec:DerivationSpec,id:()=>string):RoofEntity[]{
+ validateRoofTopology(entities);
+ const previous=entities.filter((e):e is Surface=>e.kind==='roofSurface'&&e.derivation?.groupId===spec.groupId);
+ if(previous.some(e=>e.purpose!=='soffit'||!sameIds(e.derivation!.planeIds,spec.planeIds)||
+   !sameIds(e.derivation!.edgeIds,spec.edgeIds)))throw Error('Soffit replacement must match its existing roof source.');
+ if(spec.version===2&&spec.purpose!=='soffit')throw Error('Derived soffit must be horizontal.');
+ const geometry=previewSoffitGeometry(entities,spec);
+ validatePhysicalStrips(geometry.pieces,
+  spec.version===1&&sides.some(side=>spec.depths[side]>0&&!geometry.pieces.some(piece=>piece.pieceKey===side)));
+ const remaining=entities.filter(e=>!(e.kind==='roofSurface'&&e.derivation?.groupId===spec.groupId));
+ const next=[...commitOverhangDepths(remaining,geometry.edgeDepths),...buildDerivedSurfaces(spec,soffitPieces(geometry,spec.cornersConfirmed),previous,id)];
+ validateRoofTopology(next);
+ return next;
+}
 /** Pure transaction candidate. Caller commits the returned array as one history entry.
  * Existing groups may be replaced only by an explicitly matching group ID.
  * Retain identities for unchanged piece keys; never mutate the input array.
@@ -169,26 +470,71 @@ export function replaceDerivedRoofGroup(entities:RoofEntity[],spec:DerivationSpe
  validateRoofTopology(entities);
  const previous=entities.filter((e):e is Surface=>e.kind==='roofSurface'&&e.derivation?.groupId===spec.groupId);
  if(previous.length&&previous[0].purpose!==spec.purpose)throw Error('Cannot change a derived group purpose. Remove it explicitly first.');
+ if(spec.version===2&&spec.purpose==='insulation'&&previous.some(e=>e.derivation?.version!==2||
+   !sameIds(e.derivation.planeIds,spec.planeIds)||!sameIds(e.derivation.edgeIds,spec.edgeIds))){
+  throw Error('Insulation replacement must match its existing roof source.');
+ }
  const remaining=entities.filter(e=>!(e.kind==='roofSurface'&&e.derivation?.groupId===spec.groupId));
  const expected=reconstructRoofSurfaces(remaining,spec);
  if(!expected.length)throw Error('No included derived surfaces. Remove the existing group explicitly if required.');
- const retained=new Map(previous.map(e=>[e.derivation!.pieceKey,e]));
- const generated:Surface[]=expected.map(p=>{
-  const prior=retained.get(p.pieceKey);
-  const key=prior?.id??id();
-  return {
-   id:key,physicalId:prior?.physicalId??key,assemblyId:prior?.assemblyId??key,
-   source:prior?.source??{reference:'Derived '+spec.purpose,note:'Confirmed rectangular roof derivation v1'},
-   kind:'roofSurface',purpose:spec.purpose,surfaceBasis:spec.basis,
-   polygon:p.polygon.map(q=>({...q})),pitchRise:p.pitchRise,
-   ...(spec.material!==undefined?{insulationType:spec.material}:{}),
-   ...(spec.thicknessFt!==undefined?{depthFt:spec.thicknessFt}:{}),
-   derivation:{...spec,planeIds:[...spec.planeIds],edgeIds:[...spec.edgeIds],depths:{...spec.depths},exclusions:spec.exclusions.map(b=>({...b})),pieceKey:p.pieceKey,...(p.pendingApplicability?{pendingApplicability:true as const}:{pendingApplicability:undefined})}
-  };
- });
- const next=[...remaining,...generated];
+ const next=[...remaining,...buildDerivedSurfaces(spec,expected,previous,id)];
  validateRoofTopology(next);
  return next;
+}
+
+/** Reconcile dependent soffit for an edge-applicability proposal. The caller still measures the complete result. */
+export function reconcileDerivedSoffit(
+ committed:RoofEntity[],proposed:RoofEntity[],confirmCorners:boolean,id:()=>string,
+):{next:RoofEntity[]|null;groupIds:string[];requiresCornerConfirmation:boolean;cornerTreatments:string[]}{
+ const committedEdges=new Map(committed.filter((e):e is Edge=>e.kind==='roofEdge').map(edge=>[edge.id,edge]));
+ const changedEdgeIds=new Set(proposed.flatMap(entity=>{
+  if(entity.kind!=='roofEdge')return [];
+  const prior=committedEdges.get(entity.id);
+  return prior&&(prior.applicability?.soffit??'unspecified')!==(entity.applicability?.soffit??'unspecified')?[entity.id]:[];
+ }));
+ const groups=new Map<string,Surface[]>();
+ for(const entity of committed){
+  if(entity.kind!=='roofSurface'||entity.purpose!=='soffit'||!entity.derivation?.edgeIds.some(edgeId=>changedEdgeIds.has(edgeId)))continue;
+  const groupId=entity.derivation.groupId;
+  const group=groups.get(groupId)??[];
+  group.push(entity);
+  groups.set(groupId,group);
+ }
+ if(!groups.size)return {next:proposed,groupIds:[],requiresCornerConfirmation:false,cornerTreatments:[]};
+ validateRoofTopology(committed);
+
+ const affected=[...groups.values()].flatMap(previous=>{
+  const {pieceKey: _pieceKey,pendingApplicability: _pendingApplicability,...spec}=previous[0].derivation!;
+  const geometry=previewSoffitGeometry(proposed,spec);
+  if(!geometry.pieces.some(strip=>strip.edgeIds.some(edgeId=>changedEdgeIds.has(edgeId)))&&
+     !geometry.requiresCornerConfirmation)return [];
+  return [{previous,spec,geometry}];
+ });
+ const groupIds=affected.map(group=>group.spec.groupId);
+ const cornerTreatments=[...new Set(affected.filter(group=>group.geometry.requiresCornerConfirmation).map(
+  group=>group.spec.version===1?rectangularCornerTreatment:orthogonalCornerTreatment,
+ ))];
+ const requiresCornerConfirmation=cornerTreatments.length>0;
+ if(requiresCornerConfirmation&&!confirmCorners)return {next:null,groupIds,requiresCornerConfirmation,cornerTreatments};
+ if(!affected.length)return {next:proposed,groupIds,requiresCornerConfirmation,cornerTreatments};
+
+ const replaced=new Set(groupIds);
+ const depthsToRetain=new Map<string,number>();
+ const updated=affected.flatMap(({spec,previous,geometry})=>{
+  const confirmedSpec={...spec,cornersConfirmed:geometry.requiresCornerConfirmation&&confirmCorners};
+  const pieces=soffitPieces(geometry,confirmedSpec.cornersConfirmed);
+  if(!pieces.length)for(const [edgeId,depth] of geometry.edgeDepths){
+   if(depthsToRetain.has(edgeId)&&depthsToRetain.get(edgeId)!==depth){
+    throw Error('Conflicting legacy soffit depths require deliberate reconciliation before exclusion.');
+   }
+   depthsToRetain.set(edgeId,depth);
+  }
+  return buildDerivedSurfaces(confirmedSpec,pieces,previous,id);
+ });
+ const remaining=proposed.filter(entity=>!(entity.kind==='roofSurface'&&entity.derivation&&replaced.has(entity.derivation.groupId)));
+ const next=[...commitOverhangDepths(remaining,depthsToRetain),...updated];
+ validateRoofTopology(next);
+ return {next,groupIds,requiresCornerConfirmation,cornerTreatments};
 }
 /** Explicit complete group removal, preserving independent surfaces and source geometry. */
 export function removeDerivedRoofGroup(entities:RoofEntity[],groupId:string):RoofEntity[]{
