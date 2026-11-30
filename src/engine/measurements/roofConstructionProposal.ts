@@ -9,18 +9,42 @@ type Edge = Extract<RoofEntity, {kind:'roofEdge'}>;
 
 const standardInterior = (edge: Edge) => edge.edgeType === 'hip' || edge.edgeType === 'ridge' || edge.edgeType === 'valley';
 
+function standardExclusionSystems(scope: RoofConstructionScope, classification: Edge['edgeType'], targets: Edge[], others: Edge[]) {
+ const standardAvailable = scope.kind === 'assembly' && classification === 'eave' && targets.length > 0 &&
+  others.some(edge => edge.edgeType === 'hip') && targets.every(edge => edge.planeIds.length === 1);
+ return standardAvailable ? roofConstructionSystems.filter(system => scope.edges.every(
+  edge => (edge.edgeType !== classification && !standardInterior(edge)) ||
+   (edge.applicability?.[system] ?? 'unspecified') === 'unspecified'
+ )) : [];
+}
+
+/** Standard residential drafts apply only to resolved generated hip boundaries. */
+export function roofResidentialDraft(entities: RoofEntity[], scope: RoofConstructionScope): RoofApplicabilityPatch {
+ if (scope.kind !== 'assembly' || scope.edges.some(edge => edge.edgeType !== 'eave' && !standardInterior(edge))) return {};
+ const eaves = scope.edges.filter(edge => edge.edgeType === 'eave');
+ const interiors = scope.edges.filter(standardInterior);
+ const eligible = standardExclusionSystems(scope,'eave',eaves,interiors);
+ if (!eligible.length) return {};
+ try {
+  const source = soffitDerivationSource(entities,scope.planeIds);
+  const boundaryIds = source.version === 1 ? sides.flatMap(side => source.boundary[side].edgeIds) :
+   source.segments.map(segment => segment.edgeId);
+  const eaveIds = new Set(eaves.map(edge => edge.id));
+  if (boundaryIds.length !== eaveIds.size || boundaryIds.some(id => !eaveIds.has(id))) return {};
+ } catch { return {}; }
+ const hasPhysical = eaves.some(edge => edge.physicalOverhang !== undefined) ||
+  entities.some(entity => entity.kind === 'roofSurface' && entity.purpose === 'soffit' &&
+   entity.derivation?.planeIds.some(id => scope.planeIds.includes(id)));
+ return Object.fromEntries(eligible.filter(system => system !== 'soffit' || !hasPhysical).map(system => [system,'included']));
+}
+
 export function roofConstructionAssignments(
  entities: RoofEntity[], scope: RoofConstructionScope, classification: Edge['edgeType'], patch: RoofApplicabilityPatch,
  standard: boolean, explicitExclusions: readonly System[],
 ) {
  const targets = scope.edges.filter(edge => edge.edgeType === classification);
  const others = scope.edges.filter(edge => edge.edgeType !== classification && edge.edgeType !== 'unclassified');
- const standardAvailable = scope.kind === 'assembly' && classification === 'eave' && targets.length > 0 &&
-  others.some(edge => edge.edgeType === 'hip') && targets.every(edge => edge.planeIds.length === 1);
- const defaults = standardAvailable ? roofConstructionSystems.filter(system => scope.edges.every(
-  edge => (edge.edgeType !== classification && !standardInterior(edge)) ||
-   (edge.applicability?.[system] ?? 'unspecified') === 'unspecified'
- )) : [];
+ const defaults = standardExclusionSystems(scope,classification,targets,others);
  const changes = new Map<string, RoofApplicabilityPatch>();
  const standardExclusions: {edge: Edge; system: System}[] = [];
  const conflicts: {edge: Edge; system: System; previous: Applicability}[] = [];

@@ -99,6 +99,7 @@ interface CadCanvasProps {
   roofAssemblyHost?: HTMLDivElement|null;
   readRoofPolygonContext?: () => RoofPolygonContext|null;
   reportPolygonRoofDraft?: (active:boolean)=>void;
+  onGeneratedRoof?: (entities:RoofEntity[])=>void;
   onApplyPolygonRoof?: (preview:PolygonRoofPreview,input:PolygonRoofInput)=>string|null;
   commitDraftPlacement?: (token:string,next:FloorplanState|SpecialistEntity[],replace?:boolean)=>boolean;
   onRoofChange?: (entities: RoofEntity[]) => boolean;
@@ -247,7 +248,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onFoundationChange,
   onConfigureTracedAssembly,standardPrimary,primaryDraft,onConfigurePrimary,
   traceCorrection,
-  roofEntities,identifiedRoofEdges,roofPlaneMode,roofAssemblyHost,readRoofPolygonContext,reportPolygonRoofDraft,onApplyPolygonRoof,
+  roofEntities,identifiedRoofEdges,roofPlaneMode,roofAssemblyHost,readRoofPolygonContext,reportPolygonRoofDraft,onApplyPolygonRoof,onGeneratedRoof,
   onRoofChange,
   commitDraftPlacement,
 }) => {
@@ -3930,7 +3931,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               if(!validPolygonPreview||!onApplyPolygonRoof)return;
               const error=onApplyPolygonRoof(validPolygonPreview,polygonInput);
               if(error){setPolygonPreview(null);setGenerationError(error);return;}
-              reportPolygonRoofDraft?.(false);setPolygonPreview(null);setCorrection(null);onSelect({type:'none'});onToolChange('select');
+              reportPolygonRoofDraft?.(false);setPolygonPreview(null);setCorrection(null);onToolChange('select');
             }}>Apply</button>}
             <button className="rounded bg-slate-700 p-2" onClick={()=>{reportPolygonRoofDraft?.(false);setCorrection(null);onToolChange('select');}}>Cancel</button>
           </div>
@@ -3983,7 +3984,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 validateRoofTopology(next);
                 if(onRoofChange?.(next)){
                   setCorrection(null);
-                  onSelect({type:'none'});
+                  onGeneratedRoof?.(generationPreview);
                   onToolChange('select');
                 }
               }catch(err){setGenerationError(err instanceof Error?err.message:String(err));}

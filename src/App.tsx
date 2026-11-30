@@ -151,6 +151,13 @@ function AppContent() {
 
   // Selection State
   const [selection, setSelection] = useState<SelectionState>({ type: 'none' });
+  const [roofConstructionActivation, setRoofConstructionActivation] = useState<SelectionState>();
+  const selectGeneratedRoof = (entities: readonly RoofEntity[]) => {
+    const ids = entities.filter(entity => entity.kind==='roofPlane'||entity.kind==='roofEdge').map(entity=>entity.id);
+    const next: SelectionState = {type:'roof',ids};
+    setSelection(next);
+    setRoofConstructionActivation(next);
+  };
   const [roofEdgeIdentification, setRoofEdgeIdentification] = useState<{
     source: RoofEntity[]; selection: SelectionState; workspaceId: string; ids: string[];
   }>();
@@ -576,7 +583,9 @@ function AppContent() {
       const { entities } = buildPolygonRoofCandidate(preview.geometry, {
         workspaceId: live.workspaceId, existingEntities: live.entities, allocateId: roofPolygonAllocator(live, uuidv4),
       });
-      return handleRoofChange([...live.entities, ...entities]) ? null : 'The roof assembly could not be applied. Review the current roof.';
+      if (!handleRoofChange([...live.entities, ...entities])) return 'The roof assembly could not be applied. Review the current roof.';
+      selectGeneratedRoof(entities);
+      return null;
     } catch (error) {
       return polygonRoofMessage(error instanceof Error ? error.message : '');
     }
@@ -917,6 +926,7 @@ function AppContent() {
           readRoofPolygonContext={readRoofPolygonContext}
           reportPolygonRoofDraft={reportPolygonRoofDraft}
           onApplyPolygonRoof={applyPolygonRoof}
+          onGeneratedRoof={selectGeneratedRoof}
           onRoofChange={handleRoofChange}
           commitDraftPlacement={commitDraftPlacement}
           state={state}
@@ -955,7 +965,7 @@ function AppContent() {
           }
           return true;
         }} onSelect={setSelection} onDelete={handleDeleteSelected}/>}
-        {roofEntities && <RoofInspector onAssemblyHost={setRoofAssemblyHost} key={activeWorkspace.id} metric={state.settings.unitSystem==='metric'} workspaceId={activeWorkspace.id} entities={roofEntities} selection={selection} onChange={handleRoofChange} onSelect={setSelection} onDelete={handleDeleteSelected}
+        {roofEntities && <RoofInspector activateConstruction={roofConstructionActivation===selection?selection:undefined} onAssemblyHost={setRoofAssemblyHost} key={activeWorkspace.id} metric={state.settings.unitSystem==='metric'} workspaceId={activeWorkspace.id} entities={roofEntities} selection={selection} onChange={handleRoofChange} onSelect={setSelection} onDelete={handleDeleteSelected}
           onIdentifyEdges={ids=>setRoofEdgeIdentification(ids.length?{source:roofEntities,selection,workspaceId:activeWorkspace.id,ids}:undefined)}/>}
         {/* Right Real-time MTO Take-Off Matrix */}
         {reportable && <MtoMatrixPanel

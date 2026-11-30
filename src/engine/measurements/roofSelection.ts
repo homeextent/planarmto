@@ -75,9 +75,21 @@ export function roofConstructionScope(entities: RoofEntity[], selectedIds: strin
  if (!planes.length || selected.length !== selection.size) return null;
  const groupId = planes[0].roofGroupId;
  const allMembers = groupId ? roofAssemblyMembers(entities, planes[0].id) : [];
- if (allMembers.length && allMembers.length === selection.size && allMembers.every(id => selection.has(id))) {
-  return {kind:'assembly', label:'Entire selected Roof assembly', planeIds:planes.map(plane => plane.id),
-   edges:selected.filter(entity => entity.kind === 'roofEdge')};
+ if (allMembers.length && allMembers.every(id => selection.has(id))) {
+  const members = new Set(allMembers);
+  const assemblyPlanes = new Set(entities.filter(entity => entity.kind === 'roofPlane' && members.has(entity.id)).map(entity => entity.id));
+  const assemblyEdges = entities.filter((entity): entity is RoofEdge => entity.kind === 'roofEdge' && members.has(entity.id));
+  const edgeIds = new Set(assemblyEdges.map(edge => edge.id));
+  const associated = selected.every(entity => {
+   if (members.has(entity.id)) return true;
+   if (entity.kind === 'roofOpening') return assemblyPlanes.has(entity.planeId);
+   if (entity.kind !== 'roofSurface' || !entity.derivation) return false;
+   const {planeIds,edgeIds: sourceEdges} = entity.derivation;
+   return planeIds.length > 0 && planeIds.every(id => assemblyPlanes.has(id)) &&
+    sourceEdges.length > 0 && sourceEdges.every(id => edgeIds.has(id));
+  });
+  if (associated) return {kind:'assembly', label:'Entire selected Roof assembly',
+   planeIds:[...assemblyPlanes], edges:assemblyEdges};
  }
  if (selected.length !== planes.length || planes.length > 1 &&
   (!groupId || planes.some(plane => plane.roofGroupId !== groupId))) return null;

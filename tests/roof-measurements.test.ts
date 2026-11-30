@@ -1012,7 +1012,7 @@ test('DER-C-F01 keeps V2 soffit corner confirmation separate from V2 thermal met
 });
 
 import {roofConstructionScope} from '../src/engine/measurements/roofSelection';
-import {canCoordinateRoofSoffit,roofConstructionAssignments} from '../src/engine/measurements/roofConstructionProposal';
+import {canCoordinateRoofSoffit,roofConstructionAssignments,roofResidentialDraft} from '../src/engine/measurements/roofConstructionProposal';
 
 test('DER-F scopes complete assemblies, partial planes and shared edges by persistent identity',()=>{
  let n=0;
@@ -1063,4 +1063,60 @@ test('DER-F standard exclusions are per-system and confirmed changes require del
  const partial=roofConstructionScope(all,[scope.planeIds[0]]);
  assert.ok(partial);
  assert.equal(roofConstructionAssignments(all,partial,'eave',{gutter:'included'},true,[]).standardExclusions.length,0);
+});
+
+test('DER-F-R2 complete structural selection tolerates only verified associated construction',()=>{
+ const structure=sourceRoof();
+ const plane=structure.find(e=>e.kind==='roofPlane')!;
+ const soffit=derivedFixture(structure,'soffit').surfaces;
+ const thermal=derivedFixture(structure,'insulation','sloped').surfaces;
+ const opening:RoofEntity={...base('r2-opening'),kind:'roofOpening',planeId:plane.id,polygon:rect(18,3,4,2),deduction:'included'};
+ const other=planeAt('r2-unrelated');
+ const manual:RoofEntity={...base('r2-manual'),kind:'roofSurface',purpose:'soffit',polygon:rect(60,0,10,2),surfaceBasis:'horizontal',pitchRise:0};
+ const external:RoofEntity={...soffit[0],id:'r2-mixed-derivation',derivation:{
+  ...soffit[0].derivation!,planeIds:[...soffit[0].derivation!.planeIds,other.id],
+ }};
+ const externalEdge:RoofEntity={...soffit[0],id:'r2-mixed-edge',derivation:{
+  ...soffit[0].derivation!,edgeIds:[...soffit[0].derivation!.edgeIds,'outside-edge'],
+ }};
+ const associated=[...structure,opening,...soffit,...thermal];
+ const all=[...associated,other,manual,external,externalEdge];
+ const original=associated.map(e=>e.id);
+ const scope=roofConstructionScope(all,original);
+ assert.equal(scope?.kind,'assembly');
+ assert.deepEqual(scope?.edges,structure.filter(e=>e.kind==='roofEdge'));
+ assert.deepEqual(original,associated.map(e=>e.id));
+ for(const unrelated of [other,manual,external,externalEdge]){
+  assert.equal(roofConstructionScope(all,[...original,unrelated.id]),null);
+ }
+ assert.equal(roofConstructionScope(all,[plane.id,opening.id,soffit[0].id]),null);
+ const deletion=planRoofDeletion(associated,original);
+ assert.deepEqual(deletion.selectedIds,original);
+ assert.equal(deletion.remaining.length,0);
+
+ function planeAt(id:string){return {...plane,id,roofGroupId:'r2-other-assembly',polygon:rect(60,0,10,20)};}
+});
+
+test('DER-F-R2 residential eligibility proposes only independently untouched systems on supported hip boundaries',()=>{
+ let n=0;
+ const hip=generateRectangularRoof({x:0,y:0},{x:40,y:30},{type:'hip',pitch:6,direction:90,ridge:'horizontal'},()=> 'r2-default-'+ ++n);
+ const scope=roofConstructionScope(hip,hip.map(e=>e.id));
+ assert.ok(scope);
+ assert.deepEqual(roofResidentialDraft(hip,scope),{fascia:'included',gutter:'included',soffit:'included'});
+ const committed=hip.map(e=>e.kind==='roofEdge'&&e.edgeType==='eave'?
+  {...e,applicability:{...e.applicability,fascia:'excluded' as const},physicalOverhang:{version:1 as const,depthFt:0}}:e);
+ const committedScope=roofConstructionScope(committed,committed.map(e=>e.id));
+ assert.ok(committedScope);
+ assert.deepEqual(roofResidentialDraft(committed,committedScope),{gutter:'included'});
+ assert.ok(committedScope.edges.some(edge=>edge.physicalOverhang?.depthFt===0));
+ for(const type of ['gable','shed','flat'] as const){
+  const unsupported=generateRectangularRoof({x:0,y:0},{x:40,y:30},{type,pitch:6,direction:90,ridge:'horizontal'},()=> 'r2-unsupported-'+ ++n);
+  const unsupportedScope=roofConstructionScope(unsupported,unsupported.map(e=>e.id));
+  assert.ok(unsupportedScope);
+  assert.deepEqual(roofResidentialDraft(unsupported,unsupportedScope),{});
+ }
+ const unknown=hip.map(e=>e.kind==='roofEdge'&&e.edgeType==='eave'?{...e,edgeType:'unclassified' as const}:e);
+ const unknownScope=roofConstructionScope(unknown,unknown.map(e=>e.id));
+ assert.ok(unknownScope);
+ assert.deepEqual(roofResidentialDraft(unknown,unknownScope),{});
 });
