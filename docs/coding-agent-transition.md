@@ -2,7 +2,25 @@
 
 The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) govern current scope and milestone sequencing. Earlier transition and validation records follow the current handoff.
 
+## Development V12 handoff
+
+The owner accepted closure of CLO-E01 and CLO-E02 and designated the coordinated C.1S-B1 Roof programme a protected staging baseline alongside frozen Foundation R5.12. CLO-E01 published and qualified the accepted feature. CLO-E02 merged PR #16 and qualified the exact staging application, including isolated WordPress integration. V12-OBS-01 is closed. CLO-E03 preserves the final acceptance and documentation policy without changing the application. [Final Roof acceptance and qualification](c1s-b1-roof-interface-evidence.md#development-v12-coordinated-c1s-b1-final-acceptance-and-protected-staging-baseline)
+
+| Reference | Identity |
+| --- | --- |
+| Accepted application | `8cb635cfc8ed9ea0ce90832b42b39e9b982e76eb` |
+| Preserved feature and documentation checkpoint | `c08b0509bfb2da9406d003e9e90df0861f3c42c2` |
+| Integrated staging application baseline | `5649520401ab4c7d6c7a57aafaffc70ec38768bd` |
+| Integrated application tree | `5ad16dc2fc3ba7b821c05a58eb9ca5206a49bbb8` |
+| Protected main | `0423cb605d99d32b6a537f01e7115157388b9ccd` |
+
+Verify the latest synchronized staging ref, the CLO-E03 documentation commit and its application parent before further execution. Use the execution receipt for the documentation commit identity. Owner-approved documentation preservation uses the [proportionate documentation-only workflow](../DEVELOPER.md#proportionate-development-and-documentation-only-changes), including the bounded direct-staging exception.
+
+Development V13 must reconcile C.1S-B2, OST-B and applicable C.1E material measurement requirements with [UWS-R1 and its adoption register](universal-workspace-standard.md#9-cross-workspace-adoption-register) before Floor implementation. Preserve existing Floor functionality and the protected Foundation and Roof baselines. Floor implementation, OST-C and production promotion require separate authorization. Shared project-level [Issue #14](https://github.com/homeextent/planarmto/issues/14) remains deferred for Increment D or a separately authorized bounded import usability increment. C.1E and C.2 can proceed independently of Issue #14. Production remains v2.15.1 and schema remains v3.
+
 ## Development V11 handoff
+
+This section records the V11 checkpoint and gates as they stood before coordinated integration. See the [Development V12 handoff](#development-v12-handoff) for current status.
 
 PlanarMTO is a WordPress plugin for contractor-oriented drawing measurement and material takeoff. **Trace once. Build in construction layers. Automate relationships. Specify exceptions. Quantify continuously.** Prioritize accurate, efficient construction takeoff. Keep general-purpose CAD expansion outside that objective. [Governing product design philosophy](../SYSTEM_BIBLE.md#governing-product-design-philosophy)
 

@@ -12,16 +12,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] — Increments B and C.1A–C.1C (staging release train)
 
+### C.1S-B1 — Protected Roof staging baseline
+
+- Integrated the accepted Roof programme through [PR #16](https://github.com/homeextent/planarmto/pull/16) at `5649520401ab4c7d6c7a57aafaffc70ec38768bd`. Pre-merge CI #213 and exact staging CI #214 each passed 645/645 tests and isolated WordPress integration. Roof C.1S-B1 is protected alongside Foundation R5.12. [Protected Roof staging baseline](docs/c1s-b1-roof-interface-evidence.md#development-v12-coordinated-c1s-b1-final-acceptance-and-protected-staging-baseline)
+- Established [UWS-R1](docs/universal-workspace-standard.md) and its cross-workspace adoption register for subsequent specifications.
+- Adopted a proportionate [documentation-only workflow](DEVELOPER.md#proportionate-development-and-documentation-only-changes), including an owner-approved direct-staging exception for qualifying Markdown changes.
+
 ### UX-HIST-01 — Local Undo/Redo working-context acceptance
 
 - Retain valid current Roof and Floor selections after Undo and Redo. Clear invalid or partially invalid selections and invalidate incompatible drafts and reviews. Foundation R5.12 retains its existing selection-clearing behavior.
-- The owner accepted UX-HIST-01-R1 technically and practically, with HP01 and HP02 passed. Coordinated C.1S-B1 Roof closeout remains pending. [UX-HIST-01 acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v11-ux-hist-01-final-acceptance)
+- The owner accepted UX-HIST-01-R1 technically and practically, with HP01 and HP02 passed. The subsequent coordinated Roof integration includes UX-HIST-01. [UX-HIST-01 acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v11-ux-hist-01-final-acceptance)
 
 ### DER-F-R1 and DER-F-R2 — Local Roof contractor workflow acceptance
 
 - Accepted contextual perimeter construction, graphical edge identification, nonblocking validation, reviewed combined perimeter and soffit construction, and eligible interior-edge exclusions.
 - Corrected complete assembly reselection with associated construction. Successful generation selects the assembly and opens Construction with eligible residential drafts, contextual Soffit and advanced physical-only overhang.
-- Recorded owner acceptance of FA01–FA07 and the separately gated shared UX-HIST-01 requirement. Coordinated integration closeout remains pending. [DER-F final acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v10-der-f-final-acceptance)
+- Recorded owner acceptance of FA01–FA07 and the shared UX-HIST-01 requirement, which had its own authorization at the DER-F checkpoint. [DER-F final acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v10-der-f-final-acceptance)
 
 ### DER-E-E01 — Local practical acceptance record
 

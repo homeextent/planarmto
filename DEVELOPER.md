@@ -2,13 +2,13 @@
 
 ## Governing workflow
 
-Applies to every developer and AI agent. Read README, ROADMAP, SYSTEM_BIBLE, DEVELOPER, CHANGELOG and the active milestone specification before changing files. Confirm the authorized baseline and a clean working tree. Never develop directly on staging or main. Staging is the integration branch; main is deployed production. Owner-approved scope, CI, technical review and acceptance are mandatory.
+Applies to every developer and AI agent. Read README, ROADMAP, SYSTEM_BIBLE, DEVELOPER, CHANGELOG and the active milestone specification before changing files. Confirm the authorized baseline and a clean working tree. Staging is the integration branch. Main is deployed production. The numbered workflow applies to application work, which requires owner-approved scope, technical review, validation and acceptance. Follow the separate [documentation-only methodology](#proportionate-development-and-documentation-only-changes) for approved documentation work.
 
 1. Define architecture, bounded scope and acceptance criteria. Do not expand dependencies, infrastructure, spending or release scope without authorization.
-2. Branch from validated staging (feature/<increment>-<description> or docs/<description>). Verify branch and repository before editing.
+2. For application work, create a feature branch from validated staging (`feature/<increment>-<description>`). Verify branch and repository before editing.
 3. Preserve local evidence and obtain independent review and owner technical disposition. Create local checkpoints only under applicable authorization. Remote publication, including a draft PR, requires separate owner authorization. Intermediate feature commits need not trigger CI.
 4. Review actual CI results for exact HEAD and resolve failures. Review safeguards, regression coverage and code; passing CI is not equivalent to browser acceptance.
-5. Obtain owner local production-preview acceptance for visible/interactive changes. Documentation-only changes do not require visual acceptance.
+5. Obtain owner local production-preview acceptance for visible or interactive application changes.
 6. Review all five governing root files (README, ROADMAP, SYSTEM_BIBLE, DEVELOPER, CHANGELOG) and applicable milestone documents at closure; update each wherever needed. Reconcile implemented capabilities, architecture, roadmap status, workflow, historical evidence and pending gates. Record accepted implementation/merge evidence without recursively requiring new documentation commits for every housekeeping CI. Keep Unreleased entries until separately authorized production version bump; record exact commit/run IDs, waivers, limitations and pending gates.
 7. Revalidate exact final HEAD, check staging baseline and mergeability, then merge PR into staging only with owner authorization. Verify post-merge push CI and synchronize local staging.
 8. Production promotion requires separate explicit authorization, release PR to main, successful CI, approved version/tag as applicable, deployment verification and live smoke tests. Never bypass protections or push directly to main. Do not trigger deployment manually from feature or staging branches.
@@ -16,11 +16,88 @@ Applies to every developer and AI agent. Read README, ROADMAP, SYSTEM_BIBLE, DEV
 
 Apply the System Bible workspace interface and material takeoff standards when organizing toolbar, inspector and quantity review. The standard lifecycle is Trace → Specify → Preview → Apply → Select → Modify. Confirm geometry during tracing and specification. Equivalent construction operations use consistent terminology, presentation, transaction controls and lifecycle behaviour across geometry origins. Reuse the creation editor when selecting saved construction. Keep quantity formatting at the display boundary and preserve unrounded stored values and subtotals. Keep purchasing-relevant grouping downstream of authoritative measurement rows and keep consolidated estimating separately gated. Every measurement capability and interface change requires a product design review against the [governing System Bible contract](SYSTEM_BIBLE.md#governing-product-design-philosophy). Specify primary construction geometry, applicable dependent systems, standard contractor inputs, automatically established relationships, advanced exceptions, and measurement integrity and acceptance safeguards. Review stays within authorized scope.
 
-C.1C implementation is frozen at owner-accepted R5.12. [PR #12](https://github.com/homeextent/planarmto/pull/12) merged into staging at `b4457da23c1e1aa9b899218d7b375b2af8520180`. Exact post-merge [staging CI #206](https://github.com/homeextent/planarmto/actions/runs/45928716470) passed all required stages, including isolated WordPress integration. The read-only C.1S-A Floor and Roof assessment is complete. The [C.1S-B1 Roof local candidate](docs/c1s-b1-roof-interface-evidence.md) has a separate publication gate. C.1E coordination, C.2 dedicated reporting and optional pricing, and production promotion require separate authorization. Preserve legacy rate profiles and supplier synchronization while assessing compatibility. [Governing architecture](SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries). [formal acceptance and deferred-refinement register](docs/c1c-local-acceptance.md#formal-owner-acceptance).
+C.1C implementation is frozen at owner-accepted R5.12. [PR #12](https://github.com/homeextent/planarmto/pull/12) merged into staging at `b4457da23c1e1aa9b899218d7b375b2af8520180`. Exact post-merge [staging CI #206](https://github.com/homeextent/planarmto/actions/runs/45928716470) passed all required stages, including isolated WordPress integration. The read-only C.1S-A Floor and Roof assessment is complete. The [protected C.1S-B1 Roof baseline](docs/c1s-b1-roof-interface-evidence.md#development-v12-coordinated-c1s-b1-final-acceptance-and-protected-staging-baseline) integrated through PR #16 and passed staging CI #214, including isolated WordPress. C.1E coordination, C.2 dedicated reporting and optional pricing, and production promotion require separate authorization. Preserve legacy rate profiles and supplier synchronization while assessing compatibility. [Governing architecture](SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries). [formal acceptance and deferred-refinement register](docs/c1c-local-acceptance.md#formal-owner-acceptance).
+
+Before implementing a new workspace, reconcile applicable [UWS-R1 requirements and adoption dispositions](docs/universal-workspace-standard.md#9-cross-workspace-adoption-register) and obtain explicit authorization for the bounded scope.
+
+## Proportionate development and documentation-only changes
+
+Development governance shall remain proportional to the technical risk and scope of the authorized change.
+
+### Application changes
+
+Preserve the established architecture, specification, implementation, independent review, validation, owner acceptance and integration requirements for application changes.
+
+Shared measurement architecture, geometry, persistence, security and other consequential functionality remain subject to the applicable rigorous qualification procedures.
+
+Minor isolated corrections may use a bounded specification and focused validation where appropriate, without weakening mandatory integration checks.
+
+### Documentation-only changes
+
+Strictly documentation-only activities use a simplified workflow:
+
+1. Prepare the actual proposed documentation content.
+2. Obtain applicable owner approval of that content.
+3. Confirm the exact authorized repository baseline and clean working tree.
+4. Apply the approved documentation amendments.
+5. Verify the changed-path scope, document consistency, applicable references and Git whitespace.
+6. Preserve the approved content in one coherent commit where practical.
+7. Publish through an authorized non-destructive operation.
+8. Confirm the resulting repository identity and absence of application changes.
+
+Separate technical assessment, preliminary specification approval, historical reassessment, full local automated application testing and practical browser acceptance are not required for strictly documentation-only changes.
+
+Do not create unnecessary evidence archives or recursive documentation checkpoints.
+
+### Authorized direct staging documentation preservation
+
+An explicitly owner-approved documentation-only activity may be performed directly on staging without creating an intermediate documentation branch or pull request.
+
+This is a narrow exception to the application-development branch requirements.
+
+The exception requires:
+
+- Exact synchronized local and remote staging continuity before modification.
+- A clean starting worktree and index.
+- An explicitly approved documentation path and content scope.
+- Changes limited to the approved governing Markdown documentation files.
+- No application source, tests, configuration, dependencies, generated assets, workflow or infrastructure changes.
+- Verification that no unrelated changes are included.
+- A normal non-forced push.
+- Compliance with applicable repository protection and mandatory checks.
+- Preservation of main and production.
+
+Do not bypass GitHub governance to perform documentation preservation.
+
+If direct staging publication is not permitted by repository rules, use the appropriate authorized branch and pull-request process.
+
+Stop if the activity requires a non-documentation modification or exceeds its approved scope.
+
+### Documentation validation and CI
+
+Reuse accepted application qualification where application content is unchanged.
+
+Documentation-only validation shall focus on changed paths, approved content, applicable internal references, factual accuracy, consistency and whitespace.
+
+Do not repeat full local application regression suites solely for documentation preservation.
+
+Respect any automatically triggered GitHub workflows and applicable mandatory repository checks.
+
+Do not modify CI triggers, workflows or branch governance merely to avoid documentation validation.
+
+Mandatory GitHub check failures shall be reported and appropriately dispositioned; they shall not automatically reopen accepted application development.
+
+### Protected workspace authority
+
+The simplified documentation methodology does not authorize application implementation or modification of protected workspace functionality.
+
+Owner approval remains mandatory for scope changes, application acceptance, consequential repository operations and production release.
+
+Never commit directly to main under this exception.
 
 ## Independent local review
 
-The owner approves a bounded technical specification. ChatGPT prepares implementation instructions and the owner separately authorizes execution. Codex implements, validates and preserves local evidence. ChatGPT independently inspects the actual unpublished source where available and reconciles it with the retained evidence. The owner determines technical acceptance. Local checkpoint creation requires applicable separate authorization. Publication, merge, staging promotion and production release remain separately gated.
+The owner approves a bounded technical specification. ChatGPT prepares implementation instructions and the owner separately authorizes execution. Codex implements, validates and preserves local evidence. ChatGPT independently inspects the actual unpublished source where available and reconciles it with the retained evidence. The owner determines technical acceptance. Local checkpoint creation requires applicable separate authorization. Application publication, merge, staging promotion and production release remain separately gated. The owner may authorize documentation preservation and publication together under the documentation-only workflow.
 
 Use the private read-only repository MCP connection for approved local source, including unpublished commits and uncommitted changes. Confirm the connection exposes repository tools. A connector name or successful demo call alone establishes only connector availability. Record branch, full HEAD and worktree status with `repository_status`. Use `git_show` for exact committed source, `git_diff` for committed, staged or unstaged changes and `read_file` for live content. Record SHA-256 identities for material unpublished files and recheck live status and identities if the checkout changes. If repository tools are unavailable in ChatGPT, use an existing connected conversation or establish the connection before claiming live source inspection. Codex uses direct local repository access independently of plugin availability.
 

@@ -423,4 +423,119 @@ Six identities were independently calculated from live repository source retriev
 | `ux-hist-01-e01/` | `execution-receipt.md`, `candidate.sha256`, `specification-matrix.md`, `validation-matrix.md`, `initial-failures.md`, `evidence.sha256` |
 | `ux-hist-01-e02/` | `execution-receipt.md`, `checkpoint.txt`, `practical-acceptance.md`, `ux-hist-01-synthetic.json`, `evidence.sha256` |
 
-Independent review of E03 remains pending. Coordinated C.1S-B1 Roof requirement and evidence reconciliation, separate publication authorization, exact-head remote CI, isolated WordPress integration, separate staging integration authorization, and separate production release authorization remain outstanding. The planned OST-B Floor milestone and separately gated OST-C Foundation adoption retain their own scope. [Next authorization gates](../ROADMAP.md#next-authorization-gates)
+At the V11 checkpoint, independent documentation review and coordinated integration remained pending. The [Development V12 final acceptance record](#development-v12-coordinated-c1s-b1-final-acceptance-and-protected-staging-baseline) records their subsequent disposition.
+
+## Development V12 coordinated C.1S-B1 final acceptance and protected staging baseline
+
+The product owner accepted closure of the coordinated C.1S-B1 Roof local development programme in Development V11.
+
+ROOF-UI-01 through ROOF-UI-21, DER-A through DER-F, OST-A and its accepted corrective increments, and UX-HIST-01 are accepted within their authorized scope.
+
+C.1S-B1-CLO-E01 published the exact accepted feature checkpoint and completed mandatory exact-candidate GitHub CI, including isolated WordPress integration.
+
+C.1S-B1-CLO-E02 integrated the accepted feature into staging through PR #16 using a normal history-preserving GitHub merge commit.
+
+### Controlling identities
+
+| Record | Identity |
+|---|---|
+| Accepted application | `8cb635cfc8ed9ea0ce90832b42b39e9b982e76eb` |
+| Accepted feature and documentation checkpoint | `c08b0509bfb2da9406d003e9e90df0861f3c42c2` |
+| Previous staging | `4f83e938439e3e023b7908fec4fb8d1f7c1283a4` |
+| Integrated staging application baseline | `5649520401ab4c7d6c7a57aafaffc70ec38768bd` |
+| Accepted integrated content tree | `5ad16dc2fc3ba7b821c05a58eb9ca5206a49bbb8` |
+| Protected main | `0423cb605d99d32b6a537f01e7115157388b9ccd` |
+
+PR #16 merged on November 30, 2026, at 16:59:17 EST.
+
+https://github.com/homeextent/planarmto/pull/16
+
+The actual merge commit preserves the preceding staging commit and the exact accepted feature checkpoint as its first and second parents respectively.
+
+The integrated content tree exactly matches the qualified accepted feature content.
+
+### Qualification evidence
+
+Pre-merge qualification:
+
+- Validate PlanarMTO #213.
+- Run 46518175090, attempt 1.
+- Job 142199372636.
+- Qualified merge-test commit `0e7c9c08de1aa157f49da0c93886c050d0a97b9a`.
+- Feature-identical content tree independently verified.
+- 499/499 Node and 146/146 Chromium tests passed.
+- Isolated WordPress integration passed.
+
+https://github.com/homeextent/planarmto/actions/runs/46518175090
+
+Post-merge qualification:
+
+- Validate PlanarMTO #214.
+- Run 46522419374, attempt 1.
+- Job 142214458513.
+- Exact staging HEAD and checkout `5649520401ab4c7d6c7a57aafaffc70ec38768bd`.
+- 499/499 Node and 146/146 Chromium tests passed.
+- Combined non-overlapping total: 645/645.
+- TypeScript, build, PHP syntax and PDF worker verification passed.
+- Dependency audit reported zero vulnerabilities.
+- Isolated WordPress integration passed.
+
+https://github.com/homeextent/planarmto/actions/runs/46522419374
+
+Independent ChatGPT review verified the actual merge ancestry, accepted content tree, workflow identities, checkout provenance, automated test totals, isolated WordPress results and matching clean local staging HEAD.
+
+The full external evidence archives, detailed historical repository governance evidence and local tracking configuration were accepted from Codex-reported execution evidence. Uploaded execution receipt checksums were independently reconciled with the corresponding supplied manifests.
+
+### Protected baseline designation
+
+**Roof — C.1S-B1**
+
+The accepted Roof application is established as a protected staging workspace baseline alongside Foundation R5.12.
+
+This designation is not a new production version or project schema revision.
+
+Preserve the accepted Roof geometry, solver, independent verification, authoritative measurement ledger, independent construction system applicability, physical overhang persistence, thermal specifications, applicable contractor interface and history safeguards.
+
+No further coordinated Roof implementation, repeated mathematical assessment or practical acceptance is required.
+
+Future enhancements and material defect corrections require separate owner authorization.
+
+### Deferred scope
+
+Preserve existing deferred requirements, including:
+
+- ROOF-GEN-01 — Intersecting gable generation.
+- ROOF-GEN-02 — Mixed hip/gable generation.
+- Unsupported general irregular automatic Roof generation.
+- Unsupported complex thermal automation.
+- Additional specialist covering, sheathing and structural capabilities.
+- OBS-20C, C2B, I4 and P1B according to existing dispositions.
+- OST-C Foundation adoption.
+- Deferred shared drawing import enhancement under GitHub Issue #14.
+
+Deferred requirements do not invalidate the accepted Roof baseline.
+
+### Subsequent development
+
+The Universal Workspace Design & Interaction Standard, UWS-R1, governs applicable subsequent workspace specifications.
+
+Floor development shall reconcile UWS-R1 against C.1S-B2, OST-B and applicable separately governed C.1E material measurement requirements.
+
+No Floor implementation is authorized by this acceptance record.
+
+Foundation R5.12 remains frozen.
+
+Production remains v2.15.1 and project schema remains v3.
+
+Production promotion requires separate explicit authorization.
+
+### Evidence preservation
+
+External archives:
+
+- `/media/jeremy/MEDIA/dev/archive/planarmto/c1s-b1-clo-e01/`
+- `/media/jeremy/MEDIA/dev/archive/planarmto/c1s-b1-clo-e02/`
+
+V12-OBS-01, historical PR description correction, is closed.
+
+The previous administrative documentation timing difference is reconciled through this final acceptance record.

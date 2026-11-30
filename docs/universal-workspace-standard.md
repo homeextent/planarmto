@@ -1,0 +1,522 @@
+# PlanarMTO — Universal Workspace Design & Interaction Standard
+
+**Standard:** UWS-R1
+
+**Authority:** Owner-approved governing product requirements
+
+**Scope:** Current and future PlanarMTO measurement workspaces and shared project infrastructure
+
+## 1. Purpose and authority
+
+The Universal Workspace Design & Interaction Standard establishes applicable common product requirements for Foundation, Roof, Floor, Site and future typed estimating workspaces.
+
+It supplements the governing product design philosophy, architecture and measurement integrity requirements established in SYSTEM_BIBLE.md.
+
+The governing product philosophy is:
+
+**Trace once. Build in construction layers. Automate relationships. Specify exceptions. Quantify continuously.**
+
+The standard shall:
+
+- Preserve established contractor-facing design and interaction conventions.
+- Carry accepted drafting and construction methodologies into subsequent workspace development.
+- Distinguish universal requirements from specialist workspace capabilities.
+- Identify implementation, adoption, acceptance and authorization status independently.
+- Protect previously accepted workspace baselines.
+- Prevent unnecessary architectural duplication and redevelopment.
+
+A universal requirement does not independently authorize implementation.
+
+Consistent contractor-facing functionality does not require identical internal implementations, identical geometric representations or a universal persisted construction assembly model.
+
+Existing accepted measurement engines retain their respective authority.
+
+## 2. Applicability and adoption
+
+Every applicable workspace development specification shall reconcile its proposed functionality against this standard.
+
+Classify each requirement as appropriate:
+
+- Accepted: supported by an accepted implementation or governing evidence.
+- Partial: some applicable functionality exists, but complete adoption has not been established.
+- Pending reconciliation: implementation status requires targeted confirmation.
+- Deferred: recorded future development without current implementation authorization.
+- Not applicable: the requirement does not apply to the relevant workspace or specialist operation.
+
+Distinguish adoption status from implementation authority.
+
+A deferred, partial or unreconciled requirement does not constitute a defect in an accepted protected workspace.
+
+Do not require retrospective adoption merely because a requirement becomes universal.
+
+## 3. UWS-PRJ — Universal Project Setup, Drawing Import and Calibration
+
+### UWS-PRJ-01 — Single-package drawing import
+
+Support the intended future contractor workflow of uploading a multi-page architectural drawing package once.
+
+### UWS-PRJ-02 — Page identification
+
+Provide individual PDF page thumbnails and sufficient identification to support deliberate drawing assignments.
+
+### UWS-PRJ-03 — Typed workspace assignment
+
+Support direct drawing-page assignment to existing or newly created typed workspaces, including Foundation, Main Floor, Second Floor, Roof and Site.
+
+### UWS-PRJ-04 — Multiple assignments
+
+Permit the same source PDF page to be assigned to multiple workspaces where appropriate.
+
+### UWS-PRJ-05 — Independent calibration
+
+Preserve independent drawing assignment and workspace calibration. Do not apply one calibration indiscriminately across a drawing package.
+
+### UWS-PRJ-06 — Architectural scale presets
+
+Support applicable imperial and metric architectural scales, including conventional imperial drawing scales and metric scale ratios.
+
+### UWS-PRJ-07 — Custom and manual calibration
+
+Support custom scales and preserve manual two-point calibration.
+
+### UWS-PRJ-08 — Verified measurement authority
+
+Treat architectural scale presets as proposed calibration, not proof of drawing accuracy.
+
+Require confirmation against a known dimension or scale bar before treating a proposed scale as verified.
+
+Do not infer authoritative scale from thumbnail pixels.
+
+### UWS-PRJ-09 — Drawing provenance
+
+Preserve source drawing identity, PDF page identity, original page dimensions, page rotation, applicable raster transformations and independent workspace calibration.
+
+### UWS-PRJ-10 — Drawing variability
+
+Account for scanned, resized, downsampled, mixed-scale and not-to-scale drawings.
+
+Unresolved or unsupported calibration conditions must remain explicit.
+
+### UWS-PRJ-11 — Existing drawing protection
+
+Protect existing drawings, established calibration and measured geometry against unintended replacement.
+
+Require explicit review and confirmation of consequential drawing replacement.
+
+### UWS-PRJ-12 — Persistence and resource safeguards
+
+Preserve existing storage budgets, cancellation, save/reopen and recovery safeguards.
+
+### UWS-PRJ-13 — Batch import integrity
+
+Provide explicit assignment results and feedback for unsuccessful or incomplete batch import operations.
+
+Do not permit silent partial changes or unreviewed replacement of calibrated geometry.
+
+### UWS-PRJ-14 — Existing capability preservation
+
+Preserve accepted PDF import and calibration functionality throughout future development.
+
+### Governing adoption disposition
+
+Existing PDF import, thumbnail selection, independent workspace calibration and manual calibration remain protected.
+
+Multi-page workspace assignment and architectural scale presets are deferred under GitHub Issue #14:
+
+https://github.com/homeextent/planarmto/issues/14
+
+The enhancement remains a candidate for Increment D, drawing library and revisions, or a separately authorized bounded import usability increment.
+
+It is a shared project-level capability, not a Floor-specific feature.
+
+It is not a prerequisite for C.1E or C.2.
+
+No implementation, dependency change, schema modification or release is authorized by UWS-R1.
+
+## 4. UWS-GUI — Common graphical interface
+
+### UWS-GUI-01 — Workspace organization
+
+Use applicable Construction, Geometry and Quantities organization, with clear distinctions between geometry creation, construction specification and quantity review.
+
+### UWS-GUI-02 — Construction component accents
+
+Use consistent colour-coded graphical accents to identify construction components and related controls.
+
+### UWS-GUI-03 — Construction cards
+
+Use consistent bordered, collapsible construction cards for applicable construction systems.
+
+### UWS-GUI-04 — Applicability
+
+Display committed construction applicability clearly, distinguishing included, excluded, pending and unresolved conditions where applicable.
+
+### UWS-GUI-05 — Collapsed summaries
+
+Present relevant committed material, dimension and construction specification summaries within collapsed controls.
+
+### UWS-GUI-06 — Visual hierarchy
+
+Maintain consistent spacing, typography, graphical hierarchy and control organization across applicable workspace interfaces.
+
+### UWS-GUI-07 — Contextual selection
+
+Present construction controls relevant to the selected geometry or verified construction scope.
+
+Do not infer ownership or construction relationships solely from geometric coincidence.
+
+### UWS-GUI-08 — Progressive disclosure
+
+Prioritize standard contractor inputs and retain discoverable advanced controls for exceptional conditions.
+
+### UWS-GUI-09 — Graphical geometry identification
+
+Graphically identify corresponding canvas geometry when reviewing applicable construction components, individual edges or dependent systems.
+
+### UWS-GUI-10 — Committed versus pending state
+
+Distinguish committed specifications and quantities from uncommitted drafts and proposals.
+
+### UWS-GUI-11 — Nonblocking navigation
+
+Permit appropriate inspector and disclosure navigation during incomplete construction specification entry.
+
+Incomplete inputs shall prevent invalid commitment, not unnecessarily trap the contractor within a control.
+
+### UWS-GUI-12 — Validation feedback
+
+Present appropriate validation, unresolved construction conditions and outstanding required specifications.
+
+### UWS-GUI-13 — Creation and editing consistency
+
+Use consistent applicable controls for creation and subsequent modification of the same construction component.
+
+Preserve the established lifecycle:
+
+Trace → Specify → Preview → Apply → Select → Modify.
+
+Retain simpler validated direct editing where appropriate to the underlying operation.
+
+## 5. UWS-DRF — Common drafting and interaction
+
+### UWS-DRF-01 — Exact dimensional drafting
+
+Preserve applicable exact keyboard dimensional drafting, including supported imperial and metric input conventions.
+
+Maintain numerical normalization, dimensional authority and validated geometric closure.
+
+### UWS-DRF-02 — Dimension presentation
+
+Use consistent applicable construction dimension and geometric measurement conventions.
+
+Preserve canonical stored quantities and full internal precision.
+
+Use inches or millimetres for applicable construction section dimensions and feet or metres for applicable geometric dimensions, subject to approved workspace requirements.
+
+### UWS-DRF-03 — Universal Object Snap Tracking
+
+Object Snap Tracking is a universal product requirement for applicable drawing tools across current and future workspaces.
+
+Preserve the accepted OST-A methodology:
+
+- Hover acquisition.
+- Visible acquired reference identification.
+- Horizontal and vertical alignment tracking.
+- Endpoint capture and breakout.
+- Tracking capture and release.
+- Exact dimensional precedence.
+- Focus-loss and visibility cleanup.
+- Applicable geometric closure safeguards.
+
+Reuse accepted tracking contracts where applicable rather than introducing inconsistent tool-specific alternatives.
+
+Roof adoption is accepted.
+
+Floor adoption under OST-B remains planned and separately authorized.
+
+Foundation adoption under OST-C remains separately gated.
+
+### UWS-DRF-04 — Temporary snap override
+
+Preserve the established temporary unmodified hold-S override for applicable optional snapping and tracking behavior.
+
+### UWS-DRF-05 — Selection and editing
+
+Maintain consistent applicable selection, geometry editing and contextual property behavior.
+
+Preserve actual selection identity separately from resolved construction scope.
+
+### UWS-DRF-06 — Undo and Redo working context
+
+Retain valid current selection through successful history restoration where approved.
+
+Do not resurrect historical selections.
+
+Clear invalid or partially invalid selections conservatively and invalidate incompatible source-dependent drafts and previews.
+
+Roof and Floor adoption is accepted under UX-HIST-01.
+
+Foundation R5.12 retains its accepted selection-clearing behavior. Any future adoption requires separate authorization.
+
+## 6. UWS-CON — Common construction methodology
+
+### UWS-CON-01 — Authoritative geometry reuse
+
+Reuse appropriate confirmed primary geometry when deriving supported dependent construction systems.
+
+Avoid unnecessary independent redrafting.
+
+### UWS-CON-02 — Conventional relationships
+
+Automatically establish supported conventional physical relationships when their applicability has been confirmed.
+
+Do not introduce unsupported engineering assumptions.
+
+### UWS-CON-03 — Eligible construction defaults
+
+Provide appropriate approved defaults for eligible conventional construction.
+
+Distinguish a proposed default from committed construction.
+
+Preserve explicit zero values, deliberate exceptions and previously confirmed specifications.
+
+### UWS-CON-04 — Independent construction systems
+
+Maintain independent construction applicability, dimensions, specifications and material identity where physically appropriate.
+
+Excluding one finish or construction system shall not automatically eliminate another physically independent system.
+
+### UWS-CON-05 — Individual exceptions
+
+Support deliberate local exceptions, individual edge conditions and advanced specifications where applicable.
+
+Protect explicit exceptions from unintended bulk replacement.
+
+### UWS-CON-06 — Dependency-sensitive changes
+
+Use reviewed changes where an operation affects dependent construction or materially consequential relationships.
+
+Validate complete applicable construction context before commitment.
+
+### UWS-CON-07 — Construction lifecycle
+
+Preserve applicable creation, inclusion, exclusion, specification, editing, deletion, quantity review, Undo and Redo behavior.
+
+### UWS-CON-08 — Specialist authority
+
+Do not impose Roof-specific, Foundation-specific or other specialist construction relationships on an unrelated workspace.
+
+Preserve the applicable specialist geometry and measurement engine.
+
+## 7. UWS-MEA — Common measurement integrity
+
+### UWS-MEA-01 — Authoritative measurements
+
+Use validated workspace measurement authority for authoritative quantities.
+
+Do not promote rounded historical estimator outputs or informational figures into authoritative material quantities.
+
+### UWS-MEA-02 — Full precision
+
+Preserve canonical units and full internal precision.
+
+Apply presentation rounding only at the display boundary.
+
+### UWS-MEA-03 — Measurement provenance
+
+Retain traceable source geometry, material specifications, construction scope and applicable measurement basis.
+
+### UWS-MEA-04 — Applicability and completeness
+
+Distinguish included, excluded, pending, unresolved and genuinely confirmed zero quantities.
+
+Missing information shall not be interpreted as zero.
+
+Preserve independently valid known quantities where other requirements remain unresolved.
+
+### UWS-MEA-05 — Material ownership
+
+Preserve stable physical and component ownership.
+
+Prevent duplicate contributions within and across workspaces.
+
+Do not infer ownership or overlap reconciliation without an approved measurement contract.
+
+### UWS-MEA-06 — Quantity grouping
+
+Group compatible authoritative material quantities at full precision according to applicable material identity, specification and units.
+
+Retain outstanding purchasing or specification attributes explicitly.
+
+### UWS-MEA-07 — Informational equivalents
+
+Distinguish authoritative material quantities from geometric references, category subtotals and informational equivalents.
+
+Informational derivatives shall not create additional additive material contributions.
+
+### UWS-MEA-08 — Financial separation
+
+Separate standard drawing and construction specification workflows from rates, labour pricing, purchasing adjustments, waste and financial presentation.
+
+Preserve historical financial assets, estimator formulas and existing supplier synchronization.
+
+Dedicated material reporting and optional supplier pricing adaptation remain separately governed.
+
+### UWS-MEA-09 — Floor authoritative measurement boundary
+
+Existing Floor calculation functionality remains protected.
+
+Complete authoritative Floor material measurement requires the separately governed C.1E scope.
+
+Do not treat Floor interface alignment as authorization to replace existing formulas or implement the complete material ledger.
+
+## 8. UWS-INT — Transactions, history and persistence
+
+### UWS-INT-01 — Workspace isolation
+
+Preserve applicable independent workspace geometry, drawing calibration, construction ownership and history.
+
+### UWS-INT-02 — Reviewed transaction safeguards
+
+Retain applicable Preview, Apply and Cancel controls for reviewed construction operations.
+
+Preserve uncommitted drafts separately from committed geometry and specifications.
+
+### UWS-INT-03 — Atomic commitment
+
+Use existing validated transaction mechanisms and preserve atomic history behavior.
+
+Prevent unintended partial construction commitment.
+
+### UWS-INT-04 — Proposal validity
+
+Reject obsolete proposals and invalidate incompatible previews when authoritative source geometry or specifications change.
+
+### UWS-INT-05 — Direct validated editing
+
+Preserve existing direct validated editing where the operation does not require a dependency-sensitive reviewed transaction.
+
+Do not impose a universal Preview/Apply workflow on every routine property change.
+
+### UWS-INT-06 — Independent construction protection
+
+Protect unrelated assemblies, entities and workspaces during applicable edits and bulk operations.
+
+### UWS-INT-07 — Persistence and recovery
+
+Preserve save, reopen, recovery, stable identities, historical compatibility and supported project persistence.
+
+### UWS-INT-08 — Schema and architecture protection
+
+Do not introduce an unapproved schema migration, dependency expansion or replacement measurement architecture merely to achieve visual or interaction consistency.
+
+## 9. Cross-workspace adoption register
+
+This register establishes the controlling initial adoption disposition using accepted project records.
+
+A partial or pending-reconciliation classification is not a finding of defective implementation.
+
+A subsequent workspace specification shall reconcile only relevant outstanding requirements.
+
+Legend:
+
+- A — Accepted applicable implementation.
+- P — Partial or pending targeted reconciliation.
+- D — Deferred or separately gated adoption.
+- F — Future Site applicability, subject to specialist scope.
+- S — Shared project-level capability.
+
+| Requirement or group | Foundation | Roof | Floor | Site | Governing evidence or gate |
+|---|---|---|---|---|---|
+| Existing PDF import and manual calibration | S | S | S | F | Existing shared project infrastructure; protected |
+| UWS-PRJ batch assignment and architectural presets | D | D | D | F | GitHub Issue #14; shared deferred enhancement |
+| GUI-02, 03, 05 — Graphical cards, accents and summaries | A | A | D | F | Foundation R5.12; ROOF-UI-14; Floor B2 |
+| GUI-01, 06 — Organization and visual consistency | P | A | D | F | C.1S interface alignment |
+| GUI-04, 07, 08 — Applicability and contextual controls | A | A | P | F | Foundation R5.12; DER-D/F |
+| GUI-09 — Graphical geometry identification | P | A | P | F | DER-F; applicable workspace reconciliation |
+| GUI-10, 11, 12 — Drafts, navigation and feedback | P | A | P | F | DER-D/F; applicable workspace reconciliation |
+| GUI-13 — Creation and editing consistency | A | A | P | F | System Bible; accepted construction workflows |
+| DRF-01 — Exact dimensional drafting | P | A | P | F | C1A; C1B-R1/D09; C2A-P-R1/F01 |
+| DRF-02 — Dimension presentation | P | A | P | F | ROOF-UI-03; common conventions |
+| DRF-03 — Object Snap Tracking | D | A | D | F | OST-A accepted; OST-B planned; OST-C gated |
+| DRF-04 — Temporary hold-S override | P | A | P | F | Accepted optional snapping/tracking contract |
+| DRF-05 — Selection and editing | A | A | P | F | Accepted workspace behavior; Floor B2 reconciliation |
+| DRF-06 — History selection retention | D | A | A | F | UX-HIST-01; Foundation exclusion preserved |
+| CON-01, 02 — Geometry reuse and supported relationships | A | A | P | F | Foundation R5.12; DER-B through DER-F |
+| CON-03, 04, 05 — Defaults, independence and exceptions | A | A | P | F | Foundation R5.12; Roof construction acceptance |
+| CON-06, 07, 08 — Reviewed changes and lifecycle | A | A | P | F | Existing specialist transaction and measurement authority |
+| MEA-01 — Authoritative material measurement | A | A | D | F | Foundation and Roof ledgers; Floor C.1E |
+| MEA-02, 03 — Precision and provenance | A | A | P | F | Existing engine authority; C.1E reconciliation |
+| MEA-04, 05, 06 — Applicability, ownership and grouping | A | A | D | F | Specialist measurement contracts; C.1E and C.2 boundaries |
+| MEA-07 — Informational equivalents | A | A | P | F | Accepted quantity reporting conventions |
+| MEA-08 — Financial separation | P | A | D | F | Original C.1S product decisions; Floor B2 |
+| MEA-09 — Floor material measurement boundary | Not applicable | Not applicable | D | Not applicable | C.1E |
+| INT-01, 07, 08 — Isolation, persistence and architecture | A | A | A | F | Schema v3 and existing project architecture |
+| INT-02, 03, 04 — Reviewed transactions and validity | A | A | P | F | Existing workspace transaction contracts |
+| INT-05, 06 — Direct editing and unrelated scope protection | A | A | P | F | Existing workspace-specific transaction contracts |
+
+Accepted classifications refer to applicable supported functionality, not universal conformance across every possible tool or specialist construction condition.
+
+Existing acceptance evidence shall be reused.
+
+Outstanding requirements shall be reconciled before relevant authorized implementation rather than through a comprehensive retrospective audit.
+
+## 10. Protected workspace baselines
+
+### Foundation — R5.12
+
+Foundation remains accepted and frozen.
+
+Do not interpret this standard as authorization to modify Foundation or implement OST-C.
+
+### Roof — C.1S-B1
+
+Roof C.1S-B1 is the accepted, qualified and protected staging baseline.
+
+Preserve accepted geometry generation, drafting, construction relationships, independent physical overhang, soffit, fascia, eavestrough, thermal specifications, authoritative quantities, transaction behavior and persistence.
+
+The accepted application and staging integration identities are preserved in the final Roof evidence record.
+
+Future Roof enhancements or corrective changes require separate authorization.
+
+### Floor
+
+Preserve existing Floor functionality.
+
+Coordinated Floor development shall reconcile applicable UWS-R1 requirements with C.1S-B2, OST-B and separately governed C.1E measurement scope.
+
+### Site
+
+UWS-R1 establishes applicable future Site design and interaction requirements without authorizing Site development.
+
+## 11. Subsequent development and change authority
+
+Before commencing a new workspace implementation:
+
+1. Establish the accepted staging baseline.
+2. Reconcile applicable UWS-R1 requirements.
+3. Identify accepted, partial, deferred and specialist-specific functionality.
+4. Preserve protected workspace behavior.
+5. Establish bounded implementation scope and applicable acceptance criteria.
+6. Obtain explicit owner authorization.
+
+Do not repeat accepted historical assessments, mathematical qualification or practical acceptance without a newly identified material reason.
+
+Maintain commercially proportionate development, validation and documentation.
+
+Changes to this standard require applicable owner approval.
+
+A roadmap entry, adoption register entry or universal requirement is not authorization to implement outstanding functionality.
+
+## 12. Governing references
+
+- SYSTEM_BIBLE.md — Governing product philosophy and architecture.
+- ROADMAP.md — Development sequence and outstanding adoption gates.
+- DEVELOPER.md — Development, validation and documentation methodology.
+- AGENTS.md — Coding-agent execution requirements and authorization boundaries.
+- docs/c1c-local-acceptance.md — Foundation acceptance and deferred refinements.
+- docs/c1s-b1-roof-interface-evidence.md — Roof acceptance and integration evidence.
+- docs/c1s-b-cross-workspace-interface-alignment.md — Coordinated workspace interface requirements.
+- docs/c1s-b1-r4-integration.md — Roof integration requirements.
+- docs/coding-agent-transition.md — Development continuity and accepted checkpoints.
+- GitHub Issue #14 — Deferred multi-page PDF workspace assignment and architectural scale presets.
