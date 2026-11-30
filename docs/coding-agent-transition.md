@@ -2,9 +2,54 @@
 
 The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) govern current scope and milestone sequencing. Earlier transition and validation records follow the current handoff.
 
+## Development V10 handoff
+
+The proposed controlling checkpoint is the local documentation commit **Record DER-E practical acceptance and Development V10 handoff**, subject to independent ChatGPT verification. Its identity is recorded in the DER-E-E01 receipt. Verify the branch, full HEAD, parent, clean worktree, empty index and the five accepted application identities before any new execution.
+
+| Reference | Checkpoint |
+| --- | --- |
+| Repository and branch | `homeextent/planarmto` · `feature/c1s-b1-roof-interface-alignment` |
+| Accepted application | `2e2032caa867a804c8bb8d03e35761297b77f323` |
+| DER-E-E01 parent and DER-E-P01 preview baseline | `4e9ec40fcc11fa2ef4496f1b77d9b29317dcfb17` |
+| DER-D starting baseline | `a656fc168691b75b764df706e0075a877a89e042` |
+| Previously verified published feature | `cbe1def02ff25e089dbfd727409201cb44fb59d5` |
+| Previously verified staging | `4f83e938439e3e023b7908fec4fb8d1f7c1283a4` |
+| Previously verified main | `0423cb605d99d32b6a537f01e7115157388b9ccd` |
+| Release context | Draft PR #16 is the existing integration vehicle. Production v2.15.1, project schema v3. |
+
+Published references are historical. DER-D is closed. DER-E principal construction functionality is owner accepted after PA01 35/35, PA02 12/12, PA03 13/13 and PA04 12/12, with recorded usability qualifications. Coordinated DER-E milestone closeout remains pending. [Practical acceptance evidence and qualifications](c1s-b1-roof-interface-evidence.md#development-v9-der-e-practical-acceptance)
+
+| Observation | Disposition and Development V10 direction |
+| --- | --- |
+| DER-E-OBS-01 | Closed. Eavestrough measured 140 LF. The owner corrected the transcription. |
+| DER-E-OBS-02 · ROOF-UI-15 | Open. Contextual perimeter controls and explicit selected target scope with full workspace validation and transaction context. |
+| DER-E-OBS-03 · ROOF-UI-16 | Open. Identify individual overhang and thermal-inset edges by canvas highlighting, classification and length. |
+| DER-E-OBS-04 · UX-HIST-01 | Open and separately gated. Shared Undo/Redo context retention requires its own technical scope. |
+| DER-E-OBS-05 · ROOF-UI-17 | Open. Keep normal disclosure navigation available during unresolved input and retain collapsed feedback, drafts and review safeguards. |
+| DER-E-OBS-06 | Closed. The eligible untouched rectangular thermal draft initialized to 16 inches after soffit Apply. Preserve independence of confirmed thermal construction. |
+| DER-E-OBS-07 · ROOF-UI-18 | Open. Coordinate perimeter and Soffit controls. Assess one reviewed transaction and the simpler automatic disclosure alternative. |
+| DER-E-OBS-08 · ROOF-UI-19 | Open. Define eligible default exclusions, per-system scope, conflict protection and classification-appropriate terminology. |
+
+The owner approved product direction. The next Development V10 deliverable is a coordinated technical specification for ROOF-UI-15 through ROOF-UI-19. This handoff carries no authorization for technical execution or application implementation. Under the applicable scope, focus the source assessment on selection and assembly resolution, bulk target scoping with complete workspace transactions, transient canvas highlighting, disclosure and draft lifecycle, perimeter assignment with soffit reconciliation and derivation, combined review feasibility, exclusion eligibility and conflicts, and focused regression and owner reacceptance. [Complete observation register](c1s-b1-roof-interface-evidence.md#der-e-practical-observation-register)
+
+**Trace once. Build in construction layers. Automate relationships. Specify exceptions. Quantify continuously.** Retain the protected Roof authority, independent construction specifications, reviewed transactions, exact drafting and normalization, historical metadata, workspace history and persistence, Floor and frozen Foundation R5.12, PDF, supplier synchronization, rates, labour history, authentication and production infrastructure. Maintain the cross-workspace OST requirement. Preserve the existing deferred register, including ROOF-GEN-01 and ROOF-GEN-02, OST-B, OST-C, OBS-20C, C2B, I4, P1B, Site drafting and C.2 pricing and reporting. Keep accepted numerical qualification closed. [Product and architectural boundaries](../SYSTEM_BIBLE.md#der-e-practical-acceptance-and-refinement-boundaries) · [Deferred work](../ROADMAP.md#subsequent-roof-and-tracking-work)
+
+Maintain commercially proportionate development and validation. Exact-head CI after separately authorized publication and isolated WordPress integration are outstanding. Publication, staging integration and production release retain separate owner gates. The owner controls construction scope, product decisions, practical acceptance and releases. ChatGPT coordinates architecture, specifications and independent review. Codex performs authorized local execution. GitHub is the authoritative published repository, and local repository access supports independent review of unpublished checkpoints. [Homeextent hybrid development](../DEVELOPER.md#homeextent-hybrid-development)
+
+### Rolling conversation continuity register
+
+| Conversation | Preserved result |
+| --- | --- |
+| V9-03 through V9-07 | Portable DER-D review, independent identity and patch verification, owner acceptance and DER-D-E01 authorization. |
+| V9-08 and V9-09 | Independent live committed-source verification, DER-D closure and DER-E preview authorization. |
+| V9-20 | Owner acceptance of principal DER-E construction functionality with usability dispositions and authorization to preserve the Development V10 handoff. |
+| Development V10 | Begin from the independently verified local checkpoint and prepare the coordinated specification. UX-HIST-01 remains separately gated. |
+
+Keep this register current at review and authorization gates. Recommend a new conversation when continuity becomes a material risk. Conclude substantive development responses with Final Recommendation, Next Step and Required Owner Action.
+
 ## Development V9 handoff
 
-The proposed controlling baseline for DER-E is the local documentation commit titled **Record DER-D-E01 acceptance and DER-E handoff**. Its direct parent is the technically accepted application below. The exact documentation SHA is recorded in the local DER-D-E01 completion receipt.
+The historical DER-E preview baseline was the local documentation commit **Record DER-D-E01 acceptance and DER-E handoff**. Its direct parent is the technically accepted application below. The exact documentation SHA is recorded in the local DER-D-E01 completion receipt.
 
 | Reference | DER-E coordination baseline |
 | --- | --- |
@@ -16,7 +61,7 @@ The proposed controlling baseline for DER-E is the local documentation commit ti
 
 The owner accepted the independent DER-D-P01 technical review, 5/5 source identity match and patch reconstruction in V9-07. The approved portable review pathway covered this increment after the live connector session terminated. DER-D-E01 preserved both evidence archives and verified the accepted application blobs in the index and in the local checkpoints. [Technical acceptance and evidence](c1s-b1-roof-interface-evidence.md#development-v9-der-d-technical-acceptance)
 
-**DER-E practical contractor acceptance and coordinated closeout is the next separately gated increment.** Use the local production preview at the exact authorized candidate. Carry forward accepted ROOF-UI-03 and ROOF-UI-12 through ROOF-UI-14, independent physical and thermal specifications, explicit incomplete feedback, confirmed thermal boundaries, and the established review and history controls. The protected architecture and deferred register below remain in force.
+At this checkpoint, DER-E practical contractor acceptance and coordinated closeout were separately gated. The later DER-E-P01 authorization used the local production preview at the exact accepted candidate. Carry forward accepted ROOF-UI-03 and ROOF-UI-12 through ROOF-UI-14, independent physical and thermal specifications, explicit incomplete feedback, confirmed thermal boundaries, and the established review and history controls. The protected architecture and deferred register below remain in force.
 
 Remote publication, exact-head CI after authorized publication, isolated WordPress integration, staging integration and production release retain separate gates. [Execution protocol](../DEVELOPER.md#governing-workflow)
 
@@ -41,7 +86,7 @@ Development V8-13 independently reviewed the corrected source through Homeextent
 - **ROOF-UI-13.** Rename and coordinate the existing Roof perimeter construction inspector for fascia, eavestrough and associated specifications. Retain the distinct soffit and thermal specifications within the established workflow.
 - **ROOF-UI-14.** Use the frozen Foundation inspector as the visual reference. Carry forward accents coordinated with Roof canvas construction layers, bordered collapsible cards, visible committed applicability, useful collapsed material and specification summaries, relevant dimensions, and consistent spacing, typography and hierarchy. Distinguish committed construction, pending drafts and unresolved measurements.
 
-Show incomplete physical overhang data as incomplete. Preserve independent uniform and individual thermal insets, automatic thermal derivation with finished soffit excluded, protection of confirmed thermal boundaries from soffit and physical depth changes, and explicit reviewed copying into thermal drafts. Preserve Preview, Apply, Cancel, stale-preview protection, Undo/Redo and persistence. DER-E retains practical contractor acceptance and coordinated closeout.
+Show incomplete physical overhang data as incomplete. Preserve independent uniform and individual thermal insets, automatic thermal derivation with finished soffit excluded, protection of confirmed thermal boundaries from soffit and physical depth changes, and explicit reviewed copying into thermal drafts. Preserve Preview, Apply, Cancel, stale-preview protection, Undo/Redo and persistence. The DER-C-E01 handoff allocated practical contractor acceptance and coordinated closeout to DER-E.
 
 **Trace once. Build in construction layers. Automate relationships. Specify exceptions. Quantify continuously.** Keep the work focused on contractor construction measurement and material takeoff. The Roof solver, independent verifier, quantity ledger, accepted DER-B and DER-C geometry, exact drafting and normalization, OST-A, source identities, schema v3, persistence, PDF workflows, Floor, frozen Foundation R5.12, supplier synchronization, rates, historical labour data and production infrastructure remain protected. Carry forward ROOF-GEN-01, ROOF-GEN-02, OST-B, OST-C, OBS-20C, C2B, I4, P1B and C.2 pricing and reporting in the deferred register. [Roadmap](../ROADMAP.md#subsequent-roof-and-tracking-work)
 

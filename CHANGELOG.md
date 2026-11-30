@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] — Increments B and C.1A–C.1C (staging release train)
 
+### DER-E-E01 — Local practical acceptance record
+
+- Documented owner acceptance of principal Roof construction functionality across PA01–PA04, with the usability qualifications and outstanding coordinated closeout. Development V10 carries forward refinement specification and separate authorization gates. [Practical acceptance and handoff](docs/coding-agent-transition.md#development-v10-handoff)
+
 ### DER-D-P01 — Local Roof contractor interface checkpoint
 
 - Display Roof construction section dimensions in inches or millimetres and exclusion geometry in feet or metres. Roof unit preferences leave history and canonical construction dimensions intact.
