@@ -12,6 +12,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased] — Increments B and C.1A–C.1C (staging release train)
 
+### UX-HIST-01 — Local Undo/Redo working-context acceptance
+
+- Retain valid current Roof and Floor selections after Undo and Redo. Clear invalid or partially invalid selections and invalidate incompatible drafts and reviews. Foundation R5.12 retains its existing selection-clearing behavior.
+- The owner accepted UX-HIST-01-R1 technically and practically, with HP01 and HP02 passed. Coordinated C.1S-B1 Roof closeout remains pending. [UX-HIST-01 acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v11-ux-hist-01-final-acceptance)
+
 ### DER-F-R1 and DER-F-R2 — Local Roof contractor workflow acceptance
 
 - Accepted contextual perimeter construction, graphical edge identification, nonblocking validation, reviewed combined perimeter and soffit construction, and eligible interior-edge exclusions.

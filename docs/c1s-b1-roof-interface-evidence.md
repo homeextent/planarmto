@@ -252,7 +252,7 @@ The earlier DER-D validation and archive above remain applicable to the unchange
 
 ### DER-E practical observation register
 
-This register records the DER-E-E01 starting dispositions. The [final DER-F register](#der-f-practical-acceptance-and-observation-register) records acceptance of the subsequent Roof refinements. DER-E-OBS-04 remains separately gated.
+This register records the DER-E-E01 starting dispositions. Later dispositions appear in the [final DER-F register](#der-f-practical-acceptance-and-observation-register) and the [UX-HIST-01 acceptance record](#development-v11-ux-hist-01-final-acceptance), which closes DER-E-OBS-04.
 
 **DER-E-OBS-01 — Closed.** The initial eavestrough discrepancy was a transcription error. The owner confirmed both eave edge length and included eavestrough were 140 LF. No implementation is required.
 
@@ -296,7 +296,7 @@ In V10-19, the owner accepted DER-F-R1 and DER-F-R2 technically and practically.
 
 **FA05 count observation accepted as nonblocking.** The owner saw 28 selected entities on the irregular Roof against a 26-entity reference and 17 on the rectangle, matching its reference. Both selections gave correct construction scope and isolation. The identities of the two additional irregular entities were never independently established. Additional associated construction is a plausible explanation. Verified persistent assembly scope governs acceptance.
 
-**ROOF-UI-20 and ROOF-UI-21 accepted.** R2 selects the actual committed assembly on successful rectangular or polygon geometry Apply and activates Construction. It presents eligible residential drafts and contextual Soffit controls, with advanced physical-only access for open eaves. This resolves the later corrective scope. DER-F-R1 and R2 together resolve the earlier ROOF-UI-15 through ROOF-UI-19 work and DER-E observations 02, 03, 05, 07 and 08. DER-E-OBS-04 remains open as separately gated UX-HIST-01. [Governing construction methodology](../SYSTEM_BIBLE.md#accepted-der-f-roof-construction-methodology)
+**ROOF-UI-20 and ROOF-UI-21 accepted.** R2 selects the actual committed assembly on successful rectangular or polygon geometry Apply and activates Construction. It presents eligible residential drafts and contextual Soffit controls, with advanced physical-only access for open eaves. This resolves the later corrective scope. DER-F-R1 and R2 together resolve the earlier ROOF-UI-15 through ROOF-UI-19 work and DER-E observations 02, 03, 05, 07 and 08. DER-E-OBS-04 was separately gated at DER-F closeout and was subsequently closed under UX-HIST-01. [Governing construction methodology](../SYSTEM_BIBLE.md#accepted-der-f-roof-construction-methodology) · [UX-HIST-01 acceptance](#development-v11-ux-hist-01-final-acceptance)
 
 ### DER-F accepted decisions
 
@@ -339,3 +339,88 @@ ChatGPT independently reviewed R1 source and tests and matched 7/7 identities. F
 | `der-f-r2-e02/` | R2 checkpoint receipt, matching staged and committed hashes, isolated preview smoke and synthetic fixtures |
 
 These archives are retained locally outside the published repository. R2 practical acceptance used `http://127.0.0.1:4186/` at `ec99a1c46984eef7739a8a0ad34678e674777097` with `npm run preview -- --host 127.0.0.1 --port 4186 --strictPort --outDir /tmp/planarmto-der-f-r2/dist-final`. The E02 receipt recorded separately verified assets and protection of the earlier R1 preview at `http://127.0.0.1:4185/`. These are historical preview checks. Optional fixtures `r2-two-roofs-constructed.json` and `r2-two-roofs-with-confirmed-thermal.json` are in the R2 E02 archive.
+
+## Development V11 UX-HIST-01 final acceptance
+
+The owner accepted assessment UX-HIST-01-A01 and formally accepted UX-HIST-01-R1 following technical qualification, independent review, and practical PASS dispositions for HP01 and HP02. This closes DER-E-OBS-04 and the bounded Roof and Floor history requirement. No corrective implementation or further UX-HIST-01 practical acceptance remains. The controlling application checkpoint is `8cb635cfc8ed9ea0ce90832b42b39e9b982e76eb`, **Retain valid Roof and Floor selection through workspace history**, with sole parent `c49444a78aa76704e97f51174a8c9f27962b6a7f`. UX-HIST-01-E03 preserves the acceptance in a subsequent local documentation checkpoint. [Development V11 handoff](coding-agent-transition.md#development-v11-handoff)
+
+### Owner practical acceptance
+
+The owner reported that “all functioned as expected” and passed both workflows against the stated acceptance criteria. The values below are expectations from the E02 synthetic fixture, and the owner reported each workflow's overall result.
+
+| Workflow | Owner result | Prescribed fixture checks |
+| --- | --- | --- |
+| HP01 — Roof construction working-context retention | PASS | On one complete selected rectangular Roof assembly, change the committed uniform overhang from 16 in to 24 in using Preview and Apply. Finished soffit is expected to be 179.56 SF initially and after Undo, and 264.00 SF after Apply and Redo. The same structural selection stays active. Obsolete Apply eligibility expires, and the Soffit disclosure can be reopened. |
+| HP02 — Floor property working-context retention | PASS | For a selected independent wall, commit a centreline length of 18 ft from 15 ft. Undo restores 15 ft and Redo restores 18 ft, with the same wall selected. |
+
+### Accepted implementation and technical decisions
+
+The shared App restore path uses a functional React selection update so toolbar and keyboard history operations reconcile the latest selection against the restored workspace. `src/engine/historySelection.ts` validates persistent IDs and applicable selection types. The existing Roof scope resolver checks that an already complete assembly still represents the same applicable structural plane membership. Roof retains the outer inspector view. A transient history revision invalidates affected editor drafts and previews, and affected Roof disclosure cards may return to their initial state. Floor's existing property controls read the restored committed values. Existing input shortcut guards and source-dependent preview, correction and highlight safeguards remain in force.
+
+The implementation preserves the authoritative restore path, `WorkspaceSnapshot`, history and Redo stacks, transaction cardinality, persistent identities, geometry and quantity authority, workspace isolation, and save and recovery behavior. Schema remains v3 and production remains v2.15.1. Persistent documents contain no selection or inspector-history fields. Foundation R5.12 retains selection clearing and its Foundation-specific application code was untouched.
+
+| Decision | Satisfied by |
+| --- | --- |
+| HIST-D01 | Existing authoritative workspace history architecture. |
+| HIST-D02 | Reconciliation of the current selection after successful Undo or Redo. |
+| HIST-D03 | Retention of valid individual selections. |
+| HIST-D04 | Retention of valid complete multi-entity selections without expanding their IDs. |
+| HIST-D05 | Clearing of invalid or partially invalid selections in full. |
+| HIST-D06 | Applicable construction context resolved from restored committed state. |
+| HIST-D07 | Current-selection reconciliation only. Deletion or undone creation can clear selection without restoring old selections on further history operations. |
+| HIST-D08 | Invalidation of incompatible uncommitted drafts, previews and reviewed proposals, with existing source guards preserved. Comprehensive transient state and disclosure history are outside the accepted scope. |
+| HIST-D09 | Existing workspace and project boundaries and reset behavior. |
+| HIST-D10 | Bounded adoption in Roof and Floor, with frozen Foundation behavior preserved. |
+| HIST-D11 | Existing transaction cardinality and persistence integrity. |
+| HIST-D12 | Focused and full automated qualification matched to the accepted candidate. |
+
+### Automated qualification and independent review
+
+Codex reported the following E01 results. ChatGPT independently reviewed implementation and test source and verified identities. The test execution evidence is Codex-reported.
+
+| Objective | Result | Coverage |
+| --- | --- | --- |
+| HV01 | PASS | Valid single Roof selection survives Undo and Redo. |
+| HV02 | PASS | A valid complete Roof assembly stays selected through construction history operations. |
+| HV03 | PASS | Restored construction values, dimensions and applicable quantities agree with the committed state. |
+| HV04 | PASS | Missing or partially invalid selection clears conservatively. |
+| HV05 | PASS | Incompatible drafts and proposals cannot apply against restored state. |
+| HV06 | PASS | Toolbar and keyboard history use the latest selection. |
+| HV07 | PASS | A valid Floor selection survives applicable property changes. |
+| HV08 | PASS | Workspace and project isolation remain intact. |
+| HV09 | PASS | Frozen Foundation selection clearing is preserved. |
+| HV10 | PASS | Transaction cardinality and persistent document integrity remain intact. |
+
+| E01 qualification | Codex result |
+| --- | --- |
+| Node runtime | 22.23.5 |
+| Full Node suites | 499/499 passed |
+| Full Chromium suite | 146/146 passed |
+| Non-overlapping full total | 645/645 passed |
+| Focused Node | 2/2 passed, included in the full total |
+| Focused Chromium | 7/7 passed, included in the full total |
+| TypeScript, production build, PHP lint, PDF worker and Git whitespace | Passed |
+| Dependency audit | Zero vulnerabilities reported |
+| Isolated WordPress integration | Outstanding. Docker was unavailable locally. |
+
+E01 retained evidence of the original fixture failures and their corrections. Build and runner warnings were nonblocking. E02 reused the qualification after the eight working-tree files, staged contents and committed blobs matched the accepted hashes. The full automated suites were not repeated in E02.
+
+Six identities were independently calculated from live repository source retrieval. After live retrieval stopped, ChatGPT independently calculated the Foundation and Roof browser test-file hashes from source copies transferred by the owner. Both file diffs had already undergone independent review. The owner accepted the alternative evidence-transfer method. ChatGPT subsequently confirmed the E02 checkpoint identity, its sole parent and clean repository state.
+
+| Accepted file | SHA-256 |
+| --- | --- |
+| `src/App.tsx` | `097a8d81806343c5c50b00f7fed8c5e752922b46899279533bc53cb7760a966c` |
+| `src/components/CadCanvas.tsx` | `2ac9dc124c322e6cfec9f122ef656a96a9777c30e87becda21edf821dc89a31e` |
+| `src/components/RoofWorkspace.tsx` | `d7f7aa2e0f2706c12dc214104876ed674885f19e3efdf786f6e7a80ded5cb120` |
+| `src/engine/historySelection.ts` | `8b779b01f45de74d7dc37ee4b9f473fa0fae0f4244e0a7493b5039570c8094cd` |
+| `tests/browser/floor-interactions.spec.ts` | `71880beee991c5a651de3c8ff6e536d7a1cc124beb869c7c7afa54b4331b92e5` |
+| `tests/browser/foundation-interactions.spec.ts` | `a4fbe5fdb5e2bf336a92975192f96bdeadf01056e6b6bf15bd0e76d967a93dc1` |
+| `tests/browser/roof-interactions.spec.ts` | `5f92a74f352e907735468e012f6f13059986ffd9ddea20391cbe106ff8586759` |
+| `tests/workspace-controller.test.ts` | `07b6859fdc62cc5faa68780ae47be46934b98e177006ddd849dc4f03d306bf76` |
+
+| Local archive under `/media/jeremy/MEDIA/dev/archive/planarmto/` | Preserved evidence |
+| --- | --- |
+| `ux-hist-01-e01/` | `execution-receipt.md`, `candidate.sha256`, `specification-matrix.md`, `validation-matrix.md`, `initial-failures.md`, `evidence.sha256` |
+| `ux-hist-01-e02/` | `execution-receipt.md`, `checkpoint.txt`, `practical-acceptance.md`, `ux-hist-01-synthetic.json`, `evidence.sha256` |
+
+Independent review of E03 remains pending. Coordinated C.1S-B1 Roof requirement and evidence reconciliation, separate publication authorization, exact-head remote CI, isolated WordPress integration, separate staging integration authorization, and separate production release authorization remain outstanding. The planned OST-B Floor milestone and separately gated OST-C Foundation adoption retain their own scope. [Next authorization gates](../ROADMAP.md#next-authorization-gates)

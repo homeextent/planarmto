@@ -79,7 +79,7 @@ The owner prioritized ROOF-DER-01 and ROOF-DER-02 ahead of expanded Roof generat
 | DER-F-OBS-01 | Resolved and practically accepted in R2. Canvas selection recognizes complete assemblies with verified associated construction. |
 | ROOF-UI-20 | Accepted in R2. Successful generation selects the committed assembly and opens Construction. |
 | ROOF-UI-21 | Accepted in R2. Eligible residential drafts, contextual Soffit and advanced physical-only overhang. |
-| UX-HIST-01 | Shared Undo/Redo working-context retention. Separately gated and recommended for bounded assessment in Development V11, subject to owner disposition. |
+| UX-HIST-01 | Shared Undo/Redo working-context retention in Roof and Floor. Technically and practically accepted locally with HP01 and HP02 passed. [Acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v11-ux-hist-01-final-acceptance) |
 | ROOF-GEN-01 | Specify automatic intersecting gable generation as a future capability. |
 | ROOF-GEN-02 | Specify automatic mixed hip/gable generation as a separate future capability. |
 | OST-B | Adopt the shared tracker during coordinated Floor development. |
@@ -93,4 +93,4 @@ Use isolated feature/documentation branches and PRs to staging, exact-head CI, t
 
 C.1C is complete and frozen at R5.12 on staging `3be2cf482179a2a60bb232f7fbf07a26134b3145`. [CI #208](https://github.com/homeextent/planarmto/actions/runs/45930203888) passed.
 
-DER-F-specific scope is complete. The recommended next technical activity is a bounded UX-HIST-01 assessment subject to owner disposition. Coordinated C.1S-B1 Roof closeout remains pending, including final requirement and documentation reconciliation, publication authorization, exact-head CI, isolated WordPress integration, and separate staging and production gates. Draft PR #16 remains the designated integration vehicle. B2, C.1E and C.2 retain their established gates. [Development V11 handoff](docs/coding-agent-transition.md#development-v11-handoff)
+DER-F and UX-HIST-01 are locally accepted. Independent review of the UX-HIST-01-E03 documentation checkpoint comes before coordinated C.1S-B1 Roof requirement and evidence reconciliation. Publication authorization, exact-head remote CI, isolated WordPress integration, separate staging integration authorization and separate production release authorization remain outstanding. Draft PR #16 remains the designated integration vehicle. B2, C.1E and C.2 retain their established gates. [Development V11 handoff](docs/coding-agent-transition.md#development-v11-handoff)

@@ -8,7 +8,7 @@ PlanarMTO is a WordPress plugin for contractor-oriented drawing measurement and 
 
 ### Controlling local baseline
 
-The proposed Development V11 documentation checkpoint is **Record DER-F final practical acceptance and Development V11 handoff**. The DER-F-R2-E03 receipt records its exact SHA. Verify the full HEAD and direct parent, active branch, empty index, clean worktree and seven accepted hashes before new execution.
+The UX-HIST-01-E03 documentation checkpoint is **Record UX-HIST-01 technical and practical acceptance**. Its exact SHA is preserved in the local E03 execution receipt. Verify the full HEAD and sole parent, active branch, empty index, clean worktree and eight accepted application file hashes before new execution.
 
 | Reference | Identity |
 | --- | --- |
@@ -16,13 +16,15 @@ The proposed Development V11 documentation checkpoint is **Record DER-F final pr
 | Local repository | `/media/jeremy/MEDIA/dev/repos/planarmto` |
 | Development V10 starting documentation | `b1eb3498959e74ec8c2487431e3c9f46bad3984e` |
 | Accepted DER-F-R1 application | `f5baa69cf1413502982d7727fb723fd405de8630` |
-| Accepted DER-F-R2 application and E03 parent | `ec99a1c46984eef7739a8a0ad34678e674777097` |
+| Accepted DER-F-R2 application | `ec99a1c46984eef7739a8a0ad34678e674777097` |
+| Development V11 starting documentation (DER-F-R2-E03) | `c49444a78aa76704e97f51174a8c9f27962b6a7f` |
+| Accepted UX-HIST-01 application and UX-HIST-01-E03 sole parent | `8cb635cfc8ed9ea0ce90832b42b39e9b982e76eb` |
 | Historical published feature reference | `cbe1def02ff25e089dbfd727409201cb44fb59d5` |
 | Historical staging reference | `4f83e938439e3e023b7908fec4fb8d1f7c1283a4` |
 | Historical main reference | `0423cb605d99d32b6a537f01e7115157388b9ccd` |
 | Release context | Draft PR #16 is the existing integration vehicle. Production v2.15.1, project schema v3. |
 
-The last recorded remote identities are historical. E03 preserves the local R2 application under a documentation-only commit. The accepted source and evidence were reviewed independently before the owner accepted R1 and R2 in V10-19. [Checkpoint register, manifests and acceptance evidence](c1s-b1-roof-interface-evidence.md#development-v10-der-f-final-acceptance)
+The recorded remote identities are historical. DER-F-R2-E03 preserved the Roof practical acceptance at the start of V11. UX-HIST-01-E03 preserves the subsequent shared-history acceptance in a separate documentation-only checkpoint. [DER-F acceptance](c1s-b1-roof-interface-evidence.md#development-v10-der-f-final-acceptance) · [UX-HIST-01 acceptance and manifest](c1s-b1-roof-interface-evidence.md#development-v11-ux-hist-01-final-acceptance)
 
 ### Completed Roof scope
 
@@ -32,9 +34,9 @@ Protect the Roof solver and verifier, quantity ledger, derivation engines, persi
 
 ### Remaining work and authorization sequence
 
-**Recommended next technical activity for owner disposition: bounded assessment of UX-HIST-01.** First verify the preserved documentation and accepted application, then confirm continuity with the governing specification. With separately authorized scope, assess how shared Undo/Redo restoration handles valid selections and related inspector context, reconcile missing entities, and consider invalidation of incompatible drafts or previews. Keep transient working context distinct from persistent project data and preserve history and transaction integrity. The assessment should produce a scoped specification or a deferral recommendation for owner decision. Any Floor or frozen Foundation behavior requires specific scope approval. A Roof-only workaround is outside the governing direction. This handoff grants no assessment or implementation authorization.
+The owner formally accepted UX-HIST-01-R1 after technical qualification and practical PASS dispositions for HP01 and HP02. The bounded Roof and Floor behavior is closed locally. The next gate is independent review of the E03 documentation checkpoint.
 
-DER-F scope is complete. Coordinated C.1S-B1 closeout still requires UX-HIST-01 disposition, final requirement and documentation reconciliation, authorized publication, exact-head CI and isolated WordPress integration, then separately authorized staging integration and any production release. Subsequent OST-B Floor adoption, separately gated OST-C Foundation consideration, and deferred Site drafting, ROOF-GEN-01, ROOF-GEN-02, OBS-20C, C2B, I4, P1B, C.1E and C.2 supplier pricing and financial integration boundaries remain in the established roadmap. This recommendation leaves roadmap sequencing subject to owner disposition. [Roadmap and gates](../ROADMAP.md#next-authorization-gates)
+Coordinated C.1S-B1 closeout still requires requirement and evidence reconciliation, separate publication authorization, exact-head remote CI and isolated WordPress integration, then separate staging integration and production release authorizations. Docker was unavailable during local qualification. OST-B Floor adoption remains planned, and OST-C Foundation adoption remains separately gated. Deferred Site drafting, ROOF-GEN-01, ROOF-GEN-02, OBS-20C, C2B, I4, P1B, C.1E and C.2 supplier pricing and financial integration boundaries remain in the established roadmap. [Roadmap and gates](../ROADMAP.md#next-authorization-gates)
 
 ### Hybrid development and continuity
 
@@ -48,7 +50,10 @@ Keep validation commercially proportionate and practical checks to the minimum n
 | V10-04 through V10-08 | DER-F-R1 implementation authorization, independent review and 7/7 identities, followed by accepted checkpoint and preview authorization. |
 | V10-13 through V10-17 | R2 implementation authorization, independent source review and 7/7 identities, checkpoint verification and isolated preview. |
 | V10-19 | Owner accepted R1 and R2 and all seven practical workflows. The FA05 count observation was accepted as nonblocking. E03 documentation preservation and V11 handoff were authorized. |
-| Development V11 | Independently verify E03. Seek owner disposition for the separately gated UX-HIST-01 assessment. |
+| V11-01 through V11-05B | Verified DER-F-R2-E03 continuity, assessed and specified UX-HIST-01, and independently reviewed implementation and tests. The owner accepted the alternative transfer method for the last two file hashes. |
+| V11-06 and V11-07 | Owner authorized E02. Codex preserved the eight-file application checkpoint and isolated preview. ChatGPT independently confirmed the checkpoint, sole parent and clean repository state. |
+| Development V11 owner practical acceptance | HP01 and HP02 passed. The owner formally accepted UX-HIST-01-R1. |
+| V11-09 | Owner authorized UX-HIST-01-E03 documentation preservation. Independent documentation checkpoint review remains pending. |
 
 ## Development V10 handoff
 
