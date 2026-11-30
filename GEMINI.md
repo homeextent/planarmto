@@ -16,3 +16,5 @@ Classify every task before editing files:
 - **Protected Baselines:** Foundation `R5.12` is frozen. Roof `C.1S-B1` is protected. Existing Floor formulas and rate/supplier sync contracts are protected.
 - **Testing Integrity:** Use Node 22 and locked dependencies (`npm ci` only when lockfile changes). Never skip, delete, or weaken existing tests to achieve green results.
 - **Token Hygiene:** Redirect verbose build and test logs to `/tmp/` (e.g., `npm run build > /tmp/build.log 2>&1`). Summarize pass/fail results inline. Only read full log contents on failure to diagnose the issue.
+
+- **Model Hygiene Reminder:** Before beginning a Class C architectural plan or multi-file audit, verify the active session model; if running on a fast/low-thinking tier, advise switching to Orchestrator or a High-reasoning model (`Gemini 4 Neon` or `Gemini 4 Carbon`) before proceeding.
