@@ -15,3 +15,4 @@ Classify every task before editing files:
 - **Schema & Units:** Preserve Project Schema `v3`, canonical feet, pitch rise per 12, and full internal precision (round only at display boundaries). Missing inputs remain unquantified—never zero.
 - **Protected Baselines:** Foundation `R5.12` is frozen. Roof `C.1S-B1` is protected. Existing Floor formulas and rate/supplier sync contracts are protected.
 - **Testing Integrity:** Use Node 22 and locked dependencies (`npm ci` only when lockfile changes). Never skip, delete, or weaken existing tests to achieve green results.
+- **Token Hygiene:** Redirect verbose build and test logs to `/tmp/` (e.g., `npm run build > /tmp/build.log 2>&1`). Summarize pass/fail results inline. Only read full log contents on failure to diagnose the issue.
