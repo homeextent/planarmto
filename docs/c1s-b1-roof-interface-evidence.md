@@ -252,6 +252,8 @@ The earlier DER-D validation and archive above remain applicable to the unchange
 
 ### DER-E practical observation register
 
+This register records the DER-E-E01 starting dispositions. The [final DER-F register](#der-f-practical-acceptance-and-observation-register) records acceptance of the subsequent Roof refinements. DER-E-OBS-04 remains separately gated.
+
 **DER-E-OBS-01 — Closed.** The initial eavestrough discrepancy was a transcription error. The owner confirmed both eave edge length and included eavestrough were 140 LF. No implementation is required.
 
 **DER-E-OBS-02 — Open · ROOF-UI-15.** Hide Roof perimeter construction when there is no applicable selection. Offer contextual controls for valid Roof selections and require explicit scope when ambiguous. Assignment targets must reflect the intended selected scope and preserve unrelated assemblies. The prior ChatGPT assessment found that `BulkAssemblies` receives the workspace collection and filters targets by classification. The specification must distinguish selected targets from the complete workspace validation and transaction context. Retain the complete workspace in transactions. Selected-plane and assembly semantics require technical specification.
@@ -267,3 +269,73 @@ The earlier DER-D validation and archive above remain applicable to the unchange
 **DER-E-OBS-07 — Open · ROOF-UI-18.** Reveal applicable Soffit inputs when finished soffit is included and reduce repeated steps. Retain one authoritative set of uniform and individual overhang controls, the eligible 16-inch draft, deliberate confirmation and independent thermal construction. Assess whether existing assignment, reconciliation and derivation functions can support a combined applicability and dimension draft, one Preview covering construction changes, geometry, corner treatments and quantities, one deliberate Apply and one history transaction with complete workspace validation. That architecture awaits technical approval. If disproportionate, assess automatically revealing or expanding Soffit after an applicable perimeter assignment, explaining the next action and retaining the separate reviewed transactions. Preserve measurement mathematics.
 
 **DER-E-OBS-08 — Open · ROOF-UI-19.** Propose appropriate default exclusions for eligible new assemblies with clearer terminology. A conventional newly generated hip Roof may propose exterior-eave assignments and explicit exclusions on nonapplicable classified edges. The exclusion control establishes exclusions elsewhere and is optional for target-edge assignments. The specification must define eligibility, per-system behavior, selection scope, conflicts, explicit exception review and terminology for the actual target classification, including rakes where applicable. Protect deliberately confirmed exceptions and existing applicable systems, and preserve unrelated assemblies. Applicability is specific to the system and Roof type.
+
+## Development V10 DER-F final acceptance
+
+In V10-19, the owner accepted DER-F-R1 and DER-F-R2 technically and practically. FA01–FA07 passed, including the corrective reacceptance at the local R2 application checkpoint. DER-F-specific scope is complete. Coordinated C.1S-B1 Roof milestone closeout and integration remain pending. [Development V11 handoff](coding-agent-transition.md#development-v11-handoff)
+
+| Development V10 checkpoint | SHA | Direct parent | Commit message |
+| --- | --- | --- | --- |
+| Starting documentation baseline | `b1eb3498959e74ec8c2487431e3c9f46bad3984e` | `4e9ec40fcc11fa2ef4496f1b77d9b29317dcfb17` | Record DER-E practical acceptance and Development V10 handoff |
+| DER-F-R1 application | `f5baa69cf1413502982d7727fb723fd405de8630` | `b1eb3498959e74ec8c2487431e3c9f46bad3984e` | Implement DER-F Roof contractor usability refinements |
+| DER-F-R2 accepted application | `ec99a1c46984eef7739a8a0ad34678e674777097` | `f5baa69cf1413502982d7727fb723fd405de8630` | Refine Roof assembly selection and residential construction workflow |
+
+### DER-F practical acceptance and observation register
+
+| Workflow | Result | Owner disposition |
+| --- | --- | --- |
+| FA01 — Contextual construction scope | PASS | Construction controls followed selected scope. Individual edge assignments remained available. |
+| FA02 — Coordinated perimeter and soffit construction | PASS | The combined workflow felt more natural than the former separate transactions. The second Roof assembly remained unaffected. |
+| FA03 — Graphical identification and independent thermal construction | PASS | Bounding-box reselection initially obstructed construction access. The owner completed the workflow using **Select entire roof assembly** and confirmed edge identification for individual physical overhang and thermal inset fields, a 24-inch individual overhang, explicit zero, and preservation of confirmed independent 16-inch horizontal thermal construction. |
+| FA04 — Validation navigation and intelligent exclusions | PASS | Nonblocking disclosure navigation, scoped exclusions and confirmed exception protection passed. |
+| FA05 — Bounding-box assembly reselection | PASS | Actual canvas selection exposed perimeter, Soffit and Thermal controls for both assemblies and kept changes isolated. |
+| FA06 — Immediate construction readiness | PASS | Both generation paths selected the committed assembly, activated Construction, expanded perimeter controls and presented standard Included drafts and a 16-inch Soffit draft. Coordinated construction passed. |
+| FA07 — Residential defaults and construction exceptions | PASS | The owner distinguished pending drafts from committed construction. Open eaves hid ordinary Soffit and retained Advanced physical overhang. Fascia and eavestrough stayed independent, and existing physical dimensions, confirmed thermal construction and confirmed exceptions were protected on reselection. |
+
+**DER-F-OBS-01 resolved and practically accepted.** On R1, actual canvas windows selected all 20 irregular structural members plus six soffit surfaces, or all 13 rectangular members plus four soffit surfaces, and lost construction scope. The rectangular structural-only selection worked before soffit. R2 replaced the exact-count requirement with persistent structural membership and verified associations. Both Roofs passed actual canvas regression and owner reacceptance. The existing explicit assembly button below the Roof entity dropdown was confirmed functional.
+
+**FA05 count observation accepted as nonblocking.** The owner saw 28 selected entities on the irregular Roof against a 26-entity reference and 17 on the rectangle, matching its reference. Both selections gave correct construction scope and isolation. The identities of the two additional irregular entities were never independently established. Additional associated construction is a plausible explanation. Verified persistent assembly scope governs acceptance.
+
+**ROOF-UI-20 and ROOF-UI-21 accepted.** R2 selects the actual committed assembly on successful rectangular or polygon geometry Apply and activates Construction. It presents eligible residential drafts and contextual Soffit controls, with advanced physical-only access for open eaves. This resolves the later corrective scope. DER-F-R1 and R2 together resolve the earlier ROOF-UI-15 through ROOF-UI-19 work and DER-E observations 02, 03, 05, 07 and 08. DER-E-OBS-04 remains open as separately gated UX-HIST-01. [Governing construction methodology](../SYSTEM_BIBLE.md#accepted-der-f-roof-construction-methodology)
+
+### DER-F accepted decisions
+
+C.1S-B1-DER-F-R1 and C.1S-B1-DER-F-R2 govern the accepted refinements. R1 retained contextual complete and partial scope, individually selected edge edits, transient canvas identification, compatible incomplete drafts, nonblocking disclosures and stale-proposal protection. It established combined perimeter and soffit review with a sequential fallback, per-system standard interior exclusions, confirmed exception protection and complete workspace transactions. Independent physical, finished soffit and thermal specifications, persistent identities, canonical precision, shared history boundaries and proportionate validation remain governing. R2 supersedes only the expressly approved selection, activation, default-initialization and presentation behavior.
+
+| R2 decision | Accepted contract |
+| --- | --- |
+| D01 | Complete structural assembly resolution accepts verified associated soffit, thermal and opening records. |
+| D02 | Partial and ambiguous selections remain conservative. Unrelated construction stays outside assignment scope. |
+| D03 | Successful rectangular and polygon generation selects actual committed structural IDs. |
+| D04 | Construction activates once and opens relevant perimeter and Soffit controls. |
+| D05 | Ordinary Soffit follows effective applicable finished soffit inclusion. |
+| D06 | Advanced physical overhang preserves independent physical-only construction. |
+| D07 | Drafts, reviewed transactions, exact values and confirmed independent thermal construction retain their safeguards. |
+| D08 | Corrective F21–F32 validation is proportionate and preserves F01–F20 regressions. |
+| D09 | **Select entire roof assembly** stays available from an applicable generated plane or edge. |
+| D10 | Eligible untouched generated hip boundaries receive per-system residential proposals and the eligible 16-inch overhang draft. |
+| D11 | Enclosed, open-eave and unspecified terminology maps to the existing persisted applicability values. |
+| D12 | Confirmed construction and deliberate exceptions take precedence over defaults. |
+
+### DER-F validation and local evidence
+
+| Reported Codex validation | R1 | R2 |
+| --- | --- | --- |
+| Node regression suites | 495/495 | 497/497 |
+| Full Chromium | 139/139 | 144/144 |
+| Focused overlapping browser cases | 3/3 | 11/11 |
+| TypeScript, build, PHP lint, PDF worker, whitespace, Floor and Foundation regression coverage | Passed | Passed |
+| Dependency audit | Zero vulnerabilities | Zero vulnerabilities |
+
+R2 reported 641/641 non-overlapping Node and Chromium tests on Node 22.23.5. Focused counts overlap the full runs. Initial workflow and fixture failures were corrected and retained in the execution evidence. The existing build-size warning was nonblocking. Docker was unavailable, and isolated WordPress integration remains outstanding.
+
+ChatGPT independently reviewed R1 source and tests and matched 7/7 identities. For R2, V10-14 reviewed source and tests, V10-15 independently matched 7/7 complete file identities and V10-17 independently verified the preserved checkpoint. ChatGPT reviewed the reported evidence and did not independently execute the automated suites or inspect the full raw logs. The accepted R2 manifest is retained once as `candidate.sha256` in the R2 implementation archive and verified again through the E03 documentation checkpoint.
+
+| Local archive under `/media/jeremy/MEDIA/dev/archive/planarmto/` | Preserved evidence |
+| --- | --- |
+| `der-f-e01/` | R1 implementation receipt, candidate manifest, validation matrix, commands and diagnostics |
+| `der-f-e02/` | R1 checkpoint receipt, matching hashes and preview smoke evidence |
+| `der-f-r2-e01/` | R2 implementation receipt, accepted manifest, F21–F32 matrix, reproductions and diagnostics |
+| `der-f-r2-e02/` | R2 checkpoint receipt, matching staged and committed hashes, isolated preview smoke and synthetic fixtures |
+
+These archives are retained locally outside the published repository. R2 practical acceptance used `http://127.0.0.1:4186/` at `ec99a1c46984eef7739a8a0ad34678e674777097` with `npm run preview -- --host 127.0.0.1 --port 4186 --strictPort --outDir /tmp/planarmto-der-f-r2/dist-final`. The E02 receipt recorded separately verified assets and protection of the earlier R1 preview at `http://127.0.0.1:4185/`. These are historical preview checks. Optional fixtures `r2-two-roofs-constructed.json` and `r2-two-roofs-with-confirmed-thermal.json` are in the R2 E02 archive.

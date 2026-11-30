@@ -2,7 +2,57 @@
 
 The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) govern current scope and milestone sequencing. Earlier transition and validation records follow the current handoff.
 
+## Development V11 handoff
+
+PlanarMTO is a WordPress plugin for contractor-oriented drawing measurement and material takeoff. **Trace once. Build in construction layers. Automate relationships. Specify exceptions. Quantify continuously.** Prioritize accurate, efficient construction takeoff. Keep general-purpose CAD expansion outside that objective. [Governing product design philosophy](../SYSTEM_BIBLE.md#governing-product-design-philosophy)
+
+### Controlling local baseline
+
+The proposed Development V11 documentation checkpoint is **Record DER-F final practical acceptance and Development V11 handoff**. The DER-F-R2-E03 receipt records its exact SHA. Verify the full HEAD and direct parent, active branch, empty index, clean worktree and seven accepted hashes before new execution.
+
+| Reference | Identity |
+| --- | --- |
+| Repository and branch | `homeextent/planarmto` · `feature/c1s-b1-roof-interface-alignment` |
+| Local repository | `/media/jeremy/MEDIA/dev/repos/planarmto` |
+| Development V10 starting documentation | `b1eb3498959e74ec8c2487431e3c9f46bad3984e` |
+| Accepted DER-F-R1 application | `f5baa69cf1413502982d7727fb723fd405de8630` |
+| Accepted DER-F-R2 application and E03 parent | `ec99a1c46984eef7739a8a0ad34678e674777097` |
+| Historical published feature reference | `cbe1def02ff25e089dbfd727409201cb44fb59d5` |
+| Historical staging reference | `4f83e938439e3e023b7908fec4fb8d1f7c1283a4` |
+| Historical main reference | `0423cb605d99d32b6a537f01e7115157388b9ccd` |
+| Release context | Draft PR #16 is the existing integration vehicle. Production v2.15.1, project schema v3. |
+
+The last recorded remote identities are historical. E03 preserves the local R2 application under a documentation-only commit. The accepted source and evidence were reviewed independently before the owner accepted R1 and R2 in V10-19. [Checkpoint register, manifests and acceptance evidence](c1s-b1-roof-interface-evidence.md#development-v10-der-f-final-acceptance)
+
+### Completed Roof scope
+
+Carry forward accepted exact dimensional drafting, numerical normalization, qualified polygon Roof geometry integration, Roof-first OST-A and the standing cross-workspace tracking direction. Preserve the accepted Roof interface alignment, independent physical overhang and thermal construction, and the DER-A through DER-F outcomes. DER-F-R1 delivered contextual construction, transient edge identification, nonblocking validation, combined construction and intelligent exclusions. R2 corrected complete assembly reselection and added immediate Construction activation and eligible residential drafts. The owner passed FA01–FA07 (7/7), accepted the FA05 count observation as nonblocking and resolved DER-F-OBS-01. [Final acceptance](c1s-b1-roof-interface-evidence.md#der-f-practical-acceptance-and-observation-register) · [Construction methodology](../SYSTEM_BIBLE.md#accepted-der-f-roof-construction-methodology)
+
+Protect the Roof solver and verifier, quantity ledger, derivation engines, persistent identities and historical metadata, reviewed transactions, shared history, workspace persistence, schema v3, Floor, frozen Foundation R5.12, PDF import and calibration, authentication, existing supplier and financial architecture and production infrastructure.
+
+### Remaining work and authorization sequence
+
+**Recommended next technical activity for owner disposition: bounded assessment of UX-HIST-01.** First verify the preserved documentation and accepted application, then confirm continuity with the governing specification. With separately authorized scope, assess how shared Undo/Redo restoration handles valid selections and related inspector context, reconcile missing entities, and consider invalidation of incompatible drafts or previews. Keep transient working context distinct from persistent project data and preserve history and transaction integrity. The assessment should produce a scoped specification or a deferral recommendation for owner decision. Any Floor or frozen Foundation behavior requires specific scope approval. A Roof-only workaround is outside the governing direction. This handoff grants no assessment or implementation authorization.
+
+DER-F scope is complete. Coordinated C.1S-B1 closeout still requires UX-HIST-01 disposition, final requirement and documentation reconciliation, authorized publication, exact-head CI and isolated WordPress integration, then separately authorized staging integration and any production release. Subsequent OST-B Floor adoption, separately gated OST-C Foundation consideration, and deferred Site drafting, ROOF-GEN-01, ROOF-GEN-02, OBS-20C, C2B, I4, P1B, C.1E and C.2 supplier pricing and financial integration boundaries remain in the established roadmap. This recommendation leaves roadmap sequencing subject to owner disposition. [Roadmap and gates](../ROADMAP.md#next-authorization-gates)
+
+### Hybrid development and continuity
+
+The owner controls product direction, construction methodology, scope and architecture approval, implementation authorization, practical acceptance, publication, integration and release. ChatGPT coordinates architecture, specifications, independent source and evidence review, candidate identities, sequencing and handoffs. Codex performs authorized local implementation, validation, evidence preservation and explicit repository operations. GitHub remains the authoritative published repository for code, governing documentation and published validation evidence. Local acceptance can precede publication. [Homeextent hybrid development](../DEVELOPER.md#homeextent-hybrid-development)
+
+Keep validation commercially proportionate and practical checks to the minimum necessary. Consolidate Codex instructions in authorized execution packages. Separate implementation, review, acceptance, checkpoint, publication, integration and release authority. Give clear **GO**, **CONDITIONAL GO**, **HOLD** or **NO-GO** dispositions. Update the rolling continuity register at review and authorization gates and recommend a new conversation when continuity becomes a material risk. End substantive development responses with **Final Recommendation**, **Next Step** and **Required Owner Action**.
+
+| Conversation | Preserved result |
+| --- | --- |
+| V9-20 | DER-E practical acceptance and Development V10 handoff preserved. |
+| V10-04 through V10-08 | DER-F-R1 implementation authorization, independent review and 7/7 identities, followed by accepted checkpoint and preview authorization. |
+| V10-13 through V10-17 | R2 implementation authorization, independent source review and 7/7 identities, checkpoint verification and isolated preview. |
+| V10-19 | Owner accepted R1 and R2 and all seven practical workflows. The FA05 count observation was accepted as nonblocking. E03 documentation preservation and V11 handoff were authorized. |
+| Development V11 | Independently verify E03. Seek owner disposition for the separately gated UX-HIST-01 assessment. |
+
 ## Development V10 handoff
+
+This section records the historical starting state of Development V10. The completed DER-F scope and remaining gates are in the [Development V11 handoff](#development-v11-handoff).
 
 The proposed controlling checkpoint is the local documentation commit **Record DER-E practical acceptance and Development V10 handoff**, subject to independent ChatGPT verification. Its identity is recorded in the DER-E-E01 receipt. Verify the branch, full HEAD, parent, clean worktree, empty index and the five accepted application identities before any new execution.
 
