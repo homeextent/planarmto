@@ -40,6 +40,7 @@ interface HeaderBarProps {
   onLoadDocument: (value: unknown) => void;
   validateBlueprint: (next: FloorplanState) => void;
   onChange: (newState: FloorplanState) => void;
+  onRoofUnitChange?: (newState: FloorplanState) => void;
   canUndo: boolean;
   canRedo: boolean;
   isDirty?: boolean;
@@ -63,6 +64,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onLoadDocument,
   validateBlueprint,
   onChange,
+  onRoofUnitChange,
   canUndo,
   canRedo,
   isDirty,
@@ -119,7 +121,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   };
 
   const handleUnitToggle = (unit: UnitSystem) => {
-    onChange({
+    if (onRoofUnitChange && unit === state.settings.unitSystem) return;
+    (onRoofUnitChange ?? onChange)({
       ...state,
       settings: {
         ...state.settings,

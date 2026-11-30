@@ -845,6 +845,7 @@ function AppContent() {
         onLoadDocument={value => { const normalized = normalizeProjectInput(value); loadDocument({ ...normalized, activeProjectId: null }); }}
         validateBlueprint={next => validateBlueprintBudget(document, document.activeWorkspaceId, next)}
         onChange={handleStateChange}
+        onRoofUnitChange={activeWorkspace.type==='roof'?next=>handleStateChange(next,false):undefined}
         canUndo={history.length > 0}
         canRedo={redoStack.length > 0}
         isDirty={isDirty}

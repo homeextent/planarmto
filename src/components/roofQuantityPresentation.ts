@@ -74,7 +74,7 @@ interface QuantityGroup {
 
 const references = new Set(['roof.projected', 'roof.gross', 'roof.opening.projected', 'roof.deduction']);
 
-export function groupRoofQuantities(rows: readonly QuantityContribution[], entities: readonly RoofEntity[]) {
+export function groupRoofQuantities(rows: readonly QuantityContribution[], entities: readonly RoofEntity[], metric = false) {
   const byId = new Map(entities.map(entity => [entity.id, entity]));
   const groups = new Map<string, QuantityGroup>();
   for (const row of rows) {
@@ -89,7 +89,7 @@ export function groupRoofQuantities(rows: readonly QuantityContribution[], entit
     const key = JSON.stringify([row.code, row.unit, row.basis, surface?.purpose, surface?.surfaceBasis, material, depth]);
     const specification = insulation
       ? [material ?? 'Insulation type unspecified', surface.surfaceBasis ?? 'Surface basis unspecified',
-        depth === undefined ? 'Thickness unspecified' : formatRoofQuantity(depth * 12, 'in', false)].join(' · ')
+        depth === undefined ? 'Thickness unspecified' : formatRoofQuantity(depth * (metric ? 304.8 : 12), metric ? 'mm' : 'in', false)].join(' · ')
       : row.code === 'roof.covering' ? 'Covering product unspecified'
       : section === 'Measured construction requirements'
         ? [surface && (surface.surfaceBasis ?? 'Surface basis unspecified'), 'Material unspecified'].filter(Boolean).join(' · ')
