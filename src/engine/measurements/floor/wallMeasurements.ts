@@ -167,7 +167,8 @@ function wallFramingSize(wall: CadWall): '2x6' | '2x4' {
 }
 
 function defaultSprayFoamDepthInches(insulationType: string): number {
-  return insulationType.includes('open') ? 3.5 : 3.67;
+  if (insulationType.includes('r31')) return 5.5;
+  return 3.5;
 }
 
 /**

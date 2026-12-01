@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useState } from 'react';
 import type { QuantityUnit } from '../../engine/measurements/measurementTypes';
 import {
   FLOOR_CATEGORY_REGISTRY,
+  FLOOR_MASTER_TRADES,
   aggregateCategorySubtotals,
   type FloorCategoryId,
+  type FloorMasterTradeId,
 } from '../../engine/measurements/floor/floorCategoryRegistry';
 import type {
   FloorMeasurementResult,
@@ -26,6 +28,11 @@ interface FloorQuantitiesPanelProps {
   electricalCount: number;
   plumbingCount: number;
 }
+
+const INLINE_INFO_CATEGORIES: ReadonlySet<FloorCategoryId> = new Set([
+  'wall_cavity_insulation',
+  'floor_cavity_insulation',
+]);
 
 function formatUnitValue(quantity: number, unit: QuantityUnit, metric: boolean): string {
   if (unit === 'EA') {
@@ -70,8 +77,8 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
   electricalCount,
   plumbingCount,
 }) => {
-  // Scope selection: defaults to 'level', auto-switches to 'selection' when canvas entities are selected
   const [scopeChoice, setScopeChoice] = useState<string>(selectionScope ? 'selection' : 'level');
+  const [collapsedTrades, setCollapsedTrades] = useState<Set<FloorMasterTradeId>>(() => new Set());
   const [expandedCategories, setExpandedCategories] = useState<Set<FloorCategoryId>>(() => new Set());
 
   const selectionSignature = selectionScope
@@ -111,25 +118,65 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
 
   const { measuredGroups, informationalGroups, unquantifiedRows, excludedItems, shell } = scopedResult;
 
-  // Group measured items by declarative FLOOR_CATEGORY_REGISTRY order
-  const categoryBuckets = useMemo(() => {
+  // Separate inline insulation BF informational groups from any other informational items
+  const { inlineInfoByCategory, remainingInformationalGroups } = useMemo(() => {
+    const inlineMap = new Map<FloorCategoryId, FloorQuantityGroup[]>();
+    const remaining: FloorQuantityGroup[] = [];
+    for (const g of informationalGroups) {
+      if (INLINE_INFO_CATEGORIES.has(g.categoryId)) {
+        const list = inlineMap.get(g.categoryId) ?? [];
+        list.push(g);
+        inlineMap.set(g.categoryId, list);
+      } else {
+        remaining.push(g);
+      }
+    }
+    return { inlineInfoByCategory: inlineMap, remainingInformationalGroups: remaining };
+  }, [informationalGroups]);
+
+  // Two-level Master Trade -> Category buckets ordered by declarative registries
+  const tradeBuckets = useMemo(() => {
     const byCat = new Map<FloorCategoryId, FloorQuantityGroup[]>();
     for (const g of measuredGroups) {
       const list = byCat.get(g.categoryId) ?? [];
       list.push(g);
       byCat.set(g.categoryId, list);
     }
-    return FLOOR_CATEGORY_REGISTRY
+
+    const categories = FLOOR_CATEGORY_REGISTRY
       .filter((def) => byCat.has(def.id))
       .map((def) => {
         const groups = byCat.get(def.id)!;
-        const subtotals = aggregateCategorySubtotals(groups);
-        return { def, groups, subtotals };
+        const inlineInfo = inlineInfoByCategory.get(def.id) ?? [];
+        const subtotals = aggregateCategorySubtotals([...groups, ...inlineInfo]);
+        return { def, groups, inlineInfo, subtotals };
       });
-  }, [measuredGroups]);
 
-  const allCategoryIds = useMemo(() => categoryBuckets.map((b) => b.def.id), [categoryBuckets]);
-  const allExpanded = allCategoryIds.length > 0 && allCategoryIds.every((id) => expandedCategories.has(id));
+    return FLOOR_MASTER_TRADES
+      .map((trade) => ({
+        trade,
+        categories: categories.filter((c) => c.def.masterTradeId === trade.id),
+      }))
+      .filter((t) => t.categories.length > 0);
+  }, [measuredGroups, inlineInfoByCategory]);
+
+  const allCategoryIds = useMemo(
+    () => tradeBuckets.flatMap((t) => t.categories.map((c) => c.def.id)),
+    [tradeBuckets]
+  );
+  const allExpanded =
+    allCategoryIds.length > 0 &&
+    collapsedTrades.size === 0 &&
+    allCategoryIds.every((id) => expandedCategories.has(id));
+
+  const toggleTrade = (tradeId: FloorMasterTradeId) => {
+    setCollapsedTrades((prev) => {
+      const next = new Set(prev);
+      if (next.has(tradeId)) next.delete(tradeId);
+      else next.add(tradeId);
+      return next;
+    });
+  };
 
   const toggleCategory = (id: FloorCategoryId) => {
     setExpandedCategories((prev) => {
@@ -144,6 +191,7 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
     if (allExpanded) {
       setExpandedCategories(new Set());
     } else {
+      setCollapsedTrades(new Set());
       setExpandedCategories(new Set(allCategoryIds));
     }
   };
@@ -159,7 +207,7 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
           >
             Scope
           </label>
-          {categoryBuckets.length > 0 && (
+          {allCategoryIds.length > 0 && (
             <button
               type="button"
               onClick={toggleExpandAll}
@@ -194,10 +242,10 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
         </select>
       </div>
 
-      {/* Authoritative Measured Quantities (C.1E) — Collapsible Category Accordions */}
+      {/* Authoritative Measured Quantities (C.1E) — Two-Level Master Trade Accordions */}
       <section
         aria-label="Measured material quantities"
-        className="rounded-xl border border-slate-700 border-l-4 border-l-sky-400 bg-slate-950/60 p-3 space-y-2"
+        className="rounded-xl border border-slate-700 border-l-4 border-l-sky-400 bg-slate-950/60 p-3 space-y-2.5"
       >
         <div className="flex items-center justify-between">
           <div className="text-[10px] uppercase font-bold text-sky-300">
@@ -206,65 +254,121 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
           <span className="text-[10px] font-mono text-slate-400">Net Physical</span>
         </div>
 
-        {categoryBuckets.length === 0 ? (
+        {tradeBuckets.length === 0 ? (
           <p className="text-[11px] text-slate-400">
             {activeScope.kind === 'selection'
               ? 'No measured quantities belong to the current selection.'
               : 'Trace walls on the Floor canvas to compute authoritative full-precision material quantities.'}
           </p>
         ) : (
-          <div className="space-y-1.5">
-            {categoryBuckets.map(({ def, groups, subtotals }) => {
-              const isOpen = expandedCategories.has(def.id);
-              const subtotalText = subtotals
-                .map((s) => formatUnitValue(s.total, s.unit, metric))
-                .join(' · ');
+          <div className="space-y-2">
+            {tradeBuckets.map(({ trade, categories }) => {
+              const tradeOpen = !collapsedTrades.has(trade.id);
               return (
                 <div
-                  key={def.id}
-                  data-category-id={def.id}
-                  className="rounded-lg border border-slate-800 bg-slate-900/60 overflow-hidden"
+                  key={trade.id}
+                  data-master-trade={trade.id}
+                  className="rounded-lg border border-slate-800/90 bg-slate-950/50 overflow-hidden"
                 >
                   <button
                     type="button"
-                    aria-expanded={isOpen}
-                    onClick={() => toggleCategory(def.id)}
-                    className="w-full px-2.5 py-2 flex items-center justify-between gap-2 text-left hover:bg-slate-800/60 transition-colors cursor-pointer"
+                    aria-expanded={tradeOpen}
+                    onClick={() => toggleTrade(trade.id)}
+                    className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 bg-slate-900/90 hover:bg-slate-800/80 transition-colors cursor-pointer"
                   >
-                    <span className="flex items-center gap-1.5 min-w-0">
-                      {isOpen ? (
-                        <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                      {tradeOpen ? (
+                        <ChevronDown className="w-3 h-3 text-sky-400 shrink-0" />
                       ) : (
-                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <ChevronRight className="w-3 h-3 text-slate-500 shrink-0" />
                       )}
-                      <span className="text-[11px] font-semibold text-slate-100 truncate">
-                        {def.label}
-                      </span>
+                      <span>{trade.label}</span>
                     </span>
-                    <span className="text-[11px] font-mono font-semibold text-sky-200 shrink-0">
-                      {subtotalText}
+                    <span className="text-[10px] font-mono text-slate-500">
+                      {categories.length}
                     </span>
                   </button>
 
-                  {isOpen && (
-                    <div className="px-2.5 pb-2 pt-1 border-t border-slate-800/80 divide-y divide-slate-800/60 bg-slate-950/40">
-                      {groups.map((group) => (
-                        <div
-                          key={group.key}
-                          data-quantity-code={group.code}
-                          className="py-1.5 flex items-start justify-between gap-2 text-[11px]"
-                        >
-                          <div className="min-w-0">
-                            <div className="font-medium text-slate-200">{group.label}</div>
-                            <div className="text-[10px] text-slate-400 break-words">
-                              {group.specification}
-                            </div>
+                  {tradeOpen && (
+                    <div className="p-1.5 space-y-1">
+                      {categories.map(({ def, groups, inlineInfo, subtotals }) => {
+                        const isOpen = expandedCategories.has(def.id);
+                        const subtotalText = subtotals
+                          .map((s) => formatUnitValue(s.total, s.unit, metric))
+                          .join(' · ');
+                        return (
+                          <div
+                            key={def.id}
+                            data-category-id={def.id}
+                            className="rounded-md border border-slate-800 bg-slate-900/60 overflow-hidden"
+                          >
+                            <button
+                              type="button"
+                              aria-expanded={isOpen}
+                              onClick={() => toggleCategory(def.id)}
+                              className="w-full px-2 py-1.5 flex items-center justify-between gap-2 text-left hover:bg-slate-800/60 transition-colors cursor-pointer"
+                            >
+                              <span className="flex items-center gap-1 min-w-0">
+                                {isOpen ? (
+                                  <ChevronDown className="w-3 h-3 text-slate-400 shrink-0" />
+                                ) : (
+                                  <ChevronRight className="w-3 h-3 text-slate-400 shrink-0" />
+                                )}
+                                <span className="text-[11px] font-semibold text-slate-100 truncate">
+                                  {def.label}
+                                </span>
+                              </span>
+                              <span className="text-[11px] font-mono font-semibold text-sky-200 shrink-0">
+                                {subtotalText}
+                              </span>
+                            </button>
+
+                            {isOpen && (
+                              <div className="px-2 pb-1.5 pt-1 border-t border-slate-800/80 divide-y divide-slate-800/60 bg-slate-950/40">
+                                {groups.map((group) => (
+                                  <div
+                                    key={group.key}
+                                    data-quantity-code={group.code}
+                                    className="py-1 flex items-start justify-between gap-2 text-[11px]"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="font-medium text-slate-200">{group.label}</div>
+                                      <div className="text-[10px] text-slate-400 break-words">
+                                        {group.specification}
+                                      </div>
+                                    </div>
+                                    <span className="font-mono font-semibold text-sky-300 shrink-0">
+                                      {formatGroupValue(group, metric)}
+                                    </span>
+                                  </div>
+                                ))}
+                                {inlineInfo.map((info) => (
+                                  <div
+                                    key={info.key}
+                                    data-quantity-code={info.code}
+                                    className="py-1 flex items-start justify-between gap-2 text-[11px]"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="font-medium text-amber-200/90 flex items-center gap-1">
+                                        <span>{info.label}</span>
+                                        <span className="text-[9px] uppercase px-1 py-0.2 rounded bg-amber-500/15 text-amber-300">
+                                          non-additive
+                                        </span>
+                                      </div>
+                                      <div className="text-[10px] text-slate-400 break-words">
+                                        {info.specification}
+                                      </div>
+                                    </div>
+                                    <span className="font-mono font-semibold text-amber-200 shrink-0">
+                                      {formatGroupValue(info, metric)}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
                           </div>
-                          <span className="font-mono font-semibold text-sky-300 shrink-0">
-                            {formatGroupValue(group, metric)}
-                          </span>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -274,8 +378,8 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
         )}
       </section>
 
-      {/* Informational & Rule-Based Equivalents (UWS-MEA-07) */}
-      {informationalGroups.length > 0 && (
+      {/* Remaining Non-Inline Informational & Rule-Based Equivalents (UWS-MEA-07) */}
+      {remainingInformationalGroups.length > 0 && (
         <section
           aria-label="Informational and rule-based quantities"
           className="rounded-xl border border-slate-700 border-l-4 border-l-amber-400 bg-slate-950/60 p-3 space-y-2"
@@ -286,7 +390,7 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
             </div>
           </div>
           <div className="divide-y divide-slate-800/80">
-            {informationalGroups.map((group) => (
+            {remainingInformationalGroups.map((group) => (
               <div
                 key={group.key}
                 data-quantity-code={group.code}

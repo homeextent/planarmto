@@ -138,6 +138,65 @@ export function convertPolygonToCenterlineNodes(
  * PHASE 2: Inset Interior Polygon Derivation
  * Generates an inward parallel offset polygon (shrunken by t/2) from centerline cycle.
  */
+function computeSafeMiterOffset(
+  prevPt: Point2D,
+  currPt: Point2D,
+  nextPt: Point2D,
+  offset1: number,
+  offset2: number
+): Point2D {
+  const v1 = { x: currPt.x - prevPt.x, y: currPt.y - prevPt.y };
+  const v2 = { x: nextPt.x - currPt.x, y: nextPt.y - currPt.y };
+
+  const l1 = Math.hypot(v1.x, v1.y);
+  const l2 = Math.hypot(v2.x, v2.y);
+
+  if (l1 < 1e-9 && l2 < 1e-9) {
+    return { x: currPt.x, y: currPt.y };
+  }
+  if (l1 < 1e-9) {
+    const n2 = { x: -v2.y / l2, y: v2.x / l2 };
+    return { x: currPt.x + n2.x * offset2, y: currPt.y + n2.y * offset2 };
+  }
+  if (l2 < 1e-9) {
+    const n1 = { x: -v1.y / l1, y: v1.x / l1 };
+    return { x: currPt.x + n1.x * offset1, y: currPt.y + n1.y * offset1 };
+  }
+
+  // Inward normals (for CCW polygon)
+  const n1 = { x: -v1.y / l1, y: v1.x / l1 };
+  const n2 = { x: -v2.y / l2, y: v2.x / l2 };
+
+  const det = n1.x * n2.y - n1.y * n2.x;
+  const avgOffset = (offset1 + offset2) / 2;
+
+  const bisectorFallback = (): Point2D => {
+    const bx = n1.x + n2.x;
+    const by = n1.y + n2.y;
+    const bl = Math.hypot(bx, by);
+    if (bl > 1e-6) {
+      return { x: currPt.x + (bx / bl) * avgOffset, y: currPt.y + (by / bl) * avgOffset };
+    }
+    return { x: currPt.x + n1.x * avgOffset, y: currPt.y + n1.y * avgOffset };
+  };
+
+  // Near-collinear threshold (~1.15 deg): prevents runaway miter spikes on slightly rounded split nodes
+  if (Math.abs(det) < 0.02) {
+    return bisectorFallback();
+  }
+
+  const dx = (offset1 * n2.y - offset2 * n1.y) / det;
+  const dy = (n1.x * offset2 - n2.x * offset1) / det;
+  const miterLen = Math.hypot(dx, dy);
+  const maxMiter = Math.max(Math.abs(offset1), Math.abs(offset2)) * 4.0;
+
+  if (!Number.isFinite(miterLen) || (maxMiter > 1e-9 && miterLen > maxMiter)) {
+    return bisectorFallback();
+  }
+
+  return { x: currPt.x + dx, y: currPt.y + dy };
+}
+
 export function getNetInteriorPolygon(
   cyclePoints: Point2D[],
   wallThicknesses: number | number[]
@@ -151,40 +210,18 @@ export function getNetInteriorPolygon(
     const prevIdx = (i - 1 + n) % n;
     const currIdx = i;
 
-    const prevPt = cyclePoints[prevIdx];
-    const currPt = cyclePoints[currIdx];
-    const nextPt = cyclePoints[(i + 1) % n];
-
-    // Edge vectors
-    const v1 = { x: currPt.x - prevPt.x, y: currPt.y - prevPt.y };
-    const v2 = { x: nextPt.x - currPt.x, y: nextPt.y - currPt.y };
-
-    const l1 = Math.hypot(v1.x, v1.y);
-    const l2 = Math.hypot(v2.x, v2.y);
-
-    // Normals (pointing inward for CCW)
-    const n1 = { x: -v1.y / l1, y: v1.x / l1 };
-    const n2 = { x: -v2.y / l2, y: v2.x / l2 };
-
     const t1 = Array.isArray(wallThicknesses) ? wallThicknesses[prevIdx] : wallThicknesses;
     const t2 = Array.isArray(wallThicknesses) ? wallThicknesses[currIdx] : wallThicknesses;
 
-    const offset1 = t1 / 2;
-    const offset2 = t2 / 2;
-
-    const det = n1.x * n2.y - n1.y * n2.x;
-
-    if (Math.abs(det) < 0.0001) {
-      // Parallel edges
-      const d = (offset1 + offset2) / 2;
-      result.push({ x: currPt.x + n1.x * d, y: currPt.y + n1.y * d });
-    } else {
-      // Intersection of two offset lines
-      const dx = (offset1 * n2.y - offset2 * n1.y) / det;
-      const dy = (n1.x * offset2 - n2.x * offset1) / det;
-      
-      result.push({ x: currPt.x + dx, y: currPt.y + dy });
-    }
+    result.push(
+      computeSafeMiterOffset(
+        cyclePoints[prevIdx],
+        cyclePoints[currIdx],
+        cyclePoints[(i + 1) % n],
+        t1 / 2,
+        t2 / 2
+      )
+    );
   }
 
   return result;
@@ -208,34 +245,15 @@ export function getVariableOffsetPolygon(
     const prevIdx = (i - 1 + n) % n;
     const currIdx = i;
 
-    const prevPt = cyclePoints[prevIdx];
-    const currPt = cyclePoints[currIdx];
-    const nextPt = cyclePoints[(i + 1) % n];
-
-    // Edge vectors
-    const v1 = { x: currPt.x - prevPt.x, y: currPt.y - prevPt.y };
-    const v2 = { x: nextPt.x - currPt.x, y: nextPt.y - currPt.y };
-
-    const l1 = Math.hypot(v1.x, v1.y);
-    const l2 = Math.hypot(v2.x, v2.y);
-
-    // Inward normals
-    const n1 = { x: -v1.y / l1, y: v1.x / l1 };
-    const n2 = { x: -v2.y / l2, y: v2.x / l2 };
-
-    const d1 = edgeOffsets[prevIdx];
-    const d2 = edgeOffsets[currIdx];
-
-    const det = n1.x * n2.y - n1.y * n2.x;
-
-    if (Math.abs(det) < 0.0001) {
-      const d = (d1 + d2) / 2;
-      result.push({ x: currPt.x + n1.x * d, y: currPt.y + n1.y * d });
-    } else {
-      const dx = (d1 * n2.y - d2 * n1.y) / det;
-      const dy = (n1.x * d2 - n2.x * d1) / det;
-      result.push({ x: currPt.x + dx, y: currPt.y + dy });
-    }
+    result.push(
+      computeSafeMiterOffset(
+        cyclePoints[prevIdx],
+        cyclePoints[currIdx],
+        cyclePoints[(i + 1) % n],
+        edgeOffsets[prevIdx],
+        edgeOffsets[currIdx]
+      )
+    );
   }
 
   return result;

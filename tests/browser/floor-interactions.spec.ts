@@ -737,11 +737,11 @@ test('FLR-04C: Collapsed accordion Quantities with unit-safe subtotals, selectio
   await expect(overview).toContainText('Floor Assembly 2');
   await expect(overview).not.toContainText('Living Room');
 
-  // Click Floor Assembly 1 in Overview -> selects full assembly (Floor Platform + 4 Walls + Space 1).
+  // Click Floor Assembly 1 in Overview -> selects full assembly (Floor Platform + 4 Exterior Walls + Space 1).
   await overview.getByRole('button',{name:/Floor Assembly 1/}).click();
   await expect(inspector.getByLabel('Assembly name')).toHaveValue('Floor Assembly 1');
-  await expect(inspector.getByText('Walls (4 selected)')).toBeVisible();
-  await expect(inspector.getByLabel('Room name')).toHaveValue('Space 1');
+  await expect(inspector.getByText('Exterior Walls (4 selected)')).toBeVisible();
+  await expect(inspector.getByLabel('Room name', { exact: true })).toHaveValue('Space 1');
 
   // Rename assembly to "Main House" and bulk-edit all 4 walls to 10'-0" via single-source Wall Height preset in FloorWallCard.
   await inspector.getByLabel('Assembly name').fill('Main House');
@@ -889,7 +889,7 @@ test('FLR-05B: Subdivided 10x10 box deducts partition T-junction plates (26.75 L
   await inspector.getByRole('tab',{name:'Construction'}).click();
   await page.getByRole('button',{name:'Select & Move',exact:true}).click();
   await click(page,180,456);
-  await expect(inspector.getByText('Walls (2 selected)')).toBeVisible();
+  await expect(inspector.getByText('Exterior Walls (2 selected)')).toBeVisible();
   await inspector.getByLabel('Exterior cladding').selectOption('brick_veneer');
   const cladDoc=await snapshot(page);
   const brickWalls=floor(cladDoc).walls.filter(w=>w.finishExterior==='brick_veneer');
@@ -902,4 +902,60 @@ test('FLR-05B: Subdivided 10x10 box deducts partition T-junction plates (26.75 L
   expect(floor(healedDoc).walls).toHaveLength(4);
   expect(floor(healedDoc).nodes).toHaveLength(4);
   expect(floor(healedDoc).rooms).toHaveLength(1);
+});
+
+test('FLR-05C: Master Trade accordions with inline spray foam BF, explicit depth input, split Exterior/Interior wall cards, room switcher/presets, and Ctrl+Click single-segment isolation',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+
+  // Draw 10' x 10' box and subdivide vertically with an Interior Partition (2x4).
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,120,220);
+  await click(page,360,460);
+  await exact(page,'10,10');
+
+  await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await page.getByLabel('Wall type').selectOption('interior_2x4');
+  await click(page,240,220);
+  await click(page,240,460);
+  await page.keyboard.press('Escape');
+
+  // Select full assembly from Overview -> Exterior Walls (6 selected) and Interior Partition render as two clean sibling cards.
+  await inspector.getByLabel('Floor assemblies overview').getByRole('button').first().click();
+  await expect(inspector.getByText('Exterior Walls (6 selected)')).toBeVisible();
+  await expect(inspector.getByText('Interior Partition', {exact:true})).toBeVisible();
+
+  // Multi-Room Target Switcher lists All Selected Rooms (2), Room 1, Room 2; pick Room 1 and rename via Room Name Preset to Bathroom.
+  const targetRoom=inspector.getByLabel('Target room');
+  await expect(targetRoom).toBeVisible();
+  const room1OptVal=await targetRoom.locator('option').nth(1).getAttribute('value');
+  await targetRoom.selectOption(room1OptVal!);
+  await inspector.getByLabel('Room name preset').selectOption('Bathroom');
+  await expect(inspector.getByText('Room Finishes · Bathroom')).toBeVisible();
+
+  // Switch Exterior Walls insulation to Closed-Cell Spray Foam R-22 -> Spray Depth pre-fills 3.5", override to 4".
+  await inspector.getByLabel('Wall insulation').selectOption('closed_cell_foam_wall_r22');
+  const depthInput=inspector.getByLabel('Wall spray foam depth');
+  await expect(depthInput).toHaveValue('3.5');
+  await depthInput.fill('4');
+  await depthInput.dispatchEvent('change');
+  await page.screenshot({path:'/tmp/flr05c-split-inspector.png',fullPage:false});
+
+  // Quantities tab shows two-level Master Trade accordions with inline Spray Foam BF under Insulation (no separate bottom box).
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await expect(inspector.locator('[data-master-trade="framing_lumber"]')).toBeVisible();
+  await expect(inspector.locator('[data-master-trade="insulation"]')).toBeVisible();
+  await expect(inspector.locator('[data-master-trade="drywall_ceilings"]')).toBeVisible();
+  await expect(inspector.locator('[data-master-trade="interior_finishes"]')).toBeVisible();
+  await expect(inspector.locator('[data-category-id="wall_cavity_insulation"]')).toContainText('BF');
+  await expect(inspector.getByLabel('Informational and rule-based quantities')).toHaveCount(0);
+  await inspector.getByRole('button',{name:'Expand All'}).click();
+  await expect(inspector.locator('[data-quantity-code="floor.wall.insulation.closed_cell_foam_wall_r22.bf"]')).toContainText('4.00"');
+  await page.screenshot({path:'/tmp/flr05c-master-trades.png',fullPage:false});
+
+  // Part D: Ctrl+Click isolates a single sub-segment of the split bottom exterior wall (cross-platform Linux/macOS).
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await page.getByRole('button',{name:'Select & Move',exact:true}).click();
+  await page.locator('canvas').first().click({position:{x:180,y:456},modifiers:['Control']});
+  await expect(inspector.getByText('Exterior Wall', {exact:true})).toBeVisible();
+  await expect(inspector.getByText('Exterior Walls (2 selected)')).toHaveCount(0);
 });

@@ -2,14 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBlankProject } from '../src/engine/samplePlans';
 import {
+  calculatePolygonPerimeter,
   convertPolygonToCenterlineNodes,
   detectRoomFaces,
   getApertureGeometry,
   getCollinearExteriorWallRun,
+  getNetInteriorPolygon,
   healCollinearWallsAtNodes,
 } from '../src/engine/cadMath';
 import { filterFloorMeasurementResult, measureFloor } from '../src/engine/measurements/floor/measureFloor';
-import { aggregateCategorySubtotals } from '../src/engine/measurements/floor/floorCategoryRegistry';
+import {
+  FLOOR_CATEGORY_REGISTRY,
+  FLOOR_MASTER_TRADES,
+  aggregateCategorySubtotals,
+} from '../src/engine/measurements/floor/floorCategoryRegistry';
 import {
   computePartitionEndpointSetbacks,
   resolveStudLengthSpec,
@@ -977,4 +983,66 @@ test('FLR-05B Test C: Collinear exterior wall run selection walks split facades 
   assert.ok(Math.abs(postWinGeom.start.y - preWinGeom.start.y) < 1e-6);
   assert.ok(Math.abs(postWinGeom.end.x - preWinGeom.end.x) < 1e-6);
   assert.ok(Math.abs(postWinGeom.end.y - preWinGeom.end.y) < 1e-6);
+});
+
+test('FLR-05C Test A: Stepped room with near-collinear split node produces zero miter spike and accurate ~36 LF net baseboard (never 976 LF)', () => {
+  // Reproduces a ~14.33' x 3.83' room with a 0.01' (0.08 deg) near-collinear inline split node
+  // and mixed 6.5" exterior vs 4.5" interior wall thickness that previously spiked getNetInteriorPolygon by ~940 LF.
+  const pts = [
+    { x: 0, y: 0 },
+    { x: 7.0, y: 0.01 }, // slight 0.08 deg drift at inline split node
+    { x: 14.33, y: 0 },
+    { x: 14.33, y: 3.83 },
+    { x: 0, y: 3.83 },
+  ];
+  const thicknesses = [6.5 / 12, 4.5 / 12, 6.5 / 12, 4.5 / 12, 6.5 / 12];
+  const netPoly = getNetInteriorPolygon(pts, thicknesses);
+  const netPerim = calculatePolygonPerimeter(netPoly);
+  // Expected net perimeter is ~34.4 LF (strictly between 30 and 40 LF — zero 900+ LF miter spike!)
+  assert.ok(netPerim > 30 && netPerim < 40, `Expected ~34-36 LF perimeter, got ${netPerim}`);
+});
+
+test('FLR-05C Test B: Explicit spray foam depth (R-22 @ 3.5", R-31 @ 5.5", custom 4.0") computes exact BF with informational flag preserved', () => {
+  const state = makeExterior10x10Baseline();
+  state.walls.forEach((w) => {
+    w.insulationType = 'closed_cell_foam_wall_r22';
+    w.insulationDepthInches = undefined; // default R-22 -> 3.5"
+  });
+  state.rooms[0].floorInsulationType = 'closed_cell_foam_floor_r31';
+  state.rooms[0].floorInsulationDepthInches = undefined; // default R-31 -> 5.5"
+
+  const resDefault = measureFloor('floor-foam-default', state);
+  validateContributionSet(resDefault.rows);
+  const wallBf35 = resDefault.informationalGroups.find(
+    (g) => g.code === 'floor.wall.insulation.closed_cell_foam_wall_r22.bf'
+  );
+  const floorBf55 = resDefault.informationalGroups.find(
+    (g) => g.code === 'floor.platform.insulation.closed_cell_foam_floor_r31.bf'
+  );
+  assert.ok(wallBf35 && floorBf55);
+  assert.equal(wallBf35.informational, true);
+  assert.equal(floorBf55.informational, true);
+  assert.match(wallBf35.specification, /3\.50"/);
+  assert.match(floorBf55.specification, /5\.50"/);
+  assert.ok(Math.abs(wallBf35.quantity - 340.5 * 3.5) < 0.05);
+  assert.ok(Math.abs(floorBf55.quantity - 79.5069 * 5.5) < 0.1);
+
+  // Explicit user depth override: 4.0" on walls
+  state.walls.forEach((w) => {
+    w.insulationDepthInches = 4;
+  });
+  const resCustom = measureFloor('floor-foam-custom', state);
+  const wallBf40 = resCustom.informationalGroups.find(
+    (g) => g.code === 'floor.wall.insulation.closed_cell_foam_wall_r22.bf'
+  );
+  assert.ok(wallBf40);
+  assert.match(wallBf40.specification, /4\.00"/);
+  assert.ok(Math.abs(wallBf40.quantity - 340.5 * 4.0) < 0.05);
+});
+
+test('FLR-05C Test C: Every registered floor category maps to a valid Master Trade', () => {
+  const validTrades = new Set(FLOOR_MASTER_TRADES.map((t) => t.id));
+  for (const cat of FLOOR_CATEGORY_REGISTRY) {
+    assert.ok(validTrades.has(cat.masterTradeId), `Invalid masterTradeId ${cat.masterTradeId} on ${cat.id}`);
+  }
 });

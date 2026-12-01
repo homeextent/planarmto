@@ -263,7 +263,7 @@ export function measureFloorPlatform(
     });
 
     if (insType.includes('foam') || insType.includes('cell')) {
-      const depthIn = room.floorInsulationDepthInches ?? (insType.includes('open') ? 3.5 : 5.17);
+      const depthIn = room.floorInsulationDepthInches ?? (insType.includes('open') ? 3.5 : 5.5);
       const insBfCode = `floor.platform.insulation.${insType}.bf`;
       rows.push({
         workspaceId,

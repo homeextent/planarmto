@@ -4202,7 +4202,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return projectPointOntoSegment(rawWorld, n1, n2).distance < (w.thickness / 2) + 0.5;
       });
       if (hitWall) {
-        if (!e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        const isolateSingle = (e.ctrlKey || e.metaKey || e.altKey) && !e.shiftKey;
+        if (isolateSingle) {
+          onSelect({ type: 'wall', id: hitWall.id, ids: [hitWall.id] });
+          setIsDraggingElement(true);
+          setDragStartPoint(worldPoint);
+          setHasMovedDuringDrag(false);
+          return;
+        }
+        if (!e.shiftKey) {
           const runIds = getCollinearExteriorWallRun(hitWall.id, state.walls, state.nodes, state.rooms);
           if (runIds.length >= 2) {
             onSelect({ type: 'multiple', ids: runIds });

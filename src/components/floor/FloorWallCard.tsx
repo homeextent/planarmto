@@ -100,6 +100,7 @@ function applyWallPreset(wall: CadWall, wallType: Exclude<WallType, 'foundation_
 
 interface FloorWallCardProps {
   walls: CadWall[];
+  mode?: 'exterior' | 'interior' | 'mixed';
   state: FloorplanState;
   nodeMap: Map<string, CadNode>;
   metric: boolean;
@@ -110,6 +111,7 @@ interface FloorWallCardProps {
 
 export const FloorWallCard: React.FC<FloorWallCardProps> = ({
   walls,
+  mode = 'mixed',
   state,
   nodeMap,
   metric,
@@ -146,7 +148,25 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
 
   const claddingVal = uniformOrMixed(walls.map((w) => w.finishExterior || 'none'));
   const insulationVal = uniformOrMixed(walls.map((w) => w.insulationType || 'none'));
+  const isSprayFoam =
+    typeof insulationVal === 'string' &&
+    insulationVal !== '__mixed__' &&
+    (insulationVal.includes('foam') || insulationVal.includes('cell'));
+  const sprayDepthVal = uniformOrMixed(walls.map((w) => w.insulationDepthInches ?? 3.5));
   const soundVal = uniformOrMixed(walls.map((w) => Boolean(w.soundInsulated)));
+  const isInteriorOnly = mode === 'interior';
+  const cardTitle =
+    mode === 'exterior'
+      ? isBulk
+        ? `Exterior Walls (${walls.length} selected)`
+        : 'Exterior Wall'
+      : mode === 'interior'
+      ? isBulk
+        ? `Interior Partitions (${walls.length} selected)`
+        : 'Interior Partition'
+      : isBulk
+      ? `Walls (${walls.length} selected)`
+      : 'Wall Assembly';
 
   const updateSelectedWalls = (updater: (w: CadWall) => CadWall) => {
     onChange({
@@ -175,9 +195,7 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
     >
       <summary className="cursor-pointer p-2.5 flex items-start justify-between gap-2">
         <div>
-          <div className="font-semibold text-slate-100">
-            {isBulk ? `Walls (${walls.length} selected)` : 'Wall Assembly'}
-          </div>
+          <div className="font-semibold text-slate-100">{cardTitle}</div>
           <div className="text-[11px] text-slate-400">
             {singleWall && singleGeom
               ? `${fmtLen(singleGeom.length, metric)} · ${fmtSection(getWallThickness(singleWall), metric)} thick`
@@ -360,51 +378,84 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
           </div>
         )}
 
-        <div>
-          <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-            Exterior Cladding
-          </label>
-          <select
-            aria-label="Exterior cladding"
-            value={claddingVal}
-            onChange={(e) => {
-              if (e.target.value === '__mixed__') return;
-              const finishExterior = e.target.value as CadWall['finishExterior'];
-              updateSelectedWalls((w) => ({ ...w, finishExterior }));
-            }}
-            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
-          >
-            {claddingVal === '__mixed__' && <option value="__mixed__">Mixed cladding</option>}
-            {Object.entries(CLADDING_LABELS).map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!isInteriorOnly && (
+          <>
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                Exterior Cladding
+              </label>
+              <select
+                aria-label="Exterior cladding"
+                value={claddingVal}
+                onChange={(e) => {
+                  if (e.target.value === '__mixed__') return;
+                  const finishExterior = e.target.value as CadWall['finishExterior'];
+                  updateSelectedWalls((w) => ({ ...w, finishExterior }));
+                }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+              >
+                {claddingVal === '__mixed__' && <option value="__mixed__">Mixed cladding</option>}
+                {Object.entries(CLADDING_LABELS).map(([k, label]) => (
+                  <option key={k} value={k}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-        <div>
-          <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-            Cavity Insulation
-          </label>
-          <select
-            aria-label="Wall insulation"
-            value={insulationVal}
-            onChange={(e) => {
-              if (e.target.value === '__mixed__') return;
-              const insulationType = e.target.value;
-              updateSelectedWalls((w) => ({ ...w, insulationType }));
-            }}
-            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
-          >
-            {insulationVal === '__mixed__' && <option value="__mixed__">Mixed insulation</option>}
-            {Object.entries(INSULATION_LABELS).map(([k, label]) => (
-              <option key={k} value={k}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </div>
+            <div className="space-y-2">
+              <div>
+                <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                  Cavity Insulation
+                </label>
+                <select
+                  aria-label="Wall insulation"
+                  value={insulationVal}
+                  onChange={(e) => {
+                    if (e.target.value === '__mixed__') return;
+                    const insulationType = e.target.value;
+                    const isFoam = insulationType.includes('foam') || insulationType.includes('cell');
+                    updateSelectedWalls((w) => ({
+                      ...w,
+                      insulationType,
+                      ...(isFoam ? { insulationDepthInches: w.insulationDepthInches ?? 3.5 } : {}),
+                    }));
+                  }}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                >
+                  {insulationVal === '__mixed__' && <option value="__mixed__">Mixed insulation</option>}
+                  {Object.entries(INSULATION_LABELS).map(([k, label]) => (
+                    <option key={k} value={k}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {isSprayFoam && (
+                <div>
+                  <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                    Spray Depth (in)
+                  </label>
+                  <input
+                    type="number"
+                    aria-label="Wall spray foam depth"
+                    step="0.5"
+                    min="0.5"
+                    max="16"
+                    placeholder={sprayDepthVal === '__mixed__' ? 'Mixed' : '3.5'}
+                    value={sprayDepthVal === '__mixed__' ? '' : sprayDepthVal}
+                    onChange={(e) => {
+                      const depth = parseFloat(e.target.value);
+                      if (!Number.isFinite(depth) || depth <= 0) return;
+                      updateSelectedWalls((w) => ({ ...w, insulationDepthInches: depth }));
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+                  />
+                </div>
+              )}
+            </div>
+          </>
+        )}
 
         <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
           <input

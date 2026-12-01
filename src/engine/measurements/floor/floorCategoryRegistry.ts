@@ -1,6 +1,33 @@
 import type { QuantityUnit } from '../measurementTypes';
 import type { FloorMaterialFamily, FloorQuantityGroup } from './floorMeasurementTypes';
 
+export type FloorMasterTradeId =
+  | 'framing_lumber'
+  | 'exterior_envelope'
+  | 'insulation'
+  | 'drywall_ceilings'
+  | 'interior_finishes'
+  | 'doors_windows'
+  | 'electrical_lighting'
+  | 'plumbing';
+
+export interface FloorMasterTradeDefinition {
+  id: FloorMasterTradeId;
+  label: string;
+  order: number;
+}
+
+export const FLOOR_MASTER_TRADES: readonly FloorMasterTradeDefinition[] = [
+  { id: 'framing_lumber', label: 'Framing & Lumber', order: 10 },
+  { id: 'exterior_envelope', label: 'Exterior Envelope & Siding', order: 20 },
+  { id: 'insulation', label: 'Insulation', order: 30 },
+  { id: 'drywall_ceilings', label: 'Drywall & Ceilings', order: 40 },
+  { id: 'interior_finishes', label: 'Interior Finishes & Trim', order: 50 },
+  { id: 'doors_windows', label: 'Doors & Windows', order: 60 },
+  { id: 'electrical_lighting', label: 'Electrical & Lighting', order: 70 },
+  { id: 'plumbing', label: 'Plumbing', order: 80 },
+] as const;
+
 export type FloorCategorySection =
   | 'structural_floor'
   | 'wall_framing'
@@ -36,6 +63,7 @@ export type FloorCategoryId =
 export interface FloorCategoryDefinition {
   id: FloorCategoryId;
   label: string;
+  masterTradeId: FloorMasterTradeId;
   section: FloorCategorySection;
   order: number;
   families: FloorMaterialFamily[];
@@ -44,14 +72,14 @@ export interface FloorCategoryDefinition {
 
 /**
  * Single authoritative declarative category registry for C.1E Floor material quantities.
- * Covers active families (FLR-01..FLR-04C) and reserves ordered slots for FLR-05..FLR-07
- * so future stages emit QuantityContributions with zero custom accordion wiring.
+ * Organized into two levels (Master Trade -> Category) so FLR-06 and FLR-07 plug in with zero UI wiring.
  */
 export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
-  // Structural Floor
+  // Framing & Lumber
   {
     id: 'floor_subfloor',
     label: 'Floor Subfloor',
+    masterTradeId: 'framing_lumber',
     section: 'structural_floor',
     order: 10,
     families: ['01_floor_subfloor'],
@@ -60,6 +88,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
   {
     id: 'floor_joists',
     label: 'Floor Joists',
+    masterTradeId: 'framing_lumber',
     section: 'structural_floor',
     order: 20,
     families: ['02_floor_framing'],
@@ -68,24 +97,16 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
   {
     id: 'floor_rim_board',
     label: 'Rim Board / Band Joist',
+    masterTradeId: 'framing_lumber',
     section: 'structural_floor',
     order: 30,
     families: ['02_floor_framing'],
     codePrefixes: ['floor.platform.rim_board.'],
   },
   {
-    id: 'floor_cavity_insulation',
-    label: 'Floor Cavity Insulation',
-    section: 'structural_floor',
-    order: 40,
-    families: ['11_floor_cavity_insulation'],
-    codePrefixes: ['floor.platform.insulation.'],
-  },
-
-  // Wall Framing
-  {
     id: 'exterior_wall_plates',
     label: 'Exterior Wall Plates',
+    masterTradeId: 'framing_lumber',
     section: 'wall_framing',
     order: 50,
     families: ['03_exterior_wall_framing'],
@@ -94,6 +115,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
   {
     id: 'exterior_wall_studs',
     label: 'Exterior Wall Studs',
+    masterTradeId: 'framing_lumber',
     section: 'wall_framing',
     order: 60,
     families: ['03_exterior_wall_framing'],
@@ -102,6 +124,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
   {
     id: 'interior_wall_plates',
     label: 'Interior Wall Plates',
+    masterTradeId: 'framing_lumber',
     section: 'wall_framing',
     order: 70,
     families: ['04_interior_wall_framing'],
@@ -110,6 +133,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
   {
     id: 'interior_wall_studs',
     label: 'Interior Wall Studs',
+    masterTradeId: 'framing_lumber',
     section: 'wall_framing',
     order: 80,
     families: ['04_interior_wall_framing'],
@@ -118,16 +142,27 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
   {
     id: 'structural_headers_beams',
     label: 'Headers, Beams & Columns',
+    masterTradeId: 'framing_lumber',
     section: 'wall_framing',
     order: 90,
     families: [],
     codePrefixes: ['floor.structural.'],
   },
+  {
+    id: 'stairs_railings',
+    label: 'Stairs & Railings',
+    masterTradeId: 'framing_lumber',
+    section: 'schedules',
+    order: 95,
+    families: [],
+    codePrefixes: ['floor.stair.'],
+  },
 
-  // Exterior Envelope
+  // Exterior Envelope & Siding
   {
     id: 'exterior_wall_sheathing',
     label: 'Exterior Wall Sheathing',
+    masterTradeId: 'exterior_envelope',
     section: 'exterior_envelope',
     order: 100,
     families: ['06_exterior_sheathing'],
@@ -136,6 +171,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
   {
     id: 'exterior_housewrap',
     label: 'Weather Barrier (WRB)',
+    masterTradeId: 'exterior_envelope',
     section: 'exterior_envelope',
     order: 110,
     families: ['07_housewrap'],
@@ -144,6 +180,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
   {
     id: 'exterior_cladding',
     label: 'Exterior Cladding',
+    masterTradeId: 'exterior_envelope',
     section: 'exterior_envelope',
     order: 120,
     families: ['08_exterior_cladding'],
@@ -152,18 +189,29 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
 
   // Insulation
   {
+    id: 'floor_cavity_insulation',
+    label: 'Floor Cavity Insulation',
+    masterTradeId: 'insulation',
+    section: 'insulation',
+    order: 125,
+    families: ['11_floor_cavity_insulation'],
+    codePrefixes: ['floor.platform.insulation.'],
+  },
+  {
     id: 'wall_cavity_insulation',
     label: 'Wall Cavity Insulation',
+    masterTradeId: 'insulation',
     section: 'insulation',
     order: 130,
     families: ['09_cavity_insulation', '10_acoustic_insulation'],
     codePrefixes: ['floor.wall.insulation.'],
   },
 
-  // Interior Finishes
+  // Drywall & Ceilings
   {
     id: 'interior_wall_drywall',
     label: 'Interior Wall Drywall',
+    masterTradeId: 'drywall_ceilings',
     section: 'interior_finishes',
     order: 140,
     families: ['12_interior_wall_drywall'],
@@ -172,14 +220,18 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
   {
     id: 'ceiling_drywall_strapping',
     label: 'Ceiling Drywall & Strapping',
+    masterTradeId: 'drywall_ceilings',
     section: 'interior_finishes',
     order: 150,
     families: ['13_ceiling_drywall'],
     codePrefixes: ['floor.ceiling.'],
   },
+
+  // Interior Finishes & Trim
   {
     id: 'finish_flooring',
     label: 'Finish Flooring',
+    masterTradeId: 'interior_finishes',
     section: 'interior_finishes',
     order: 160,
     families: ['15_finish_flooring'],
@@ -188,6 +240,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
   {
     id: 'paint_coatings',
     label: 'Paint & Coatings',
+    masterTradeId: 'interior_finishes',
     section: 'interior_finishes',
     order: 170,
     families: ['14_paint_coatings'],
@@ -196,32 +249,27 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
   {
     id: 'interior_trim_baseboard',
     label: 'Interior Trim & Baseboard',
+    masterTradeId: 'interior_finishes',
     section: 'interior_finishes',
     order: 180,
     families: ['16_interior_trim_baseboard'],
     codePrefixes: ['floor.trim.'],
   },
 
-  // Schedules (FLR-06 / FLR-07)
+  // Reserved Schedules (FLR-06 / FLR-07)
   {
     id: 'windows_doors',
     label: 'Windows & Doors',
+    masterTradeId: 'doors_windows',
     section: 'schedules',
     order: 190,
     families: [],
     codePrefixes: ['floor.opening.'],
   },
   {
-    id: 'stairs_railings',
-    label: 'Stairs & Railings',
-    section: 'schedules',
-    order: 200,
-    families: [],
-    codePrefixes: ['floor.stair.'],
-  },
-  {
     id: 'electrical_lighting',
     label: 'Electrical & Lighting',
+    masterTradeId: 'electrical_lighting',
     section: 'schedules',
     order: 210,
     families: [],
@@ -230,6 +278,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
   {
     id: 'plumbing_fixtures',
     label: 'Plumbing Fixtures',
+    masterTradeId: 'plumbing',
     section: 'schedules',
     order: 220,
     families: [],
@@ -267,7 +316,7 @@ const UNIT_DISPLAY_ORDER: Record<QuantityUnit, number> = {
 
 /**
  * Computes strictly unit-safe subtotals for a category accordion header.
- * Never sums incompatible units (EA, LF, SF, BF, CY) together.
+ * Never sums incompatible units (EA, LF, SF, BF, CY, SQ) together.
  */
 export function aggregateCategorySubtotals(
   groups: FloorQuantityGroup[]

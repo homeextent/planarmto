@@ -9,6 +9,7 @@ import {
 } from '../types';
 import {
   calculateSignedPolygonArea,
+  classifyWalls,
   getNetInteriorPolygon,
   getWallGeometry,
   getWallThickness,
@@ -650,18 +651,45 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
               />
             )}
 
-            {/* Single Wall or Bulk Marquee Walls Card */}
-            {selectedWalls.length > 0 && (
-              <FloorWallCard
-                walls={selectedWalls}
-                state={state}
-                nodeMap={nodeMap}
-                metric={metric}
-                onChange={onChange}
-                onCloseSelection={onCloseSelection}
-                onDelete={onDelete}
-              />
-            )}
+            {/* Split Exterior Walls & Interior Partitions Cards */}
+            {(() => {
+              if (selectedWalls.length === 0) return null;
+              const classes = classifyWalls(state.walls, state.rooms);
+              const isExt = (w: (typeof selectedWalls)[number]) =>
+                w.wallType === 'exterior_2x6' ||
+                Boolean(w.isExteriorManualOverride) ||
+                classes.get(w.id)?.classification === 'exterior';
+              const extWalls = selectedWalls.filter(isExt);
+              const intWalls = selectedWalls.filter((w) => !isExt(w));
+              return (
+                <>
+                  {extWalls.length > 0 && (
+                    <FloorWallCard
+                      walls={extWalls}
+                      mode="exterior"
+                      state={state}
+                      nodeMap={nodeMap}
+                      metric={metric}
+                      onChange={onChange}
+                      onCloseSelection={onCloseSelection}
+                      onDelete={onDelete}
+                    />
+                  )}
+                  {intWalls.length > 0 && (
+                    <FloorWallCard
+                      walls={intWalls}
+                      mode="interior"
+                      state={state}
+                      nodeMap={nodeMap}
+                      metric={metric}
+                      onChange={onChange}
+                      onCloseSelection={onCloseSelection}
+                      onDelete={onDelete}
+                    />
+                  )}
+                </>
+              );
+            })()}
 
             {/* Single Room or Bulk Marquee Rooms Card */}
             {selectedRooms.length > 0 && (

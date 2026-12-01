@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { CeilingType, FloorFinish, FloorplanState, RoomPolygon } from '../../types';
 import {
   calculateSignedPolygonArea,
@@ -18,6 +18,29 @@ const FLOOR_FINISH_LABELS: Record<FloorFinish, string> = {
   polished_concrete: 'Polished Concrete',
   osb_subfloor_only: 'OSB Subfloor Only',
 };
+
+const ROOM_NAME_PRESETS = [
+  'Living Room',
+  'Kitchen',
+  'Dining Room',
+  'Kitchen & Dining',
+  'Primary Bedroom',
+  'Bedroom',
+  'Bathroom',
+  'Ensuite',
+  'Powder Room',
+  'Walk-In Closet',
+  'Closet',
+  'Mudroom',
+  'Laundry Room',
+  'Office / Den',
+  'Foyer / Entry',
+  'Hallway',
+  'Utility / Mechanical',
+  'Garage',
+] as const;
+
+const ROOM_NAME_PRESET_SET = new Set<string>(ROOM_NAME_PRESETS);
 
 const WALL_HEIGHT_PRESETS = [
   { value: 8, label: '8\'-0"' },
@@ -47,6 +70,15 @@ function uniformOrMixed<T>(values: T[]): T | '__mixed__' {
   return values.every((v) => v === first) ? first : '__mixed__';
 }
 
+function computeRoomNetArea(room: RoomPolygon, state: FloorplanState): number {
+  const thicknesses = (room.wallIds || []).map((wid) => {
+    const w = state.walls.find((wall) => wall.id === wid);
+    return w ? getWallThickness(w) : state.settings.defaultWallThickness || 0.375;
+  });
+  const netPoly = getNetInteriorPolygon(room.points, thicknesses);
+  return Math.abs(calculateSignedPolygonArea(netPoly));
+}
+
 interface FloorRoomCardProps {
   rooms: RoomPolygon[];
   state: FloorplanState;
@@ -66,16 +98,24 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
   onCloseSelection,
 }) => {
   const [customWallHeightOpen, setCustomWallHeightOpen] = useState(false);
+  const [targetRoomId, setTargetRoomId] = useState<string>('__all__');
+
+  // Resolve active rooms based on Multi-Room Target Switcher
+  const activeRooms = useMemo(() => {
+    if (rooms.length <= 1 || targetRoomId === '__all__') return rooms;
+    const match = rooms.find((r) => r.id === targetRoomId);
+    return match ? [match] : rooms;
+  }, [rooms, targetRoomId]);
 
   if (rooms.length === 0) return null;
 
-  const isBulk = rooms.length > 1;
-  const singleRoom = rooms.length === 1 ? rooms[0] : null;
-  const roomIdSet = new Set(rooms.map((r) => r.id));
+  const isBulk = activeRooms.length > 1;
+  const singleRoom = activeRooms.length === 1 ? activeRooms[0] : null;
+  const roomIdSet = new Set(activeRooms.map((r) => r.id));
 
-  // Bounding walls of the selected room(s)
+  // Bounding walls of the active room(s)
   const boundingWallIdSet = new Set<string>();
-  rooms.forEach((r) => (r.wallIds || []).forEach((wid) => boundingWallIdSet.add(wid)));
+  activeRooms.forEach((r) => (r.wallIds || []).forEach((wid) => boundingWallIdSet.add(wid)));
   const boundingWalls = state.walls.filter((w) => boundingWallIdSet.has(w.id));
   const boundingWallHeightVal = uniformOrMixed(boundingWalls.map((w) => w.height));
 
@@ -92,15 +132,22 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
       ? '__custom__'
       : String(boundingWallHeightVal);
 
-  const floorFinishVal = uniformOrMixed(rooms.map((r) => r.floorFinish));
-  const wallDrywallVal = uniformOrMixed(rooms.map((r) => r.wallDrywallType ?? 'drywall_12'));
-  const includeCeilingVal = uniformOrMixed(rooms.map((r) => r.includeCeilingDrywall !== false));
-  const ceilingDrywallVal = uniformOrMixed(rooms.map((r) => r.ceilingDrywallType ?? 'drywall_12'));
-  const ceilingTypeVal = uniformOrMixed(rooms.map((r) => r.ceilingType ?? 'flat'));
-  const ceilingModeVal = uniformOrMixed(rooms.map((r) => r.ceilingHeightMode ?? 'match_walls'));
-  const ceilingHeightVal = uniformOrMixed(rooms.map((r) => r.ceilingHeight));
-  const floorInsVal = uniformOrMixed(rooms.map((r) => r.floorInsulationType ?? 'none'));
-  const resilientVal = uniformOrMixed(rooms.map((r) => Boolean(r.includeResilientChannel)));
+  const floorFinishVal = uniformOrMixed(activeRooms.map((r) => r.floorFinish));
+  const wallDrywallVal = uniformOrMixed(activeRooms.map((r) => r.wallDrywallType ?? 'drywall_12'));
+  const includeCeilingVal = uniformOrMixed(activeRooms.map((r) => r.includeCeilingDrywall !== false));
+  const ceilingDrywallVal = uniformOrMixed(activeRooms.map((r) => r.ceilingDrywallType ?? 'drywall_12'));
+  const ceilingTypeVal = uniformOrMixed(activeRooms.map((r) => r.ceilingType ?? 'flat'));
+  const ceilingModeVal = uniformOrMixed(activeRooms.map((r) => r.ceilingHeightMode ?? 'match_walls'));
+  const ceilingHeightVal = uniformOrMixed(activeRooms.map((r) => r.ceilingHeight));
+  const floorInsVal = uniformOrMixed(activeRooms.map((r) => r.floorInsulationType ?? 'none'));
+  const isFloorSprayFoam =
+    typeof floorInsVal === 'string' &&
+    floorInsVal !== '__mixed__' &&
+    (floorInsVal.includes('foam') || floorInsVal.includes('cell'));
+  const floorSprayDepthVal = uniformOrMixed(
+    activeRooms.map((r) => r.floorInsulationDepthInches ?? (floorInsVal === 'open_cell_foam' ? 3.5 : 5.5))
+  );
+  const resilientVal = uniformOrMixed(activeRooms.map((r) => Boolean(r.includeResilientChannel)));
 
   const isFlatSynced = ceilingTypeVal === 'flat' && ceilingModeVal !== 'custom';
   const matchWallsLabel =
@@ -137,7 +184,7 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
   // Compute exact net interior floor area & per-wall-clamped net baseboard (1:1 with Family 15 & Family 16)
   let netArea = 0;
   let netBaseboardLf = 0;
-  for (const room of rooms) {
+  for (const room of activeRooms) {
     const thicknesses = (room.wallIds || []).map((wid) => {
       const w = state.walls.find((wall) => wall.id === wid);
       return w ? getWallThickness(w) : state.settings.defaultWallThickness || 0.375;
@@ -156,6 +203,12 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
     }
   }
 
+  const singleRoomPresetVal = singleRoom
+    ? ROOM_NAME_PRESET_SET.has(singleRoom.name)
+      ? singleRoom.name
+      : '__custom__'
+    : '__custom__';
+
   return (
     <details
       open
@@ -164,7 +217,7 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
       <summary className="cursor-pointer p-2.5 flex items-start justify-between gap-2">
         <div>
           <div className="font-semibold text-slate-100">
-            {isBulk ? `Room Finishes (${rooms.length} selected)` : `Room Finishes · ${singleRoom!.name}`}
+            {isBulk ? `Room Finishes (${activeRooms.length} selected)` : `Room Finishes · ${singleRoom!.name}`}
           </div>
           <div className="text-[11px] text-slate-400">{fmtArea(netArea, metric)} net interior</div>
         </div>
@@ -182,21 +235,63 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
       </summary>
 
       <div className="px-2.5 pb-3 space-y-3 border-t border-slate-800 pt-2.5">
-        {singleRoom && (
+        {/* Multi-Room Target Switcher */}
+        {rooms.length >= 2 && (
           <div>
             <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+              Target Room
+            </label>
+            <select
+              aria-label="Target room"
+              value={rooms.some((r) => r.id === targetRoomId) ? targetRoomId : '__all__'}
+              onChange={(e) => setTargetRoomId(e.target.value)}
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+            >
+              <option value="__all__">All Selected Rooms ({rooms.length})</option>
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name} · {fmtArea(computeRoomNetArea(r, state), metric)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {/* Room / Space Name Preset Dropdown + Manual Override */}
+        {singleRoom && (
+          <div className="space-y-1.5">
+            <label className="text-[10px] uppercase font-bold text-slate-400 block">
               Room / Space Name
             </label>
-            <input
-              type="text"
-              aria-label="Room name"
-              value={singleRoom.name}
+            <select
+              aria-label="Room name preset"
+              value={singleRoomPresetVal}
               onChange={(e) => {
-                const name = e.target.value;
-                updateSelectedRooms((r) => ({ ...r, name }));
+                const val = e.target.value;
+                if (val === '__custom__') return;
+                updateSelectedRooms((r) => ({ ...r, name: val }));
               }}
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
-            />
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+            >
+              <option value="__custom__">Custom / Neutral ({singleRoom.name})</option>
+              {ROOM_NAME_PRESETS.map((preset) => (
+                <option key={preset} value={preset}>
+                  {preset}
+                </option>
+              ))}
+            </select>
+            {singleRoomPresetVal === '__custom__' && (
+              <input
+                type="text"
+                aria-label="Room name"
+                value={singleRoom.name}
+                onChange={(e) => {
+                  const name = e.target.value;
+                  updateSelectedRooms((r) => ({ ...r, name }));
+                }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+              />
+            )}
           </div>
         )}
 
@@ -444,26 +539,57 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
           )}
         </div>
 
-        <div>
-          <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-            Floor Cavity Insulation (Elevated / Cantilever)
-          </label>
-          <select
-            aria-label="Room floor insulation"
-            value={floorInsVal}
-            onChange={(e) => {
-              if (e.target.value === '__mixed__') return;
-              const floorInsulationType = e.target.value;
-              updateSelectedRooms((r) => ({ ...r, floorInsulationType }));
-            }}
-            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
-          >
-            {floorInsVal === '__mixed__' && <option value="__mixed__">Mixed</option>}
-            <option value="none">None / Conditioned Below</option>
-            <option value="closed_cell_foam_floor_r31">Closed-Cell Spray Foam (R-31)</option>
-            <option value="fiberglass_floor_batt_r30">Fiberglass Batt (R-30)</option>
-            <option value="mineral_wool_batt_r22">Mineral Wool Batt (R-22)</option>
-          </select>
+        <div className="space-y-2">
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+              Floor Cavity Insulation (Elevated / Cantilever)
+            </label>
+            <select
+              aria-label="Room floor insulation"
+              value={floorInsVal}
+              onChange={(e) => {
+                if (e.target.value === '__mixed__') return;
+                const floorInsulationType = e.target.value;
+                const isFoam = floorInsulationType.includes('foam') || floorInsulationType.includes('cell');
+                const defaultDepth = floorInsulationType === 'open_cell_foam' ? 3.5 : 5.5;
+                updateSelectedRooms((r) => ({
+                  ...r,
+                  floorInsulationType,
+                  ...(isFoam ? { floorInsulationDepthInches: r.floorInsulationDepthInches ?? defaultDepth } : {}),
+                }));
+              }}
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+            >
+              {floorInsVal === '__mixed__' && <option value="__mixed__">Mixed</option>}
+              <option value="none">None / Conditioned Below</option>
+              <option value="closed_cell_foam_floor_r31">Closed-Cell Spray Foam (R-31)</option>
+              <option value="open_cell_foam">Open-Cell Spray Foam</option>
+              <option value="fiberglass_floor_batt_r30">Fiberglass Batt (R-30)</option>
+              <option value="mineral_wool_batt_r22">Mineral Wool Batt (R-22)</option>
+            </select>
+          </div>
+          {isFloorSprayFoam && (
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                Spray Depth (in)
+              </label>
+              <input
+                type="number"
+                aria-label="Floor spray foam depth"
+                step="0.5"
+                min="0.5"
+                max="16"
+                placeholder={floorSprayDepthVal === '__mixed__' ? 'Mixed' : '5.5'}
+                value={floorSprayDepthVal === '__mixed__' ? '' : floorSprayDepthVal}
+                onChange={(e) => {
+                  const depth = parseFloat(e.target.value);
+                  if (!Number.isFinite(depth) || depth <= 0) return;
+                  updateSelectedRooms((r) => ({ ...r, floorInsulationDepthInches: depth }));
+                }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+              />
+            </div>
+          )}
         </div>
 
         <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-2 text-[11px] text-slate-300 space-y-1">
