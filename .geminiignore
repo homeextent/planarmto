@@ -8,12 +8,6 @@ node_modules/
 test-results/
 playwright-report/
 
-# Lock files
-package-lock.json
-bun.lock
-
-# Generated docs
-CHANGELOG.md
-
-# Large fixture data
-tests/fixtures/polygon-roof/*.json
+# Note: CHANGELOG.md, lockfiles (package-lock.json), and numerical test fixtures
+# are intentionally NOT ignored so mandatory documentation, dependency evidence,
+# and test fixture verification remain accessible when relevant.
