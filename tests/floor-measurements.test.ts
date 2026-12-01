@@ -715,3 +715,130 @@ test('FLR-04C Test D: Decoupled assembly naming persists across interior partiti
   assert.equal(res2.shells.length, 1);
   assert.equal(res2.shell.label, 'Main House');
 });
+
+test('FLR-05 Test A: 10x10x9 exterior baseline emits exact room finishes (79.51 SF flooring/ceiling, 321 SF wall paint, 35.67 LF baseboard) and opt-in board-tied resilient channel (71.33 LF @ 16" / 53.50 LF @ 24")', () => {
+  const state = makeExterior10x10Baseline();
+  assert.equal(state.rooms[0].includeResilientChannel, false);
+
+  const resDefault = measureFloor('floor-flr05-a', state);
+  validateContributionSet(resDefault.rows);
+  const byCode = (res: typeof resDefault, code: string) => res.measuredGroups.find((g) => g.code === code);
+
+  assert.ok(Math.abs((byCode(resDefault, 'floor.finish.flooring.hardwood.sf')?.quantity ?? 0) - 79.51) < 0.02);
+  assert.ok(Math.abs((byCode(resDefault, 'floor.ceiling.drywall.12.sf')?.quantity ?? 0) - 79.51) < 0.02);
+  assert.equal(byCode(resDefault, 'floor.ceiling.resilient_channel.lf'), undefined);
+  assert.ok(Math.abs((byCode(resDefault, 'floor.wall.drywall.12.sf')?.quantity ?? 0) - 321) < 0.02);
+  assert.ok(Math.abs((byCode(resDefault, 'floor.finish.paint.walls.sf')?.quantity ?? 0) - 321) < 0.02);
+  assert.ok(Math.abs((byCode(resDefault, 'floor.finish.paint.ceiling.sf')?.quantity ?? 0) - 79.51) < 0.02);
+  assert.ok(Math.abs((byCode(resDefault, 'floor.trim.baseboard.lf')?.quantity ?? 0) - 35.67) < 0.02);
+
+  // Paint & Coatings header subtotal = 321.00 + 79.51 = 400.51 SF
+  const paintGroups = resDefault.measuredGroups.filter((g) => g.categoryId === 'paint_coatings');
+  const paintSub = aggregateCategorySubtotals(paintGroups);
+  assert.equal(paintSub.length, 1);
+  assert.equal(paintSub[0].unit, 'SF');
+  assert.ok(Math.abs(paintSub[0].total - 400.51) < 0.02);
+
+  // Opt-in Resilient Channel with 1/2" ceiling board -> 16" O.C. -> 8 runs × 8.9167' = 71.33 LF
+  state.rooms[0].includeResilientChannel = true;
+  state.rooms[0].ceilingDrywallType = 'drywall_12';
+  const resRc16 = measureFloor('floor-flr05-rc16', state);
+  validateContributionSet(resRc16.rows);
+  const rc16 = byCode(resRc16, 'floor.ceiling.resilient_channel.lf');
+  assert.ok(rc16);
+  assert.match(rc16.specification, /16" O\.C\./);
+  assert.ok(Math.abs(rc16.quantity - 71.33) < 0.02);
+
+  // Switching ceiling board to 5/8" Type X -> 24" O.C. -> 6 runs × 8.9167' = 53.50 LF
+  state.rooms[0].ceilingDrywallType = 'drywall_58';
+  const resRc24 = measureFloor('floor-flr05-rc24', state);
+  validateContributionSet(resRc24.rows);
+  const rc24 = byCode(resRc24, 'floor.ceiling.resilient_channel.lf');
+  assert.ok(rc24);
+  assert.match(rc24.specification, /24" O\.C\./);
+  assert.ok(Math.abs(rc24.quantity - 53.5) < 0.02);
+});
+
+test('FLR-05 Test B: Subdivided 2-room shell with 32" passage door, window, and wet-room Greenboard deducts door on both sides, preserves 1:1 drywall/paint parity, and scopes single-room drywall', () => {
+  const state = makeExterior10x10Baseline();
+  const n1 = state.nodes.find((n) => n.id === 'b10_1')!;
+  const n3 = state.nodes.find((n) => n.id === 'b10_3')!;
+  const t = 6.5 / 12;
+  state.nodes.push({ id: 'm1', x: 5, y: n1.y }, { id: 'm2', x: 5, y: n3.y });
+  state.walls = [
+    ...state.walls.filter((w) => w.id !== 'w10_1' && w.id !== 'w10_3'),
+    { id: 'w10_1a', startNodeId: 'b10_1', endNodeId: 'm1', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_1b', startNodeId: 'm1', endNodeId: 'b10_2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3a', startNodeId: 'b10_3', endNodeId: 'm2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3b', startNodeId: 'm2', endNodeId: 'b10_4', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w_int_div', startNodeId: 'm1', endNodeId: 'm2', thickness: 4.5 / 12, height: 9, wallType: 'interior_2x4', customStudSpacing: 16, finishExterior: 'none', insulationType: 'none' },
+  ];
+  state.rooms = detectRoomFaces(state.nodes, state.walls, [], 9);
+  assert.equal(state.rooms.length, 2);
+  // Make Room 2 a wet room with Greenboard
+  state.rooms[1].wallDrywallType = 'drywall_greenboard_12';
+
+  // Baseline baseboard before apertures
+  const resNoOpen = measureFloor('floor-flr05-b0', state);
+  const baseNoOpen = resNoOpen.measuredGroups.find((g) => g.code === 'floor.trim.baseboard.lf')!.quantity;
+
+  // Add 32" (2.6667') passage door on shared interior partition + 36"x48" window on exterior wall
+  state.apertures = [
+    { id: 'door1', wallId: 'w_int_div', offset: 3, width: 32 / 12, height: 80 / 12, type: 'door_passage' },
+    { id: 'win1', wallId: 'w10_1a', offset: 1, width: 3, height: 4, sillHeight: 3, type: 'window_standard' },
+  ];
+
+  const res = measureFloor('floor-flr05-b1', state);
+  validateContributionSet(res.rows);
+
+  // Door deducted on BOTH sides of shared partition (2 × 32/12 = 5.3333 LF); window NOT deducted from baseboard
+  const baseWithOpen = res.measuredGroups.find((g) => g.code === 'floor.trim.baseboard.lf')!.quantity;
+  assert.ok(Math.abs((baseNoOpen - baseWithOpen) - (64 / 12)) < 1e-4);
+
+  // Drywall total (Standard + Greenboard) equals Wall Paint total 1:1 (zero double-counting)
+  const stdDrywall = res.measuredGroups.find((g) => g.code === 'floor.wall.drywall.12.sf')?.quantity ?? 0;
+  const greenDrywall = res.measuredGroups.find((g) => g.code === 'floor.wall.drywall.greenboard_12.sf')?.quantity ?? 0;
+  const wallPaint = res.measuredGroups.find((g) => g.code === 'floor.finish.paint.walls.sf')?.quantity ?? 0;
+  assert.ok(stdDrywall > 0 && greenDrywall > 0);
+  assert.ok(Math.abs((stdDrywall + greenDrywall) - wallPaint) < 1e-6);
+
+  // Selecting Room 2 alone surfaces Room 2's Greenboard wall drywall via roomId provenance
+  const room2Scope = filterFloorMeasurementResult(res, {
+    kind: 'selection',
+    label: state.rooms[1].name,
+    selectedWallIds: [],
+    selectedRoomIds: [state.rooms[1].id],
+    selectedNodeIds: [],
+    selectedElementIds: [state.rooms[1].id],
+    owningShellIds: [res.shell.id],
+    includeOwningShellPlatform: true,
+  });
+  const scopedGreen = room2Scope.measuredGroups.find((g) => g.code === 'floor.wall.drywall.greenboard_12.sf');
+  assert.ok(scopedGreen);
+  assert.ok(Math.abs(scopedGreen.quantity - greenDrywall) < 1e-6);
+  assert.equal(room2Scope.measuredGroups.find((g) => g.code === 'floor.wall.drywall.12.sf'), undefined);
+});
+
+test('FLR-05 Test C: Mixed flooring and Vaulted (1.18x) ceiling across two independent assemblies roll up and filter cleanly by scope', () => {
+  const state = makeTwoIndependentShells();
+  assert.equal(state.rooms.length, 2);
+  state.rooms[0].floorFinish = 'hardwood';
+  state.rooms[0].ceilingType = 'flat';
+  state.rooms[1].floorFinish = 'porcelain_tile';
+  state.rooms[1].ceilingType = 'vaulted';
+
+  const full = measureFloor('floor-flr05-c', state);
+  validateContributionSet(full.rows);
+
+  const hw = full.measuredGroups.find((g) => g.code === 'floor.finish.flooring.hardwood.sf');
+  const tile = full.measuredGroups.find((g) => g.code === 'floor.finish.flooring.porcelain_tile.sf');
+  assert.ok(hw && tile);
+
+  // Assembly 2 scope isolates Porcelain Tile and Vaulted 1.18× ceiling area
+  const shell2 = full.shells[1];
+  const asm2 = filterFloorMeasurementResult(full, { kind: 'assembly', shellId: shell2.id });
+  assert.equal(asm2.measuredGroups.find((g) => g.code === 'floor.finish.flooring.hardwood.sf'), undefined);
+  const asm2Tile = asm2.measuredGroups.find((g) => g.code === 'floor.finish.flooring.porcelain_tile.sf')!;
+  const asm2Ceiling = asm2.measuredGroups.find((g) => g.code === 'floor.ceiling.drywall.12.sf')!;
+  assert.ok(Math.abs(asm2Ceiling.quantity - asm2Tile.quantity * 1.18) < 1e-4);
+});

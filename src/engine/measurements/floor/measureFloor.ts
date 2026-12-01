@@ -13,6 +13,7 @@ import type {
 } from './floorMeasurementTypes';
 import { measureFloorWalls } from './wallMeasurements';
 import { measureFloorPlatform } from './platformMeasurements';
+import { measureFloorRoomFinishes } from './roomFinishMeasurements';
 
 const FAMILY_ORDER: Record<FloorMaterialFamily, number> = {
   '01_floor_subfloor': 1,
@@ -26,6 +27,10 @@ const FAMILY_ORDER: Record<FloorMaterialFamily, number> = {
   '10_acoustic_insulation': 10,
   '11_floor_cavity_insulation': 11,
   '12_interior_wall_drywall': 12,
+  '13_ceiling_drywall': 13,
+  '14_paint_coatings': 14,
+  '15_finish_flooring': 15,
+  '16_interior_trim_baseboard': 16,
 };
 
 function codeRankWithinFamily(code: string): number {
@@ -134,6 +139,7 @@ export function filterFloorMeasurementResult(
 
   const elementSet = new Set(scope.selectedElementIds);
   const wallSet = new Set(scope.selectedWallIds);
+  const roomSet = new Set(scope.selectedRoomIds);
   const nodeSet = new Set(scope.selectedNodeIds);
   const owningShellSet = new Set(scope.owningShellIds);
 
@@ -149,7 +155,12 @@ export function filterFloorMeasurementResult(
       }
       return false;
     }
-    return elementSet.has(row.elementId);
+    if (elementSet.has(row.elementId)) return true;
+    // Room-scoped Family 12 wall drywall provenance: selecting a room surfaces its own interior drywall faces
+    if (row.family === '12_interior_wall_drywall' && row.roomId && roomSet.has(row.roomId)) {
+      return true;
+    }
+    return false;
   });
 
   const filteredExcluded = scope.includeOwningShellPlatform
@@ -184,7 +195,8 @@ export function measureFloor(workspaceId: string, state: FloorplanState): FloorM
     detectFloorExteriorShell(state.nodes, state.walls, state.rooms);
   const platformResult = measureFloorPlatform(workspaceId, state, shells);
   const wallRows = measureFloorWalls(workspaceId, state, shells);
-  const rows: FloorQuantityContribution[] = [...platformResult.rows, ...wallRows];
+  const roomFinishRows = measureFloorRoomFinishes(workspaceId, state, shells);
+  const rows: FloorQuantityContribution[] = [...platformResult.rows, ...wallRows, ...roomFinishRows];
   const { measuredGroups, informationalGroups, unquantifiedRows } = groupContributions(rows);
 
   return {

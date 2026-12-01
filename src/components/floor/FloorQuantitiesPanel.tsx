@@ -343,7 +343,7 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
         role="status"
         className="rounded-xl border border-slate-700/80 bg-slate-950/40 p-2.5 text-[10px] text-slate-400"
       >
-        Platform &amp; wall envelope families (FMTO-R1 01–04, 06–12) are active. Room finishes, opening schedules, and MEP counts follow in FLR-05–FLR-07.
+        Platform, wall envelope &amp; room finish families (FMTO-R1 01–04, 06–16) are active. Opening schedules and MEP counts follow in FLR-06–FLR-07.
       </div>
 
       {/* Geometric Reference Summary */}

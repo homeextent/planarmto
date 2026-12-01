@@ -216,6 +216,7 @@ export interface RoomPolygon {
   centroid: { x: number; y: number };
   floorFinish: FloorFinish;
   ceilingHeight: number; // in feet (defaults to project default)
+  ceilingHeightMode?: 'match_walls' | 'custom';
   includeCeilingDrywall?: boolean;
   includeResilientChannel?: boolean;
   ceilingType?: CeilingType;

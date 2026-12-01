@@ -13,7 +13,11 @@ export type FloorMaterialFamily =
   | '09_cavity_insulation'
   | '10_acoustic_insulation'
   | '11_floor_cavity_insulation'
-  | '12_interior_wall_drywall';
+  | '12_interior_wall_drywall'
+  | '13_ceiling_drywall'
+  | '14_paint_coatings'
+  | '15_finish_flooring'
+  | '16_interior_trim_baseboard';
 
 export type FloorEntityType = 'shell' | 'wall' | 'room' | 'node' | 'opening' | 'fixture';
 
@@ -31,6 +35,8 @@ export type FloorQuantityContribution = QuantityContribution & {
   entityType: FloorEntityType;
   /** Owning connected-component Floor Assembly ID (shell.id), when applicable. */
   shellId?: string;
+  /** Owning Room ID for room-facing wall finishes (e.g. Family 12 per-room drywall face). */
+  roomId?: string;
   /** For node-level corner/junction studs, the incident wall IDs that share this node. */
   incidentWallIds?: string[];
   label: string;

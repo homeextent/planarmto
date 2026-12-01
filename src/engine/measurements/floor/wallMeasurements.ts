@@ -1,10 +1,11 @@
-import type { Aperture, CadNode, CadWall, FloorplanState } from '../../../types';
+import type { Aperture, ApertureType, CadNode, CadWall, FloorplanState, RoomPolygon } from '../../../types';
 import {
   classifyWalls,
   distance,
   getNetInteriorPolygon,
   getWallGeometry,
   getWallThickness,
+  type Point2D,
 } from '../../cadMath';
 import type { FloorExteriorShell } from '../floorShell';
 import { resolveCategoryId } from './floorCategoryRegistry';
@@ -24,6 +25,134 @@ const INSULATION_SPEC_LABELS: Record<string, string> = {
   open_cell_foam: 'Open-Cell Spray Foam',
   sound_batt: 'Acoustic Sound Batt',
 };
+
+const FLOOR_LEVEL_BASEBOARD_OPENINGS: ReadonlySet<ApertureType> = new Set([
+  'door_passage',
+  'door_exterior',
+  'door_pocket',
+  'door_bifold_single',
+  'door_bifold_double',
+  'door_sliding_patio',
+  'door_garage',
+  'cased_opening',
+]);
+
+/**
+ * Explicit floor-level aperture filter for Family 16 net baseboard deductions.
+ * Deducts all doors and cased openings; never deducts windows above floor level.
+ */
+export function isFloorLevelBaseboardOpening(ap: Pick<Aperture, 'type'>): boolean {
+  return FLOOR_LEVEL_BASEBOARD_OPENINGS.has(ap.type);
+}
+
+export interface RoomInteriorWallFace {
+  roomId: string;
+  roomName: string;
+  roomWallDrywallType?: RoomPolygon['wallDrywallType'];
+  wallId: string;
+  edgeLength: number;
+  wallHeight: number;
+  openingArea: number;
+  netFaceArea: number;
+}
+
+/**
+ * Shared single-source net interior wall face geometry helper.
+ * Consumed by BOTH Family 12 (interior_wall_drywall) and Family 14 (floor.finish.paint.walls.sf)
+ * so drywall SF and interior wall paint SF can never drift apart.
+ */
+export function computeRoomNetInteriorWallFaces(state: FloorplanState): {
+  facesByWallId: Map<string, RoomInteriorWallFace[]>;
+  facesByRoomId: Map<string, RoomInteriorWallFace[]>;
+  netPolygonByRoomId: Map<string, Point2D[]>;
+} {
+  const wallMap = new Map<string, CadWall>();
+  state.walls.forEach((w) => wallMap.set(w.id, w));
+
+  const openingAreaByWall = new Map<string, number>();
+  for (const ap of state.apertures) {
+    openingAreaByWall.set(ap.wallId, (openingAreaByWall.get(ap.wallId) ?? 0) + ap.width * ap.height);
+  }
+
+  const facesByWallId = new Map<string, RoomInteriorWallFace[]>();
+  const facesByRoomId = new Map<string, RoomInteriorWallFace[]>();
+  const netPolygonByRoomId = new Map<string, Point2D[]>();
+
+  for (const room of state.rooms) {
+    if (!room.points || room.points.length < 3 || !room.wallIds || room.wallIds.length !== room.points.length) {
+      continue;
+    }
+    const thicknesses = room.wallIds.map((wid) => {
+      const w = wallMap.get(wid);
+      return w ? getWallThickness(w) : state.settings.defaultWallThickness || 0.375;
+    });
+    const netPoly = getNetInteriorPolygon(room.points, thicknesses);
+    netPolygonByRoomId.set(room.id, netPoly);
+    if (netPoly.length !== room.wallIds.length) continue;
+
+    const roomFaces: RoomInteriorWallFace[] = [];
+    for (let i = 0; i < room.wallIds.length; i++) {
+      const wallId = room.wallIds[i];
+      const wall = wallMap.get(wallId);
+      if (!wall || wall.wallType === 'foundation_wall') continue;
+
+      const edgeLength = distance(netPoly[i], netPoly[(i + 1) % netPoly.length]);
+      const wallHeight = wall.height > 0 ? wall.height : state.settings.defaultWallHeight;
+      const openingArea = openingAreaByWall.get(wallId) ?? 0;
+      const netFaceArea = Math.max(0, edgeLength * wallHeight - openingArea);
+
+      const face: RoomInteriorWallFace = {
+        roomId: room.id,
+        roomName: room.name,
+        roomWallDrywallType: room.wallDrywallType,
+        wallId,
+        edgeLength,
+        wallHeight,
+        openingArea,
+        netFaceArea,
+      };
+      roomFaces.push(face);
+      const wallList = facesByWallId.get(wallId) ?? [];
+      wallList.push(face);
+      facesByWallId.set(wallId, wallList);
+    }
+    facesByRoomId.set(room.id, roomFaces);
+  }
+
+  return { facesByWallId, facesByRoomId, netPolygonByRoomId };
+}
+
+function resolveFaceDrywallSpec(
+  wall: CadWall,
+  roomWallDrywallType?: RoomPolygon['wallDrywallType']
+): { code: string; assemblyId: string; specification: string } {
+  if (wall.wallType === 'garage_separation') {
+    return {
+      code: 'floor.wall.drywall.58_type_x.sf',
+      assemblyId: 'drywall:58_type_x',
+      specification: '5/8" Type X Fire-Rated',
+    };
+  }
+  if (roomWallDrywallType === 'drywall_greenboard_12') {
+    return {
+      code: 'floor.wall.drywall.greenboard_12.sf',
+      assemblyId: 'drywall:greenboard_12',
+      specification: '1/2" Moisture-Resistant Greenboard',
+    };
+  }
+  if (roomWallDrywallType === 'drywall_58') {
+    return {
+      code: 'floor.wall.drywall.58_type_x.sf',
+      assemblyId: 'drywall:58_type_x',
+      specification: '5/8" Type X Fire-Rated',
+    };
+  }
+  return {
+    code: 'floor.wall.drywall.12.sf',
+    assemblyId: 'drywall:12',
+    specification: '1/2" Standard Gypsum Board',
+  };
+}
 
 function wallFramingSize(wall: CadWall): '2x6' | '2x4' {
   if (
@@ -59,12 +188,6 @@ export function resolveStudLengthSpec(wallHeightFt: number, override?: string): 
 
 /**
  * Authoritative full-precision Floor wall measurement engine (FMTO-R1 Families 03, 04, 06, 07, 08, 09, 10, 12).
- *
- * Physical Wall-Face Geometry Separation (FLR-04C):
- * - Exterior Envelope (sheathing, WRB, cladding): true mitered exterior face length minus openings.
- * - Wall Cavity (thermal & acoustic insulation): physical centerline length minus openings.
- * - Interior Finishes (drywall): exact net interior face length from getNetInteriorPolygon minus openings.
- * - Plates & Studs: physical centerline framing length with node-level shared corner/junction allocation.
  */
 export function measureFloorWalls(
   workspaceId: string,
@@ -75,11 +198,6 @@ export function measureFloorWalls(
   const nodeMap = new Map<string, CadNode>();
   state.nodes.forEach((n) => nodeMap.set(n.id, n));
 
-  const wallMap = new Map<string, CadWall>();
-  state.walls.forEach((w) => wallMap.set(w.id, w));
-
-  // Map each wall and node to its owning connected-component Floor Assembly (shellId)
-  // and collect exact mitered exterior face lengths from closed shells.
   const shellByWallId = new Map<string, string>();
   const shellByNodeId = new Map<string, string>();
   const exteriorFaceLengthByWall = new Map<string, number>();
@@ -98,29 +216,8 @@ export function measureFloorWalls(
     }
   }
 
-  // Compute exact net interior face lengths per wall from room getNetInteriorPolygon edges (1:1 parity with room finishes).
-  const interiorFaceByWall = new Map<string, { totalLength: number; faceCount: number }>();
-  for (const room of state.rooms) {
-    if (!room.points || room.points.length < 3 || !room.wallIds || room.wallIds.length !== room.points.length) {
-      continue;
-    }
-    const thicknesses = room.wallIds.map((wid) => {
-      const w = wallMap.get(wid);
-      return w ? getWallThickness(w) : state.settings.defaultWallThickness || 0.375;
-    });
-    const netPoly = getNetInteriorPolygon(room.points, thicknesses);
-    if (netPoly.length !== room.wallIds.length) continue;
-    for (let i = 0; i < room.wallIds.length; i++) {
-      const wid = room.wallIds[i];
-      const p1 = netPoly[i];
-      const p2 = netPoly[(i + 1) % netPoly.length];
-      const edgeLen = distance(p1, p2);
-      const existing = interiorFaceByWall.get(wid) ?? { totalLength: 0, faceCount: 0 };
-      existing.totalLength += edgeLen;
-      existing.faceCount += 1;
-      interiorFaceByWall.set(wid, existing);
-    }
-  }
+  // Shared single-source net interior room faces (1:1 parity with Family 14 wall paint)
+  const { facesByWallId } = computeRoomNetInteriorWallFaces(state);
 
   const wallClassification = classifyWalls(state.walls, state.rooms);
   const aperturesByWall = new Map<string, Aperture[]>();
@@ -130,7 +227,6 @@ export function measureFloorWalls(
     aperturesByWall.set(ap.wallId, list);
   });
 
-  // Build node connectivity graph over non-foundation walls for shared corner/junction framing
   type WallFramingContext = {
     wall: CadWall;
     isExterior: boolean;
@@ -145,7 +241,6 @@ export function measureFloorWalls(
   const nodeIncidence = new Map<string, WallFramingContext[]>();
 
   for (const wall of state.walls) {
-    // Cross-workspace boundary: Foundation R5.12 owns foundation walls.
     if (wall.wallType === 'foundation_wall') continue;
 
     const geom = getWallGeometry(wall, nodeMap);
@@ -164,19 +259,9 @@ export function measureFloorWalls(
       Boolean(wall.isExteriorManualOverride) ||
       classification === 'exterior';
 
-    // Three distinct physical face areas (FLR-04C)
     const exteriorFaceLength = exteriorFaceLengthByWall.get(wall.id) ?? wallLength;
     const netExteriorFaceArea = Math.max(0, exteriorFaceLength * wallHeight - openingArea);
     const netCavityArea = Math.max(0, wallLength * wallHeight - openingArea);
-
-    const drywallFaces = isExterior ? 1 : 2;
-    const interiorEntry = interiorFaceByWall.get(wall.id);
-    const hasNetInterior = Boolean(interiorEntry && interiorEntry.faceCount > 0);
-    const grossInteriorArea = hasNetInterior
-      ? interiorEntry!.totalLength * wallHeight
-      : wallLength * wallHeight * drywallFaces;
-    const interiorOpeningDeduction = openingArea * (hasNetInterior ? interiorEntry!.faceCount : drywallFaces);
-    const netInteriorDrywallArea = Math.max(0, grossInteriorArea - interiorOpeningDeduction);
 
     const framingSize = wallFramingSize(wall);
     const studSpacingIn = wall.customStudSpacing ?? state.settings.studSpacingInches ?? 16;
@@ -205,7 +290,7 @@ export function measureFloorWalls(
     endList.push(wallCtx);
     nodeIncidence.set(wall.endNodeId, endList);
 
-    // 1. Physical Wall Plates (Bottom + Double Top = 3 × wall centerline length) — Families 03 / 04
+    // 1. Physical Wall Plates (3 × centerline length)
     const platesCode = 'floor.wall.plates.lf';
     rows.push({
       workspaceId,
@@ -226,7 +311,7 @@ export function measureFloorWalls(
       specification: `${framingSize} SPF (Bottom + Double Top)`,
     });
 
-    // 2. Wall Field Studs & Opening Trimmers/Kings (node corners/ends allocated once per node below)
+    // 2. Wall Field Studs & Opening Trimmers/Kings
     const fieldSpaces = Math.ceil(wallLength / studSpacingFt);
     const fieldStuds = Math.max(0, fieldSpaces - 1);
     const openingKingJackStuds = wallApertures.length * 2;
@@ -401,34 +486,58 @@ export function measureFloorWalls(
       });
     }
 
-    // 5. Interior Wall Drywall (Family 12) — Net Interior Face Length
-    const isGarageSeparation = wall.wallType === 'garage_separation';
-    const drywallCode = isGarageSeparation ? 'floor.wall.drywall.58_type_x.sf' : 'floor.wall.drywall.12.sf';
-    const drywallSpec = isGarageSeparation ? '5/8" Type X Fire-Rated' : '1/2" Standard Gypsum Board';
-
-    rows.push({
-      workspaceId,
-      elementId: wall.id,
-      entityType: 'wall',
-      shellId,
-      physicalId: `wall:${wall.id}`,
-      assemblyId: isGarageSeparation ? 'drywall:58_type_x' : 'drywall:12',
-      code: drywallCode,
-      categoryId: resolveCategoryId('12_interior_wall_drywall', drywallCode),
-      unit: 'SF',
-      basis: hasNetInterior
-        ? `net interior face length (${interiorEntry!.totalLength.toFixed(4)}') × height minus openings`
-        : `${drywallFaces} face${drywallFaces > 1 ? 's' : ''} × wall centerline length × height minus openings`,
-      source,
-      status: 'measured',
-      quantity: netInteriorDrywallArea,
-      family: '12_interior_wall_drywall',
-      label: 'Interior Wall Drywall',
-      specification: drywallSpec,
-    });
+    // 5. Interior Wall Drywall (Family 12) — Sole Emitter, Per-Room Face Precedence & roomId Provenance
+    const roomFaces = facesByWallId.get(wall.id);
+    if (roomFaces && roomFaces.length > 0) {
+      for (const face of roomFaces) {
+        const spec = resolveFaceDrywallSpec(wall, face.roomWallDrywallType);
+        rows.push({
+          workspaceId,
+          elementId: wall.id,
+          entityType: 'wall',
+          shellId,
+          roomId: face.roomId,
+          physicalId: `wall:${wall.id}:room:${face.roomId}`,
+          assemblyId: spec.assemblyId,
+          code: spec.code,
+          categoryId: resolveCategoryId('12_interior_wall_drywall', spec.code),
+          unit: 'SF',
+          basis: `${face.roomName} net interior face (${face.edgeLength.toFixed(4)}') × height minus openings`,
+          source: { reference: `wall:${wall.id}`, note: `${wall.wallType} · ${face.roomName}` },
+          status: 'measured',
+          quantity: face.netFaceArea,
+          family: '12_interior_wall_drywall',
+          label: 'Interior Wall Drywall',
+          specification: spec.specification,
+        });
+      }
+    } else {
+      // Unclosed / freestanding wall fallback
+      const drywallFaces = isExterior ? 1 : 2;
+      const spec = resolveFaceDrywallSpec(wall, undefined);
+      const netFallbackArea = Math.max(0, wallLength * wallHeight * drywallFaces - openingArea * drywallFaces);
+      rows.push({
+        workspaceId,
+        elementId: wall.id,
+        entityType: 'wall',
+        shellId,
+        physicalId: `wall:${wall.id}`,
+        assemblyId: spec.assemblyId,
+        code: spec.code,
+        categoryId: resolveCategoryId('12_interior_wall_drywall', spec.code),
+        unit: 'SF',
+        basis: `${drywallFaces} face${drywallFaces > 1 ? 's' : ''} × wall centerline length × height minus openings`,
+        source,
+        status: 'measured',
+        quantity: netFallbackArea,
+        family: '12_interior_wall_drywall',
+        label: 'Interior Wall Drywall',
+        specification: spec.specification,
+      });
+    }
   }
 
-  // Node-level corner, free-end, T-junction, and cross-intersection stud allocations (allocated once per node)
+  // Node-level corner, free-end, T-junction, and cross-intersection stud allocations
   for (const [nodeId, incident] of nodeIncidence.entries()) {
     if (incident.length === 0) continue;
     const primary = incident.find((c) => c.isExterior) ?? incident[0];

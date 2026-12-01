@@ -467,9 +467,7 @@ test('FLR-03 vertical slice: 16x9 exterior wall with 3x4 window computes exact 1
   // Select the wall in Construction and set height to 9 ft.
   await inspector.getByRole('tab',{name:'Construction'}).click();
   await click(page,444,252);
-  const heightInput=inspector.locator('input[type="number"]').first();
-  await heightInput.fill('9');
-  await heightInput.dispatchEvent('change');
+  await inspector.getByLabel('Wall height').selectOption('9');
 
   // Place a standard 36"x48" (3'x4') window on the wall.
   await page.getByRole('button',{name:'Standard Window (36"x48")',exact:true}).click();
@@ -497,8 +495,7 @@ test('FLR-03 vertical slice: 16x9 exterior wall with 3x4 window computes exact 1
   // Changing wall height from 9' to 8' dynamically updates stud resolution to 92-5/8" Precut.
   await inspector.getByRole('tab',{name:'Construction'}).click();
   await click(page,320,252);
-  await inspector.getByLabel('Wall height').fill('8');
-  await inspector.getByLabel('Wall height').dispatchEvent('change');
+  await inspector.getByLabel('Wall height').selectOption('8');
   await inspector.getByRole('tab',{name:'Quantities'}).click();
   await inspector.getByLabel('Quantities scope').selectOption('level');
   await inspector.getByRole('button',{name:'Expand All'}).click();
@@ -506,8 +503,7 @@ test('FLR-03 vertical slice: 16x9 exterior wall with 3x4 window computes exact 1
 
   // Restore 9' height and test live length resize: 16' -> 20' => (20*9 - 12) = 168.00 SF, plates = 60.00 LF.
   await inspector.getByRole('tab',{name:'Construction'}).click();
-  await inspector.getByLabel('Wall height').fill('9');
-  await inspector.getByLabel('Wall height').dispatchEvent('change');
+  await inspector.getByLabel('Wall height').selectOption('9');
   const lengthInput=inspector.getByLabel('Wall centerline length');
   await lengthInput.fill('20');
   await lengthInput.press('Enter');
@@ -747,10 +743,11 @@ test('FLR-04C: Collapsed accordion Quantities with unit-safe subtotals, selectio
   await expect(inspector.getByText('Walls (4 selected)')).toBeVisible();
   await expect(inspector.getByLabel('Room name')).toHaveValue('Space 1');
 
-  // Rename assembly to "Main House" and bulk-edit all 4 walls to 10 ft in one edit.
+  // Rename assembly to "Main House" and bulk-edit all 4 walls to 10'-0" via single-source Wall Height preset in FloorWallCard.
   await inspector.getByLabel('Assembly name').fill('Main House');
-  await inspector.getByLabel('Room bounding wall height').fill('10');
-  await inspector.getByLabel('Room bounding wall height').dispatchEvent('change');
+  await expect(inspector.getByLabel('Room bounding wall height')).toHaveCount(0);
+  await inspector.getByLabel('Wall height').selectOption('10');
+  await expect(inspector.getByTestId('ceiling-height-sync')).toContainText('Match Walls (10\'-0")');
   await page.screenshot({path:'/tmp/flr04c-marquee-inspector.png',fullPage:false});
 
   // Switch to Quantities tab: Scope auto-selects Selection ("Main House"), accordions start collapsed with unit-safe subtotals.
@@ -810,4 +807,55 @@ test('FLR-04C Part D: Polygon Perimeter / Room traces 6-vertex concave L-shape v
 
   await inspector.getByRole('tab',{name:'Quantities'}).click();
   await expect(inspector.locator('[data-category-id="exterior_wall_sheathing"]')).toContainText('630.00 SF');
+});
+
+test('FLR-05: Single-source Wall Height preset syncs Match Walls ceiling, Resilient Channel defaults off with board-tied 16"/24" spacing, and Room Finishes flow into Quantities',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+
+  // Draw 10' x 10' exterior-traced box (defaults to Exterior Wall 2x6 + Exterior justification).
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,120,220);
+  await click(page,360,460);
+  await exact(page,'10,10');
+
+  // Select the assembly from Overview -> FloorWallCard owns Wall Height preset, FloorRoomCard hides duplicate & shows Match Walls (9'-0").
+  await inspector.getByLabel('Floor assemblies overview').getByRole('button').first().click();
+  await expect(inspector.getByLabel('Room bounding wall height')).toHaveCount(0);
+  await expect(inspector.getByTestId('ceiling-height-sync')).toContainText('Match Walls (9\'-0")');
+
+  // Switch Wall Height preset from 9'-0" to 10'-0" -> Match Walls dynamically updates to 10'-0".
+  await inspector.getByLabel('Wall height').selectOption('10');
+  await expect(inspector.getByTestId('ceiling-height-sync')).toContainText('Match Walls (10\'-0")');
+
+  // Resilient Channel defaults unchecked with 16" O.C. label for 1/2" ceiling board.
+  const rcCheckbox=inspector.getByLabel('Include resilient channel');
+  await expect(rcCheckbox).not.toBeChecked();
+  await expect(inspector).toContainText('Resilient Channel (16" O.C.)');
+  await page.screenshot({path:'/tmp/flr05-height-presets.png',fullPage:false});
+
+  // Switch to standalone room selection, enable Resilient Channel, set Wall Drywall to Greenboard, Finish Flooring to Porcelain Tile, Ceiling Type to Vaulted.
+  await page.getByRole('button',{name:'Select & Move',exact:true}).click();
+  await click(page,240,340);
+  await expect(inspector.getByLabel('Room bounding wall height')).toBeVisible();
+  await inspector.getByLabel('Room floor finish').selectOption('porcelain_tile');
+  await inspector.getByLabel('Room wall drywall').selectOption('drywall_greenboard_12');
+  await inspector.getByLabel('Include resilient channel').check();
+
+  // Check Quantities under single-room Selection scope: Greenboard wall drywall, 79.51 SF tile, 71.33 LF RC @ 16" O.C., 35.67 LF baseboard.
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await expect(inspector.getByLabel('Quantities scope')).toHaveValue('selection');
+  await expect(inspector.locator('[data-category-id="finish_flooring"]')).toContainText('79.51 SF');
+  await expect(inspector.locator('[data-category-id="interior_trim_baseboard"]')).toContainText('35.67 LF');
+  await expect(inspector.locator('[data-category-id="ceiling_drywall_strapping"]')).toContainText('71.33 LF · 79.51 SF');
+  await expect(inspector.locator('[data-category-id="interior_wall_drywall"]')).toContainText('356.67 SF');
+  await inspector.getByRole('button',{name:'Expand All'}).click();
+  await expect(inspector.locator('[data-quantity-code="floor.wall.drywall.greenboard_12.sf"]')).toContainText('356.67 SF');
+  await page.screenshot({path:'/tmp/flr05-room-finishes.png',fullPage:false});
+
+  // Switch ceiling board to 5/8" Type X -> Resilient Channel updates to 24" O.C. (53.50 LF).
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.getByLabel('Room ceiling drywall').selectOption('drywall_58');
+  await expect(inspector).toContainText('Resilient Channel (24" O.C.)');
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await expect(inspector.locator('[data-category-id="ceiling_drywall_strapping"]')).toContainText('53.50 LF · 79.51 SF');
 });

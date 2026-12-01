@@ -174,7 +174,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     label: 'Ceiling Drywall & Strapping',
     section: 'interior_finishes',
     order: 150,
-    families: [],
+    families: ['13_ceiling_drywall'],
     codePrefixes: ['floor.ceiling.'],
   },
   {
@@ -182,7 +182,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     label: 'Finish Flooring',
     section: 'interior_finishes',
     order: 160,
-    families: [],
+    families: ['15_finish_flooring'],
     codePrefixes: ['floor.finish.flooring.'],
   },
   {
@@ -190,7 +190,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     label: 'Paint & Coatings',
     section: 'interior_finishes',
     order: 170,
-    families: [],
+    families: ['14_paint_coatings'],
     codePrefixes: ['floor.finish.paint.'],
   },
   {
@@ -198,7 +198,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     label: 'Interior Trim & Baseboard',
     section: 'interior_finishes',
     order: 180,
-    families: [],
+    families: ['16_interior_trim_baseboard'],
     codePrefixes: ['floor.trim.'],
   },
 

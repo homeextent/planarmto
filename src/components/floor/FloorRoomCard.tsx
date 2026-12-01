@@ -1,11 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { CeilingType, FloorFinish, FloorplanState, RoomPolygon } from '../../types';
 import {
-  calculatePolygonPerimeter,
   calculateSignedPolygonArea,
+  distance,
   getNetInteriorPolygon,
   getWallThickness,
 } from '../../engine/cadMath';
+import { isFloorLevelBaseboardOpening } from '../../engine/measurements/floor/wallMeasurements';
 import { X } from 'lucide-react';
 
 const FLOOR_FINISH_LABELS: Record<FloorFinish, string> = {
@@ -18,11 +19,27 @@ const FLOOR_FINISH_LABELS: Record<FloorFinish, string> = {
   osb_subfloor_only: 'OSB Subfloor Only',
 };
 
+const WALL_HEIGHT_PRESETS = [
+  { value: 8, label: '8\'-0"' },
+  { value: 9, label: '9\'-0"' },
+  { value: 10, label: '10\'-0"' },
+  { value: 12, label: '12\'-0"' },
+] as const;
+
+const PRESET_HEIGHT_VALUES = new Set<number>(WALL_HEIGHT_PRESETS.map((p) => p.value));
+
 const fmtLen = (feet: number, metric: boolean) =>
   metric ? `${(feet * 0.3048).toFixed(2)} m` : `${feet.toFixed(2)} LF`;
 
 const fmtArea = (sf: number, metric: boolean) =>
   metric ? `${(sf * 0.092903).toFixed(2)} m²` : `${sf.toFixed(2)} SF`;
+
+function fmtFeetInches(feet: number): string {
+  const wholeFt = Math.floor(feet + 1e-6);
+  const remIn = Math.round((feet - wholeFt) * 12);
+  if (remIn === 12) return `${wholeFt + 1}'-0"`;
+  return `${wholeFt}'-${remIn}"`;
+}
 
 function uniformOrMixed<T>(values: T[]): T | '__mixed__' {
   if (values.length === 0) return '__mixed__';
@@ -34,6 +51,8 @@ interface FloorRoomCardProps {
   rooms: RoomPolygon[];
   state: FloorplanState;
   metric: boolean;
+  /** Render bounding-wall height preset ONLY when FloorWallCard is not already on screen. */
+  showBoundingWallHeight?: boolean;
   onChange: (newState: FloorplanState) => void;
   onCloseSelection: () => void;
 }
@@ -42,27 +61,59 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
   rooms,
   state,
   metric,
+  showBoundingWallHeight = true,
   onChange,
   onCloseSelection,
 }) => {
+  const [customWallHeightOpen, setCustomWallHeightOpen] = useState(false);
+
   if (rooms.length === 0) return null;
 
   const isBulk = rooms.length > 1;
   const singleRoom = rooms.length === 1 ? rooms[0] : null;
   const roomIdSet = new Set(rooms.map((r) => r.id));
 
-  // Bounding walls of the selected room(s) for bulk Wall Height editing in 1 Undo step
+  // Bounding walls of the selected room(s)
   const boundingWallIdSet = new Set<string>();
   rooms.forEach((r) => (r.wallIds || []).forEach((wid) => boundingWallIdSet.add(wid)));
   const boundingWalls = state.walls.filter((w) => boundingWallIdSet.has(w.id));
   const boundingWallHeightVal = uniformOrMixed(boundingWalls.map((w) => w.height));
 
+  const isPresetWallHeight =
+    typeof boundingWallHeightVal === 'number' && PRESET_HEIGHT_VALUES.has(boundingWallHeightVal);
+  const showCustomWallInput =
+    customWallHeightOpen || (typeof boundingWallHeightVal === 'number' && !isPresetWallHeight);
+  const wallHeightSelectVal =
+    boundingWallHeightVal === '__mixed__'
+      ? customWallHeightOpen
+        ? '__custom__'
+        : '__mixed__'
+      : showCustomWallInput
+      ? '__custom__'
+      : String(boundingWallHeightVal);
+
   const floorFinishVal = uniformOrMixed(rooms.map((r) => r.floorFinish));
+  const wallDrywallVal = uniformOrMixed(rooms.map((r) => r.wallDrywallType ?? 'drywall_12'));
+  const includeCeilingVal = uniformOrMixed(rooms.map((r) => r.includeCeilingDrywall !== false));
+  const ceilingDrywallVal = uniformOrMixed(rooms.map((r) => r.ceilingDrywallType ?? 'drywall_12'));
   const ceilingTypeVal = uniformOrMixed(rooms.map((r) => r.ceilingType ?? 'flat'));
+  const ceilingModeVal = uniformOrMixed(rooms.map((r) => r.ceilingHeightMode ?? 'match_walls'));
   const ceilingHeightVal = uniformOrMixed(rooms.map((r) => r.ceilingHeight));
   const floorInsVal = uniformOrMixed(rooms.map((r) => r.floorInsulationType ?? 'none'));
-  const vaporBarrierVal = uniformOrMixed(rooms.map((r) => Boolean(r.hasVaporBarrier)));
-  const resilientVal = uniformOrMixed(rooms.map((r) => Boolean(r.hasResilientChannel)));
+  const resilientVal = uniformOrMixed(rooms.map((r) => Boolean(r.includeResilientChannel)));
+
+  const isFlatSynced = ceilingTypeVal === 'flat' && ceilingModeVal !== 'custom';
+  const matchWallsLabel =
+    typeof boundingWallHeightVal === 'number'
+      ? `Match Walls (${fmtFeetInches(boundingWallHeightVal)})`
+      : 'Match Walls (Mixed)';
+
+  const rcSpacingLabel =
+    ceilingDrywallVal === 'drywall_58'
+      ? '24" O.C.'
+      : ceilingDrywallVal === 'drywall_12'
+      ? '16" O.C.'
+      : 'Board-Tied';
 
   const updateSelectedRooms = (updater: (r: RoomPolygon) => RoomPolygon) => {
     onChange({
@@ -71,6 +122,19 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
     });
   };
 
+  const applyBoundingWallHeight = (nextH: number) => {
+    onChange({
+      ...state,
+      walls: state.walls.map((w) => (boundingWallIdSet.has(w.id) ? { ...w, height: nextH } : w)),
+      rooms: state.rooms.map((r) => {
+        if (r.ceilingHeightMode === 'custom') return r;
+        const touches = roomIdSet.has(r.id) || (r.wallIds || []).some((wid) => boundingWallIdSet.has(wid));
+        return touches ? { ...r, ceilingHeight: nextH } : r;
+      }),
+    });
+  };
+
+  // Compute exact net interior floor area & per-wall-clamped net baseboard (1:1 with Family 15 & Family 16)
   let netArea = 0;
   let netBaseboardLf = 0;
   for (const room of rooms) {
@@ -80,11 +144,16 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
     });
     const netPoly = getNetInteriorPolygon(room.points, thicknesses);
     netArea += Math.abs(calculateSignedPolygonArea(netPoly));
-    const roomPerim = calculatePolygonPerimeter(netPoly);
-    const doorDeduct = state.apertures
-      .filter((a) => (room.wallIds || []).includes(a.wallId) && a.type.startsWith('door_'))
-      .reduce((sum, a) => sum + a.width, 0);
-    netBaseboardLf += Math.max(0, roomPerim - doorDeduct);
+    if (room.wallIds && room.wallIds.length === netPoly.length) {
+      for (let i = 0; i < netPoly.length; i++) {
+        const edgeLen = distance(netPoly[i], netPoly[(i + 1) % netPoly.length]);
+        const wid = room.wallIds[i];
+        const deduct = state.apertures
+          .filter((a) => a.wallId === wid && isFloorLevelBaseboardOpening(a))
+          .reduce((sum, a) => sum + a.width, 0);
+        netBaseboardLf += Math.max(0, edgeLen - deduct);
+      }
+    }
   }
 
   return (
@@ -131,30 +200,57 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
           </div>
         )}
 
-        {boundingWalls.length > 0 && (
+        {/* Single-source Wall Height preset: shown ONLY when FloorWallCard is not already visible */}
+        {showBoundingWallHeight && boundingWalls.length > 0 && (
           <div>
             <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-              Wall Height (ft) · {boundingWalls.length} bounding walls
+              Wall Height · {boundingWalls.length} bounding walls
             </label>
-            <input
-              type="number"
-              aria-label="Room bounding wall height"
-              step="0.5"
-              min="6"
-              max="24"
-              placeholder={boundingWallHeightVal === '__mixed__' ? 'Mixed' : undefined}
-              value={boundingWallHeightVal === '__mixed__' ? '' : boundingWallHeightVal}
-              onChange={(e) => {
-                const nextH = parseFloat(e.target.value);
-                if (!Number.isFinite(nextH) || nextH <= 0) return;
-                onChange({
-                  ...state,
-                  walls: state.walls.map((w) => (boundingWallIdSet.has(w.id) ? { ...w, height: nextH } : w)),
-                  rooms: state.rooms.map((r) => (roomIdSet.has(r.id) ? { ...r, ceilingHeight: nextH } : r)),
-                });
-              }}
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
-            />
+            <div className="space-y-1.5">
+              <select
+                aria-label="Room bounding wall height"
+                value={wallHeightSelectVal}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '__mixed__') return;
+                  if (val === '__custom__') {
+                    setCustomWallHeightOpen(true);
+                    return;
+                  }
+                  const parsed = parseFloat(val);
+                  if (Number.isFinite(parsed) && parsed > 0) {
+                    setCustomWallHeightOpen(false);
+                    applyBoundingWallHeight(parsed);
+                  }
+                }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+              >
+                {boundingWallHeightVal === '__mixed__' && <option value="__mixed__">Mixed heights</option>}
+                {WALL_HEIGHT_PRESETS.map((p) => (
+                  <option key={p.value} value={String(p.value)}>
+                    {p.label}
+                  </option>
+                ))}
+                <option value="__custom__">Custom...</option>
+              </select>
+              {showCustomWallInput && (
+                <input
+                  type="number"
+                  aria-label="Custom room wall height"
+                  step="0.5"
+                  min="6"
+                  max="24"
+                  placeholder={boundingWallHeightVal === '__mixed__' ? 'Mixed (ft)' : 'Feet'}
+                  value={boundingWallHeightVal === '__mixed__' ? '' : boundingWallHeightVal}
+                  onChange={(e) => {
+                    const nextH = parseFloat(e.target.value);
+                    if (!Number.isFinite(nextH) || nextH <= 0) return;
+                    applyBoundingWallHeight(nextH);
+                  }}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+                />
+              )}
+            </div>
           </div>
         )}
 
@@ -181,47 +277,171 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
           </select>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          <div>
-            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-              Ceiling Type
-            </label>
-            <select
-              aria-label="Room ceiling type"
-              value={ceilingTypeVal}
-              onChange={(e) => {
-                if (e.target.value === '__mixed__') return;
-                const ceilingType = e.target.value as CeilingType;
-                updateSelectedRooms((r) => ({ ...r, ceilingType }));
-              }}
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
-            >
-              {ceilingTypeVal === '__mixed__' && <option value="__mixed__">Mixed</option>}
-              <option value="flat">Flat</option>
-              <option value="cathedral">Cathedral</option>
-              <option value="vaulted">Vaulted</option>
-            </select>
-          </div>
-          <div>
-            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-              Ceiling Height (ft)
-            </label>
+        <div>
+          <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+            Wall Drywall Spec
+          </label>
+          <select
+            aria-label="Room wall drywall"
+            value={wallDrywallVal}
+            onChange={(e) => {
+              if (e.target.value === '__mixed__') return;
+              const wallDrywallType = e.target.value as NonNullable<RoomPolygon['wallDrywallType']>;
+              updateSelectedRooms((r) => ({ ...r, wallDrywallType }));
+            }}
+            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+          >
+            {wallDrywallVal === '__mixed__' && <option value="__mixed__">Mixed wall drywall</option>}
+            <option value="drywall_12">1/2" Standard Gypsum Board</option>
+            <option value="drywall_greenboard_12">1/2" Moisture-Resistant Greenboard</option>
+            <option value="drywall_58">5/8" Type X Fire-Rated</option>
+          </select>
+        </div>
+
+        {/* Ceiling Finish & Match Walls Sync */}
+        <div className="space-y-2 rounded-lg bg-slate-950/50 border border-slate-800 p-2">
+          <label className="flex items-center gap-2 text-xs text-slate-200 font-medium cursor-pointer">
             <input
-              type="number"
-              aria-label="Room ceiling height"
-              step="0.5"
-              min="7"
-              max="24"
-              placeholder={ceilingHeightVal === '__mixed__' ? 'Mixed' : undefined}
-              value={ceilingHeightVal === '__mixed__' ? '' : ceilingHeightVal}
+              type="checkbox"
+              aria-label="Include ceiling drywall"
+              checked={includeCeilingVal === true}
               onChange={(e) => {
-                const ceilingHeight = parseFloat(e.target.value);
-                if (!Number.isFinite(ceilingHeight) || ceilingHeight <= 0) return;
-                updateSelectedRooms((r) => ({ ...r, ceilingHeight }));
+                const includeCeilingDrywall = e.target.checked;
+                updateSelectedRooms((r) => ({ ...r, includeCeilingDrywall }));
               }}
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+              className="rounded bg-slate-950 border-slate-700 text-emerald-500"
             />
-          </div>
+            <span>Include Ceiling Drywall</span>
+          </label>
+
+          {includeCeilingVal !== false && (
+            <div className="space-y-2 pt-1">
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                    Ceiling Board
+                  </label>
+                  <select
+                    aria-label="Room ceiling drywall"
+                    value={ceilingDrywallVal}
+                    onChange={(e) => {
+                      if (e.target.value === '__mixed__') return;
+                      const ceilingDrywallType = e.target.value as NonNullable<RoomPolygon['ceilingDrywallType']>;
+                      updateSelectedRooms((r) => ({ ...r, ceilingDrywallType }));
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+                  >
+                    {ceilingDrywallVal === '__mixed__' && <option value="__mixed__">Mixed</option>}
+                    <option value="drywall_12">1/2" Standard</option>
+                    <option value="drywall_58">5/8" Type X</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                    Ceiling Type
+                  </label>
+                  <select
+                    aria-label="Room ceiling type"
+                    value={ceilingTypeVal}
+                    onChange={(e) => {
+                      if (e.target.value === '__mixed__') return;
+                      const ceilingType = e.target.value as CeilingType;
+                      updateSelectedRooms((r) => ({
+                        ...r,
+                        ceilingType,
+                        ceilingHeightMode: ceilingType === 'flat' ? (r.ceilingHeightMode ?? 'match_walls') : 'custom',
+                      }));
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+                  >
+                    {ceilingTypeVal === '__mixed__' && <option value="__mixed__">Mixed</option>}
+                    <option value="flat">Flat (1.00×)</option>
+                    <option value="vaulted">Vaulted (1.18×)</option>
+                    <option value="tray">Tray (1.25×)</option>
+                    <option value="coffered">Coffered (1.45×)</option>
+                    <option value="custom">Custom</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-[10px] uppercase font-bold text-slate-400">
+                    Ceiling Height
+                  </label>
+                  {isFlatSynced ? (
+                    <button
+                      type="button"
+                      onClick={() => updateSelectedRooms((r) => ({ ...r, ceilingHeightMode: 'custom' }))}
+                      className="text-[10px] text-sky-400 hover:text-sky-300 cursor-pointer"
+                    >
+                      Drop / Override
+                    </button>
+                  ) : ceilingTypeVal === 'flat' ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const syncedH =
+                          typeof boundingWallHeightVal === 'number'
+                            ? boundingWallHeightVal
+                            : state.settings.defaultWallHeight;
+                        updateSelectedRooms((r) => ({
+                          ...r,
+                          ceilingHeightMode: 'match_walls',
+                          ceilingHeight: syncedH,
+                        }));
+                      }}
+                      className="text-[10px] text-emerald-400 hover:text-emerald-300 cursor-pointer"
+                    >
+                      Match Walls
+                    </button>
+                  ) : null}
+                </div>
+                {isFlatSynced ? (
+                  <div
+                    data-testid="ceiling-height-sync"
+                    className="w-full bg-slate-900/80 border border-slate-800 rounded-lg px-2 py-1 text-xs text-emerald-300 font-mono"
+                  >
+                    {matchWallsLabel}
+                  </div>
+                ) : (
+                  <input
+                    type="number"
+                    aria-label="Room ceiling height"
+                    step="0.5"
+                    min="7"
+                    max="24"
+                    placeholder={ceilingHeightVal === '__mixed__' ? 'Mixed' : undefined}
+                    value={ceilingHeightVal === '__mixed__' ? '' : ceilingHeightVal}
+                    onChange={(e) => {
+                      const ceilingHeight = parseFloat(e.target.value);
+                      if (!Number.isFinite(ceilingHeight) || ceilingHeight <= 0) return;
+                      updateSelectedRooms((r) => ({
+                        ...r,
+                        ceilingHeightMode: 'custom',
+                        ceilingHeight,
+                      }));
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+                  />
+                )}
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer pt-0.5">
+                <input
+                  type="checkbox"
+                  aria-label="Include resilient channel"
+                  checked={resilientVal === true}
+                  onChange={(e) => {
+                    const includeResilientChannel = e.target.checked;
+                    updateSelectedRooms((r) => ({ ...r, includeResilientChannel }));
+                  }}
+                  className="rounded bg-slate-950 border-slate-700 text-emerald-500"
+                />
+                <span>Resilient Channel ({rcSpacingLabel})</span>
+              </label>
+            </div>
+          )}
         </div>
 
         <div>
@@ -244,33 +464,6 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
             <option value="fiberglass_floor_batt_r30">Fiberglass Batt (R-30)</option>
             <option value="mineral_wool_batt_r22">Mineral Wool Batt (R-22)</option>
           </select>
-        </div>
-
-        <div className="flex items-center gap-3 text-xs text-slate-300">
-          <label className="flex items-center gap-1.5 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={vaporBarrierVal === true}
-              onChange={(e) => {
-                const hasVaporBarrier = e.target.checked;
-                updateSelectedRooms((r) => ({ ...r, hasVaporBarrier }));
-              }}
-              className="rounded bg-slate-950 border-slate-700 text-emerald-500"
-            />
-            <span>6-Mil Poly Vapor</span>
-          </label>
-          <label className="flex items-center gap-1.5 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={resilientVal === true}
-              onChange={(e) => {
-                const hasResilientChannel = e.target.checked;
-                updateSelectedRooms((r) => ({ ...r, hasResilientChannel }));
-              }}
-              className="rounded bg-slate-950 border-slate-700 text-emerald-500"
-            />
-            <span>Resilient Channel</span>
-          </label>
         </div>
 
         <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-2 text-[11px] text-slate-300 space-y-1">

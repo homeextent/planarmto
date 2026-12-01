@@ -667,7 +667,7 @@ export function detectRoomFaces(
       floorFinish: floorFinish!,
       ceilingHeight,
       includeCeilingDrywall: existing?.includeCeilingDrywall ?? !isFoundationRoom,
-      includeResilientChannel: existing?.includeResilientChannel ?? true,
+      includeResilientChannel: existing?.includeResilientChannel ?? false,
     };
   });
 

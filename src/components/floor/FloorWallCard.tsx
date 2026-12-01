@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { CadNode, CadWall, FloorplanState, WallType } from '../../types';
 import { getWallGeometry, getWallThickness } from '../../engine/cadMath';
 import { parseDimension } from '../../engine/precisionDrafting';
@@ -39,6 +39,15 @@ const STUD_LENGTH_PRESETS = [
   "10' Stock",
   "12' Stock",
 ] as const;
+
+const WALL_HEIGHT_PRESETS = [
+  { value: 8, label: '8\'-0"' },
+  { value: 9, label: '9\'-0"' },
+  { value: 10, label: '10\'-0"' },
+  { value: 12, label: '12\'-0"' },
+] as const;
+
+const PRESET_HEIGHT_VALUES = new Set<number>(WALL_HEIGHT_PRESETS.map((p) => p.value));
 
 const fmtLen = (feet: number, metric: boolean) =>
   metric ? `${(feet * 0.3048).toFixed(2)} m` : `${feet.toFixed(2)} LF`;
@@ -108,6 +117,8 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
   onCloseSelection,
   onDelete,
 }) => {
+  const [customHeightOpen, setCustomHeightOpen] = useState(false);
+
   if (walls.length === 0) return null;
 
   const isBulk = walls.length > 1;
@@ -121,6 +132,18 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
     walls.map((w) => (w.wallType === 'foundation_wall' ? 'exterior_2x6' : w.wallType))
   );
   const heightVal = uniformOrMixed(walls.map((w) => w.height));
+  const isPresetHeight = typeof heightVal === 'number' && PRESET_HEIGHT_VALUES.has(heightVal);
+  const showCustomHeightInput =
+    customHeightOpen || (typeof heightVal === 'number' && !isPresetHeight);
+  const heightSelectValue =
+    heightVal === '__mixed__'
+      ? customHeightOpen
+        ? '__custom__'
+        : '__mixed__'
+      : showCustomHeightInput
+      ? '__custom__'
+      : String(heightVal);
+
   const claddingVal = uniformOrMixed(walls.map((w) => w.finishExterior || 'none'));
   const insulationVal = uniformOrMixed(walls.map((w) => w.insulationType || 'none'));
   const soundVal = uniformOrMixed(walls.map((w) => Boolean(w.soundInsulated)));
@@ -129,6 +152,19 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
     onChange({
       ...state,
       walls: state.walls.map((w) => (wallIdSet.has(w.id) ? updater(w) : w)),
+    });
+  };
+
+  // Atomically update selected wall heights AND sync any bounded room in Match Walls mode (1 Undo step)
+  const applyWallHeight = (nextHeight: number) => {
+    onChange({
+      ...state,
+      walls: state.walls.map((w) => (wallIdSet.has(w.id) ? { ...w, height: nextHeight } : w)),
+      rooms: state.rooms.map((r) => {
+        if (r.ceilingHeightMode === 'custom') return r;
+        const touchesSelected = (r.wallIds || []).some((wid) => wallIdSet.has(wid));
+        return touchesSelected ? { ...r, ceilingHeight: nextHeight } : r;
+      }),
     });
   };
 
@@ -217,23 +253,53 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
           )}
           <div>
             <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-              Wall Height (ft)
+              Wall Height
             </label>
-            <input
-              type="number"
-              aria-label="Wall height"
-              step="0.5"
-              min="6"
-              max="24"
-              placeholder={heightVal === '__mixed__' ? 'Mixed' : undefined}
-              value={heightVal === '__mixed__' ? '' : heightVal}
-              onChange={(e) => {
-                const parsed = parseFloat(e.target.value);
-                if (!Number.isFinite(parsed) || parsed <= 0) return;
-                updateSelectedWalls((w) => ({ ...w, height: parsed }));
-              }}
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
-            />
+            <div className="space-y-1.5">
+              <select
+                aria-label="Wall height"
+                value={heightSelectValue}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '__mixed__') return;
+                  if (val === '__custom__') {
+                    setCustomHeightOpen(true);
+                    return;
+                  }
+                  const parsed = parseFloat(val);
+                  if (Number.isFinite(parsed) && parsed > 0) {
+                    setCustomHeightOpen(false);
+                    applyWallHeight(parsed);
+                  }
+                }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+              >
+                {heightVal === '__mixed__' && <option value="__mixed__">Mixed heights</option>}
+                {WALL_HEIGHT_PRESETS.map((p) => (
+                  <option key={p.value} value={String(p.value)}>
+                    {p.label}
+                  </option>
+                ))}
+                <option value="__custom__">Custom...</option>
+              </select>
+              {showCustomHeightInput && (
+                <input
+                  type="number"
+                  aria-label="Custom wall height"
+                  step="0.5"
+                  min="6"
+                  max="24"
+                  placeholder={heightVal === '__mixed__' ? 'Mixed (ft)' : 'Feet'}
+                  value={heightVal === '__mixed__' ? '' : heightVal}
+                  onChange={(e) => {
+                    const parsed = parseFloat(e.target.value);
+                    if (!Number.isFinite(parsed) || parsed <= 0) return;
+                    applyWallHeight(parsed);
+                  }}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+                />
+              )}
+            </div>
           </div>
         </div>
 

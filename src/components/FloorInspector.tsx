@@ -669,6 +669,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
                 rooms={selectedRooms}
                 state={state}
                 metric={metric}
+                showBoundingWallHeight={selectedWalls.length === 0}
                 onChange={onChange}
                 onCloseSelection={onCloseSelection}
               />
