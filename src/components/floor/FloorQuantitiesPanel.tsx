@@ -52,7 +52,7 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
   electricalCount,
   plumbingCount,
 }) => {
-  const { measuredGroups, informationalGroups, shell } = result;
+  const { measuredGroups, informationalGroups, unquantifiedRows, excludedItems, shell } = result;
 
   return (
     <div className="space-y-3" aria-label="Floor authoritative quantities">
@@ -124,12 +124,45 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
         </section>
       )}
 
+      {/* Explicit Unquantified & Excluded Scope Notices */}
+      {unquantifiedRows.length > 0 && (
+        <section
+          aria-label="Unquantified scope diagnostics"
+          className="rounded-xl border border-amber-500/40 bg-amber-950/25 p-2.5 space-y-1"
+        >
+          <div className="text-[10px] uppercase font-bold text-amber-300">
+            Unquantified Requirements
+          </div>
+          {unquantifiedRows.map((row) => (
+            <p key={row.code + row.elementId} className="text-[11px] text-amber-100/90">
+              {row.reason}
+            </p>
+          ))}
+        </section>
+      )}
+
+      {excludedItems.length > 0 && (
+        <section
+          aria-label="Excluded scope notices"
+          className="rounded-xl border border-slate-700 border-l-4 border-l-slate-400 bg-slate-950/50 p-2.5 space-y-1"
+        >
+          <div className="text-[10px] uppercase font-bold text-slate-300">
+            Explicitly Excluded Scope
+          </div>
+          {excludedItems.map((item) => (
+            <div key={item.code} data-excluded-code={item.code} className="text-[11px] text-slate-300">
+              <span className="font-medium text-slate-200">{item.label}:</span> {item.reason}
+            </div>
+          ))}
+        </section>
+      )}
+
       {/* Pending Remaining C.1E Families Notice */}
       <div
         role="status"
         className="rounded-xl border border-slate-700/80 bg-slate-950/40 p-2.5 text-[10px] text-slate-400"
       >
-        Wall envelope &amp; framing families (FMTO-R1 03–04, 06–10, 12) are active. Platform, room finishes, and opening schedules follow in FLR-04–FLR-07.
+        Platform &amp; wall envelope families (FMTO-R1 01–04, 06–12) are active. Room finishes, opening schedules, and MEP counts follow in FLR-05–FLR-07.
       </div>
 
       {/* Geometric Reference Summary */}

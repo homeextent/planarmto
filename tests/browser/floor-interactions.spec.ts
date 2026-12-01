@@ -305,7 +305,7 @@ test('C.1S-B2: Docked FloorInspector tabs are nonmutating, keep Floor Platform c
   await expect(undo).toBeDisabled();
 
   // Floor Platform card is hidden upfront on an empty canvas.
-  await expect(inspector.getByRole('button',{name:'Slab-on-Grade (Foundation-owned)'})).toHaveCount(0);
+  await expect(inspector.getByLabel('Framing system')).toHaveCount(0);
 
   const initial=await snapshot(page);
   await inspector.getByRole('tab',{name:'Geometry'}).click();
@@ -323,10 +323,11 @@ test('C.1S-B2: Docked FloorInspector tabs are nonmutating, keep Floor Platform c
   await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
   await click(page,252,252);
   await click(page,492,492);
-  await expect(inspector.getByRole('button',{name:'Slab-on-Grade (Foundation-owned)'})).toBeVisible();
+  const framingSelect=inspector.getByLabel('Framing system');
+  await expect(framingSelect).toBeVisible();
 
   // Toggle Floor Platform to Slab-on-Grade (Foundation-owned) and verify persistence.
-  await inspector.getByRole('button',{name:'Slab-on-Grade (Foundation-owned)'}).click();
+  await framingSelect.selectOption('slab_on_grade');
   const updated=await snapshot(page);
   expect(floor(updated).floorPlatform?.system).toBe('slab_on_grade');
   await inspector.getByRole('tab',{name:'Quantities'}).click();
@@ -598,4 +599,52 @@ test('Interior partition from midpoint of one wall to opposite wall splits both 
   const doc=await snapshot(page),g=floor(doc);
   expect(g.rooms).toHaveLength(2);
   expect(g.walls).toHaveLength(7);
+});
+
+test('FLR-04: Closed 20x15 exterior box displays Floor Subfloor (300 SF), bounded Joists (16 EA / 240 LF @ 16" O.C., 11 EA / 165 LF @ 24" O.C.), Rim Board (70 LF), and Slab-on-Grade exclusion',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+  await inspector.getByRole('tab',{name:'Geometry'}).click();
+  await inspector.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Exterior'}).click();
+
+  // Trace 20' x 15' exterior footprint via 4-Wall Room Box + exact keyboard dimensions.
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,252,252);
+  await click(page,732,612);
+  await exact(page,'20,15');
+
+  // Verify Floor Platform dropdowns appeared in Construction, then check Quantities tab at 16" O.C.
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await expect(inspector.getByLabel('Framing system')).toBeVisible();
+  await expect(inspector.getByLabel('Joist spacing')).toBeVisible();
+  await expect(inspector.getByLabel('Subfloor material')).toBeVisible();
+
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  const measured=inspector.getByLabel('Measured material quantities');
+  await expect(measured.locator('[data-quantity-code="floor.platform.subfloor.sf"]')).toContainText('300.00 SF');
+  await expect(measured.locator('[data-quantity-code="floor.platform.subfloor.sf"]')).toContainText('3/4" T&G OSB');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('16 EA');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('2x10 SPF · 16\' Stock @ 16" O.C.');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.lf"]')).toContainText('240.00 LF');
+  await expect(measured.locator('[data-quantity-code="floor.platform.rim_board.lf"]')).toContainText('70.00 LF');
+  await page.screenshot({path:'/tmp/flr04-bounded-16oc.png',fullPage:false});
+
+  // Switch Joist Spacing dropdown to 24" O.C. and verify live update to 11 EA / 165.00 LF.
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.getByLabel('Joist spacing').selectOption('24');
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('11 EA');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('2x10 SPF · 16\' Stock @ 24" O.C.');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.lf"]')).toContainText('165.00 LF');
+  await page.screenshot({path:'/tmp/flr04-bounded-24oc.png',fullPage:false});
+
+  // Switch Framing System to Slab-on-Grade (Foundation-owned) and verify platform framing rows are excluded cleanly.
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.getByLabel('Framing system').selectOption('slab_on_grade');
+  await expect(inspector.getByLabel('Joist spacing')).toHaveCount(0);
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await expect(measured.locator('[data-quantity-code="floor.platform.subfloor.sf"]')).toHaveCount(0);
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toHaveCount(0);
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.lf"]')).toHaveCount(0);
+  await expect(measured.locator('[data-quantity-code="floor.platform.rim_board.lf"]')).toHaveCount(0);
+  await expect(inspector.getByLabel('Excluded scope notices')).toContainText('Foundation R5.12');
 });

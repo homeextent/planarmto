@@ -25,12 +25,14 @@ export type WallJustification = 'interior_face' | 'centerline' | 'exterior_face'
 
 export type WallType = 'exterior_2x6' | 'interior_2x4' | 'partition_2x4' | 'plumbing_2x6' | 'bearing_2x6' | 'garage_separation' | 'foundation_wall';
 
-export type FloorPlatformSystem = '2x10_spf' | 'i_joist' | 'floor_truss' | 'slab_on_grade';
+export type FloorPlatformSystem = '2x10_spf' | '2x12_spf' | 'i_joist' | 'floor_truss' | 'slab_on_grade';
+export type FloorSubfloorMaterial = 'osb_34_tg' | 'osb_58_tg' | 'plywood_34_tg' | 'plywood_58_tg';
+export type FloorJoistSpacing = 12 | 16 | 19.2 | 24;
 
 export interface FloorPlatformSpec {
   system: FloorPlatformSystem;
-  subfloor?: 'osb_34_tg';
-  joistSpacingInches?: 16 | 24;
+  subfloor?: FloorSubfloorMaterial;
+  joistSpacingInches?: FloorJoistSpacing;
   rimBoard?: boolean;
 }
 

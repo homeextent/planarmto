@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBlankProject } from '../src/engine/samplePlans';
+import { convertPolygonToCenterlineNodes, detectRoomFaces } from '../src/engine/cadMath';
 import { measureFloor } from '../src/engine/measurements/floor/measureFloor';
 import { resolveStudLengthSpec } from '../src/engine/measurements/floor/wallMeasurements';
 import { validateContributionSet } from '../src/engine/measurements/measurementTypes';
@@ -278,4 +279,115 @@ test('Mixed-height exterior walls group all Exterior Wall Studs rows contiguousl
   assert.equal(lastStudIdx, 2);
   assert.match(result.measuredGroups[1].specification, /104-5\/8" Precut/);
   assert.match(result.measuredGroups[2].specification, /116-5\/8" Precut/);
+});
+
+function makeClosed20x15ExteriorShell(
+  platformSystem: '2x10_spf' | '2x12_spf' | 'i_joist' | 'floor_truss' | 'slab_on_grade' = '2x10_spf',
+  joistSpacingInches: 12 | 16 | 19.2 | 24 = 16
+): FloorplanState {
+  const base = createBlankProject();
+  const thickness = 6.5 / 12;
+  // 20' x 15' exterior face -> offset centerlines inward by t/2 so exteriorFacePolygon is exact 20' x 15'
+  const exteriorPts = [
+    { x: 0, y: 0 },
+    { x: 20, y: 0 },
+    { x: 20, y: 15 },
+    { x: 0, y: 15 },
+  ];
+  const centerlines = convertPolygonToCenterlineNodes(exteriorPts, thickness, 'exterior_face');
+  const nodes = centerlines.map((p, i) => ({ id: `p${i + 1}`, x: p.x, y: p.y }));
+  const walls = [
+    { id: 'pw1', startNodeId: 'p1', endNodeId: 'p2', thickness, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'pw2', startNodeId: 'p2', endNodeId: 'p3', thickness, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'pw3', startNodeId: 'p3', endNodeId: 'p4', thickness, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'pw4', startNodeId: 'p4', endNodeId: 'p1', thickness, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+  ];
+  const rooms = detectRoomFaces(nodes, walls, [], 9);
+  return {
+    ...base,
+    nodes,
+    walls,
+    rooms,
+    floorPlatform: {
+      system: platformSystem,
+      subfloor: 'osb_34_tg',
+      joistSpacingInches,
+      rimBoard: true,
+    },
+  };
+}
+
+test('FLR-04 Test A: Closed 20x15 exterior shell emits exact 300 SF subfloor, bounded joists (16 EA @ 16" O.C. / 11 EA @ 24" O.C.), and 70 LF rim board ahead of wall framing', () => {
+  const state16 = makeClosed20x15ExteriorShell('2x10_spf', 16);
+  const result16 = measureFloor('floor-p16', state16);
+  validateContributionSet(result16.rows);
+
+  assert.equal(result16.shell.status, 'closed');
+  assert.equal(result16.excludedItems.length, 0);
+  assert.equal(result16.unquantifiedRows.length, 0);
+
+  const subfloor = result16.measuredGroups.find((g) => g.code === 'floor.platform.subfloor.sf');
+  const joistCount = result16.measuredGroups.find((g) => g.code === 'floor.platform.joists.count');
+  const joistLf = result16.measuredGroups.find((g) => g.code === 'floor.platform.joists.lf');
+  const rim = result16.measuredGroups.find((g) => g.code === 'floor.platform.rim_board.lf');
+
+  assert.ok(subfloor && joistCount && joistLf && rim);
+  assert.ok(Math.abs(subfloor.quantity - 300) < 1e-6);
+  assert.equal(joistCount.quantity, 16);
+  assert.ok(Math.abs(joistLf.quantity - 240) < 1e-6);
+  assert.ok(Math.abs(rim.quantity - 70) < 1e-6);
+  assert.equal(subfloor.specification, '3/4" T&G OSB');
+  assert.equal(joistCount.specification, '2x10 SPF · 16\' Stock @ 16" O.C.');
+  assert.equal(joistLf.specification, '2x10 SPF · 16\' Stock @ 16" O.C.');
+
+  // FAMILY_ORDER invariant: 01_floor_subfloor -> 02_floor_framing (count, lf, rim) -> 03_exterior_wall_framing
+  assert.equal(result16.measuredGroups[0].code, 'floor.platform.subfloor.sf');
+  assert.equal(result16.measuredGroups[1].code, 'floor.platform.joists.count');
+  assert.equal(result16.measuredGroups[2].code, 'floor.platform.joists.lf');
+  assert.equal(result16.measuredGroups[3].code, 'floor.platform.rim_board.lf');
+  assert.equal(result16.measuredGroups[4].code, 'floor.wall.plates.lf');
+
+  // Changing spacing to 24" O.C. dynamically updates to 11 EA / 165.00 LF (ceil(20 / 2) + 1 = 11)
+  const state24 = makeClosed20x15ExteriorShell('2x10_spf', 24);
+  const result24 = measureFloor('floor-p24', state24);
+  validateContributionSet(result24.rows);
+  const joistCount24 = result24.measuredGroups.find((g) => g.code === 'floor.platform.joists.count');
+  const joistLf24 = result24.measuredGroups.find((g) => g.code === 'floor.platform.joists.lf');
+  assert.ok(joistCount24 && joistLf24);
+  assert.equal(joistCount24.quantity, 11);
+  assert.equal(joistCount24.specification, '2x10 SPF · 16\' Stock @ 24" O.C.');
+  assert.ok(Math.abs(joistLf24.quantity - 165) < 1e-6);
+});
+
+test('FLR-04 Test B: Closed 20x15 shell with slab_on_grade emits zero framed platform rows and explicit Foundation R5.12 exclusion', () => {
+  const state = makeClosed20x15ExteriorShell('slab_on_grade');
+  const result = measureFloor('floor-slab', state);
+  validateContributionSet(result.rows);
+
+  assert.equal(result.measuredGroups.some((g) => g.code.startsWith('floor.platform.')), false);
+  assert.equal(result.excludedItems.length, 2);
+  assert.match(result.excludedItems[0].reason, /Foundation R5\.12/);
+});
+
+test('FLR-04 Test C: Open unclosed wall chain emits unquantified floor platform diagnostic and Family 11 elevated room foam BF', () => {
+  const openState = makeExteriorWallSlice();
+  const openResult = measureFloor('floor-open', openState);
+  validateContributionSet(openResult.rows);
+
+  assert.equal(openResult.shell.status, 'open');
+  assert.equal(openResult.unquantifiedRows.length, 1);
+  assert.match(openResult.unquantifiedRows[0].reason, /not fully closed/i);
+
+  // Family 11: Room floor cavity spray foam emits measured SF + informational BF
+  const insulated = makeClosed20x15ExteriorShell('2x10_spf');
+  insulated.rooms[0].floorInsulationType = 'closed_cell_foam_floor_r31';
+  insulated.rooms[0].floorInsulationDepthInches = 5;
+  const insResult = measureFloor('floor-ins', insulated);
+  validateContributionSet(insResult.rows);
+  const floorInsSf = insResult.measuredGroups.find((g) => g.code === 'floor.platform.insulation.closed_cell_foam_floor_r31.sf');
+  const floorInsBf = insResult.informationalGroups.find((g) => g.code === 'floor.platform.insulation.closed_cell_foam_floor_r31.bf');
+  assert.ok(floorInsSf && floorInsBf);
+  assert.ok(floorInsSf.quantity > 250);
+  assert.ok(Math.abs(floorInsBf.quantity - floorInsSf.quantity * 5) < 1e-6);
+  assert.equal(floorInsBf.informational, true);
 });

@@ -7,8 +7,11 @@ import type {
   FloorQuantityGroup,
 } from './floorMeasurementTypes';
 import { measureFloorWalls } from './wallMeasurements';
+import { measureFloorPlatform } from './platformMeasurements';
 
 const FAMILY_ORDER: Record<FloorMaterialFamily, number> = {
+  '01_floor_subfloor': 1,
+  '02_floor_framing': 2,
   '03_exterior_wall_framing': 3,
   '04_interior_wall_framing': 4,
   '06_exterior_sheathing': 6,
@@ -16,13 +19,18 @@ const FAMILY_ORDER: Record<FloorMaterialFamily, number> = {
   '08_exterior_cladding': 8,
   '09_cavity_insulation': 9,
   '10_acoustic_insulation': 10,
+  '11_floor_cavity_insulation': 11,
   '12_interior_wall_drywall': 12,
 };
 
 function codeRankWithinFamily(code: string): number {
+  if (code === 'floor.platform.subfloor.sf') return 0;
+  if (code === 'floor.platform.joists.count') return 0;
+  if (code === 'floor.platform.joists.lf') return 1;
+  if (code === 'floor.platform.rim_board.lf') return 2;
   if (code === 'floor.wall.plates.lf') return 0;
   if (code === 'floor.wall.studs.count') return 1;
-  return 2;
+  return 3;
 }
 
 function sortGroups(groups: FloorQuantityGroup[]): FloorQuantityGroup[] {
@@ -97,10 +105,11 @@ function groupContributions(rows: FloorQuantityContribution[]): {
  * independent of legacy financial rates, waste factors, and src/engine/estimator.ts.
  */
 export function measureFloor(workspaceId: string, state: FloorplanState): FloorMeasurementResult {
-  const wallRows = measureFloorWalls(workspaceId, state);
-  const rows: FloorQuantityContribution[] = [...wallRows];
-  const { measuredGroups, informationalGroups, unquantifiedRows } = groupContributions(rows);
   const shell = detectFloorExteriorShell(state.nodes, state.walls, state.rooms);
+  const platformResult = measureFloorPlatform(workspaceId, state, shell);
+  const wallRows = measureFloorWalls(workspaceId, state);
+  const rows: FloorQuantityContribution[] = [...platformResult.rows, ...wallRows];
+  const { measuredGroups, informationalGroups, unquantifiedRows } = groupContributions(rows);
 
   return {
     workspaceId,
@@ -108,6 +117,7 @@ export function measureFloor(workspaceId: string, state: FloorplanState): FloorM
     measuredGroups,
     informationalGroups,
     unquantifiedRows,
+    excludedItems: platformResult.excludedItems,
     shell,
   };
 }

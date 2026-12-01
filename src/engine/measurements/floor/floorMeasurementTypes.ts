@@ -2,6 +2,8 @@ import type { QuantityContribution, QuantityUnit } from '../measurementTypes';
 import type { FloorExteriorShell } from '../floorShell';
 
 export type FloorMaterialFamily =
+  | '01_floor_subfloor'
+  | '02_floor_framing'
   | '03_exterior_wall_framing'
   | '04_interior_wall_framing'
   | '06_exterior_sheathing'
@@ -9,7 +11,15 @@ export type FloorMaterialFamily =
   | '08_exterior_cladding'
   | '09_cavity_insulation'
   | '10_acoustic_insulation'
+  | '11_floor_cavity_insulation'
   | '12_interior_wall_drywall';
+
+export interface FloorExcludedItem {
+  family: FloorMaterialFamily;
+  code: string;
+  label: string;
+  reason: string;
+}
 
 export type FloorQuantityContribution = QuantityContribution & {
   family: FloorMaterialFamily;
@@ -40,5 +50,6 @@ export interface FloorMeasurementResult {
   measuredGroups: FloorQuantityGroup[];
   informationalGroups: FloorQuantityGroup[];
   unquantifiedRows: Extract<FloorQuantityContribution, { status: 'unquantified' }>[];
+  excludedItems: FloorExcludedItem[];
   shell: FloorExteriorShell;
 }

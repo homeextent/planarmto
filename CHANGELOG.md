@@ -10,7 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ---
 
 
-## [Unreleased] — Increments B and C.1A–C.1C (staging release train)
+## [Unreleased] — Increments B and C.1A–C.1E (staging release train)
+
+### Development V13 — Floor Workspace (`OST-B`, `C.1S-B2`, `FLR-01`–`FLR-04`)
+
+- **OST-B & C.1S-B2 (integrated on `staging` via PR #18 & PR #19):** Added Floor Object Snap Tracking + Hold-`S`, docked right-hand `FloorInspector` (`Construction` / `Geometry` / `Quantities`), `floor_polygon` perimeter tool, consistent `wallJustification` parity across `wall_pen` and `room_box` with `Flip Side (F)`, closed exterior shell detection (`floorShell.ts`), clean tool pruning, collapsed MEP drawers, and `FloorLayerVisibility` toggles.
+- **FLR-01–FLR-03 (in progress on `feature/c1e-floor-measurement-ledger`):** Committed the 22-family Floor Material Takeoff Requirements Register (`docs/floor-material-takeoff-requirements.md`), built the authoritative `C.1E` Floor measurement ledger (`measureFloor.ts`, `wallMeasurements.ts`), promoted precut/stock wall studs (`resolveStudLengthSpec`, 4.5" plate deduction) into the primary schedule with node-aware corner/junction framing and strict rollup grouping (qualified against Fixture F01: 64 EA studs, 210.00 LF plates, 618.00 SF net envelope), fixed `splitWallAtPoint` UUID generation, and enforced deterministic `FAMILY_ORDER` sorting.
+- **FLR-04 — Bounded Platform Framing & Clean Dropdown Inspector (in progress on `feature/c1e-floor-measurement-ledger`):** Replaced SF-based joist reporting with bounded short-span estimating math emitting actionable joist piece counts (`floor.platform.joists.count`, `EA`, snapped to standard 2-ft commercial stock lengths) and total linear footage (`floor.platform.joists.lf`, `LF`), alongside `floor.platform.subfloor.sf`, `floor.platform.rim_board.lf`, Family 11 elevated floor cavity insulation (`SF` + informational `BF`), and explicit `Foundation R5.12` exclusion for Slab-on-Grade. Replaced stacked platform preset buttons in `FloorInspector.tsx` with clean Framing System (`2x10 SPF`, `2x12 SPF`, `Engineered I-Joist`, `Floor Truss`, `Slab-on-Grade`), Joist Spacing (`12"`, `16"`, `19.2"`, `24"` O.C.), and Subfloor Material (`3/4"` / `5/8"` T&G OSB & Plywood) dropdowns.
 
 ### C.1S-B1 — Protected Roof staging baseline
 

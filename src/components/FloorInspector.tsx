@@ -4,7 +4,9 @@ import {
   CeilingType,
   DEFAULT_FLOOR_PLATFORM,
   FloorFinish,
+  FloorJoistSpacing,
   FloorPlatformSystem,
+  FloorSubfloorMaterial,
   FloorplanState,
   SelectionState,
   WallJustification,
@@ -46,10 +48,18 @@ const WALL_TYPE_LABELS: Record<Exclude<WallType, 'foundation_wall'>, string> = {
 };
 
 const PLATFORM_LABELS: Record<FloorPlatformSystem, string> = {
-  '2x10_spf': '3/4" T&G OSB + 2x10 SPF Joists @ 16" O.C. & Rim Board',
-  i_joist: '3/4" T&G OSB + Engineered Wood I-Joists & Rim Board',
-  floor_truss: '3/4" T&G OSB + Floor Trusses & Rim Board',
-  slab_on_grade: 'Slab-on-Grade (Foundation-owned — Joists Excluded)',
+  '2x10_spf': '2x10 SPF (Default)',
+  '2x12_spf': '2x12 SPF',
+  i_joist: 'Engineered I-Joist',
+  floor_truss: 'Floor Truss',
+  slab_on_grade: 'Slab-on-Grade (Foundation-owned)',
+};
+
+const SUBFLOOR_LABELS: Record<FloorSubfloorMaterial, string> = {
+  osb_34_tg: '3/4" T&G OSB (Default)',
+  osb_58_tg: '5/8" T&G OSB',
+  plywood_34_tg: '3/4" T&G Plywood',
+  plywood_58_tg: '5/8" T&G Plywood',
 };
 
 const CLADDING_LABELS: Record<string, string> = {
@@ -1075,52 +1085,72 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
               <summary className="cursor-pointer p-2.5">
                 <div className="font-semibold text-slate-100">Floor Platform</div>
                 <div className="text-[11px] text-slate-400">
-                  {PLATFORM_LABELS[platform.system]}
+                  {platform.system === 'slab_on_grade'
+                    ? 'Slab-on-Grade (Foundation-owned — Joists Excluded)'
+                    : `${PLATFORM_LABELS[platform.system]} @ ${platform.joistSpacingInches ?? 16}" O.C. · ${SUBFLOOR_LABELS[platform.subfloor ?? 'osb_34_tg']}`}
                 </div>
               </summary>
               <div className="px-2.5 pb-3 space-y-2.5 border-t border-slate-800 pt-2.5">
-                <div className="grid grid-cols-1 gap-1.5">
-                  {(
-                    [
-                      { id: '2x10_spf', label: '2x10 SPF Joists @ 16" O.C. (Default)' },
-                      { id: 'i_joist', label: 'Engineered Wood I-Joists' },
-                      { id: 'floor_truss', label: 'Floor Trusses' },
-                      { id: 'slab_on_grade', label: 'Slab-on-Grade (Foundation-owned)' },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      aria-pressed={platform.system === opt.id}
-                      onClick={() => updatePlatform({ system: opt.id })}
-                      className={`text-left px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
-                        platform.system === opt.id
-                          ? 'bg-amber-500/20 border-amber-400 text-amber-200'
-                          : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                <div>
+                  <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                    Framing System
+                  </label>
+                  <select
+                    aria-label="Framing system"
+                    value={platform.system}
+                    onChange={(e) => updatePlatform({ system: e.target.value as FloorPlatformSystem })}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    <option value="2x10_spf">2x10 SPF (Default)</option>
+                    <option value="2x12_spf">2x12 SPF</option>
+                    <option value="i_joist">Engineered I-Joist</option>
+                    <option value="floor_truss">Floor Truss</option>
+                    <option value="slab_on_grade">Slab-on-Grade (Foundation-owned)</option>
+                  </select>
                 </div>
+
                 {platform.system === 'slab_on_grade' ? (
                   <p className="text-[11px] text-amber-300/90 bg-amber-950/30 border border-amber-500/30 rounded-lg p-2">
                     Wood floor joists and subfloor are explicitly excluded on this level; slab concrete is owned by the Foundation workspace.
                   </p>
                 ) : (
-                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
-                    <span>Subfloor: 3/4" T&G OSB</span>
-                    <select
-                      aria-label="Joist spacing"
-                      value={platform.joistSpacingInches ?? 16}
-                      onChange={(e) =>
-                        updatePlatform({ joistSpacingInches: Number(e.target.value) as 16 | 24 })
-                      }
-                      className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px]"
-                    >
-                      <option value={16}>16" O.C.</option>
-                      <option value={24}>24" O.C.</option>
-                    </select>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                        Spacing
+                      </label>
+                      <select
+                        aria-label="Joist spacing"
+                        value={platform.joistSpacingInches ?? 16}
+                        onChange={(e) =>
+                          updatePlatform({ joistSpacingInches: Number(e.target.value) as FloorJoistSpacing })
+                        }
+                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                      >
+                        <option value={12}>12" O.C.</option>
+                        <option value={16}>16" O.C.</option>
+                        <option value={19.2}>19.2" O.C.</option>
+                        <option value={24}>24" O.C.</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                        Subfloor
+                      </label>
+                      <select
+                        aria-label="Subfloor material"
+                        value={platform.subfloor ?? 'osb_34_tg'}
+                        onChange={(e) =>
+                          updatePlatform({ subfloor: e.target.value as FloorSubfloorMaterial })
+                        }
+                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                      >
+                        <option value="osb_34_tg">3/4" T&amp;G OSB (Default)</option>
+                        <option value="osb_58_tg">5/8" T&amp;G OSB</option>
+                        <option value="plywood_34_tg">3/4" T&amp;G Plywood</option>
+                        <option value="plywood_58_tg">5/8" T&amp;G Plywood</option>
+                      </select>
+                    </div>
                   </div>
                 )}
               </div>
