@@ -907,7 +907,31 @@ function AppContent() {
           activeTool={activeTool}
           onSelectTool={handleToolChange}
           activeWallPreset={activeWallPreset}
-          onSelectWallPreset={setActiveWallPreset}
+          onSelectWallPreset={(preset) => {
+            setActiveWallPreset(preset);
+            const autoJustification = preset === 'interior_2x4' ? 'centerline' : 'exterior_face';
+            if (state.settings.wallJustification !== autoJustification) {
+              setState((prev) => ({
+                ...prev,
+                settings: {
+                  ...prev.settings,
+                  wallJustification: autoJustification,
+                },
+              }));
+            }
+          }}
+          wallJustification={state.settings.wallJustification}
+          onSelectWallJustification={(wallJustification) => {
+            if (state.settings.wallJustification !== wallJustification) {
+              setState((prev) => ({
+                ...prev,
+                settings: {
+                  ...prev.settings,
+                  wallJustification,
+                },
+              }));
+            }
+          }}
         />}
 
         {/* Center Interactive 2D CAD Canvas */}

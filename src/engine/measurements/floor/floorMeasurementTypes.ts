@@ -52,4 +52,5 @@ export interface FloorMeasurementResult {
   unquantifiedRows: Extract<FloorQuantityContribution, { status: 'unquantified' }>[];
   excludedItems: FloorExcludedItem[];
   shell: FloorExteriorShell;
+  shells: FloorExteriorShell[];
 }

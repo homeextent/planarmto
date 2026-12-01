@@ -106,10 +106,8 @@ test('wall first anchor is transient and exact correction is one history entry',
 test('continuous wall begins at corrected endpoint',async ({page})=>{
   // Select Centerline justification so continuous corner centerline lengths equal exact 15' and 10'
   // (face-justified corner mitering is verified separately in the C.1S-B2 parity suite below).
-  const inspector=page.getByLabel('Floor workspace inspector');
-  await inspector.getByRole('tab',{name:'Geometry'}).click();
-  await inspector.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Centerline'}).click();
   await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await page.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Centerline'}).click();
   await click(page,250,250);
   await click(page,490,250);
   await exact(page,'15');
@@ -285,11 +283,11 @@ test('OST-B: room_box aligns to tracked reference and ruler_measure activates OS
 
   const roomDoc=await snapshot(page);
   expect(floor(roomDoc).rooms).toHaveLength(1);
-  // Default interior_face justification offsets room wall centerlines outward by half wall thickness.
+  // Default exterior_face justification offsets room wall centerlines inward by half wall thickness.
   const roomWall=floor(roomDoc).walls.find(w=>floor(roomDoc).rooms[0].wallIds.includes(w.id))!;
   const halfT=(Math.abs(roomWall.thickness-3.5/12)<0.001?4.5/12:roomWall.thickness)/2;
   const maxRoomX=Math.max(...floor(roomDoc).rooms[0].points.map(p=>p.x));
-  expect(maxRoomX).toBeCloseTo(refEnd.x+halfT,6);
+  expect(maxRoomX).toBeCloseTo(refEnd.x-halfT,6);
 
   // Measure Ruler activates OST status and clears cleanly on Undo.
   await page.getByRole('button',{name:'Measure Ruler',exact:true}).click();
@@ -329,7 +327,7 @@ test('C.1S-B2: Docked FloorInspector tabs are nonmutating, keep Floor Platform c
   // Toggle Floor Platform to Slab-on-Grade (Foundation-owned) and verify persistence.
   await framingSelect.selectOption('slab_on_grade');
   const updated=await snapshot(page);
-  expect(floor(updated).floorPlatform?.system).toBe('slab_on_grade');
+  expect(floor(updated).floorPlatformAssemblies?.[0]?.platform.system).toBe('slab_on_grade');
   await inspector.getByRole('tab',{name:'Quantities'}).click();
   await expect(inspector.getByText('Excluded (Foundation)')).toBeVisible();
 });
@@ -358,18 +356,18 @@ test('C.1S-B2: Pruned non-Floor tools are absent, MEP drawers start collapsed, a
 
 test('C.1S-B2: Consistent wallJustification across wall_pen & room_box, Closed Exterior Shell detection, and zero drafting pricing',async ({page})=>{
   const inspector=page.getByLabel('Floor workspace inspector');
-  await inspector.getByRole('tab',{name:'Geometry'}).click();
-  const justGroup=inspector.getByRole('group',{name:'Wall justification'});
 
-  // Draw a horizontal wall with Centerline justification, then one with Exterior justification, and verify vertical centerline offset.
-  await justGroup.getByRole('button',{name:'Centerline'}).click();
+  // Activate Wall Pen to reveal contextual Tool Options drawer and draw horizontal walls under Centerline then Exterior.
   await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  const justGroup=page.getByRole('group',{name:'Wall justification'});
+
+  await justGroup.getByRole('button',{name:'Centerline'}).click();
   await click(page,252,252);
   await click(page,492,252);
   await page.keyboard.press('Escape');
 
-  await justGroup.getByRole('button',{name:'Exterior'}).click();
   await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await justGroup.getByRole('button',{name:'Exterior'}).click();
   await click(page,252,324);
   await click(page,492,324);
   await page.keyboard.press('Escape');
@@ -405,11 +403,8 @@ for(const [mode,label,expectedSide] of [
   ['interior_face','Interior',10],
 ] as const){
   test('C.1S-B2: 10x10 wall_pen 2x6 loop matches room_box net interior dimensions under '+mode,async ({page})=>{
-    const inspector=page.getByLabel('Floor workspace inspector');
-    await inspector.getByRole('tab',{name:'Geometry'}).click();
-    await inspector.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:label}).click();
-
     await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+    await page.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:label}).click();
     if(mode!=='centerline'){
       await expect(page.getByRole('button',{name:'Flip Side (F)'})).toBeVisible();
     }
@@ -433,10 +428,8 @@ for(const [mode,label,expectedSide] of [
 
 test('C.1S-B2: Polygon Perimeter / Room traces concave L-shape with automatic winding-independent justification and OST-B',async ({page})=>{
   const inspector=page.getByLabel('Floor workspace inspector');
-  await inspector.getByRole('tab',{name:'Geometry'}).click();
-  await inspector.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Interior'}).click();
-
   await page.getByRole('button',{name:'Polygon Perimeter / Room',exact:true}).click();
+  await page.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Interior'}).click();
   await expect(page.getByRole('status').filter({hasText:'Hold S to bypass snaps'})).toBeVisible();
 
   // Trace a 6-vertex concave L-shape (20'x15' with a 10'x5' notch -> exact net interior area = 250 SF):
@@ -454,16 +447,16 @@ test('C.1S-B2: Polygon Perimeter / Room traces concave L-shape with automatic wi
   expect(g.rooms).toHaveLength(1);
   // Under interior_face justification, net interior area of the 6-vertex L-shape equals exact 250 SF.
   expect(netRoomArea(doc,0)).toBeCloseTo(250,1);
+  await inspector.getByRole('tab',{name:'Geometry'}).click();
   await expect(inspector.getByText('closed',{exact:true})).toBeVisible();
 });
 
 test('FLR-03 vertical slice: 16x9 exterior wall with 3x4 window computes exact 132 SF net layers, reacts live, and survives reload',async ({page})=>{
   const inspector=page.getByLabel('Floor workspace inspector');
-  await inspector.getByRole('tab',{name:'Geometry'}).click();
-  await inspector.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Centerline'}).click();
 
-  // Trace a 16' exterior 2x6 wall and set height to 9'.
+  // Trace a 16' exterior 2x6 wall under Centerline justification and set height to 9'.
   await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await page.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Centerline'}).click();
   await click(page,252,252);
   await click(page,636,252);
   await exact(page,'16');
@@ -588,9 +581,9 @@ test('Interior partition from midpoint of one wall to opposite wall splits both 
   await click(page,252,252);
   await click(page,732,612);
 
-  // Switch to Int Partition (2x4) and draw Wall Pen from left wall midpoint (252, 432) to right wall midpoint (732, 432).
-  await page.getByRole('button',{name:'Int Partition (2x4)',exact:true}).click();
+  // Switch to Interior Partition (2x4) in contextual Tool Options drawer and draw Wall Pen from left midpoint to right midpoint.
   await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await page.getByLabel('Wall type').selectOption('interior_2x4');
   await click(page,252,432);
   await click(page,732,432);
 
@@ -603,11 +596,10 @@ test('Interior partition from midpoint of one wall to opposite wall splits both 
 
 test('FLR-04: Closed 20x15 exterior box displays Floor Subfloor (300 SF), bounded Joists (16 EA / 240 LF @ 16" O.C., 11 EA / 165 LF @ 24" O.C.), Rim Board (70 LF), and Slab-on-Grade exclusion',async ({page})=>{
   const inspector=page.getByLabel('Floor workspace inspector');
-  await inspector.getByRole('tab',{name:'Geometry'}).click();
-  await inspector.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Exterior'}).click();
 
-  // Trace 20' x 15' exterior footprint via 4-Wall Room Box + exact keyboard dimensions.
+  // Trace 20' x 15' exterior footprint via 4-Wall Room Box (defaults directly to Exterior justification).
   await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await expect(page.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Exterior'})).toHaveAttribute('aria-pressed','true');
   await click(page,252,252);
   await click(page,732,612);
   await exact(page,'20,15');
@@ -647,4 +639,69 @@ test('FLR-04: Closed 20x15 exterior box displays Floor Subfloor (300 SF), bounde
   await expect(measured.locator('[data-quantity-code="floor.platform.joists.lf"]')).toHaveCount(0);
   await expect(measured.locator('[data-quantity-code="floor.platform.rim_board.lf"]')).toHaveCount(0);
   await expect(inspector.getByLabel('Excluded scope notices')).toContainText('Foundation R5.12');
+});
+
+test('FLR-04B: Contextual Tool Options drawer auto-switches defaults and independent floor assemblies maintain isolated Floor Platform specs',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+  const undo=page.getByTitle('Undo (Ctrl+Z)',{exact:true});
+
+  // Contextual Tool Options drawer is hidden on Select & Move.
+  await expect(page.getByLabel('Wall tool options')).toHaveCount(0);
+
+  // Clicking 4-Wall Room Box expands Tool Options with Exterior Wall (2x6) + Exterior default.
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  const drawer=page.getByLabel('Wall tool options');
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByLabel('Wall type')).toHaveValue('exterior_2x6');
+  await expect(drawer.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Exterior'})).toHaveAttribute('aria-pressed','true');
+
+  // Switching Wall Type to Interior Partition (2x4) auto-sets Centerline without dirtying Undo.
+  await drawer.getByLabel('Wall type').selectOption('interior_2x4');
+  await expect(drawer.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Centerline'})).toHaveAttribute('aria-pressed','true');
+  await expect(undo).toBeDisabled();
+
+  // Switching back to Exterior Wall (2x6) auto-sets Exterior.
+  await drawer.getByLabel('Wall type').selectOption('exterior_2x6');
+  await expect(drawer.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Exterior'})).toHaveAttribute('aria-pressed','true');
+  await page.screenshot({path:'/tmp/flr04b-contextual-drawer.png',fullPage:false});
+
+  // Draw Box 1 (20' x 15') on the left (480px x 360px below top HUD pill within 1024x869 canvas).
+  await click(page,60,200);
+  await click(page,540,560);
+  await exact(page,'20,15');
+
+  // Draw physically separate Box 2 (14' x 12') on the right (336px x 288px within 1024x869 canvas).
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,600,200);
+  await click(page,936,488);
+  await exact(page,'14,12');
+
+  // Return to Select & Move: Tool Options drawer hides cleanly.
+  await page.getByRole('button',{name:'Select & Move',exact:true}).click();
+  await expect(page.getByLabel('Wall tool options')).toHaveCount(0);
+
+  // Select Box 1 interior (center around 300, 380) and change ONLY Box 1 to 2x12 SPF.
+  await click(page,300,380);
+  await inspector.getByLabel('Framing system').selectOption('2x12_spf');
+
+  // Select Box 2 interior (center around 768, 344) and verify Box 2 stayed 2x10 SPF.
+  await click(page,768,344);
+  await expect(inspector.getByLabel('Framing system')).toHaveValue('2x10_spf');
+
+  // Verify Quantities tab displays both independent joist rows plus combined subfloor & rim board.
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  const measured=inspector.getByLabel('Measured material quantities');
+  const joistCountRows=measured.locator('[data-quantity-code="floor.platform.joists.count"]');
+  const joistLfRows=measured.locator('[data-quantity-code="floor.platform.joists.lf"]');
+  await expect(joistCountRows).toHaveCount(2);
+  await expect(joistLfRows).toHaveCount(2);
+  await expect(measured).toContainText('2x12 SPF · 16\' Stock @ 16" O.C.');
+  await expect(measured).toContainText('16 EA');
+  await expect(measured).toContainText('240.00 LF');
+  await expect(measured).toContainText('2x10 SPF · 12\' Stock @ 16" O.C.');
+  await expect(measured).toContainText('12 EA');
+  await expect(measured).toContainText('144.00 LF');
+  await expect(measured.locator('[data-quantity-code="floor.platform.subfloor.sf"]')).toContainText('468.00 SF');
+  await expect(measured.locator('[data-quantity-code="floor.platform.rim_board.lf"]')).toContainText('122.00 LF');
+  await page.screenshot({path:'/tmp/flr04b-multi-shell-quantities.png',fullPage:false});
 });

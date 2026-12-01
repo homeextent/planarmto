@@ -36,6 +36,12 @@ export interface FloorPlatformSpec {
   rimBoard?: boolean;
 }
 
+export interface FloorPlatformAssemblyOverride {
+  id: string;
+  anchorNodeIds: string[];
+  platform: FloorPlatformSpec;
+}
+
 export const DEFAULT_FLOOR_PLATFORM: FloorPlatformSpec = {
   system: '2x10_spf',
   subfloor: 'osb_34_tg',
@@ -759,6 +765,7 @@ export interface FloorplanState {
   decks: DeckArea[];
   hardscapes: HardscapeArea[];
   floorPlatform?: FloorPlatformSpec;
+  floorPlatformAssemblies?: FloorPlatformAssemblyOverride[];
   settings: ProjectSettings;
   underlay?: UnderlayImage;
 }

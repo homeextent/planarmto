@@ -1,5 +1,4 @@
 import {
-  DEFAULT_FLOOR_PLATFORM,
   type FloorPlatformSystem,
   type FloorSubfloorMaterial,
   type FloorplanState,
@@ -9,7 +8,10 @@ import {
   getNetInteriorPolygon,
   getWallThickness,
 } from '../../cadMath';
-import type { FloorExteriorShell } from '../floorShell';
+import {
+  resolveShellPlatformSpec,
+  type FloorExteriorShell,
+} from '../floorShell';
 import type {
   FloorExcludedItem,
   FloorQuantityContribution,
@@ -43,147 +45,159 @@ function snapStockLengthFt(spanFt: number): number {
 /**
  * Authoritative Floor Platform measurement engine (FMTO-R1 Families 01, 02, 11).
  *
- * - Consumes closed exterior shell from detectFloorExteriorShell().
+ * - Iterates over every connected FloorExteriorShell from detectFloorExteriorShells().
+ * - Resolves each assembly's independent FloorPlatformSpec via resolveShellPlatformSpec().
  * - Uses bounded short-span estimating convention (W_short = min(bboxW, bboxH), L_long = max(bboxW, bboxH))
  *   to compute actionable joist piece count (EA, snapped to 2-ft commercial stock) and total joist footage (LF).
- * - Emits explicit Foundation-owned exclusion items when platform system is 'slab_on_grade'.
- * - Emits explicit 'unquantified' diagnostics when walls exist without a closed exterior shell.
+ * - Emits per-assembly Foundation-owned exclusion items when platform system is 'slab_on_grade'.
+ * - Emits explicit 'unquantified' diagnostics when an assembly's exterior wall boundary is not closed.
  */
 export function measureFloorPlatform(
   workspaceId: string,
   state: FloorplanState,
-  shell: FloorExteriorShell
+  shells: FloorExteriorShell[]
 ): {
   rows: FloorQuantityContribution[];
   excludedItems: FloorExcludedItem[];
 } {
   const rows: FloorQuantityContribution[] = [];
   const excludedItems: FloorExcludedItem[] = [];
-  const platform = state.floorPlatform ?? DEFAULT_FLOOR_PLATFORM;
-  const spacingIn = platform.joistSpacingInches ?? 16;
-  const subfloorKey: FloorSubfloorMaterial = platform.subfloor ?? 'osb_34_tg';
-  const subfloorSpec = SUBFLOOR_SPEC_LABELS[subfloorKey] ?? SUBFLOOR_SPEC_LABELS.osb_34_tg;
+  const multiShell = shells.length > 1;
 
-  // Families 01 & 02: Subfloor Sheathing + Joists (EA & LF) + Rim Board
-  if (platform.system === 'slab_on_grade') {
-    const reason = 'Excluded (Foundation R5.12 owns structural slab-on-grade)';
-    excludedItems.push(
-      {
-        family: '01_floor_subfloor',
-        code: 'floor.platform.subfloor.sf',
-        label: 'Floor Subfloor',
-        reason,
-      },
-      {
-        family: '02_floor_framing',
-        code: 'floor.platform.joists.count',
-        label: 'Floor Joists & Rim Board',
-        reason,
-      }
-    );
-  } else if (shell.status === 'open') {
-    rows.push({
-      workspaceId,
-      elementId: 'floor-platform',
-      physicalId: 'platform:shell',
-      assemblyId: 'platform:unclosed',
-      code: 'floor.platform.subfloor.sf',
-      unit: 'SF',
-      basis: 'closed exterior shell required for floor platform takeoff',
-      source: { reference: 'floor:shell', note: 'open exterior boundary' },
-      status: 'unquantified',
-      reason: 'Floor platform unquantified: exterior wall boundary is not fully closed',
-      family: '01_floor_subfloor',
-      label: 'Floor Platform',
-      specification: subfloorSpec,
-    });
-  } else if (shell.status === 'closed' && shell.grossFootprintAreaSf > 0 && shell.exteriorFacePolygon.length >= 3) {
-    const source = {
-      reference: 'floor:shell',
-      note: `${shell.wallIds.length} exterior shell walls`,
-    };
+  for (const shell of shells) {
+    const platform = resolveShellPlatformSpec(shell, state);
+    const spacingIn = platform.joistSpacingInches ?? 16;
+    const subfloorKey: FloorSubfloorMaterial = platform.subfloor ?? 'osb_34_tg';
+    const subfloorSpec = SUBFLOOR_SPEC_LABELS[subfloorKey] ?? SUBFLOOR_SPEC_LABELS.osb_34_tg;
+    const shellTag = multiShell ? ` (${shell.label})` : '';
 
-    const xs = shell.exteriorFacePolygon.map((p) => p.x);
-    const ys = shell.exteriorFacePolygon.map((p) => p.y);
-    const bboxW = Math.max(...xs) - Math.min(...xs);
-    const bboxH = Math.max(...ys) - Math.min(...ys);
-    const shortSpan = Math.min(bboxW, bboxH);
-    const longRun = Math.max(bboxW, bboxH);
+    // Families 01 & 02: Subfloor Sheathing + Joists (EA & LF) + Rim Board
+    if (platform.system === 'slab_on_grade') {
+      const reason = `Excluded (Foundation R5.12 owns structural slab-on-grade)${shellTag}`;
+      excludedItems.push(
+        {
+          family: '01_floor_subfloor',
+          code: 'floor.platform.subfloor.sf',
+          label: `Floor Subfloor${shellTag}`,
+          reason,
+        },
+        {
+          family: '02_floor_framing',
+          code: 'floor.platform.joists.count',
+          label: `Floor Joists & Rim Board${shellTag}`,
+          reason,
+        }
+      );
+      continue;
+    }
 
-    // Family 01: Subfloor Sheathing
-    rows.push({
-      workspaceId,
-      elementId: 'floor-platform',
-      physicalId: 'platform:shell',
-      assemblyId: `platform:subfloor:${subfloorKey}`,
-      code: 'floor.platform.subfloor.sf',
-      unit: 'SF',
-      basis: 'closed exterior shell gross footprint area (exterior face polygon)',
-      source,
-      status: 'measured',
-      quantity: shell.grossFootprintAreaSf,
-      family: '01_floor_subfloor',
-      label: 'Floor Subfloor',
-      specification: subfloorSpec,
-    });
-
-    // Family 02: Bounded Joist Piece Count (EA) & Total Linear Footage (LF)
-    const spacingFt = spacingIn / 12;
-    const joistCount = Math.ceil(longRun / spacingFt - 1e-9) + 1;
-    const stockLengthFt = snapStockLengthFt(shortSpan);
-    const totalJoistLf = joistCount * shortSpan;
-    const systemLabel = FRAMING_SYSTEM_LABELS[platform.system];
-    const joistSpec = `${systemLabel} · ${stockLengthFt}' Stock @ ${spacingIn}" O.C.`;
-
-    rows.push({
-      workspaceId,
-      elementId: 'floor-platform',
-      physicalId: 'platform:shell',
-      assemblyId: `platform:joists_count:${platform.system}:${stockLengthFt}:${spacingIn}`,
-      code: 'floor.platform.joists.count',
-      unit: 'EA',
-      basis: `short-span convention: ceil(${longRun.toFixed(2)}' / ${spacingIn}") + 1; span ${shortSpan.toFixed(2)}' -> ${stockLengthFt}' stock`,
-      source,
-      status: 'measured',
-      quantity: joistCount,
-      family: '02_floor_framing',
-      label: 'Floor Joists',
-      specification: joistSpec,
-    });
-
-    rows.push({
-      workspaceId,
-      elementId: 'floor-platform',
-      physicalId: 'platform:shell',
-      assemblyId: `platform:joists_lf:${platform.system}:${stockLengthFt}:${spacingIn}`,
-      code: 'floor.platform.joists.lf',
-      unit: 'LF',
-      basis: `${joistCount} joists × ${shortSpan.toFixed(2)}' short span`,
-      source,
-      status: 'measured',
-      quantity: totalJoistLf,
-      family: '02_floor_framing',
-      label: 'Floor Joists (Total LF)',
-      specification: joistSpec,
-    });
-
-    // Family 02: Rim Board / Band Joist
-    if (platform.rimBoard !== false && shell.exteriorPerimeterLf > 0) {
+    if (shell.status === 'open') {
       rows.push({
         workspaceId,
-        elementId: 'floor-platform',
-        physicalId: 'platform:shell',
-        assemblyId: `platform:rim_board:${platform.system}`,
-        code: 'floor.platform.rim_board.lf',
-        unit: 'LF',
-        basis: 'closed exterior shell exterior face perimeter',
+        elementId: shell.id,
+        physicalId: `platform:${shell.id}`,
+        assemblyId: `platform:unclosed:${shell.id}`,
+        code: 'floor.platform.subfloor.sf',
+        unit: 'SF',
+        basis: 'closed exterior shell required for floor platform takeoff',
+        source: { reference: `floor:${shell.id}`, note: 'open exterior boundary' },
+        status: 'unquantified',
+        reason: `Floor platform unquantified${shellTag}: exterior wall boundary is not fully closed`,
+        family: '01_floor_subfloor',
+        label: `Floor Platform${shellTag}`,
+        specification: subfloorSpec,
+      });
+      continue;
+    }
+
+    if (shell.status === 'closed' && shell.grossFootprintAreaSf > 0 && shell.exteriorFacePolygon.length >= 3) {
+      const source = {
+        reference: `floor:${shell.id}`,
+        note: `${shell.label} · ${shell.wallIds.length} exterior shell walls`,
+      };
+
+      const xs = shell.exteriorFacePolygon.map((p) => p.x);
+      const ys = shell.exteriorFacePolygon.map((p) => p.y);
+      const bboxW = Math.max(...xs) - Math.min(...xs);
+      const bboxH = Math.max(...ys) - Math.min(...ys);
+      const shortSpan = Math.min(bboxW, bboxH);
+      const longRun = Math.max(bboxW, bboxH);
+
+      // Family 01: Subfloor Sheathing
+      rows.push({
+        workspaceId,
+        elementId: shell.id,
+        physicalId: `platform:${shell.id}`,
+        assemblyId: `platform:subfloor:${subfloorKey}`,
+        code: 'floor.platform.subfloor.sf',
+        unit: 'SF',
+        basis: 'closed exterior shell gross footprint area (exterior face polygon)',
         source,
         status: 'measured',
-        quantity: shell.exteriorPerimeterLf,
-        family: '02_floor_framing',
-        label: 'Rim Board / Band Joist',
-        specification: '1-1/8" Rim Board (Matched to Joist Depth)',
+        quantity: shell.grossFootprintAreaSf,
+        family: '01_floor_subfloor',
+        label: 'Floor Subfloor',
+        specification: subfloorSpec,
       });
+
+      // Family 02: Bounded Joist Piece Count (EA) & Total Linear Footage (LF)
+      const spacingFt = spacingIn / 12;
+      const joistCount = Math.ceil(longRun / spacingFt - 1e-9) + 1;
+      const stockLengthFt = snapStockLengthFt(shortSpan);
+      const totalJoistLf = joistCount * shortSpan;
+      const systemLabel = FRAMING_SYSTEM_LABELS[platform.system];
+      const joistSpec = `${systemLabel} · ${stockLengthFt}' Stock @ ${spacingIn}" O.C.`;
+
+      rows.push({
+        workspaceId,
+        elementId: shell.id,
+        physicalId: `platform:${shell.id}`,
+        assemblyId: `platform:joists_count:${platform.system}:${stockLengthFt}:${spacingIn}`,
+        code: 'floor.platform.joists.count',
+        unit: 'EA',
+        basis: `short-span convention: ceil(${longRun.toFixed(2)}' / ${spacingIn}") + 1; span ${shortSpan.toFixed(2)}' -> ${stockLengthFt}' stock`,
+        source,
+        status: 'measured',
+        quantity: joistCount,
+        family: '02_floor_framing',
+        label: 'Floor Joists',
+        specification: joistSpec,
+      });
+
+      rows.push({
+        workspaceId,
+        elementId: shell.id,
+        physicalId: `platform:${shell.id}`,
+        assemblyId: `platform:joists_lf:${platform.system}:${stockLengthFt}:${spacingIn}`,
+        code: 'floor.platform.joists.lf',
+        unit: 'LF',
+        basis: `${joistCount} joists × ${shortSpan.toFixed(2)}' short span`,
+        source,
+        status: 'measured',
+        quantity: totalJoistLf,
+        family: '02_floor_framing',
+        label: 'Floor Joists (Total LF)',
+        specification: joistSpec,
+      });
+
+      // Family 02: Rim Board / Band Joist
+      if (platform.rimBoard !== false && shell.exteriorPerimeterLf > 0) {
+        rows.push({
+          workspaceId,
+          elementId: shell.id,
+          physicalId: `platform:${shell.id}`,
+          assemblyId: `platform:rim_board:${platform.system}`,
+          code: 'floor.platform.rim_board.lf',
+          unit: 'LF',
+          basis: 'closed exterior shell exterior face perimeter',
+          source,
+          status: 'measured',
+          quantity: shell.exteriorPerimeterLf,
+          family: '02_floor_framing',
+          label: 'Rim Board / Band Joist',
+          specification: '1-1/8" Rim Board (Matched to Joist Depth)',
+        });
+      }
     }
   }
 

@@ -391,3 +391,149 @@ test('FLR-04 Test C: Open unclosed wall chain emits unquantified floor platform 
   assert.ok(Math.abs(floorInsBf.quantity - floorInsSf.quantity * 5) < 1e-6);
   assert.equal(floorInsBf.informational, true);
 });
+
+function makeTwoIndependentShells(): FloorplanState {
+  const base = createBlankProject();
+  const t = 6.5 / 12;
+  // Shell 1: 20' x 15' at origin (0,0)-(20,15)
+  const ext1 = [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 15 }, { x: 0, y: 15 }];
+  const cl1 = convertPolygonToCenterlineNodes(ext1, t, 'exterior_face');
+  const nodes1 = cl1.map((p, i) => ({ id: `a${i + 1}`, x: p.x, y: p.y }));
+  const walls1 = [
+    { id: 'aw1', startNodeId: 'a1', endNodeId: 'a2', thickness: t, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'aw2', startNodeId: 'a2', endNodeId: 'a3', thickness: t, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'aw3', startNodeId: 'a3', endNodeId: 'a4', thickness: t, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'aw4', startNodeId: 'a4', endNodeId: 'a1', thickness: t, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+  ];
+
+  // Shell 2: 14' x 12' physically separated at (30,0)-(44,12)
+  const ext2 = [{ x: 30, y: 0 }, { x: 44, y: 0 }, { x: 44, y: 12 }, { x: 30, y: 12 }];
+  const cl2 = convertPolygonToCenterlineNodes(ext2, t, 'exterior_face');
+  const nodes2 = cl2.map((p, i) => ({ id: `b${i + 1}`, x: p.x, y: p.y }));
+  const walls2 = [
+    { id: 'bw1', startNodeId: 'b1', endNodeId: 'b2', thickness: t, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'bw2', startNodeId: 'b2', endNodeId: 'b3', thickness: t, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'bw3', startNodeId: 'b3', endNodeId: 'b4', thickness: t, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'bw4', startNodeId: 'b4', endNodeId: 'b1', thickness: t, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+  ];
+
+  const nodes = [...nodes1, ...nodes2];
+  const walls = [...walls1, ...walls2];
+  const rooms = detectRoomFaces(nodes, walls, [], 9);
+  return {
+    ...base,
+    nodes,
+    walls,
+    rooms,
+  };
+}
+
+test('FLR-04B Test A: Two independent shells (20x15 as 2x12_spf, 14x12 as 2x10_spf) emit separate joist rows and combined subfloor/rim totals', () => {
+  const state = makeTwoIndependentShells();
+  // Assign 2x12_spf exclusively to Shell 1 (nodes a1..a4); Shell 2 stays default 2x10_spf
+  state.floorPlatformAssemblies = [
+    {
+      id: 'shell:a1',
+      anchorNodeIds: ['a1', 'a2', 'a3', 'a4'],
+      platform: { system: '2x12_spf', subfloor: 'osb_34_tg', joistSpacingInches: 16, rimBoard: true },
+    },
+  ];
+
+  const result = measureFloor('floor-multi', state);
+  validateContributionSet(result.rows);
+
+  assert.equal(result.shells.length, 2);
+  assert.equal(result.excludedItems.length, 0);
+
+  const subfloor = result.measuredGroups.find((g) => g.code === 'floor.platform.subfloor.sf');
+  const rim = result.measuredGroups.find((g) => g.code === 'floor.platform.rim_board.lf');
+  const joistCounts = result.measuredGroups.filter((g) => g.code === 'floor.platform.joists.count');
+  const joistLfs = result.measuredGroups.filter((g) => g.code === 'floor.platform.joists.lf');
+
+  assert.ok(subfloor && rim);
+  assert.ok(Math.abs(subfloor.quantity - 468) < 1e-6); // 300 + 168
+  assert.ok(Math.abs(rim.quantity - 122) < 1e-6); // 70 + 52
+  assert.equal(joistCounts.length, 2);
+  assert.equal(joistLfs.length, 2);
+
+  const j2x12Count = joistCounts.find((g) => g.specification.includes('2x12 SPF'));
+  const j2x10Count = joistCounts.find((g) => g.specification.includes('2x10 SPF'));
+  const j2x12Lf = joistLfs.find((g) => g.specification.includes('2x12 SPF'));
+  const j2x10Lf = joistLfs.find((g) => g.specification.includes('2x10 SPF'));
+
+  assert.ok(j2x12Count && j2x10Count && j2x12Lf && j2x10Lf);
+  assert.equal(j2x12Count.quantity, 16);
+  assert.equal(j2x12Count.specification, '2x12 SPF · 16\' Stock @ 16" O.C.');
+  assert.ok(Math.abs(j2x12Lf.quantity - 240) < 1e-6);
+
+  assert.equal(j2x10Count.quantity, 12); // ceil(14 / (16/12)) + 1 = ceil(10.5) + 1 = 12
+  assert.equal(j2x10Count.specification, '2x10 SPF · 12\' Stock @ 16" O.C.');
+  assert.ok(Math.abs(j2x10Lf.quantity - 144) < 1e-6); // 12 * 12'
+});
+
+test('FLR-04B Test B: Subdividing Shell 1 with an interior 2x4 partition keeps 2 assemblies and preserves Shell 1 2x12_spf override', () => {
+  const state = makeTwoIndependentShells();
+  state.floorPlatformAssemblies = [
+    {
+      id: 'shell:a1',
+      anchorNodeIds: ['a1', 'a2', 'a3', 'a4'],
+      platform: { system: '2x12_spf', subfloor: 'osb_34_tg', joistSpacingInches: 16, rimBoard: true },
+    },
+  ];
+
+  // Split Shell 1 top wall (a1-a2) and bottom wall (a3-a4) with a vertical interior 2x4 partition at x = 10
+  const a1 = state.nodes.find((n) => n.id === 'a1')!;
+  const a3 = state.nodes.find((n) => n.id === 'a3')!;
+  const t = 6.5 / 12;
+  state.nodes.push({ id: 'mTop', x: 10, y: a1.y }, { id: 'mBot', x: 10, y: a3.y });
+  state.walls = [
+    ...state.walls.filter((w) => w.id !== 'aw1' && w.id !== 'aw3'),
+    { id: 'aw1_l', startNodeId: 'a1', endNodeId: 'mTop', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'aw1_r', startNodeId: 'mTop', endNodeId: 'a2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'aw3_r', startNodeId: 'a3', endNodeId: 'mBot', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'aw3_l', startNodeId: 'mBot', endNodeId: 'a4', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'int_div', startNodeId: 'mTop', endNodeId: 'mBot', thickness: 4.5 / 12, height: 9, wallType: 'interior_2x4', customStudSpacing: 16, finishExterior: 'none', insulationType: 'none' },
+  ];
+  state.rooms = detectRoomFaces(state.nodes, state.walls, [], 9);
+
+  const result = measureFloor('floor-subdiv', state);
+  validateContributionSet(result.rows);
+
+  // 3 rooms total (2 inside Shell 1, 1 inside Shell 2), still strictly 2 independent Floor Assemblies
+  assert.equal(state.rooms.length, 3);
+  assert.equal(result.shells.length, 2);
+  const j2x12Count = result.measuredGroups.find(
+    (g) => g.code === 'floor.platform.joists.count' && g.specification.includes('2x12 SPF')
+  );
+  assert.ok(j2x12Count);
+  assert.equal(j2x12Count.quantity, 16);
+});
+
+test('FLR-04B Test C: Mixed slab_on_grade (Shell 1) + framed 2x10_spf (Shell 2) emits Foundation R5.12 exclusion for Shell 1 and full framed takeoff for Shell 2', () => {
+  const state = makeTwoIndependentShells();
+  state.floorPlatformAssemblies = [
+    {
+      id: 'shell:a1',
+      anchorNodeIds: ['a1', 'a2', 'a3', 'a4'],
+      platform: { system: 'slab_on_grade' },
+    },
+  ];
+
+  const result = measureFloor('floor-mixed-slab', state);
+  validateContributionSet(result.rows);
+
+  assert.equal(result.shells.length, 2);
+  assert.equal(result.excludedItems.length, 2);
+  assert.match(result.excludedItems[0].reason, /Foundation R5\.12/);
+
+  const subfloor = result.measuredGroups.find((g) => g.code === 'floor.platform.subfloor.sf');
+  const joistCount = result.measuredGroups.find((g) => g.code === 'floor.platform.joists.count');
+  const joistLf = result.measuredGroups.find((g) => g.code === 'floor.platform.joists.lf');
+  const rim = result.measuredGroups.find((g) => g.code === 'floor.platform.rim_board.lf');
+
+  assert.ok(subfloor && joistCount && joistLf && rim);
+  assert.ok(Math.abs(subfloor.quantity - 168) < 1e-6);
+  assert.equal(joistCount.quantity, 12);
+  assert.ok(Math.abs(joistLf.quantity - 144) < 1e-6);
+  assert.ok(Math.abs(rim.quantity - 52) < 1e-6);
+});

@@ -9,7 +9,6 @@ import {
   FloorSubfloorMaterial,
   FloorplanState,
   SelectionState,
-  WallJustification,
   WallType,
 } from '../types';
 import {
@@ -22,6 +21,7 @@ import {
 import { parseDimension } from '../engine/precisionDrafting';
 import { resizeWallSegment } from '../engine/floorPrecision';
 import { measureFloor } from '../engine/measurements/floor/measureFloor';
+import { resolveShellPlatformSpec } from '../engine/measurements/floorShell';
 import { resolveStudLengthSpec } from '../engine/measurements/floor/wallMeasurements';
 import { FloorQuantitiesPanel } from './floor/FloorQuantitiesPanel';
 import { Trash2, X } from 'lucide-react';
@@ -117,6 +117,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
 }) => {
   const [tab, setTab] = useState<FloorInspectorTab>('Construction');
   const [showPlatformBeforeClose, setShowPlatformBeforeClose] = useState(false);
+  const [selectedShellId, setSelectedShellId] = useState<string | null>(null);
   const metric = state.settings.unitSystem === 'metric';
 
   const nodeMap = useMemo(() => {
@@ -130,29 +131,9 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
     [workspaceId, state]
   );
   const shell = measurementResult.shell;
-  const hasClosedShellOrRoom = shell.status === 'closed' || state.rooms.length > 0;
-
-  const platform = state.floorPlatform ?? DEFAULT_FLOOR_PLATFORM;
-
-  const updatePlatform = (patch: Partial<typeof DEFAULT_FLOOR_PLATFORM>) => {
-    onChange({
-      ...state,
-      floorPlatform: {
-        ...platform,
-        ...patch,
-      },
-    });
-  };
-
-  const updateJustification = (wallJustification: WallJustification) => {
-    onChange({
-      ...state,
-      settings: {
-        ...state.settings,
-        wallJustification,
-      },
-    });
-  };
+  const shells = measurementResult.shells;
+  const closedShells = useMemo(() => shells.filter((s) => s.status === 'closed'), [shells]);
+  const hasClosedShellOrRoom = closedShells.length > 0 || state.rooms.length > 0;
 
   const selectedWall = selection.type === 'wall' ? state.walls.find((w) => w.id === selection.id) : undefined;
   const selectedRoom = selection.type === 'room' ? state.rooms.find((r) => r.id === selection.id) : undefined;
@@ -161,6 +142,60 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
   const selectedDeck = selection.type === 'deck' ? state.decks.find((d) => d.id === selection.id) : undefined;
   const selectedAnnotation =
     selection.type === 'annotation' ? (state.annotations || []).find((a) => a.id === selection.id) : undefined;
+
+  const activeShell = useMemo(() => {
+    if (selectedRoom) {
+      const byRoom = closedShells.find((s) => s.roomIds.includes(selectedRoom.id));
+      if (byRoom) return byRoom;
+    }
+    if (selectedWall) {
+      const byWall = shells.find((s) => s.componentWallIds.includes(selectedWall.id));
+      if (byWall) return byWall;
+    }
+    if (selectedShellId) {
+      const byId = closedShells.find((s) => s.id === selectedShellId);
+      if (byId) return byId;
+    }
+    return closedShells[0] ?? shells[0] ?? shell;
+  }, [selectedRoom, selectedWall, selectedShellId, closedShells, shells, shell]);
+
+  const platform = useMemo(
+    () => (activeShell && activeShell.status !== 'empty' ? resolveShellPlatformSpec(activeShell, state) : state.floorPlatform ?? DEFAULT_FLOOR_PLATFORM),
+    [activeShell, state]
+  );
+
+  const updatePlatform = (patch: Partial<typeof DEFAULT_FLOOR_PLATFORM>) => {
+    const nextPlatform = { ...platform, ...patch };
+    if (!activeShell || activeShell.status === 'empty' || activeShell.componentNodeIds.length === 0) {
+      onChange({
+        ...state,
+        floorPlatform: nextPlatform,
+      });
+      return;
+    }
+    const activeNodes = new Set(activeShell.componentNodeIds);
+    const validShellNodeSets = shells.map((s) => new Set(s.componentNodeIds));
+    const existing = (state.floorPlatformAssemblies ?? []).filter((entry) => {
+      // Remove the entry for the currently edited shell (we replace it below)
+      if (entry.id === activeShell.id || entry.anchorNodeIds.some((nid) => activeNodes.has(nid))) {
+        return false;
+      }
+      // Prune orphaned entries whose walls have been completely deleted
+      return validShellNodeSets.some((ns) => entry.anchorNodeIds.some((nid) => ns.has(nid)));
+    });
+    const anchorNodeIds = activeShell.nodeIds.length > 0 ? activeShell.nodeIds : activeShell.componentNodeIds;
+    onChange({
+      ...state,
+      floorPlatformAssemblies: [
+        ...existing,
+        {
+          id: activeShell.id,
+          anchorNodeIds,
+          platform: nextPlatform,
+        },
+      ],
+    });
+  };
 
   const totalWallLengthLf = useMemo(() => {
     return state.walls.reduce((sum, w) => {
@@ -1079,11 +1114,18 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
             {/* Contextual Floor Platform Card — revealed once a closed exterior shell or room exists (or via Geometry pre-config link) */}
             {(hasClosedShellOrRoom || showPlatformBeforeClose) && (
             <details
-              open={!selectedWall && !selectedRoom && !selectedAperture && !selectedStamp}
+              open={!selectedWall && !selectedAperture && !selectedStamp}
               className="rounded-xl border border-slate-700 border-l-4 border-l-amber-400 bg-slate-900/70"
             >
               <summary className="cursor-pointer p-2.5">
-                <div className="font-semibold text-slate-100">Floor Platform</div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-slate-100">Floor Platform</span>
+                  {activeShell && activeShell.status === 'closed' && (
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 truncate max-w-[165px]">
+                      {activeShell.label}
+                    </span>
+                  )}
+                </div>
                 <div className="text-[11px] text-slate-400">
                   {platform.system === 'slab_on_grade'
                     ? 'Slab-on-Grade (Foundation-owned — Joists Excluded)'
@@ -1091,6 +1133,31 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
                 </div>
               </summary>
               <div className="px-2.5 pb-3 space-y-2.5 border-t border-slate-800 pt-2.5">
+                {closedShells.length > 1 && !selectedRoom && !selectedWall && (
+                  <div>
+                    <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                      Target Assembly ({closedShells.length} independent)
+                    </label>
+                    <select
+                      aria-label="Target floor assembly"
+                      value={activeShell?.id ?? ''}
+                      onChange={(e) => setSelectedShellId(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                    >
+                      {closedShells.map((s, idx) => (
+                        <option key={s.id} value={s.id}>
+                          Assembly {idx + 1}: {s.label} ({fmtArea(s.grossFootprintAreaSf, metric)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+                {closedShells.length > 1 && (selectedRoom || selectedWall) && activeShell && (
+                  <div className="text-[11px] text-amber-200/90 bg-slate-950/70 border border-slate-800 rounded-lg px-2 py-1.5 flex justify-between">
+                    <span className="text-slate-400">Editing Assembly</span>
+                    <span className="font-semibold truncate max-w-[160px]">{activeShell.label}</span>
+                  </div>
+                )}
                 <div>
                   <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
                     Framing System
@@ -1174,65 +1241,59 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
 
         {tab === 'Geometry' && (
           <>
-            <div className="rounded-xl border border-slate-700 bg-slate-950/60 p-3 space-y-2">
-              <div className="text-[10px] uppercase font-bold text-slate-400">
-                Wall Tracing Justification (Wall Pen & Room Box)
-              </div>
-              <div className="grid grid-cols-3 gap-1" role="group" aria-label="Wall justification">
-                {(
-                  [
-                    { id: 'exterior_face', label: 'Exterior' },
-                    { id: 'centerline', label: 'Centerline' },
-                    { id: 'interior_face', label: 'Interior' },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={state.settings.wallJustification === opt.id}
-                    onClick={() => updateJustification(opt.id)}
-                    className={`py-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
-                      state.settings.wallJustification === opt.id
-                        ? 'bg-sky-600/30 border-sky-400 text-sky-200'
-                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-              <p className="text-[11px] text-slate-400">
-                Applies consistently to both Wall Pen and 4-Wall Room Box while storing canonical wall centerlines.
-              </p>
-            </div>
-
             <div className="rounded-xl border border-slate-700 border-l-4 border-l-cyan-400 bg-slate-950/60 p-3 space-y-1.5">
               <div className="flex items-center justify-between">
-                <span className="font-semibold text-slate-100">Closed Exterior Shell</span>
+                <span className="font-semibold text-slate-100">
+                  {closedShells.length > 1 ? `Closed Exterior Shells (${closedShells.length})` : 'Closed Exterior Shell'}
+                </span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                    shell.status === 'closed'
+                    closedShells.length > 0
                       ? 'bg-emerald-500/20 text-emerald-300'
                       : 'bg-amber-500/20 text-amber-300'
                   }`}
                 >
-                  {shell.status}
+                  {closedShells.length > 0 ? 'closed' : shell.status}
                 </span>
               </div>
-              {shell.status === 'closed' ? (
+              {closedShells.length === 1 ? (
                 <div className="space-y-1 text-[11px] text-slate-300">
                   <div className="flex justify-between">
                     <span className="text-slate-400">Exterior Perimeter</span>
-                    <span className="font-mono">{fmtLen(shell.exteriorPerimeterLf, metric)}</span>
+                    <span className="font-mono">{fmtLen(closedShells[0].exteriorPerimeterLf, metric)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-400">Gross Footprint</span>
-                    <span className="font-mono">{fmtArea(shell.grossFootprintAreaSf, metric)}</span>
+                    <span className="font-mono">{fmtArea(closedShells[0].grossFootprintAreaSf, metric)}</span>
                   </div>
                   <div className="flex justify-between">
                     <span className="text-slate-400">Shell Walls</span>
-                    <span className="font-mono">{shell.wallIds.length}</span>
+                    <span className="font-mono">{closedShells[0].wallIds.length}</span>
                   </div>
+                </div>
+              ) : closedShells.length > 1 ? (
+                <div className="space-y-2 text-[11px] text-slate-300">
+                  {closedShells.map((s, idx) => {
+                    const spec = resolveShellPlatformSpec(s, state);
+                    return (
+                      <div key={s.id} className="rounded-lg bg-slate-900/80 border border-slate-800 p-2 space-y-0.5">
+                        <div className="flex items-center justify-between font-semibold text-slate-100">
+                          <span className="truncate">{idx + 1}. {s.label}</span>
+                          <span className="text-[10px] text-amber-300 font-normal">
+                            {spec.system === 'slab_on_grade' ? 'Slab-on-Grade' : PLATFORM_LABELS[spec.system].replace(' (Default)', '')}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-slate-400">
+                          <span>Footprint</span>
+                          <span className="font-mono text-slate-200">{fmtArea(s.grossFootprintAreaSf, metric)}</span>
+                        </div>
+                        <div className="flex justify-between text-slate-400">
+                          <span>Perimeter</span>
+                          <span className="font-mono text-slate-200">{fmtLen(s.exteriorPerimeterLf, metric)}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -1276,9 +1337,17 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
             totalWallLengthLf={totalWallLengthLf}
             roomCount={state.rooms.length}
             totalNetRoomAreaSf={totalNetRoomAreaSf}
-            platformLabel={
-              platform.system === 'slab_on_grade' ? 'Excluded (Foundation)' : platform.system
-            }
+            platformLabel={(() => {
+              if (closedShells.length <= 1) {
+                return platform.system === 'slab_on_grade' ? 'Excluded (Foundation)' : platform.system;
+              }
+              const systems = new Set(closedShells.map((s) => resolveShellPlatformSpec(s, state).system));
+              if (systems.size === 1) {
+                const only = Array.from(systems)[0];
+                return only === 'slab_on_grade' ? 'Excluded (Foundation)' : only;
+              }
+              return `Mixed (${closedShells.length} assemblies)`;
+            })()}
             apertureCount={state.apertures.length}
             electricalCount={electricalCount}
             plumbingCount={plumbingCount}

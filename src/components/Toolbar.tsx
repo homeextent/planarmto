@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ActiveTool, WallPreset } from '../types';
+import { ActiveTool, WallJustification, WallPreset } from '../types';
 import {
   MousePointer,
   PenTool,
@@ -9,7 +9,6 @@ import {
   DoorOpen,
   AppWindow,
   Columns,
-  Disc,
   Spline,
   GitCommit,
   Zap,
@@ -21,8 +20,6 @@ import {
   Layers,
   ChevronDown,
   ChevronRight,
-  Shield,
-  Home,
   Layout,
   Maximize2,
 } from 'lucide-react';
@@ -32,24 +29,36 @@ interface ToolbarProps {
   onSelectTool: (tool: ActiveTool) => void;
   activeWallPreset: WallPreset;
   onSelectWallPreset: (preset: WallPreset) => void;
+  wallJustification: WallJustification;
+  onSelectWallJustification: (justification: WallJustification) => void;
+}
+
+interface ToolItem {
+  id: ActiveTool;
+  label: string;
+  icon: React.ReactNode;
+  badge?: string;
 }
 
 interface ToolGroup {
   id: string;
   title: string;
-  tools: Array<{
-    id: ActiveTool;
-    label: string;
-    icon: React.ReactNode;
-    badge?: string;
-  }>;
+  tools: ToolItem[];
 }
+
+const WALL_DRAWING_TOOLS: ReadonlySet<ActiveTool> = new Set([
+  'wall_pen',
+  'room_box',
+  'floor_polygon',
+]);
 
 export const Toolbar: React.FC<ToolbarProps> = ({
   activeTool,
   onSelectTool,
   activeWallPreset,
   onSelectWallPreset,
+  wallJustification,
+  onSelectWallJustification,
 }) => {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({
     structural: false,
@@ -61,19 +70,24 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     setCollapsedGroups((prev) => ({ ...prev, [groupId]: !prev[groupId] }));
   };
 
+  const primaryDrawingTools: ToolItem[] = [
+    { id: 'wall_pen', label: 'Wall Pen (Continuous)', icon: <PenTool className="w-4 h-4 text-sky-400" /> },
+    { id: 'room_box', label: '4-Wall Room Box', icon: <Square className="w-4 h-4 text-sky-400" /> },
+    { id: 'floor_polygon', label: 'Polygon Perimeter / Room', icon: <Layers className="w-4 h-4 text-cyan-400" /> },
+  ];
+
+  const utilityDrawingTools: ToolItem[] = [
+    { id: 'select', label: 'Select & Move', icon: <MousePointer className="w-4 h-4" /> },
+    { id: 'ruler_measure', label: 'Measure Ruler', icon: <Ruler className="w-4 h-4 text-amber-400" /> },
+    { id: 'text_label', label: 'Text Label / Note', icon: <Type className="w-4 h-4 text-violet-400" /> },
+    { id: 'calibrate_scale', label: 'Calibrate Underlay Scale', icon: <Maximize2 className="w-4 h-4 text-sky-400" /> },
+  ];
+
   const toolGroups: ToolGroup[] = [
     {
       id: 'drafting',
       title: 'DRAFTING & GEOMETRY',
-      tools: [
-        { id: 'select', label: 'Select & Move', icon: <MousePointer className="w-4 h-4" /> },
-        { id: 'wall_pen', label: 'Wall Pen (Continuous)', icon: <PenTool className="w-4 h-4 text-sky-400" /> },
-        { id: 'room_box', label: '4-Wall Room Box', icon: <Square className="w-4 h-4 text-sky-400" /> },
-        { id: 'floor_polygon', label: 'Polygon Perimeter / Room', icon: <Layers className="w-4 h-4 text-cyan-400" /> },
-        { id: 'text_label', label: 'Text Label / Note', icon: <Type className="w-4 h-4 text-violet-400" /> },
-        { id: 'ruler_measure', label: 'Measure Ruler', icon: <Ruler className="w-4 h-4 text-amber-400" /> },
-        { id: 'calibrate_scale', label: 'Calibrate Underlay Scale', icon: <Maximize2 className="w-4 h-4 text-sky-400" /> },
-      ],
+      tools: [...primaryDrawingTools, ...utilityDrawingTools],
     },
     {
       id: 'apertures',
@@ -134,6 +148,27 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     },
   ];
 
+  const showWallToolOptions = WALL_DRAWING_TOOLS.has(activeTool);
+
+  const renderToolButton = (tool: ToolItem) => {
+    const isActive = activeTool === tool.id;
+    return (
+      <button
+        key={tool.id}
+        type="button"
+        onClick={() => onSelectTool(tool.id)}
+        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-left cursor-pointer ${
+          isActive
+            ? 'bg-sky-600 text-white font-semibold shadow-md shadow-sky-900/30 ring-1 ring-sky-400'
+            : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
+        }`}
+      >
+        <div className="shrink-0">{tool.icon}</div>
+        <span className="truncate">{tool.label}</span>
+      </button>
+    );
+  };
+
   return (
     <aside className="w-64 bg-slate-900 border-r border-slate-800 flex flex-col h-full overflow-y-auto select-none shrink-0 scrollbar-thin scrollbar-thumb-slate-800">
       <div className="p-3 border-b border-slate-800 bg-slate-950/60 sticky top-0 z-10">
@@ -148,6 +183,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           return (
             <div key={group.id} className="space-y-1">
               <button
+                type="button"
                 onClick={() => toggleGroup(group.id)}
                 className="w-full flex items-center justify-between px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
               >
@@ -159,53 +195,75 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 )}
               </button>
 
-              {!isCollapsed && (
+              {!isCollapsed && group.id === 'drafting' && (
                 <div className="grid grid-cols-1 gap-1">
-                  {group.id === 'drafting' && (
-                    <div className="px-2 pb-2 mb-2 border-b border-slate-800/50">
-                      <label className="text-[10px] font-semibold text-slate-500 uppercase tracking-tighter block mb-1.5">
-                        Active Wall Preset
-                      </label>
-                      <div className="grid grid-cols-1 gap-1">
-                        {[
-                          { id: 'exterior_2x6', label: 'Ext Wall (2x6 Envelope)', icon: <Home className="w-3.5 h-3.5" /> },
-                          { id: 'interior_2x4', label: 'Int Partition (2x4)', icon: <Layout className="w-3.5 h-3.5" /> },
-                        ].map((preset) => (
-                          <button
-                            key={preset.id}
-                            onClick={() => onSelectWallPreset(preset.id as WallPreset)}
-                            className={`flex items-center gap-2 px-2 py-1.5 rounded text-[11px] transition-all cursor-pointer ${
-                              activeWallPreset === preset.id
-                                ? 'bg-slate-700 text-sky-400 ring-1 ring-sky-500/50 shadow-inner'
-                                : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
-                            }`}
-                          >
-                            <div className={activeWallPreset === preset.id ? 'text-sky-400' : 'text-slate-500'}>
-                              {preset.icon}
-                            </div>
-                            <span className="truncate font-medium">{preset.label}</span>
-                          </button>
-                        ))}
+                  {primaryDrawingTools.map(renderToolButton)}
+
+                  {showWallToolOptions && (
+                    <div
+                      aria-label="Wall tool options"
+                      className="my-1.5 rounded-lg border border-sky-500/30 bg-slate-950/80 p-2.5 space-y-2.5 shadow-inner"
+                    >
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                        Tool Options
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="toolbar-wall-type"
+                          className="text-[10px] font-semibold uppercase tracking-tight text-slate-400 block mb-1"
+                        >
+                          Wall Type
+                        </label>
+                        <select
+                          id="toolbar-wall-type"
+                          aria-label="Wall type"
+                          value={activeWallPreset === 'interior_2x4' ? 'interior_2x4' : 'exterior_2x6'}
+                          onChange={(e) => onSelectWallPreset(e.target.value as WallPreset)}
+                          className="w-full bg-slate-900 border border-slate-700 rounded-md px-2 py-1.5 text-[11px] text-slate-100 cursor-pointer"
+                        >
+                          <option value="exterior_2x6">Exterior Wall (2x6 Envelope)</option>
+                          <option value="interior_2x4">Interior Partition (2x4)</option>
+                        </select>
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-semibold uppercase tracking-tight text-slate-400 mb-1">
+                          Trace Edge
+                        </div>
+                        <div className="grid grid-cols-3 gap-1" role="group" aria-label="Wall justification">
+                          {(
+                            [
+                              { id: 'exterior_face', label: 'Exterior' },
+                              { id: 'centerline', label: 'Centerline' },
+                              { id: 'interior_face', label: 'Interior' },
+                            ] as const
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              aria-pressed={wallJustification === opt.id}
+                              onClick={() => onSelectWallJustification(opt.id)}
+                              className={`py-1 rounded text-[10px] font-semibold border transition-colors cursor-pointer ${
+                                wallJustification === opt.id
+                                  ? 'bg-sky-600/30 border-sky-400 text-sky-200'
+                                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   )}
-                  {group.tools.map((tool) => {
-                    const isActive = activeTool === tool.id;
-                    return (
-                      <button
-                        key={tool.id}
-                        onClick={() => onSelectTool(tool.id)}
-                        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-left cursor-pointer ${
-                          isActive
-                            ? 'bg-sky-600 text-white font-semibold shadow-md shadow-sky-900/30 ring-1 ring-sky-400'
-                            : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
-                        }`}
-                      >
-                        <div className="shrink-0">{tool.icon}</div>
-                        <span className="truncate">{tool.label}</span>
-                      </button>
-                    );
-                  })}
+
+                  <div className="border-t border-slate-800/80 my-1" />
+                  {utilityDrawingTools.map(renderToolButton)}
+                </div>
+              )}
+
+              {!isCollapsed && group.id !== 'drafting' && (
+                <div className="grid grid-cols-1 gap-1">
+                  {group.tools.map(renderToolButton)}
                 </div>
               )}
             </div>

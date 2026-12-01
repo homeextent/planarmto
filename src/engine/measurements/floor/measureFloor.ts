@@ -1,5 +1,5 @@
 import type { FloorplanState } from '../../../types';
-import { detectFloorExteriorShell } from '../floorShell';
+import { detectFloorExteriorShell, detectFloorExteriorShells } from '../floorShell';
 import type {
   FloorMaterialFamily,
   FloorMeasurementResult,
@@ -105,8 +105,9 @@ function groupContributions(rows: FloorQuantityContribution[]): {
  * independent of legacy financial rates, waste factors, and src/engine/estimator.ts.
  */
 export function measureFloor(workspaceId: string, state: FloorplanState): FloorMeasurementResult {
-  const shell = detectFloorExteriorShell(state.nodes, state.walls, state.rooms);
-  const platformResult = measureFloorPlatform(workspaceId, state, shell);
+  const shells = detectFloorExteriorShells(state.nodes, state.walls, state.rooms);
+  const shell = shells.find((s) => s.status === 'closed') ?? shells[0] ?? detectFloorExteriorShell(state.nodes, state.walls, state.rooms);
+  const platformResult = measureFloorPlatform(workspaceId, state, shells);
   const wallRows = measureFloorWalls(workspaceId, state);
   const rows: FloorQuantityContribution[] = [...platformResult.rows, ...wallRows];
   const { measuredGroups, informationalGroups, unquantifiedRows } = groupContributions(rows);
@@ -119,5 +120,6 @@ export function measureFloor(workspaceId: string, state: FloorplanState): FloorM
     unquantifiedRows,
     excludedItems: platformResult.excludedItems,
     shell,
+    shells,
   };
 }
