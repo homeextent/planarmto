@@ -1,0 +1,1228 @@
+import React, { useMemo, useState } from 'react';
+import {
+  ActiveTool,
+  CeilingType,
+  DEFAULT_FLOOR_PLATFORM,
+  FloorFinish,
+  FloorPlatformSystem,
+  FloorplanState,
+  SelectionState,
+  WallJustification,
+  WallType,
+} from '../types';
+import {
+  calculatePolygonPerimeter,
+  calculateSignedPolygonArea,
+  getNetInteriorPolygon,
+  getWallGeometry,
+  getWallThickness,
+} from '../engine/cadMath';
+import { parseDimension } from '../engine/precisionDrafting';
+import { resizeWallSegment } from '../engine/floorPrecision';
+import { detectFloorExteriorShell } from '../engine/measurements/floorShell';
+import { Trash2, X } from 'lucide-react';
+
+type FloorInspectorTab = 'Construction' | 'Geometry' | 'Quantities';
+
+interface FloorInspectorProps {
+  state: FloorplanState;
+  onChange: (newState: FloorplanState) => void;
+  selection: SelectionState;
+  onCloseSelection: () => void;
+  onDelete: () => void;
+  onToolChange?: (tool: ActiveTool) => void;
+}
+
+const WALL_TYPE_LABELS: Record<Exclude<WallType, 'foundation_wall'>, string> = {
+  exterior_2x6: 'Exterior 2x6 Envelope (R-22 + 7/16" OSB + Housewrap)',
+  interior_2x4: 'Interior 2x4 Partition (Double 1/2" Drywall)',
+  partition_2x4: 'Partition 2x4',
+  plumbing_2x6: '2x6 Plumbing Wet Wall',
+  bearing_2x6: '2x6 Load-Bearing Wall',
+  garage_separation: 'Garage Separation (5/8" Type X)',
+};
+
+const PLATFORM_LABELS: Record<FloorPlatformSystem, string> = {
+  '2x10_spf': '3/4" T&G OSB + 2x10 SPF Joists @ 16" O.C. & Rim Board',
+  i_joist: '3/4" T&G OSB + Engineered Wood I-Joists & Rim Board',
+  floor_truss: '3/4" T&G OSB + Floor Trusses & Rim Board',
+  slab_on_grade: 'Slab-on-Grade (Foundation-owned — Joists Excluded)',
+};
+
+const CLADDING_LABELS: Record<string, string> = {
+  vinyl_siding: 'Vinyl / Lap Siding',
+  brick_veneer: 'Brick / Stone Veneer',
+  fiber_cement: 'Fiber Cement Siding',
+  stucco: 'Cement Stucco',
+  none: 'None (Interior)',
+};
+
+const INSULATION_LABELS: Record<string, string> = {
+  mineral_wool_batt_r22: 'R-22 Cavity Batt (Standard)',
+  fiberglass_batt_r20: 'Fiberglass Batt R-20',
+  closed_cell_foam_wall_r22: 'Closed-Cell Spray Foam R-22',
+  open_cell_foam: 'Open-Cell Spray Foam',
+  sound_batt: 'Acoustic Sound Batt',
+  none: 'Uninsulated',
+};
+
+const FLOOR_FINISH_LABELS: Record<FloorFinish, string> = {
+  hardwood: 'Hardwood',
+  engineered_wood: 'Engineered Wood',
+  porcelain_tile: 'Porcelain Tile',
+  carpet: 'Carpet',
+  luxury_vinyl_plank: 'Luxury Vinyl Plank (LVP)',
+  polished_concrete: 'Polished Concrete',
+  osb_subfloor_only: 'OSB Subfloor Only',
+};
+
+const fmtLen = (feet: number, metric: boolean) =>
+  metric ? `${(feet * 0.3048).toFixed(2)} m` : `${feet.toFixed(2)} LF`;
+
+const fmtArea = (sf: number, metric: boolean) =>
+  metric ? `${(sf * 0.092903).toFixed(2)} m²` : `${sf.toFixed(2)} SF`;
+
+const fmtSection = (feet: number, metric: boolean) =>
+  metric ? `${(feet * 304.8).toFixed(0)} mm` : `${(feet * 12).toFixed(1)}"`;
+
+export const FloorInspector: React.FC<FloorInspectorProps> = ({
+  state,
+  onChange,
+  selection,
+  onCloseSelection,
+  onDelete,
+  onToolChange,
+}) => {
+  const [tab, setTab] = useState<FloorInspectorTab>('Construction');
+  const [showPlatformBeforeClose, setShowPlatformBeforeClose] = useState(false);
+  const metric = state.settings.unitSystem === 'metric';
+
+  const nodeMap = useMemo(() => {
+    const map = new Map<string, (typeof state.nodes)[number]>();
+    state.nodes.forEach((n) => map.set(n.id, n));
+    return map;
+  }, [state.nodes]);
+
+  const shell = useMemo(
+    () => detectFloorExteriorShell(state.nodes, state.walls, state.rooms),
+    [state.nodes, state.walls, state.rooms]
+  );
+  const hasClosedShellOrRoom = shell.status === 'closed' || state.rooms.length > 0;
+
+  const platform = state.floorPlatform ?? DEFAULT_FLOOR_PLATFORM;
+
+  const updatePlatform = (patch: Partial<typeof DEFAULT_FLOOR_PLATFORM>) => {
+    onChange({
+      ...state,
+      floorPlatform: {
+        ...platform,
+        ...patch,
+      },
+    });
+  };
+
+  const updateJustification = (wallJustification: WallJustification) => {
+    onChange({
+      ...state,
+      settings: {
+        ...state.settings,
+        wallJustification,
+      },
+    });
+  };
+
+  const selectedWall = selection.type === 'wall' ? state.walls.find((w) => w.id === selection.id) : undefined;
+  const selectedRoom = selection.type === 'room' ? state.rooms.find((r) => r.id === selection.id) : undefined;
+  const selectedAperture = selection.type === 'aperture' ? state.apertures.find((a) => a.id === selection.id) : undefined;
+  const selectedStamp = selection.type === 'stamp' ? state.stamps.find((s) => s.id === selection.id) : undefined;
+  const selectedDeck = selection.type === 'deck' ? state.decks.find((d) => d.id === selection.id) : undefined;
+  const selectedAnnotation =
+    selection.type === 'annotation' ? (state.annotations || []).find((a) => a.id === selection.id) : undefined;
+
+  const totalWallLengthLf = useMemo(() => {
+    return state.walls.reduce((sum, w) => {
+      const g = getWallGeometry(w, nodeMap);
+      return sum + (g ? g.length : 0);
+    }, 0);
+  }, [state.walls, nodeMap]);
+
+  const totalNetRoomAreaSf = useMemo(() => {
+    return state.rooms.reduce((sum, room) => {
+      const thicknesses = (room.wallIds || []).map((wid) => {
+        const w = state.walls.find((wall) => wall.id === wid);
+        return w ? getWallThickness(w) : state.settings.defaultWallThickness || 0.375;
+      });
+      const netPoly = getNetInteriorPolygon(room.points, thicknesses);
+      return sum + Math.abs(calculateSignedPolygonArea(netPoly));
+    }, 0);
+  }, [state.rooms, state.walls, state.settings.defaultWallThickness]);
+
+  const electricalCount = useMemo(
+    () =>
+      state.stamps.filter(
+        (s) =>
+          s.type.startsWith('switch_') ||
+          s.type === 'electrical_panel' ||
+          s.type.startsWith('outlet_') ||
+          s.type.startsWith('light_') ||
+          s.type.startsWith('fan_') ||
+          s.type === 'alarm_smoke_co'
+      ).length,
+    [state.stamps]
+  );
+
+  const plumbingCount = useMemo(
+    () => state.stamps.filter((s) => s.type.startsWith('plumbing_')).length,
+    [state.stamps]
+  );
+
+  const handleWallPresetChange = (wallId: string, wallType: Exclude<WallType, 'foundation_wall'>) => {
+    const updatedWalls = state.walls.map((w) => {
+      if (w.id !== wallId) return w;
+      if (wallType === 'exterior_2x6') {
+        return {
+          ...w,
+          wallType,
+          thickness: 6.5 / 12,
+          customStudSpacing: 16 as const,
+          finishExterior: w.finishExterior && w.finishExterior !== 'none' ? w.finishExterior : ('vinyl_siding' as const),
+          insulationType: 'mineral_wool_batt_r22',
+        };
+      }
+      if (wallType === 'plumbing_2x6' || wallType === 'bearing_2x6') {
+        return {
+          ...w,
+          wallType,
+          thickness: 6.5 / 12,
+          finishExterior: 'none' as const,
+        };
+      }
+      if (wallType === 'garage_separation') {
+        return {
+          ...w,
+          wallType,
+          thickness: 6.5 / 12,
+          finishExterior: 'none' as const,
+          insulationType: 'mineral_wool_batt_r22',
+        };
+      }
+      return {
+        ...w,
+        wallType,
+        thickness: 4.5 / 12,
+        finishExterior: 'none' as const,
+        insulationType: 'none',
+      };
+    });
+    onChange({ ...state, walls: updatedWalls });
+  };
+
+  const renderWallCard = () => {
+    if (!selectedWall) return null;
+    const geom = getWallGeometry(selectedWall, nodeMap);
+    const effectiveType: Exclude<WallType, 'foundation_wall'> =
+      selectedWall.wallType === 'foundation_wall' ? 'interior_2x4' : selectedWall.wallType;
+    const claddingLabel = CLADDING_LABELS[selectedWall.finishExterior || 'none'] || 'None';
+    const insKey = selectedWall.insulationType ?? (effectiveType === 'exterior_2x6' ? 'mineral_wool_batt_r22' : 'none');
+    const insLabel = INSULATION_LABELS[insKey] || insKey;
+    const isFoam = insKey.includes('foam') || insKey.includes('cell');
+
+    return (
+      <details
+        open
+        className="rounded-xl border border-slate-700 border-l-4 border-l-sky-400 bg-slate-900/70"
+      >
+        <summary className="cursor-pointer p-2.5 flex items-start justify-between gap-2">
+          <div>
+            <div className="font-semibold text-slate-100">Wall Assembly</div>
+            <div className="text-[11px] text-slate-400">
+              {fmtSection(getWallThickness(selectedWall), metric)} · {fmtLen(selectedWall.height, metric)} H ·{' '}
+              {claddingLabel} · {insLabel}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              onCloseSelection();
+            }}
+            aria-label="Clear selection"
+            className="p-1 text-slate-400 hover:text-white rounded cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </summary>
+
+        <div className="px-2.5 pb-3 space-y-3 border-t border-slate-800 pt-2.5">
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+              Assembly Preset
+            </label>
+            <select
+              aria-label="Wall assembly preset"
+              value={effectiveType}
+              onChange={(e) =>
+                handleWallPresetChange(selectedWall.id, e.target.value as Exclude<WallType, 'foundation_wall'>)
+              }
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+            >
+              {(Object.keys(WALL_TYPE_LABELS) as Array<Exclude<WallType, 'foundation_wall'>>).map((key) => (
+                <option key={key} value={key}>
+                  {WALL_TYPE_LABELS[key]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                Length (centerline)
+              </label>
+              <input
+                key={selectedWall.id + '-' + geom?.length}
+                aria-label="Wall centerline length"
+                defaultValue={
+                  geom
+                    ? String(Number((metric ? geom.length * 0.3048 : geom.length).toFixed(6)))
+                    : ''
+                }
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                }}
+                onBlur={(e) => {
+                  const n = parseDimension(e.target.value, metric);
+                  if (n !== null && geom && Math.abs(n - geom.length) < 1e-6) return;
+                  try {
+                    if (n === null) throw Error('Enter a positive dimension.');
+                    onChange(resizeWallSegment(state, selectedWall.id, n));
+                  } catch (err) {
+                    e.target.value = geom
+                      ? String(Number((metric ? geom.length * 0.3048 : geom.length).toFixed(6)))
+                      : '';
+                    alert(err instanceof Error ? err.message : String(err));
+                  }
+                }}
+              />
+            </div>
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                Wall Height (ft)
+              </label>
+              <input
+                type="number"
+                step="0.5"
+                min="6"
+                max="24"
+                value={selectedWall.height}
+                onChange={(e) => {
+                  const height = parseFloat(e.target.value) || 8;
+                  onChange({
+                    ...state,
+                    walls: state.walls.map((w) => (w.id === selectedWall.id ? { ...w, height } : w)),
+                  });
+                }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+              Exterior Cladding
+            </label>
+            <select
+              aria-label="Exterior cladding"
+              value={selectedWall.finishExterior || 'none'}
+              onChange={(e) => {
+                const finishExterior = e.target.value as NonNullable<typeof selectedWall.finishExterior>;
+                onChange({
+                  ...state,
+                  walls: state.walls.map((w) => (w.id === selectedWall.id ? { ...w, finishExterior } : w)),
+                });
+              }}
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+            >
+              <option value="vinyl_siding">Vinyl / Lap Siding</option>
+              <option value="brick_veneer">Brick / Stone Veneer</option>
+              <option value="fiber_cement">Fiber Cement Siding</option>
+              <option value="stucco">Cement Stucco</option>
+              <option value="none">None (Interior)</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+              Cavity Insulation
+            </label>
+            <select
+              aria-label="Cavity insulation"
+              value={insKey}
+              onChange={(e) => {
+                const insulationType = e.target.value;
+                onChange({
+                  ...state,
+                  walls: state.walls.map((w) => (w.id === selectedWall.id ? { ...w, insulationType } : w)),
+                });
+              }}
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+            >
+              <option value="mineral_wool_batt_r22">R-22 Cavity Batt (Standard)</option>
+              <option value="fiberglass_batt_r20">Fiberglass Batt R-20</option>
+              <option value="closed_cell_foam_wall_r22">Closed-Cell Spray Foam R-22</option>
+              <option value="open_cell_foam">Open-Cell Spray Foam</option>
+              <option value="sound_batt">Acoustic Sound Batt</option>
+              <option value="none">Uninsulated</option>
+            </select>
+          </div>
+
+          {isFoam && (
+            <div>
+              <div className="flex justify-between text-[10px] text-slate-400 mb-1">
+                <span className="uppercase font-bold">Spray Foam Depth</span>
+                <span className="font-mono text-sky-400">
+                  {(selectedWall.insulationDepthInches ?? (insKey.includes('open') ? 3.5 : 3.67)).toFixed(2)}"
+                </span>
+              </div>
+              <input
+                type="range"
+                min="0.5"
+                max="12"
+                step="0.25"
+                value={selectedWall.insulationDepthInches ?? (insKey.includes('open') ? 3.5 : 3.67)}
+                onChange={(e) => {
+                  const insulationDepthInches = parseFloat(e.target.value);
+                  onChange({
+                    ...state,
+                    walls: state.walls.map((w) =>
+                      w.id === selectedWall.id ? { ...w, insulationDepthInches } : w
+                    ),
+                  });
+                }}
+                className="w-full accent-sky-500 cursor-pointer"
+              />
+            </div>
+          )}
+
+          <label className="flex items-center gap-2 cursor-pointer text-slate-300 text-xs">
+            <input
+              type="checkbox"
+              checked={Boolean(selectedWall.soundInsulated)}
+              onChange={(e) => {
+                onChange({
+                  ...state,
+                  walls: state.walls.map((w) =>
+                    w.id === selectedWall.id ? { ...w, soundInsulated: e.target.checked } : w
+                  ),
+                });
+              }}
+              className="rounded bg-slate-950 border-slate-700 text-sky-500"
+            />
+            <span>Acoustic Sound Batt</span>
+          </label>
+
+          <details className="rounded-lg border border-slate-800 bg-slate-950/60 p-2">
+            <summary className="cursor-pointer text-[11px] font-semibold text-slate-300">
+              Advanced Framing & Thickness
+            </summary>
+            <div className="mt-2 space-y-2">
+              <div>
+                <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                  Stud Spacing (O.C.)
+                </label>
+                <select
+                  value={selectedWall.customStudSpacing ?? 16}
+                  onChange={(e) => {
+                    const customStudSpacing = Number(e.target.value) as 16 | 24;
+                    onChange({
+                      ...state,
+                      walls: state.walls.map((w) =>
+                        w.id === selectedWall.id ? { ...w, customStudSpacing } : w
+                      ),
+                    });
+                  }}
+                  className="w-full bg-slate-950 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100"
+                >
+                  <option value={16}>16" O.C. (Standard)</option>
+                  <option value={24}>24" O.C.</option>
+                </select>
+              </div>
+              <div>
+                <div className="flex justify-between text-[10px] text-slate-400 mb-1">
+                  <span className="uppercase font-bold">Assembly Thickness</span>
+                  <span className="font-mono text-sky-400">
+                    {fmtSection(getWallThickness(selectedWall), metric)}
+                  </span>
+                </div>
+                <div className="flex gap-1">
+                  {[
+                    { label: '4.5" (2x4)', val: 4.5 / 12 },
+                    { label: '6.5" (2x6)', val: 6.5 / 12 },
+                    { label: '8"', val: 8 / 12 },
+                  ].map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() =>
+                        onChange({
+                          ...state,
+                          walls: state.walls.map((w) =>
+                            w.id === selectedWall.id ? { ...w, thickness: p.val } : w
+                          ),
+                        })
+                      }
+                      className="flex-1 py-1 rounded text-[10px] font-mono border border-slate-700 bg-slate-900 text-slate-300 hover:border-sky-500 cursor-pointer"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <div className="flex justify-end pt-1 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={onDelete}
+              className="px-2.5 py-1 bg-red-950/60 hover:bg-red-900 border border-red-500/30 text-red-300 rounded text-xs flex items-center gap-1 cursor-pointer"
+            >
+              <Trash2 className="w-3 h-3" />
+              Delete Wall
+            </button>
+          </div>
+        </div>
+      </details>
+    );
+  };
+
+  const renderRoomCard = () => {
+    if (!selectedRoom) return null;
+    const wallThicknesses = (selectedRoom.wallIds || []).map((wid) => {
+      const w = state.walls.find((wall) => wall.id === wid);
+      return w ? getWallThickness(w) : state.settings.defaultWallThickness || 0.375;
+    });
+    const netPolygon = getNetInteriorPolygon(selectedRoom.points, wallThicknesses);
+    const netArea = Math.abs(calculateSignedPolygonArea(netPolygon));
+    const netPerimeter = calculatePolygonPerimeter(netPolygon);
+
+    const doorDeductionLf = state.apertures
+      .filter(
+        (ap) =>
+          selectedRoom.wallIds.includes(ap.wallId) &&
+          (ap.type.startsWith('door_') || ap.type === 'cased_opening')
+      )
+      .reduce((sum, ap) => sum + ap.width, 0);
+    const netBaseboardLf = Math.max(0, netPerimeter - doorDeductionLf);
+
+    return (
+      <details
+        open
+        className="rounded-xl border border-slate-700 border-l-4 border-l-emerald-400 bg-slate-900/70"
+      >
+        <summary className="cursor-pointer p-2.5 flex items-start justify-between gap-2">
+          <div>
+            <div className="font-semibold text-slate-100">{selectedRoom.name || 'Room'}</div>
+            <div className="text-[11px] text-slate-400">
+              {fmtArea(netArea, metric)} · {FLOOR_FINISH_LABELS[selectedRoom.floorFinish] || selectedRoom.floorFinish} ·{' '}
+              {selectedRoom.ceilingDrywallType === 'drywall_58' ? '5/8" Type X' : '1/2"'} Ceiling
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              onCloseSelection();
+            }}
+            aria-label="Clear selection"
+            className="p-1 text-slate-400 hover:text-white rounded cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </summary>
+
+        <div className="px-2.5 pb-3 space-y-3 border-t border-slate-800 pt-2.5">
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+              Room Name
+            </label>
+            <input
+              type="text"
+              value={selectedRoom.name}
+              onChange={(e) => {
+                const name = e.target.value;
+                onChange({
+                  ...state,
+                  rooms: state.rooms.map((r) => (r.id === selectedRoom.id ? { ...r, name } : r)),
+                });
+              }}
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+            />
+          </div>
+
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+              Finish Flooring
+            </label>
+            <select
+              aria-label="Finish flooring"
+              value={selectedRoom.floorFinish}
+              onChange={(e) => {
+                const floorFinish = e.target.value as FloorFinish;
+                onChange({
+                  ...state,
+                  rooms: state.rooms.map((r) => (r.id === selectedRoom.id ? { ...r, floorFinish } : r)),
+                });
+              }}
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+            >
+              {(Object.keys(FLOOR_FINISH_LABELS) as FloorFinish[]).map((key) => (
+                <option key={key} value={key}>
+                  {FLOOR_FINISH_LABELS[key]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                Ceiling Drywall
+              </label>
+              <select
+                aria-label="Ceiling drywall"
+                value={selectedRoom.ceilingDrywallType ?? 'drywall_12'}
+                onChange={(e) => {
+                  const ceilingDrywallType = e.target.value as 'drywall_12' | 'drywall_58';
+                  onChange({
+                    ...state,
+                    rooms: state.rooms.map((r) =>
+                      r.id === selectedRoom.id ? { ...r, ceilingDrywallType } : r
+                    ),
+                  });
+                }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+              >
+                <option value="drywall_12">1/2" Standard</option>
+                <option value="drywall_58">5/8" Type X</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                Ceiling Type
+              </label>
+              <select
+                aria-label="Ceiling type"
+                value={selectedRoom.ceilingType ?? 'flat'}
+                onChange={(e) => {
+                  const ceilingType = e.target.value as CeilingType;
+                  onChange({
+                    ...state,
+                    rooms: state.rooms.map((r) =>
+                      r.id === selectedRoom.id ? { ...r, ceilingType } : r
+                    ),
+                  });
+                }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+              >
+                <option value="flat">Flat</option>
+                <option value="vaulted">Vaulted</option>
+                <option value="tray">Tray</option>
+                <option value="coffered">Coffered</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="flex items-center gap-2 cursor-pointer text-slate-300 text-xs">
+              <input
+                type="checkbox"
+                checked={selectedRoom.includeCeilingDrywall !== false}
+                onChange={(e) =>
+                  onChange({
+                    ...state,
+                    rooms: state.rooms.map((r) =>
+                      r.id === selectedRoom.id ? { ...r, includeCeilingDrywall: e.target.checked } : r
+                    ),
+                  })
+                }
+                className="rounded bg-slate-950 border-slate-700 text-emerald-500"
+              />
+              <span>Include Ceiling Drywall</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer text-slate-300 text-xs">
+              <input
+                type="checkbox"
+                checked={Boolean(selectedRoom.includeResilientChannel)}
+                onChange={(e) =>
+                  onChange({
+                    ...state,
+                    rooms: state.rooms.map((r) =>
+                      r.id === selectedRoom.id
+                        ? { ...r, includeResilientChannel: e.target.checked }
+                        : r
+                    ),
+                  })
+                }
+                className="rounded bg-slate-950 border-slate-700 text-emerald-500"
+              />
+              <span>Resilient Channel</span>
+            </label>
+          </div>
+
+          <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-2 text-[11px] text-slate-300 space-y-1">
+            <div className="flex justify-between">
+              <span className="text-slate-400">Net Floor Area</span>
+              <span className="font-mono">{fmtArea(netArea, metric)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">Net Baseboard (deducting doors)</span>
+              <span className="font-mono">{fmtLen(netBaseboardLf, metric)}</span>
+            </div>
+          </div>
+        </div>
+      </details>
+    );
+  };
+
+  const renderApertureCard = () => {
+    if (!selectedAperture) return null;
+    const isWindow = selectedAperture.type.startsWith('window_');
+    return (
+      <details
+        open
+        className="rounded-xl border border-slate-700 border-l-4 border-l-teal-400 bg-slate-900/70"
+      >
+        <summary className="cursor-pointer p-2.5 flex items-start justify-between gap-2">
+          <div>
+            <div className="font-semibold text-slate-100">
+              {isWindow ? 'Window' : 'Door / Opening'}
+            </div>
+            <div className="text-[11px] text-slate-400">
+              {fmtSection(selectedAperture.width, metric)} W × {fmtSection(selectedAperture.height, metric)} H
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              onCloseSelection();
+            }}
+            aria-label="Clear selection"
+            className="p-1 text-slate-400 hover:text-white rounded cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </summary>
+
+        <div className="px-2.5 pb-3 space-y-3 border-t border-slate-800 pt-2.5">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                Width (in)
+              </label>
+              <input
+                type="number"
+                step="1"
+                min="12"
+                max="240"
+                value={Math.round(selectedAperture.width * 12)}
+                onChange={(e) => {
+                  const width = (parseFloat(e.target.value) || 36) / 12;
+                  onChange({
+                    ...state,
+                    apertures: state.apertures.map((a) =>
+                      a.id === selectedAperture.id ? { ...a, width } : a
+                    ),
+                  });
+                }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                Height (in)
+              </label>
+              <input
+                type="number"
+                step="1"
+                min="12"
+                max="144"
+                value={Math.round(selectedAperture.height * 12)}
+                onChange={(e) => {
+                  const height = (parseFloat(e.target.value) || 80) / 12;
+                  onChange({
+                    ...state,
+                    apertures: state.apertures.map((a) =>
+                      a.id === selectedAperture.id ? { ...a, height } : a
+                    ),
+                  });
+                }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+              Exterior Trim Specification
+            </label>
+            <select
+              aria-label="Exterior trim specification"
+              value={selectedAperture.exteriorTrim ?? 'fin'}
+              onChange={(e) => {
+                const exteriorTrim = e.target.value as NonNullable<typeof selectedAperture.exteriorTrim>;
+                onChange({
+                  ...state,
+                  apertures: state.apertures.map((a) =>
+                    a.id === selectedAperture.id ? { ...a, exteriorTrim } : a
+                  ),
+                });
+              }}
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+            >
+              <option value="fin">Standard Nailing Fin</option>
+              <option value="brickmold">Exterior Brickmold</option>
+              <option value="capping">Aluminum Capping</option>
+              <option value="brickmold_subsill">Brickmold + Subsill</option>
+            </select>
+          </div>
+
+          <div className="flex justify-end pt-1 border-t border-slate-800">
+            <button
+              type="button"
+              onClick={onDelete}
+              className="px-2.5 py-1 bg-red-950/60 hover:bg-red-900 border border-red-500/30 text-red-300 rounded text-xs flex items-center gap-1 cursor-pointer"
+            >
+              <Trash2 className="w-3 h-3" />
+              Delete Opening
+            </button>
+          </div>
+        </div>
+      </details>
+    );
+  };
+
+  const renderGenericSelectionCard = () => {
+    if (selectedStamp) {
+      return (
+        <details
+          open
+          className="rounded-xl border border-slate-700 border-l-4 border-l-violet-400 bg-slate-900/70"
+        >
+          <summary className="cursor-pointer p-2.5 flex items-start justify-between gap-2">
+            <div>
+              <div className="font-semibold text-slate-100">Fixture / Structural Element</div>
+              <div className="text-[11px] text-slate-400">{selectedStamp.type.replace(/_/g, ' ')}</div>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                onCloseSelection();
+              }}
+              aria-label="Clear selection"
+              className="p-1 text-slate-400 hover:text-white rounded cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </summary>
+          <div className="px-2.5 pb-3 space-y-2.5 border-t border-slate-800 pt-2.5">
+            {selectedStamp.type === 'beam_segment' && (
+              <div>
+                <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                  Beam Length (ft)
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="1"
+                  value={selectedStamp.length ?? 12}
+                  onChange={(e) => {
+                    const length = parseFloat(e.target.value) || 12;
+                    onChange({
+                      ...state,
+                      stamps: state.stamps.map((s) => (s.id === selectedStamp.id ? { ...s, length } : s)),
+                    });
+                  }}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+                />
+              </div>
+            )}
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Label</label>
+              <input
+                type="text"
+                value={selectedStamp.label ?? ''}
+                onChange={(e) => {
+                  const label = e.target.value;
+                  onChange({
+                    ...state,
+                    stamps: state.stamps.map((s) => (s.id === selectedStamp.id ? { ...s, label } : s)),
+                  });
+                }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+              />
+            </div>
+            <div className="flex justify-end pt-1 border-t border-slate-800">
+              <button
+                type="button"
+                onClick={onDelete}
+                className="px-2.5 py-1 bg-red-950/60 hover:bg-red-900 border border-red-500/30 text-red-300 rounded text-xs flex items-center gap-1 cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3" />
+                Delete Element
+              </button>
+            </div>
+          </div>
+        </details>
+      );
+    }
+
+    if (selectedDeck) {
+      return (
+        <details
+          open
+          className="rounded-xl border border-slate-700 border-l-4 border-l-amber-400 bg-slate-900/70"
+        >
+          <summary className="cursor-pointer p-2.5 flex items-start justify-between gap-2">
+            <div>
+              <div className="font-semibold text-slate-100">{selectedDeck.name}</div>
+              <div className="text-[11px] text-slate-400">{fmtArea(selectedDeck.area, metric)}</div>
+            </div>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                onCloseSelection();
+              }}
+              aria-label="Clear selection"
+              className="p-1 text-slate-400 hover:text-white rounded cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </summary>
+          <div className="px-2.5 pb-3 space-y-2 border-t border-slate-800 pt-2.5">
+            <p className="text-[11px] text-slate-400">
+              Drag deck on canvas to reposition. Ledger length: {fmtLen(selectedDeck.ledgerLengthLf ?? 0, metric)}.
+            </p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={onDelete}
+                className="px-2.5 py-1 bg-red-950/60 hover:bg-red-900 border border-red-500/30 text-red-300 rounded text-xs flex items-center gap-1 cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3" />
+                Delete Deck
+              </button>
+            </div>
+          </div>
+        </details>
+      );
+    }
+
+    if (selectedAnnotation) {
+      return (
+        <details
+          open
+          className="rounded-xl border border-slate-700 border-l-4 border-l-slate-400 bg-slate-900/70"
+        >
+          <summary className="cursor-pointer p-2.5 font-semibold text-slate-100">Plan Note</summary>
+          <div className="px-2.5 pb-3 space-y-2 border-t border-slate-800 pt-2.5">
+            <input
+              type="text"
+              value={selectedAnnotation.text}
+              onChange={(e) =>
+                onChange({
+                  ...state,
+                  annotations: (state.annotations || []).map((a) =>
+                    a.id === selectedAnnotation.id ? { ...a, text: e.target.value } : a
+                  ),
+                })
+              }
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+            />
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={onDelete}
+                className="px-2.5 py-1 bg-red-950/60 hover:bg-red-900 border border-red-500/30 text-red-300 rounded text-xs flex items-center gap-1 cursor-pointer"
+              >
+                <Trash2 className="w-3 h-3" />
+                Delete Note
+              </button>
+            </div>
+          </div>
+        </details>
+      );
+    }
+
+    return null;
+  };
+
+  return (
+    <aside
+      aria-label="Floor workspace inspector"
+      className="w-80 shrink-0 bg-slate-900 border-l border-slate-800 flex flex-col h-full text-xs text-slate-200 select-none"
+    >
+      <div className="px-3 py-2.5 border-b border-slate-800 bg-slate-950/70">
+        <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">
+          Floor Workspace
+        </div>
+        <div role="tablist" aria-label="Floor inspector views" className="grid grid-cols-3 gap-1 mt-2">
+          {(['Construction', 'Geometry', 'Quantities'] as const).map((view) => (
+            <button
+              key={view}
+              type="button"
+              role="tab"
+              aria-selected={tab === view}
+              onClick={() => setTab(view)}
+              className={`py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer ${
+                tab === view
+                  ? 'bg-sky-600 text-white shadow-sm'
+                  : 'bg-slate-800/80 text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              {view}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex-1 overflow-y-auto p-3 space-y-3">
+        {tab === 'Construction' && (
+          <>
+            {/* Contextual Floor Platform Card — revealed once a closed exterior shell or room exists (or via Geometry pre-config link) */}
+            {(hasClosedShellOrRoom || showPlatformBeforeClose) && (
+            <details
+              open={!selectedWall && !selectedRoom && !selectedAperture && !selectedStamp}
+              className="rounded-xl border border-slate-700 border-l-4 border-l-amber-400 bg-slate-900/70"
+            >
+              <summary className="cursor-pointer p-2.5">
+                <div className="font-semibold text-slate-100">Floor Platform</div>
+                <div className="text-[11px] text-slate-400">
+                  {PLATFORM_LABELS[platform.system]}
+                </div>
+              </summary>
+              <div className="px-2.5 pb-3 space-y-2.5 border-t border-slate-800 pt-2.5">
+                <div className="grid grid-cols-1 gap-1.5">
+                  {(
+                    [
+                      { id: '2x10_spf', label: '2x10 SPF Joists @ 16" O.C. (Default)' },
+                      { id: 'i_joist', label: 'Engineered Wood I-Joists' },
+                      { id: 'floor_truss', label: 'Floor Trusses' },
+                      { id: 'slab_on_grade', label: 'Slab-on-Grade (Foundation-owned)' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={platform.system === opt.id}
+                      onClick={() => updatePlatform({ system: opt.id })}
+                      className={`text-left px-2.5 py-1.5 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                        platform.system === opt.id
+                          ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                          : 'bg-slate-950/70 border-slate-800 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                {platform.system === 'slab_on_grade' ? (
+                  <p className="text-[11px] text-amber-300/90 bg-amber-950/30 border border-amber-500/30 rounded-lg p-2">
+                    Wood floor joists and subfloor are explicitly excluded on this level; slab concrete is owned by the Foundation workspace.
+                  </p>
+                ) : (
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+                    <span>Subfloor: 3/4" T&G OSB</span>
+                    <select
+                      aria-label="Joist spacing"
+                      value={platform.joistSpacingInches ?? 16}
+                      onChange={(e) =>
+                        updatePlatform({ joistSpacingInches: Number(e.target.value) as 16 | 24 })
+                      }
+                      className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px]"
+                    >
+                      <option value={16}>16" O.C.</option>
+                      <option value={24}>24" O.C.</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+            </details>
+            )}
+
+            {renderWallCard()}
+            {renderRoomCard()}
+            {renderApertureCard()}
+            {renderGenericSelectionCard()}
+
+            {selection.type === 'none' && (
+              <p className="text-[11px] text-slate-400 px-1">
+                {hasClosedShellOrRoom
+                  ? 'Select a wall, room, window/door, or fixture on the canvas to edit its construction specifications.'
+                  : 'Trace a closed exterior shell or room to configure Floor Platform, or select a wall/fixture to edit.'}
+              </p>
+            )}
+          </>
+        )}
+
+        {tab === 'Geometry' && (
+          <>
+            <div className="rounded-xl border border-slate-700 bg-slate-950/60 p-3 space-y-2">
+              <div className="text-[10px] uppercase font-bold text-slate-400">
+                Wall Tracing Justification (Wall Pen & Room Box)
+              </div>
+              <div className="grid grid-cols-3 gap-1" role="group" aria-label="Wall justification">
+                {(
+                  [
+                    { id: 'exterior_face', label: 'Exterior' },
+                    { id: 'centerline', label: 'Centerline' },
+                    { id: 'interior_face', label: 'Interior' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={state.settings.wallJustification === opt.id}
+                    onClick={() => updateJustification(opt.id)}
+                    className={`py-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer ${
+                      state.settings.wallJustification === opt.id
+                        ? 'bg-sky-600/30 border-sky-400 text-sky-200'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-400">
+                Applies consistently to both Wall Pen and 4-Wall Room Box while storing canonical wall centerlines.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-700 border-l-4 border-l-cyan-400 bg-slate-950/60 p-3 space-y-1.5">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-slate-100">Closed Exterior Shell</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                    shell.status === 'closed'
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'bg-amber-500/20 text-amber-300'
+                  }`}
+                >
+                  {shell.status}
+                </span>
+              </div>
+              {shell.status === 'closed' ? (
+                <div className="space-y-1 text-[11px] text-slate-300">
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Exterior Perimeter</span>
+                    <span className="font-mono">{fmtLen(shell.exteriorPerimeterLf, metric)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Gross Footprint</span>
+                    <span className="font-mono">{fmtArea(shell.grossFootprintAreaSf, metric)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Shell Walls</span>
+                    <span className="font-mono">{shell.wallIds.length}</span>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-[11px] text-slate-400">
+                    Trace a closed exterior wall loop to establish the Floor exterior shell footprint.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowPlatformBeforeClose(true);
+                      setTab('Construction');
+                    }}
+                    className="text-[11px] text-sky-400 hover:text-sky-300 underline cursor-pointer"
+                  >
+                    Configure Floor Platform before closing shell
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {state.underlay && (
+              <div className="rounded-xl border border-slate-700 bg-slate-950/60 p-3 space-y-2">
+                <div className="font-semibold text-slate-100">Blueprint Underlay</div>
+                <button
+                  type="button"
+                  onClick={() => onToolChange?.('calibrate_scale')}
+                  className="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-semibold cursor-pointer"
+                >
+                  Re-Calibrate Scale
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
+        {tab === 'Quantities' && (
+          <>
+            <div
+              role="status"
+              className="rounded-xl border border-amber-500/40 bg-amber-950/25 p-3 space-y-1"
+            >
+              <div className="font-semibold text-amber-200">
+                Authoritative Floor Ledger Pending (C.1E)
+              </div>
+              <p className="text-[11px] text-slate-300">
+                Full-precision net Floor material quantities are governed by the separately gated C.1E ledger. Unavailable material quantities are not displayed as zero.
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-slate-700 bg-slate-950/60 p-3 space-y-1.5">
+              <div className="text-[10px] uppercase font-bold text-slate-400">
+                Geometric Reference Summary (Non-Additive)
+              </div>
+              <div className="flex justify-between text-[11px]">
+                <span className="text-slate-400">Walls ({state.walls.length})</span>
+                <span className="font-mono text-slate-200">{fmtLen(totalWallLengthLf, metric)}</span>
+              </div>
+              <div className="flex justify-between text-[11px]">
+                <span className="text-slate-400">Rooms ({state.rooms.length}) Net Area</span>
+                <span className="font-mono text-slate-200">{fmtArea(totalNetRoomAreaSf, metric)}</span>
+              </div>
+              <div className="flex justify-between text-[11px]">
+                <span className="text-slate-400">Exterior Shell</span>
+                <span className="font-mono text-slate-200">
+                  {shell.status === 'closed'
+                    ? `${fmtArea(shell.grossFootprintAreaSf, metric)} (${fmtLen(shell.exteriorPerimeterLf, metric)})`
+                    : shell.status === 'open'
+                    ? 'Open perimeter'
+                    : 'Not traced'}
+                </span>
+              </div>
+              <div className="flex justify-between text-[11px]">
+                <span className="text-slate-400">Floor Platform</span>
+                <span className="font-mono text-slate-200">
+                  {platform.system === 'slab_on_grade' ? 'Excluded (Foundation)' : platform.system}
+                </span>
+              </div>
+              <div className="flex justify-between text-[11px]">
+                <span className="text-slate-400">Openings / Doors & Windows</span>
+                <span className="font-mono text-slate-200">{state.apertures.length} EA</span>
+              </div>
+              <div className="flex justify-between text-[11px]">
+                <span className="text-slate-400">Electrical & Lighting</span>
+                <span className="font-mono text-slate-200">{electricalCount} EA</span>
+              </div>
+              <div className="flex justify-between text-[11px]">
+                <span className="text-slate-400">Plumbing Fixtures</span>
+                <span className="font-mono text-slate-200">{plumbingCount} EA</span>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </aside>
+  );
+};

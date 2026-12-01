@@ -34,11 +34,13 @@ import {
   CadWall,
   Aperture,
   CadStamp,
+  StampType,
   CadAnnotation,
   RoomPolygon,
   DeckArea,
   HardscapeArea,
   WallPreset,
+  FloorLayerVisibility,
 } from '../types';
 import {
   Point2D,
@@ -52,6 +54,9 @@ import {
   calculatePolygonCentroid,
   isPointInPolygon,
   convertInputToCenterlineNodes,
+  offsetWallSegmentByJustification,
+  offsetOpenWallChainByJustification,
+  convertPolygonToCenterlineNodes,
   getNetInteriorPolygon,
   calculateSignedPolygonArea,
   getWallThickness,
@@ -112,35 +117,56 @@ interface CadCanvasProps {
   onSelect: (selection: SelectionState) => void;
   onDeleteSelected: () => void;
   activeWallPreset: WallPreset;
+  floorLayerVisibility?: FloorLayerVisibility;
+  onFloorLayerVisibilityChange?: (layer: FloorLayerVisibility) => void;
   onContextMenu?: (e: React.MouseEvent, worldPos: Point2D) => void;
 }
 
-// Map Wall Preset to default drafting properties
+const isElectricalLightingStamp = (type: StampType): boolean =>
+  type.startsWith('switch_') ||
+  type === 'electrical_panel' ||
+  type.startsWith('outlet_') ||
+  type.startsWith('light_') ||
+  type.startsWith('fan_') ||
+  type === 'alarm_smoke_co';
+
+const isPlumbingStamp = (type: StampType): boolean =>
+  type.startsWith('plumbing_');
+
+const isStampVisibleInLayer = (type: StampType, layer: FloorLayerVisibility): boolean => {
+  if (layer === 'all') return true;
+  if (layer === 'framing_finishes') return !isElectricalLightingStamp(type) && !isPlumbingStamp(type);
+  if (layer === 'electrical_lighting') return isElectricalLightingStamp(type);
+  if (layer === 'plumbing') return isPlumbingStamp(type);
+  return true;
+};
+
+// Map Wall Preset to Southern Ontario / Canadian Residential default drafting properties
 const getWallPropertiesFromPreset = (preset: WallPreset) => {
   switch (preset) {
     case 'interior_2x4':
       return {
-        thickness: 3.5 / 12,
+        thickness: 4.5 / 12,
         wallType: 'interior_2x4' as const,
         finishExterior: 'none' as const,
+        customStudSpacing: 16 as const,
+        insulationType: 'none',
       };
     case 'exterior_2x6':
       return {
         thickness: 6.5 / 12,
         wallType: 'exterior_2x6' as const,
         finishExterior: 'vinyl_siding' as const,
-      };
-    case 'foundation_10':
-      return {
-        thickness: 10 / 12,
-        wallType: 'foundation_wall' as const,
-        finishExterior: 'none' as const,
+        customStudSpacing: 16 as const,
+        insulationType: 'mineral_wool_batt_r22',
       };
     default:
       return {
         thickness: 4.5 / 12,
         wallType: 'interior_2x4' as const,
         finishExterior: 'none' as const,
+        customStudSpacing: 16 as const,
+        insulationType: 'none',
       };
   }
 };
@@ -240,6 +266,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onSelect,
   onDeleteSelected,
   activeWallPreset,
+  floorLayerVisibility = 'all' as FloorLayerVisibility,
+  onFloorLayerVisibilityChange,
   onContextMenu,
   foundationEntities,
   foundationPreview,
@@ -443,9 +471,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [pendingWallStart,setPendingWallStart]=useState<CadNode|null>(null);
   const pendingStartWall=useRef<string|undefined>(undefined);
   const pendingStartState=useRef<FloorplanState|null>(null);
+  const [wallFlipSide, setWallFlipSide] = useState<1 | -1>(1);
+  const wallPenChainRef = useRef<{ points: Point2D[]; baseState: FloorplanState; firstNodeId?: string; flip: 1 | -1 } | null>(null);
+  const [floorPolygonDraft, setFloorPolygonDraft] = useState<Point2D[]>([]);
   useEffect(()=>{
-    if(activeTool!=='wall_pen'){setPendingWallStart(null);setActiveWallStartNodeId(null);pendingStartWall.current=undefined;pendingStartState.current=null;}
-    if(activeTool!=='select'&&activeTool!=='wall_pen')setCorrection(null);
+    if(activeTool!=='wall_pen'){setPendingWallStart(null);setActiveWallStartNodeId(null);pendingStartWall.current=undefined;pendingStartState.current=null;wallPenChainRef.current=null;}
+    if(activeTool!=='floor_polygon'){setFloorPolygonDraft([]);}
+    if(activeTool!=='select'&&activeTool!=='wall_pen'&&activeTool!=='floor_polygon')setCorrection(null);
   },[activeTool]);
   const [draftMousePos, setDraftMousePos] = useState<Point2D | null>(null);
   const [snapCandidate, setSnapCandidate] = useState<{
@@ -457,7 +489,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     reference?: TrackingReference;
   } | null>(null);
   const floorPlacementActive = !roofEntities && !foundationEntities && (
-    activeTool === 'wall_pen' || activeTool === 'wall_rect' || activeTool === 'room_box' || activeTool === 'ruler_measure'
+    activeTool === 'wall_pen' || activeTool === 'wall_rect' || activeTool === 'room_box' || activeTool === 'floor_polygon' || activeTool === 'ruler_measure'
   );
   const [floorTracking] = useState(() => new ObjectSnapTracking<TrackingReference>());
   const [floorAcquired, setFloorAcquired] = useState<TrackingReference | null>(null);
@@ -600,7 +632,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
 
       const isSnapEnabled = state.settings.gridSnap;
-      const isDrawingTool = activeTool === 'wall_pen' || activeTool === 'wall_rect' || activeTool === 'room_box' || activeTool.startsWith('aperture_') || activeTool.startsWith('stamp_') || activeTool === 'alarm_smoke_co' || activeTool === 'ruler_measure';
+      const isDrawingTool = activeTool === 'wall_pen' || activeTool === 'wall_rect' || activeTool === 'room_box' || activeTool === 'floor_polygon' || activeTool.startsWith('aperture_') || activeTool.startsWith('stamp_') || activeTool === 'alarm_smoke_co' || activeTool === 'ruler_measure';
       
       // Step 1: Check Node / Endpoint Snap (OSNAP) with Sticky Hysteresis
       // Case A: Currently Locked to a Node
@@ -714,8 +746,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Unified drafting point computation: harmonizes angle constraints and OSNAP for mousemove & mousedown
   const computeDraftPoint = useCallback(
-    (rawWorld: Point2D, startNodeId: string | null) => {
-      const startNode = startNodeId ? state.nodes.find((n) => n.id === startNodeId) || (pendingWallStart?.id===startNodeId?pendingWallStart:null) : null;
+    (rawWorld: Point2D, startNodeId: string | null, explicitStartPoint?: Point2D | null) => {
+      const startNode = explicitStartPoint
+        ? explicitStartPoint
+        : startNodeId
+        ? state.nodes.find((n) => n.id === startNodeId) || (pendingWallStart?.id===startNodeId?pendingWallStart:null)
+        : null;
       let angleConstrained = rawWorld;
       let travel: { axis: TrackingAxis; start: Point2D } | undefined;
       if (startNode) {
@@ -783,8 +819,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (roomBoxStart) {
       refs.push({ id: 'roomStart', point: { x: roomBoxStart.x, y: roomBoxStart.y } });
     }
+    floorPolygonDraft.forEach((p, idx) => {
+      refs.push({ id: 'floorPoly:' + idx, point: { x: p.x, y: p.y } });
+    });
+    if (wallPenChainRef.current) {
+      wallPenChainRef.current.points.forEach((p, idx) => {
+        refs.push({ id: 'wallChain:' + idx, point: { x: p.x, y: p.y } });
+      });
+    }
     return refs;
-  }, [roofEntities, foundationEntities, state.nodes, pendingWallStart, roomBoxStart]);
+  }, [roofEntities, foundationEntities, state.nodes, pendingWallStart, roomBoxStart, floorPolygonDraft]);
 
   const cancelFloorDwell = () => window.clearTimeout(floorDwellTimer.current);
   const resetFloorTracking = (direction: 'clear' | 'preserve' = 'clear') => {
@@ -1024,9 +1068,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           e.preventDefault();
           onDeleteSelected();
         }
+      } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey && activeTool === 'wall_pen' && !dimensionA && state.settings.wallJustification !== 'centerline') {
+        e.preventDefault();
+        setWallFlipSide((prev) => (prev === 1 ? -1 : 1));
       } else if (e.key === 'Escape') {
         if(polygonAssembly)reportPolygonRoofDraft?.(false);
-        setCorrection(null);setPendingWallStart(null);pendingStartWall.current=undefined;pendingStartState.current=null;
+        setCorrection(null);setPendingWallStart(null);pendingStartWall.current=undefined;pendingStartState.current=null;wallPenChainRef.current=null;setFloorPolygonDraft([]);
         clearFoundationDrag();clearRoofDrag();setRoofDraft([]); setRoofCursor(null); setRoofVertex(null);
         setActiveWallStartNodeId(null);
         setDraftMousePos(null);
@@ -1334,6 +1381,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     // 3. Draw Structural Beams & Utility Trenches
     state.stamps.forEach((st) => {
+      if (!isStampVisibleInLayer(st.type, floorLayerVisibility)) return;
       if (st.type === 'beam_segment') {
         const sp = worldToScreen(st.x, st.y);
         const lenPx = (st.length || 10) * scale;
@@ -1741,6 +1789,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     // 6. Draw MEP Stamps & Structural Elements
     if (state.settings.showMepIcons) {
       state.stamps.forEach((st) => {
+        if (!isStampVisibleInLayer(st.type, floorLayerVisibility)) return;
         const sp = worldToScreen(st.x, st.y);
         const isSelected = isEntitySelected('stamp', st.id);
 
@@ -2115,14 +2164,49 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     });
 
     // 8. Draw Active Drafting Feedback
-    // A. Active wall drafting rubber band line
+    // A. Active wall drafting rubber band line (with traced reference face & justified wall thickness band)
     if (activeTool === 'wall_pen' && activeWallStartNodeId && draftMousePos) {
-      const startNode = nodeMap.get(activeWallStartNodeId) || pendingWallStart;
+      const chainPoints = wallPenChainRef.current?.points;
+      const startNode =
+        (chainPoints && chainPoints.length > 0 ? chainPoints[chainPoints.length - 1] : null) ||
+        nodeMap.get(activeWallStartNodeId) ||
+        pendingWallStart;
       if (startNode) {
         const sStart = worldToScreen(startNode.x, startNode.y);
         const sEnd = worldToScreen(draftMousePos.x, draftMousePos.y);
+        const presetProps = getWallPropertiesFromPreset(activeWallPreset);
+        const wallT = getWallThickness(presetProps);
 
         ctx.save();
+        if (state.settings.wallJustification !== 'centerline') {
+          const offsetPreview = offsetWallSegmentByJustification(
+            startNode,
+            draftMousePos,
+            wallT,
+            state.settings.wallJustification
+          );
+          const ox = offsetPreview.offsetVector.x * wallFlipSide;
+          const oy = offsetPreview.offsetVector.y * wallFlipSide;
+          const cStart = worldToScreen(startNode.x + ox, startNode.y + oy);
+          const cEnd = worldToScreen(draftMousePos.x + ox, draftMousePos.y + oy);
+          // Translucent wall thickness band centered on justified centerline
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+          ctx.lineWidth = Math.max(4, wallT * transform.scale);
+          ctx.lineCap = 'butt';
+          ctx.beginPath();
+          ctx.moveTo(cStart.x, cStart.y);
+          ctx.lineTo(cEnd.x, cEnd.y);
+          ctx.stroke();
+          // Justified centerline preview
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([4, 3]);
+          ctx.beginPath();
+          ctx.moveTo(cStart.x, cStart.y);
+          ctx.lineTo(cEnd.x, cEnd.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
         ctx.strokeStyle = '#111827';
         ctx.lineWidth = 5;
         ctx.setLineDash([]);
@@ -2135,6 +2219,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         ctx.setLineDash([6, 4]);
         ctx.stroke();
         ctx.setLineDash([]);
+        if (chainPoints && chainPoints.length >= 3) {
+          const firstPt = worldToScreen(chainPoints[0].x, chainPoints[0].y);
+          ctx.strokeStyle = '#4ade80';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(firstPt.x, firstPt.y, 9, 0, Math.PI * 2);
+          ctx.stroke();
+        }
 
         // Live length & angle badge
         const dLen = distance(startNode, draftMousePos);
@@ -2161,6 +2253,89 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         ctx.fillText(label, midX, midY - 14);
         ctx.restore();
       }
+    }
+
+    // A2. Active Floor Polygon Perimeter / Room drafting preview
+    if (activeTool === 'floor_polygon' && floorPolygonDraft.length > 0) {
+      ctx.save();
+      const presetProps = getWallPropertiesFromPreset(activeWallPreset);
+      const wallT = getWallThickness(presetProps);
+      const pts = draftMousePos ? [...floorPolygonDraft, draftMousePos] : floorPolygonDraft;
+
+      if (floorPolygonDraft.length >= 3) {
+        const previewCenterlines = convertPolygonToCenterlineNodes(
+          floorPolygonDraft,
+          wallT,
+          state.settings.wallJustification
+        );
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.28)';
+        ctx.lineWidth = Math.max(4, wallT * transform.scale);
+        ctx.beginPath();
+        previewCenterlines.forEach((p, idx) => {
+          const sp = worldToScreen(p.x, p.y);
+          if (idx === 0) ctx.moveTo(sp.x, sp.y);
+          else ctx.lineTo(sp.x, sp.y);
+        });
+        ctx.closePath();
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      pts.forEach((p, idx) => {
+        const sp = worldToScreen(p.x, p.y);
+        if (idx === 0) ctx.moveTo(sp.x, sp.y);
+        else ctx.lineTo(sp.x, sp.y);
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      floorPolygonDraft.forEach((p, idx) => {
+        const sp = worldToScreen(p.x, p.y);
+        ctx.fillStyle = idx === 0 ? '#4ade80' : '#22d3ee';
+        ctx.fillRect(sp.x - 3.5, sp.y - 3.5, 7, 7);
+      });
+      if (floorPolygonDraft.length >= 3) {
+        const firstSp = worldToScreen(floorPolygonDraft[0].x, floorPolygonDraft[0].y);
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(firstSp.x, firstSp.y, 10, 0, Math.PI * 2);
+        ctx.stroke();
+        if (draftMousePos && distance(draftMousePos, floorPolygonDraft[0]) * transform.scale <= SNAP_CAPTURE_RADIUS_PX) {
+          ctx.fillStyle = '#4ade80';
+          ctx.font = '700 10px system-ui, sans-serif';
+          ctx.fillText('CLOSE POLYGON', firstSp.x + 12, firstSp.y - 10);
+        }
+      }
+
+      if (draftMousePos) {
+        const prev = floorPolygonDraft[floorPolygonDraft.length - 1];
+        const sPrev = worldToScreen(prev.x, prev.y);
+        const sCurr = worldToScreen(draftMousePos.x, draftMousePos.y);
+        const len = distance(prev, draftMousePos);
+        if (len > 1e-4) {
+          const midX = (sPrev.x + sCurr.x) / 2;
+          const midY = (sPrev.y + sCurr.y) / 2;
+          ctx.fillStyle = '#0f172a';
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 1;
+          const label = formatLength(len);
+          ctx.font = '700 11px system-ui, sans-serif';
+          const w = Math.max(64, ctx.measureText(label).width + 14);
+          ctx.beginPath();
+          ctx.roundRect(midX - w / 2, midY - 22, w, 20, 4);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#cffafe';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(label, midX, midY - 12);
+        }
+      }
+      ctx.restore();
     }
 
     // B. Rectangle Room Box preview
@@ -2836,7 +3011,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     marqueeEnd,
     traceCorrection,correctionVertex,cornerCursor,foundationEntities,visibleFoundation,foundationPreview,primaryDraft,primaryTrace,assemblyDraftOutline,validPerimeterCandidate,perimeterOutline,foundationStart,foundationCursor,foundationGuide,foundationVertices,foundationMarquee,wallReference,wallReferenceWidth,
     roofEntities, identifiedRoofEdges, roofDraft, roofCursor, roofVertex, roofMode, roofTarget, roofAcquired, generationOutline, paintedRoofPreview, roofMarquee,
-    floorPlacementActive, floorAcquired,
+    floorPlacementActive, floorAcquired, floorLayerVisibility, wallFlipSide, floorPolygonDraft, activeWallPreset,
   ]);
 
   useEffect(() => {
@@ -3067,14 +3242,213 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return true;
     }catch(err){setDimensionError(err instanceof Error?err.message:String(err));return false;}
   };
+  const buildFloorChainState = (
+    baseState: FloorplanState,
+    tracedPoints: Point2D[],
+    closed: boolean,
+    justification: typeof state.settings.wallJustification,
+    flip: 1 | -1,
+    exact = false
+  ) => {
+    const presetProps = getWallPropertiesFromPreset(activeWallPreset);
+    const centerlines = closed
+      ? convertPolygonToCenterlineNodes(tracedPoints, presetProps.thickness, justification)
+      : offsetOpenWallChainByJustification(tracedPoints, presetProps.thickness, justification, flip);
+    const idPrefix = uuidv4();
+    const newNodes: CadNode[] = centerlines.map((p, i) => ({ id: `n_${idPrefix}_${i}`, x: p.x, y: p.y }));
+    const newWalls: CadWall[] = [];
+    const segCount = closed ? newNodes.length : newNodes.length - 1;
+    for (let i = 0; i < segCount; i++) {
+      const a = newNodes[i];
+      const b = newNodes[(i + 1) % newNodes.length];
+      if (distance(a, b) <= 1e-6) throw Error('Wall requires a nonzero length.');
+      newWalls.push({
+        id: `w_${idPrefix}_${i}`,
+        startNodeId: a.id,
+        endNodeId: b.id,
+        ...presetProps,
+        height: baseState.settings.defaultWallHeight,
+      });
+    }
+    const mergeTol = closed ? (exact ? 1e-7 : 0.4) : 1e-7;
+    const { nodes: mergedNodes, walls: mergedWalls, rooms: mergedRooms } = mergeCoincidentNodes(
+      [...baseState.nodes, ...newNodes],
+      [...baseState.walls, ...newWalls],
+      baseState.rooms,
+      mergeTol
+    );
+    const { walls: dedupWalls, rooms: dedupRooms, apertures: dedupApertures } = deduplicateWalls(
+      mergedWalls,
+      mergedRooms,
+      baseState.apertures,
+      mergedNodes
+    );
+    const partitioned = partitionCrossingWalls(mergedNodes, dedupWalls, dedupApertures);
+    const rooms = detectRoomFaces(partitioned.nodes, partitioned.walls, dedupRooms, baseState.settings.defaultWallHeight);
+    const map = new Map(partitioned.nodes.map((n) => [n.id, n]));
+    return {
+      firstNodeId: newNodes[0].id,
+      endId: newNodes[newNodes.length - 1].id,
+      next: {
+        ...baseState,
+        nodes: partitioned.nodes,
+        walls: partitioned.walls,
+        apertures: partitioned.apertures,
+        rooms,
+        decks: baseState.decks.map((d) => ({ ...d, ledgerLengthLf: computeDeckLedger(d.points, partitioned.walls, map) })),
+      },
+    };
+  };
+
+  const finishFloorPolygon = (points = floorPolygonDraft) => {
+    if (points.length < 3) {
+      setDimensionError('Polygon perimeter requires at least three vertices.');
+      return;
+    }
+    try {
+      const token = uuidv4();
+      const placed = buildFloorChainState(state, points, true, state.settings.wallJustification, 1, false);
+      if (commitDraftPlacement) {
+        if (!commitDraftPlacement(token, placed.next)) throw Error('Polygon perimeter placement rejected.');
+      } else {
+        onChange(placed.next);
+      }
+      setFloorPolygonDraft([]);
+      setDraftMousePos(null);
+      setDimensionA('');
+      setDimensionError('');
+      draftDirection.current = null;
+      lockedSnapNodeRef.current = null;
+      onToolChange('select');
+    } catch (err) {
+      setDimensionError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const addFloorPolygonVertex = (point: Point2D) => {
+    const closeRadius = Math.max(1e-6, SNAP_CAPTURE_RADIUS_PX / transform.scale);
+    if (floorPolygonDraft.length >= 3 && distance(point, floorPolygonDraft[0]) <= closeRadius) {
+      finishFloorPolygon(floorPolygonDraft);
+      return;
+    }
+    if (floorPolygonDraft.some((q) => distance(point, q) <= 1e-6)) {
+      setDimensionError('This vertex already exists. Choose another point or close at the first vertex.');
+      return;
+    }
+    setDimensionError('');
+    setFloorPolygonDraft((prev) => [...prev, point]);
+  };
+
   const commitFloorSegment=(draftResult:{point:Point2D;type:string;nodeId?:string;wallId?:string})=>{
     if(!activeWallStartNodeId)return;
     const anchor=state.nodes.find(n=>n.id===activeWallStartNodeId)||pendingWallStart;
     if(!anchor)return;
     if(pendingWallStart&&pendingStartState.current!==state){setDimensionError('Drawing changed. Cancel and restart the wall.');return;}
     const token=uuidv4(),wallId=uuidv4(),freeEndId=uuidv4(),startWallId=pendingStartWall.current;
+
+    // Freestanding justified chain path: miters consecutive wall_pen corners & closes loops identically to room_box.
+    const existingChain = wallPenChainRef.current;
+    const startingFreestandingChain =
+      !!pendingWallStart && !startWallId && !draftResult.nodeId && draftResult.type !== 'wall' && state.settings.wallJustification !== 'centerline';
+    const continuingChain =
+      !!existingChain && state.settings.wallJustification !== 'centerline';
+
+    if (startingFreestandingChain || continuingChain) {
+      try {
+        const chainBase = existingChain
+          ? existingChain
+          : { points: [{ x: anchor.x, y: anchor.y }], baseState: state, flip: wallFlipSide };
+        const closeRadius = Math.max(1e-6, SNAP_CAPTURE_RADIUS_PX / transform.scale);
+        const isClosingLoop =
+          chainBase.points.length >= 3 &&
+          (distance(draftResult.point, chainBase.points[0]) <= closeRadius ||
+            (chainBase.firstNodeId !== undefined && draftResult.nodeId === chainBase.firstNodeId));
+
+        if (isClosingLoop) {
+          const closedBuilt = buildFloorChainState(
+            chainBase.baseState,
+            chainBase.points,
+            true,
+            state.settings.wallJustification,
+            chainBase.flip,
+            false
+          );
+          if (commitDraftPlacement) {
+            if (!commitDraftPlacement(token, closedBuilt.next)) throw Error('Wall loop placement rejected.');
+          } else {
+            onChange(closedBuilt.next);
+          }
+          wallPenChainRef.current = null;
+          setPendingWallStart(null);pendingStartWall.current=undefined;pendingStartState.current=null;
+          lockedSnapNodeRef.current=null;
+          setActiveWallStartNodeId(null);setDraftMousePos(null);onToolChange('select');
+          return;
+        }
+
+        const prevPoints = chainBase.points;
+        const nextPoints = [...prevPoints, draftResult.point];
+        const placed = buildFloorChainState(
+          chainBase.baseState,
+          nextPoints,
+          false,
+          state.settings.wallJustification,
+          chainBase.flip,
+          false
+        );
+        if (commitDraftPlacement) {
+          if (!commitDraftPlacement(token, placed.next)) throw Error('Wall placement rejected.');
+        } else {
+          onChange(placed.next);
+        }
+        wallPenChainRef.current = {
+          points: nextPoints,
+          baseState: chainBase.baseState,
+          firstNodeId: placed.firstNodeId,
+          flip: chainBase.flip,
+        };
+        const tracedStart = prevPoints[prevPoints.length - 1];
+        if (commitDraftPlacement) {
+          setCorrection({
+            token,
+            start: tracedStart,
+            toward: draftResult.point,
+            rectangle: false,
+            correct: (q) => {
+              const correctedPoints = [...prevPoints, q];
+              const corrected = buildFloorChainState(
+                chainBase.baseState,
+                correctedPoints,
+                false,
+                state.settings.wallJustification,
+                chainBase.flip,
+                true
+              );
+              if (!placementHandler.current?.(token, corrected.next, true)) {
+                throw Error('Correction is no longer available or conflicts with geometry.');
+              }
+              wallPenChainRef.current = {
+                points: correctedPoints,
+                baseState: chainBase.baseState,
+                firstNodeId: corrected.firstNodeId,
+                flip: chainBase.flip,
+              };
+              setActiveWallStartNodeId(corrected.endId);
+            },
+          });
+        }
+        setPendingWallStart(null);pendingStartWall.current=undefined;pendingStartState.current=null;
+        lockedSnapNodeRef.current=null;
+        setActiveWallStartNodeId(placed.endId);
+        return;
+      } catch (err) {
+        setDimensionError(err instanceof Error ? err.message : String(err));
+        return;
+      }
+    }
+
     const build=(result:typeof draftResult,correction=false)=>{
       let nodes=[...state.nodes],walls=[...state.walls],apertures=[...state.apertures];
+      const presetProps=getWallPropertiesFromPreset(activeWallPreset);
       let startId=anchor.id;
       if(pendingWallStart){
         if(startWallId){const split=splitWallAtPoint(startWallId,anchor,nodes,walls,apertures);nodes=split.nodes;walls=split.walls;apertures=split.apertures;startId=split.splitNodeId;}
@@ -3084,7 +3458,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if(result.type==='wall'&&result.wallId){const split=splitWallAtPoint(result.wallId,result.point,nodes,walls,apertures);nodes=split.nodes;walls=split.walls;apertures=split.apertures;endId=split.splitNodeId;}
       else if(!endId){endId=freeEndId;nodes.push({id:endId,...result.point});}
       if(endId===startId||distance(anchor,result.point)<=1e-6)throw Error('Wall requires a nonzero length.');
-      walls.push({id:wallId,startNodeId:startId,endNodeId:endId,...getWallPropertiesFromPreset(activeWallPreset),height:state.settings.defaultWallHeight});
+      walls.push({id:wallId,startNodeId:startId,endNodeId:endId,...presetProps,height:state.settings.defaultWallHeight});
       const partitioned=partitionCrossingWalls(nodes,walls,apertures);
       if(correction&&(partitioned.nodes.length!==nodes.length||partitioned.walls.length!==walls.length||partitioned.apertures.length!==apertures.length))throw Error('Exact length intersects existing geometry.');
       const rooms=detectRoomFaces(partitioned.nodes,partitioned.walls,state.rooms,state.settings.defaultWallHeight);
@@ -3194,7 +3568,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }if(!onFoundationChange([...foundationEntities,entity]))throw Error('Foundation polygon rejected');setFoundationVertices([]);setFoundationCursor(null);setDimensionA('');draftDirection.current=null;setDimensionError('');onSelect({type:'foundation',id});}catch(err){setDimensionError(err instanceof Error?err.message:String(err));}};
   const addFoundationVertex=(p:Point2D):boolean=>{if(foundationVertices.length>=3&&distance(p,foundationVertices[0])<=1e-8){finishFoundationPolygon();return false}if(foundationVertices.some(v=>distance(v,p)<=1e-8)){setDimensionError('Choose a different polygon vertex');return false}setFoundationVertices(v=>[...v,p]);setDimensionError('');return true;};
   const rectangularDraft=rectanglePerimeterTool||(foundationTool&&foundationArea(activeTool)&&!foundationPolygon)||activeTool==='wall_rect'||activeTool==='room_box'||(roofAreaTool&&roofMode==='rectangle');
-  const dimensionStart=foundationTool?(rectanglePerimeterTool?(perimeterOutline?'Configure rectangle or enter exact width,depth':foundationStart?'Click opposite corner or enter width,depth':'Click first rectangle corner'):foundationPolygon?foundationVertices[foundationVertices.length-1]:foundationStart):roofAreaTool?roofDraft[roofDraft.length-1]:activeTool==='wall_pen'?(state.nodes.find(n=>n.id===activeWallStartNodeId)||pendingWallStart):rectangularDraft?roomBoxStart:null;
+  const dimensionStart=foundationTool?(rectanglePerimeterTool?(perimeterOutline?'Configure rectangle or enter exact width,depth':foundationStart?'Click opposite corner or enter width,depth':'Click first rectangle corner'):foundationPolygon?foundationVertices[foundationVertices.length-1]:foundationStart):roofAreaTool?roofDraft[roofDraft.length-1]:activeTool==='floor_polygon'?(floorPolygonDraft[floorPolygonDraft.length-1]||null):activeTool==='wall_pen'?(wallPenChainRef.current?.points[wallPenChainRef.current.points.length-1]||state.nodes.find(n=>n.id===activeWallStartNodeId)||pendingWallStart):rectangularDraft?roomBoxStart:null;
   const dimensionToward=foundationTool?foundationCursor:roofAreaTool?roofCursor:draftMousePos;
   const liveStart=recent?.start||dimensionStart;
   const liveEnd=recent?.toward||draftDirection.current||dimensionToward;
@@ -3235,6 +3609,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       else if(foundationPolygon){if(!addFoundationVertex(end))return;}
       else if(foundationTool&&start){if(!placeFoundation(start,end))return;}
       else if(roofAreaTool)addRoofPoint(end);
+      else if(activeTool==='floor_polygon')addFloorPolygonVertex(end);
       else if(rectangle){if(!commitFloorRectangle(start,end,true))return;setRoomBoxStart(null);onToolChange('select');}
       else commitFloorSegment({point:end,type:'none'});
       setDimensionA('');setDimensionError('');draftDirection.current=null;
@@ -3502,10 +3877,24 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
 
+    if (activeTool === 'floor_polygon') {
+      cancelFloorDwell();
+      floorTracking.clearHover();
+      if (e.detail >= 2 && floorPolygonDraft.length >= 3) {
+        finishFloorPolygon(floorPolygonDraft);
+        return;
+      }
+      const polyStart = floorPolygonDraft.length > 0 ? floorPolygonDraft[floorPolygonDraft.length - 1] : null;
+      const polyPoint = polyStart ? computeDraftPoint(rawWorld, null, polyStart).point : worldPoint;
+      addFloorPolygonVertex(polyPoint);
+      return;
+    }
+
     if (activeTool === 'wall_pen') {
       cancelFloorDwell();
       floorTracking.clearHover();
       if (e.detail >= 2) {
+        wallPenChainRef.current = null;
         setActiveWallStartNodeId(null);
         setDraftMousePos(null);
         lockedSnapNodeRef.current = null;
@@ -3514,11 +3903,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
 
       if (!activeWallStartNodeId) {
+        wallPenChainRef.current = null;
         if(snap.nodeId){setActiveWallStartNodeId(snap.nodeId);setPendingWallStart(null);}
         else {const node={id:uuidv4(),...worldPoint};setPendingWallStart(node);pendingStartState.current=state;pendingStartWall.current=snap.type==='wall'?snap.wallId:undefined;setActiveWallStartNodeId(node.id);}
         lockedSnapNodeRef.current=null;
       } else {
-        const draftResult = computeDraftPoint(rawWorld, activeWallStartNodeId);
+        const tracedAnchor = wallPenChainRef.current?.points[wallPenChainRef.current.points.length - 1] ?? null;
+        const draftResult = computeDraftPoint(rawWorld, activeWallStartNodeId, tracedAnchor);
         commitFloorSegment(draftResult);
       }
       return;
@@ -3753,7 +4144,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
 
     if (activeTool === 'wall_pen' && activeWallStartNodeId) {
-      const draftResult = computeDraftPoint(rawWorld, activeWallStartNodeId);
+      const tracedAnchor = wallPenChainRef.current?.points[wallPenChainRef.current.points.length - 1] ?? null;
+      const draftResult = computeDraftPoint(rawWorld, activeWallStartNodeId, tracedAnchor);
+      currentPoint = draftResult.point;
+      setSnapCandidate(draftResult);
+    } else if (activeTool === 'floor_polygon' && floorPolygonDraft.length > 0) {
+      const polyStart = floorPolygonDraft[floorPolygonDraft.length - 1];
+      const draftResult = computeDraftPoint(rawWorld, null, polyStart);
       currentPoint = draftResult.point;
       setSnapCandidate(draftResult);
     }
@@ -3933,7 +4330,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           }
         }
       });
-      state.stamps.forEach(st => { if (isInside({ x: st.x, y: st.y })) itemsInBox.push(st.id); });
+      state.stamps.forEach(st => { if (isStampVisibleInLayer(st.type, floorLayerVisibility) && isInside({ x: st.x, y: st.y })) itemsInBox.push(st.id); });
       (state.annotations || []).forEach(ann => { if (isInside({ x: ann.x, y: ann.y })) itemsInBox.push(ann.id); });
       state.rooms.forEach(r => { if (isInside(r.centroid)) itemsInBox.push(r.id); });
       state.decks.forEach(d => { if (d.points.some(p => isInside(p))) itemsInBox.push(d.id); });
@@ -4224,6 +4621,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             ? "Scale Calibration Mode: Click start and end points of a known dimension (Hold Shift for straight 90° lines)"
             : activeTool === 'wall_rect' || activeTool === 'room_box'
             ? 'Click & drag or click 2 points to create 4-wall Room'
+            : activeTool === 'floor_polygon'
+            ? 'Click vertices to trace perimeter (click first vertex or Close Perimeter to finish)'
             : activeTool.startsWith('aperture_')
             ? 'Click on any wall to snap aperture'
             : activeTool.startsWith('stamp_')
@@ -4248,6 +4647,48 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {roofDraft.length>=3&&<button className="bg-sky-700 px-2 py-1 rounded" onClick={()=>finishRoofPolygon()}>{polygonAssembly?'Close perimeter':'Finish polygon'}</button>}
         {roofPlacementActive&&<span role="status">{roofOverride?'Snaps temporarily off':'Hold S to bypass snaps'}</span>}
         {floorPlacementActive&&<span role="status">{floorOverride?'Snaps temporarily off':'Hold S to bypass snaps'}</span>}
+        {activeTool==='wall_pen'&&state.settings.wallJustification!=='centerline'&&(
+          <button
+            type="button"
+            onClick={()=>setWallFlipSide(prev=>prev===1?-1:1)}
+            className="bg-slate-800 hover:bg-slate-700 border border-slate-700 px-2 py-0.5 rounded text-[10px] font-semibold text-sky-300 cursor-pointer"
+          >
+            Flip Side (F)
+          </button>
+        )}
+        {activeTool==='floor_polygon'&&floorPolygonDraft.length>=3&&(
+          <button
+            type="button"
+            onClick={()=>finishFloorPolygon()}
+            className="bg-sky-700 hover:bg-sky-600 px-2 py-0.5 rounded text-[10px] font-semibold text-white cursor-pointer"
+          >
+            Close Perimeter
+          </button>
+        )}
+        {!roofEntities&&!foundationEntities&&onFloorLayerVisibilityChange&&(
+          <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg px-1.5 py-0.5" role="group" aria-label="Floor layer visibility">
+            {([
+              { id: 'all', label: 'All' },
+              { id: 'framing_finishes', label: 'Framing & Finishes' },
+              { id: 'electrical_lighting', label: 'Electrical & Lighting' },
+              { id: 'plumbing', label: 'Plumbing' },
+            ] as const).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={floorLayerVisibility === opt.id}
+                onClick={() => onFloorLayerVisibilityChange(opt.id)}
+                className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors cursor-pointer ${
+                  floorLayerVisibility === opt.id
+                    ? 'bg-sky-600 text-white'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        )}
         {roofAreaTool&&activeTool!=='roof_generate'&&activeTool!=='roof_plane'&&<select aria-label="Roof drawing mode" value={roofMode} onChange={e=>setRoofMode(e.target.value as 'rectangle'|'polygon')} className="bg-slate-800 rounded px-2 py-1"><option value="rectangle">Rectangle</option><option value="polygon">Polygon</option></select>}
         {/* Precision Grid Snapping Selector */}
         <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg px-1.5 py-0.5">

@@ -1,6 +1,17 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import type { ProjectDocument } from '../../src/engine/projectDocument';
+import { calculateSignedPolygonArea, getNetInteriorPolygon, getWallThickness } from '../../src/engine/cadMath';
+
+function netRoomArea(doc: ProjectDocument, index = 0) {
+  const g = floor(doc);
+  const room = g.rooms[index];
+  const thicknesses = room.wallIds.map(wid => {
+    const w = g.walls.find(wall => wall.id === wid);
+    return w ? getWallThickness(w) : 0.375;
+  });
+  return Math.abs(calculateSignedPolygonArea(getNetInteriorPolygon(room.points, thicknesses)));
+}
 
 async function snapshot(page: Page): Promise<ProjectDocument> {
   const [download] = await Promise.all([
@@ -93,6 +104,11 @@ test('wall first anchor is transient and exact correction is one history entry',
 });
 
 test('continuous wall begins at corrected endpoint',async ({page})=>{
+  // Select Centerline justification so continuous corner centerline lengths equal exact 15' and 10'
+  // (face-justified corner mitering is verified separately in the C.1S-B2 parity suite below).
+  const inspector=page.getByLabel('Floor workspace inspector');
+  await inspector.getByRole('tab',{name:'Geometry'}).click();
+  await inspector.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Centerline'}).click();
   await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
   await click(page,250,250);
   await click(page,490,250);
@@ -280,4 +296,162 @@ test('OST-B: room_box aligns to tracked reference and ruler_measure activates OS
   await expect(page.getByRole('status').filter({hasText:'Hold S to bypass snaps'})).toBeVisible();
   await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();
   expect(floor(await snapshot(page)).rooms).toHaveLength(0);
+});
+
+test('C.1S-B2: Docked FloorInspector tabs are nonmutating, keep Floor Platform contextual until closed shell, and persist Slab-on-Grade override',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+  await expect(inspector).toBeVisible();
+  const undo=page.getByTitle('Undo (Ctrl+Z)',{exact:true});
+  await expect(undo).toBeDisabled();
+
+  // Floor Platform card is hidden upfront on an empty canvas.
+  await expect(inspector.getByRole('button',{name:'Slab-on-Grade (Foundation-owned)'})).toHaveCount(0);
+
+  const initial=await snapshot(page);
+  await inspector.getByRole('tab',{name:'Geometry'}).click();
+  await expect(inspector.getByText('Closed Exterior Shell')).toBeVisible();
+  await expect(inspector.getByRole('button',{name:'Configure Floor Platform before closing shell'})).toBeVisible();
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await expect(inspector.getByText('Authoritative Floor Ledger Pending (C.1E)')).toBeVisible();
+  await expect(inspector).not.toContainText('$');
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+
+  await expect(undo).toBeDisabled();
+  expect(floor(await snapshot(page))).toEqual(floor(initial));
+
+  // Drawing a closed room automatically reveals the Floor Platform card in Construction.
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,252,252);
+  await click(page,492,492);
+  await expect(inspector.getByRole('button',{name:'Slab-on-Grade (Foundation-owned)'})).toBeVisible();
+
+  // Toggle Floor Platform to Slab-on-Grade (Foundation-owned) and verify persistence.
+  await inspector.getByRole('button',{name:'Slab-on-Grade (Foundation-owned)'}).click();
+  const updated=await snapshot(page);
+  expect(floor(updated).floorPlatform?.system).toBe('slab_on_grade');
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await expect(inspector.getByText('Excluded (Foundation)')).toBeVisible();
+});
+
+test('C.1S-B2: Pruned non-Floor tools are absent, MEP drawers start collapsed, and Canvas Layer Visibility toggles work',async ({page})=>{
+  await expect(page.getByRole('button',{name:'Foundation (10")'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Helical Pier / Pile'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Utility Trenching (LF)'})).toHaveCount(0);
+
+  // Electrical & Plumbing drawers start collapsed by default.
+  await expect(page.getByRole('button',{name:'Standard Switch ($)'})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Water Closet (Toilet)'})).toHaveCount(0);
+
+  // Expanding Plumbing drawer reveals fixtures.
+  await page.getByRole('button',{name:'PLUMBING',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Water Closet (Toilet)'})).toBeVisible();
+
+  // Canvas Layer Visibility toggles work cleanly.
+  const layerGroup=page.getByRole('group',{name:'Floor layer visibility'});
+  await expect(layerGroup.getByRole('button',{name:'All'})).toHaveAttribute('aria-pressed','true');
+  await layerGroup.getByRole('button',{name:'Electrical & Lighting'}).click();
+  await expect(layerGroup.getByRole('button',{name:'Electrical & Lighting'})).toHaveAttribute('aria-pressed','true');
+  await layerGroup.getByRole('button',{name:'Plumbing'}).click();
+  await expect(layerGroup.getByRole('button',{name:'Plumbing'})).toHaveAttribute('aria-pressed','true');
+});
+
+test('C.1S-B2: Consistent wallJustification across wall_pen & room_box, Closed Exterior Shell detection, and zero drafting pricing',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+  await inspector.getByRole('tab',{name:'Geometry'}).click();
+  const justGroup=inspector.getByRole('group',{name:'Wall justification'});
+
+  // Draw a horizontal wall with Centerline justification, then one with Exterior justification, and verify vertical centerline offset.
+  await justGroup.getByRole('button',{name:'Centerline'}).click();
+  await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await click(page,252,252);
+  await click(page,492,252);
+  await page.keyboard.press('Escape');
+
+  await justGroup.getByRole('button',{name:'Exterior'}).click();
+  await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await click(page,252,324);
+  await click(page,492,324);
+  await page.keyboard.press('Escape');
+
+  const wallDoc=await snapshot(page);
+  const wCenter=floor(wallDoc).walls[0];
+  const wExt=floor(wallDoc).walls[1];
+  const nCenter=floor(wallDoc).nodes.find(n=>n.id===wCenter.startNodeId)!;
+  const nExt=floor(wallDoc).nodes.find(n=>n.id===wExt.startNodeId)!;
+  // Screen y=252 -> world y=4.25, screen y=324 -> world y=7.25 (diff = 3.0 ft). Exterior offset shifts centerline by +t/2 (6.5/24 ft).
+  expect((nExt.y-nCenter.y)-3.0).toBeCloseTo(6.5/24,4);
+
+  // Select the wall and confirm Southern Ontario presets without Foundation Wall or pricing.
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await click(page,372,252);
+  const presetSelect=inspector.getByLabel('Wall assembly preset');
+  await expect(presetSelect).toBeVisible();
+  await expect(presetSelect.locator('option[value="foundation_wall"]')).toHaveCount(0);
+  await expect(presetSelect.locator('option[value="garage_separation"]')).toHaveCount(1);
+
+  // Draw a 4-Wall Room Box and confirm Closed Exterior Shell detects closed status.
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,252,420);
+  await click(page,492,564);
+  await inspector.getByRole('tab',{name:'Geometry'}).click();
+  await expect(inspector.getByText('closed', {exact:true})).toBeVisible();
+  await expect(inspector).not.toContainText('$');
+});
+
+for(const [mode,label,expectedSide] of [
+  ['exterior_face','Exterior',10-2*(6.5/12)],
+  ['centerline','Centerline',10-(6.5/12)],
+  ['interior_face','Interior',10],
+] as const){
+  test('C.1S-B2: 10x10 wall_pen 2x6 loop matches room_box net interior dimensions under '+mode,async ({page})=>{
+    const inspector=page.getByLabel('Floor workspace inspector');
+    await inspector.getByRole('tab',{name:'Geometry'}).click();
+    await inspector.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:label}).click();
+
+    await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+    if(mode!=='centerline'){
+      await expect(page.getByRole('button',{name:'Flip Side (F)'})).toBeVisible();
+    }
+    // Trace a 10' x 10' box (240px = 10 ft at default 24 px/ft scale).
+    await click(page,252,252);
+    await click(page,492,252);
+    await click(page,492,492);
+    await click(page,252,492);
+    await click(page,252,252);
+
+    const doc=await snapshot(page),g=floor(doc);
+    expect(g.walls).toHaveLength(4);
+    expect(g.rooms).toHaveLength(1);
+    const expectedCenterline=expectedSide+(6.5/12);
+    for(const len of lengths(doc)){
+      expect(len).toBeCloseTo(expectedCenterline,4);
+    }
+    expect(netRoomArea(doc,0)).toBeCloseTo(expectedSide*expectedSide,2);
+  });
+}
+
+test('C.1S-B2: Polygon Perimeter / Room traces concave L-shape with automatic winding-independent justification and OST-B',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+  await inspector.getByRole('tab',{name:'Geometry'}).click();
+  await inspector.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Interior'}).click();
+
+  await page.getByRole('button',{name:'Polygon Perimeter / Room',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'Hold S to bypass snaps'})).toBeVisible();
+
+  // Trace a 6-vertex concave L-shape (20'x15' with a 10'x5' notch -> exact net interior area = 250 SF):
+  // (0,0)->(20,0)->(20,10)->(10,10)->(10,15)->(0,15) in 24px/ft offsets from (252,252).
+  await click(page,252,252);
+  await click(page,732,252);
+  await click(page,732,492);
+  await click(page,492,492);
+  await click(page,492,612);
+  await click(page,252,612);
+  await page.getByRole('button',{name:'Close Perimeter',exact:true}).click();
+
+  const doc=await snapshot(page),g=floor(doc);
+  expect(g.walls).toHaveLength(6);
+  expect(g.rooms).toHaveLength(1);
+  // Under interior_face justification, net interior area of the 6-vertex L-shape equals exact 250 SF.
+  expect(netRoomArea(doc,0)).toBeCloseTo(250,1);
+  await expect(inspector.getByText('closed',{exact:true})).toBeVisible();
 });
