@@ -95,7 +95,7 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
   state,
   metric,
   showBoundingWallHeight = true,
-  defaultOpen = true,
+  defaultOpen = false,
   onChange,
   onCloseSelection,
 }) => {

@@ -1046,3 +1046,159 @@ test('FLR-05C Test C: Every registered floor category maps to a valid Master Tra
     assert.ok(validTrades.has(cat.masterTradeId), `Invalid masterTradeId ${cat.masterTradeId} on ${cat.id}`);
   }
 });
+
+test('FLR-06 Test A: Fixture F01 36"x48" window emits 1 EA / 12.00 SF, 14.00 LF interior casing, 14.00 LF exterior trim, and 6.50 LF 2-Ply 2x8 header', () => {
+  const state = makeClosed20x15ExteriorShell();
+  state.apertures = [
+    { id: 'f01_win', wallId: 'pw1', offset: 6, width: 3.0, height: 4.0, sillHeight: 3.0, type: 'window_standard' },
+  ];
+  const res = measureFloor('floor-flr06-f01', state);
+  validateContributionSet(res.rows);
+
+  const winCount = res.measuredGroups.find((g) => g.code === 'floor.opening.window.count');
+  const winArea = res.measuredGroups.find((g) => g.code === 'floor.opening.window.area.sf');
+  const winCasing = res.measuredGroups.find((g) => g.code === 'floor.trim.casing.window.lf');
+  const extTrim = res.measuredGroups.find((g) => g.code === 'floor.opening.exterior_trim.fin.lf');
+  const header2x8 = res.measuredGroups.find((g) => g.code === 'floor.structural.header.2x8.lf');
+
+  assert.ok(winCount && winArea && winCasing && extTrim && header2x8);
+  assert.equal(winCount.quantity, 1);
+  assert.equal(winCount.categoryId, 'window_schedule');
+  assert.ok(Math.abs(winArea.quantity - 12.0) < 1e-6);
+  assert.ok(Math.abs(winCasing.quantity - 14.0) < 1e-6);
+  assert.ok(Math.abs(extTrim.quantity - 14.0) < 1e-6);
+  // Default 2-Ply 2x8 SPF: 2 × (3.0' + 0.25' bearing) = 6.50 LF
+  assert.ok(Math.abs(header2x8.quantity - 6.5) < 1e-6);
+  assert.equal(header2x8.categoryId, 'structural_headers_beams');
+});
+
+test('FLR-06 Test B: Header ply math (2-Ply 2x8, 2-Ply/3-Ply LVL, Span Only) and interior vs exterior opening rules on subdivided 10x10 box', () => {
+  const state = makeExterior10x10Baseline();
+  const n1 = state.nodes.find((n) => n.id === 'b10_1')!;
+  const n3 = state.nodes.find((n) => n.id === 'b10_3')!;
+  const t = 6.5 / 12;
+  state.nodes.push({ id: 'm1', x: 5, y: n1.y }, { id: 'm2', x: 5, y: n3.y });
+  state.walls = [
+    ...state.walls.filter((w) => w.id !== 'w10_1' && w.id !== 'w10_3'),
+    { id: 'w10_1a', startNodeId: 'b10_1', endNodeId: 'm1', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_1b', startNodeId: 'm1', endNodeId: 'b10_2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3a', startNodeId: 'b10_3', endNodeId: 'm2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3b', startNodeId: 'm2', endNodeId: 'b10_4', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w_int', startNodeId: 'm1', endNodeId: 'm2', thickness: 4.5 / 12, height: 9, wallType: 'interior_2x4', customStudSpacing: 16, finishExterior: 'none', insulationType: 'none' },
+  ];
+  state.rooms = detectRoomFaces(state.nodes, state.walls, [], 9);
+
+  state.apertures = [
+    // 32"x80" interior passage door on non-bearing 2x4 partition -> 0 header, 0 ext trim, 32.00 LF interior casing
+    { id: 'ap_int_door', wallId: 'w_int', offset: 3, width: 32 / 12, height: 80 / 12, type: 'door_passage' },
+    // 36"x80" exterior door on exterior wall (default 2-Ply 2x8) -> 6.50 LF header, 16.3333 LF ext trim, 16.3333 LF int casing
+    { id: 'ap_ext_door', wallId: 'w10_2', offset: 2, width: 3.0, height: 80 / 12, type: 'door_exterior', exteriorTrim: 'brickmold' },
+    // 36"x48" window on exterior wall @ Span Only -> 3.25 LF span_only header, 14.00 LF ext trim, 14.00 LF int casing
+    { id: 'ap_win', wallId: 'w10_4', offset: 2, width: 3.0, height: 4.0, sillHeight: 3.0, type: 'window_standard', headerSpec: 'span_only' },
+  ];
+
+  const res = measureFloor('floor-flr06-sub', state);
+  validateContributionSet(res.rows);
+
+  // Verify interior passage door emits ZERO header and ZERO exterior trim
+  const intDoorRows = res.rows.filter((r) => r.elementId === 'ap_int_door');
+  assert.equal(intDoorRows.filter((r) => r.family === '05_opening_headers').length, 0);
+  assert.equal(intDoorRows.filter((r) => r.family === '19_exterior_opening_trim').length, 0);
+  const intDoorCasing = intDoorRows.find((r) => r.code === 'floor.trim.casing.door.lf');
+  assert.ok(intDoorCasing && intDoorCasing.status === 'measured');
+  // 2 sides × (2 × 80/12 + 32/12) = 2 × 16.0 = 32.00 LF
+  assert.ok(Math.abs(intDoorCasing.quantity - 32.0) < 1e-6);
+
+  // Exterior door @ default 2-Ply 2x8 -> 6.50 LF
+  const extHeader = res.measuredGroups.find((g) => g.code === 'floor.structural.header.2x8.lf');
+  assert.ok(extHeader);
+  assert.ok(Math.abs(extHeader.quantity - 6.5) < 1e-6);
+
+  // Window @ Span Only -> 3.25 LF
+  const spanOnlyHeader = res.measuredGroups.find((g) => g.code === 'floor.structural.header.span_only.lf');
+  assert.ok(spanOnlyHeader);
+  assert.ok(Math.abs(spanOnlyHeader.quantity - 3.25) < 1e-6);
+
+  // Exterior brickmold on exterior door: 2 × 80/12 + 3 = 16.3333 LF
+  const brickmold = res.measuredGroups.find((g) => g.code === 'floor.opening.exterior_trim.brickmold.lf');
+  assert.ok(brickmold);
+  assert.ok(Math.abs(brickmold.quantity - (2 * (80 / 12) + 3.0)) < 1e-6);
+
+  // Total door casing: 32.00 (int) + 16.3333 (ext) = 48.3333 LF
+  const totalDoorCasing = res.measuredGroups.find((g) => g.code === 'floor.trim.casing.door.lf');
+  assert.ok(totalDoorCasing);
+  assert.ok(Math.abs(totalDoorCasing.quantity - (32.0 + 2 * (80 / 12) + 3.0)) < 1e-6);
+
+  // Hardware sets: 1 Interior Passage + 1 Exterior Entry Lockset
+  const hwGroups = res.measuredGroups.filter((g) => g.code === 'floor.opening.hardware.count');
+  assert.equal(hwGroups.length, 2);
+
+  // Scope filtering: single-opening selection returns strictly that opening
+  const onlyIntDoor = filterFloorMeasurementResult(res, {
+    kind: 'selection',
+    label: 'Passage Door 32" × 80"',
+    selectedWallIds: [],
+    selectedRoomIds: [],
+    selectedNodeIds: [],
+    selectedElementIds: ['ap_int_door'],
+    owningShellIds: [],
+    includeOwningShellPlatform: false,
+  });
+  assert.ok(onlyIntDoor.rows.every((r) => r.elementId === 'ap_int_door'));
+  assert.equal(onlyIntDoor.measuredGroups.find((g) => g.code === 'floor.opening.window.count'), undefined);
+
+  // Scope filtering: single-wall selection (w10_2) includes its hosted exterior door
+  const onlyExtWall = filterFloorMeasurementResult(res, {
+    kind: 'selection',
+    label: '1 Wall',
+    selectedWallIds: ['w10_2'],
+    selectedRoomIds: [],
+    selectedNodeIds: [],
+    selectedElementIds: ['w10_2'],
+    owningShellIds: [],
+    includeOwningShellPlatform: false,
+  });
+  assert.ok(onlyExtWall.measuredGroups.find((g) => g.code === 'floor.structural.header.2x8.lf'));
+  assert.equal(onlyExtWall.measuredGroups.find((g) => g.code === 'floor.opening.window.count'), undefined);
+});
+
+test('FLR-06 Test C: Zero 6.0 SF window billing floor, Garage Bay 2-Ply/3-Ply LVL headers & Cased Opening zero-hardware rule', () => {
+  const state = makeClosed20x15ExteriorShell();
+  state.apertures = [
+    // Small 18"x24" window -> exact 3.00 SF (strictly never 6.00 SF)
+    { id: 'win_small', wallId: 'pw1', offset: 1, width: 1.5, height: 2.0, sillHeight: 5.0, type: 'window_standard' },
+    // 9'x8' Garage Bay @ 2-Ply LVL -> 18.50 LF LVL, 0 LF interior casing, 25.00 LF exterior trim
+    { id: 'gar_2ply', wallId: 'pw2', offset: 2, width: 9.0, height: 8.0, type: 'door_garage', headerSpec: '2ply_lvl' },
+    // 36"x80" Cased Opening on exterior wall -> 0 hardware sets, 16.3333 LF interior casing
+    { id: 'cased_1', wallId: 'pw3', offset: 2, width: 3.0, height: 80 / 12, type: 'cased_opening' },
+  ];
+
+  const res2 = measureFloor('floor-flr06-c1', state);
+  validateContributionSet(res2.rows);
+
+  const smallWinArea = res2.measuredGroups.find((g) => g.code === 'floor.opening.window.area.sf');
+  assert.ok(smallWinArea);
+  assert.ok(Math.abs(smallWinArea.quantity - 3.0) < 1e-6);
+
+  const lvl2 = res2.measuredGroups.find((g) => g.code === 'floor.structural.header.lvl.lf');
+  assert.ok(lvl2);
+  assert.ok(Math.abs(lvl2.quantity - 18.5) < 1e-6);
+
+  // Garage bay has 0 LF interior casing by default; only cased_1 emits door casing (16.3333 LF)
+  const garRows = res2.rows.filter((r) => r.elementId === 'gar_2ply');
+  assert.equal(garRows.filter((r) => r.code === 'floor.trim.casing.door.lf').length, 0);
+  const garExtTrim = garRows.find((r) => r.code === 'floor.opening.exterior_trim.fin.lf');
+  assert.ok(garExtTrim && garExtTrim.status === 'measured');
+  assert.ok(Math.abs(garExtTrim.quantity - 25.0) < 1e-6);
+
+  // Cased opening has 0 hardware sets
+  const casedRows = res2.rows.filter((r) => r.elementId === 'cased_1');
+  assert.equal(casedRows.filter((r) => r.code === 'floor.opening.hardware.count').length, 0);
+
+  // Switch Garage Bay to 3-Ply LVL -> 3 × 9.25' = 27.75 LF
+  state.apertures[1].headerSpec = '3ply_lvl';
+  const res3 = measureFloor('floor-flr06-c2', state);
+  const lvl3 = res3.measuredGroups.find((g) => g.code === 'floor.structural.header.lvl.lf');
+  assert.ok(lvl3);
+  assert.ok(Math.abs(lvl3.quantity - 27.75) < 1e-6);
+});

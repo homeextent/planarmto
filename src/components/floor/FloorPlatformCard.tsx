@@ -43,7 +43,7 @@ export const FloorPlatformCard: React.FC<FloorPlatformCardProps> = ({
   multiShellSelectionCount,
   platform,
   metric,
-  defaultOpen = true,
+  defaultOpen = false,
   onSelectTargetShell,
   onUpdatePlatform,
   onRenameAssembly,

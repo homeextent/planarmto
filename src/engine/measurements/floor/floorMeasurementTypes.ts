@@ -7,6 +7,7 @@ export type FloorMaterialFamily =
   | '02_floor_framing'
   | '03_exterior_wall_framing'
   | '04_interior_wall_framing'
+  | '05_opening_headers'
   | '06_exterior_sheathing'
   | '07_housewrap'
   | '08_exterior_cladding'
@@ -17,7 +18,10 @@ export type FloorMaterialFamily =
   | '13_ceiling_drywall'
   | '14_paint_coatings'
   | '15_finish_flooring'
-  | '16_interior_trim_baseboard';
+  | '16_interior_trim_baseboard'
+  | '17_windows'
+  | '18_doors_cased_openings'
+  | '19_exterior_opening_trim';
 
 export type FloorEntityType = 'shell' | 'wall' | 'room' | 'node' | 'opening' | 'fixture';
 
@@ -37,6 +41,8 @@ export type FloorQuantityContribution = QuantityContribution & {
   shellId?: string;
   /** Owning Room ID for room-facing wall finishes (e.g. Family 12 per-room drywall face). */
   roomId?: string;
+  /** Host Wall ID for wall-hosted openings (Families 05, 16 casing, 17, 18, 19). */
+  wallId?: string;
   /** For node-level corner/junction studs, the incident wall IDs that share this node. */
   incidentWallIds?: string[];
   label: string;

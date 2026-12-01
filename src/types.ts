@@ -73,6 +73,15 @@ export type ApertureType =
   | 'door_bifold_double'
   | 'cased_opening';
 
+export type FloorOpeningHeaderSpec =
+  | '2ply_2x6'
+  | '2ply_2x8'
+  | '2ply_2x10'
+  | '2ply_2x12'
+  | '2ply_lvl'
+  | '3ply_lvl'
+  | 'span_only';
+
 export interface Aperture {
   id: string;
   wallId: string;
@@ -90,6 +99,7 @@ export interface Aperture {
   casingSides?: 1 | 2; // 2 for interior passage doors, 1 for exterior doors
   rotation?: number;
   exteriorTrim?: 'fin' | 'brickmold' | 'capping' | 'brickmold_subsill';
+  headerSpec?: FloorOpeningHeaderSpec;
 }
 
 export type StampCategory =

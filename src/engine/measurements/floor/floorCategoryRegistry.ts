@@ -49,13 +49,16 @@ export type FloorCategoryId =
   | 'exterior_wall_sheathing'
   | 'exterior_housewrap'
   | 'exterior_cladding'
+  | 'exterior_opening_trim'
   | 'wall_cavity_insulation'
   | 'interior_wall_drywall'
   | 'ceiling_drywall_strapping'
   | 'finish_flooring'
   | 'paint_coatings'
   | 'interior_trim_baseboard'
-  | 'windows_doors'
+  | 'window_schedule'
+  | 'door_schedule'
+  | 'door_hardware'
   | 'stairs_railings'
   | 'electrical_lighting'
   | 'plumbing_fixtures';
@@ -145,7 +148,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     masterTradeId: 'framing_lumber',
     section: 'wall_framing',
     order: 90,
-    families: [],
+    families: ['05_opening_headers'],
     codePrefixes: ['floor.structural.'],
   },
   {
@@ -185,6 +188,15 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     order: 120,
     families: ['08_exterior_cladding'],
     codePrefixes: ['floor.wall.cladding.'],
+  },
+  {
+    id: 'exterior_opening_trim',
+    label: 'Exterior Opening Trim',
+    masterTradeId: 'exterior_envelope',
+    section: 'exterior_envelope',
+    order: 122,
+    families: ['19_exterior_opening_trim'],
+    codePrefixes: ['floor.opening.exterior_trim.'],
   },
 
   // Insulation
@@ -256,15 +268,33 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     codePrefixes: ['floor.trim.'],
   },
 
-  // Reserved Schedules (FLR-06 / FLR-07)
+  // Doors & Windows Schedules (FLR-06)
   {
-    id: 'windows_doors',
-    label: 'Windows & Doors',
+    id: 'window_schedule',
+    label: 'Window Schedule',
     masterTradeId: 'doors_windows',
     section: 'schedules',
     order: 190,
-    families: [],
-    codePrefixes: ['floor.opening.'],
+    families: ['17_windows'],
+    codePrefixes: ['floor.opening.window.'],
+  },
+  {
+    id: 'door_schedule',
+    label: 'Door & Cased Opening Schedule',
+    masterTradeId: 'doors_windows',
+    section: 'schedules',
+    order: 195,
+    families: ['18_doors_cased_openings'],
+    codePrefixes: ['floor.opening.door.'],
+  },
+  {
+    id: 'door_hardware',
+    label: 'Door Hardware Sets',
+    masterTradeId: 'doors_windows',
+    section: 'schedules',
+    order: 198,
+    families: ['18_doors_cased_openings'],
+    codePrefixes: ['floor.opening.hardware.'],
   },
   {
     id: 'electrical_lighting',

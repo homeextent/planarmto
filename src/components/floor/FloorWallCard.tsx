@@ -113,7 +113,7 @@ interface FloorWallCardProps {
 export const FloorWallCard: React.FC<FloorWallCardProps> = ({
   walls,
   mode = 'mixed',
-  defaultOpen = true,
+  defaultOpen = false,
   state,
   nodeMap,
   metric,
@@ -200,8 +200,18 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
           <div className="font-semibold text-slate-100">{cardTitle}</div>
           <div className="text-[11px] text-slate-400">
             {singleWall && singleGeom
-              ? `${fmtLen(singleGeom.length, metric)} · ${fmtSection(getWallThickness(singleWall), metric)} thick`
-              : `${fmtLen(totalSelectedLen, metric)} total centerline`}
+              ? `${fmtLen(singleGeom.length, metric)} · ${
+                  metric
+                    ? `${(singleWall.height * 0.3048).toFixed(2)} m`
+                    : `${Math.floor(singleWall.height)}'-${Math.round((singleWall.height - Math.floor(singleWall.height)) * 12)}"`
+                } H`
+              : `${fmtLen(totalSelectedLen, metric)} · ${
+                  typeof heightVal !== 'number'
+                    ? 'Mixed heights'
+                    : metric
+                    ? `${(heightVal * 0.3048).toFixed(2)} m H`
+                    : `${Math.floor(heightVal)}'-${Math.round((heightVal - Math.floor(heightVal)) * 12)}" H`
+                }`}
           </div>
         </div>
         <button

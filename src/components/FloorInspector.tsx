@@ -25,6 +25,11 @@ import { FloorAssembliesOverviewCard } from './floor/FloorAssembliesOverviewCard
 import { FloorPlatformCard } from './floor/FloorPlatformCard';
 import { FloorWallCard } from './floor/FloorWallCard';
 import { FloorRoomCard } from './floor/FloorRoomCard';
+import { FloorOpeningCard } from './floor/FloorOpeningCard';
+import {
+  formatOpeningSizeInches,
+  formatOpeningTypeLabel,
+} from '../engine/measurements/floor/openingMeasurements';
 import { Trash2, X } from 'lucide-react';
 
 type FloorInspectorTab = 'Construction' | 'Geometry' | 'Quantities';
@@ -92,7 +97,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
     selectedWalls,
     selectedRooms,
     selectedNodeIds,
-    selectedAperture,
+    selectedApertures,
     selectedStamp,
     selectedDeck,
     selectedAnnotation,
@@ -130,10 +135,12 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
         ? state.nodes.filter((n) => ids.has(n.id)).map((n) => n.id)
         : [];
 
-    const aperture =
+    const apertures =
       selection.type === 'aperture'
-        ? state.apertures.find((a) => a.id === selection.id)
-        : undefined;
+        ? state.apertures.filter((a) => a.id === selection.id)
+        : selection.type === 'multiple'
+        ? state.apertures.filter((a) => ids.has(a.id))
+        : [];
     const stamp =
       selection.type === 'stamp'
         ? state.stamps.find((s) => s.id === selection.id)
@@ -160,7 +167,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
       selectedWalls: walls,
       selectedRooms: rooms,
       selectedNodeIds: nodes,
-      selectedAperture: aperture,
+      selectedApertures: apertures,
       selectedStamp: stamp,
       selectedDeck: deck,
       selectedAnnotation: annotation,
@@ -250,8 +257,17 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
   const handleSelectAssembly = (target: FloorExteriorShell) => {
     setSelectedShellId(target.id);
     if (!onSelect) return;
+    const wallIdSet = new Set(target.componentWallIds);
+    const hostedApertureIds = state.apertures
+      .filter((a) => wallIdSet.has(a.wallId))
+      .map((a) => a.id);
     const ids = Array.from(
-      new Set([...target.roomIds, ...target.componentWallIds, ...target.componentNodeIds])
+      new Set([
+        ...target.roomIds,
+        ...target.componentWallIds,
+        ...target.componentNodeIds,
+        ...hostedApertureIds,
+      ])
     );
     if (ids.length > 0) {
       onSelect({ type: 'multiple', ids });
@@ -271,6 +287,8 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
       label = '1 Wall';
     } else if (selection.type === 'room' && selectedRooms.length === 1) {
       label = selectedRooms[0].name;
+    } else if (selection.type === 'aperture' && selectedApertures.length === 1) {
+      label = `${formatOpeningTypeLabel(selectedApertures[0])} ${formatOpeningSizeInches(selectedApertures[0])}`;
     } else if (selection.type === 'multiple') {
       if (owningShellsInSelection.length === 1 && selectedWalls.length >= 3) {
         label = owningShellsInSelection[0].label;
@@ -278,6 +296,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
         const parts: string[] = [];
         if (selectedWalls.length > 0) parts.push(`${selectedWalls.length}W`);
         if (selectedRooms.length > 0) parts.push(`${selectedRooms.length}R`);
+        if (selectedApertures.length > 0) parts.push(`${selectedApertures.length}O`);
         label = parts.length > 0 ? parts.join(' + ') : `${selectedElementIds.length} items`;
       }
     }
@@ -297,6 +316,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
     selectedElementIds,
     selectedWalls,
     selectedRooms,
+    selectedApertures,
     selectedNodeIds,
     owningShellsInSelection,
   ]);
@@ -338,109 +358,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
     [state.stamps]
   );
 
-  // Reserved extension slots for FLR-06 (FloorOpeningCard) & FLR-07 (FloorFixtureCard)
-  const renderApertureCard = () => {
-    if (!selectedAperture) return null;
-    const isWindow = selectedAperture.type.startsWith('window_');
-    return (
-      <details open className="rounded-xl border border-slate-700 border-l-4 border-l-teal-400 bg-slate-900/70">
-        <summary className="cursor-pointer p-2.5 flex items-start justify-between gap-2">
-          <div>
-            <div className="font-semibold text-slate-100">{isWindow ? 'Window' : 'Door / Opening'}</div>
-            <div className="text-[11px] text-slate-400">
-              {fmtSection(selectedAperture.width, metric)} W × {fmtSection(selectedAperture.height, metric)} H
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.preventDefault();
-              onCloseSelection();
-            }}
-            aria-label="Clear selection"
-            className="p-1 text-slate-400 hover:text-white rounded cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </summary>
-        <div className="px-2.5 pb-3 space-y-3 border-t border-slate-800 pt-2.5">
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Width (in)</label>
-              <input
-                type="number"
-                step="1"
-                min="12"
-                max="240"
-                value={Math.round(selectedAperture.width * 12)}
-                onChange={(e) => {
-                  const width = (parseFloat(e.target.value) || 36) / 12;
-                  onChange({
-                    ...state,
-                    apertures: state.apertures.map((a) => (a.id === selectedAperture.id ? { ...a, width } : a)),
-                  });
-                }}
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
-              />
-            </div>
-            <div>
-              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Height (in)</label>
-              <input
-                type="number"
-                step="1"
-                min="12"
-                max="144"
-                value={Math.round(selectedAperture.height * 12)}
-                onChange={(e) => {
-                  const height = (parseFloat(e.target.value) || 80) / 12;
-                  onChange({
-                    ...state,
-                    apertures: state.apertures.map((a) => (a.id === selectedAperture.id ? { ...a, height } : a)),
-                  });
-                }}
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-              Exterior Trim Specification
-            </label>
-            <select
-              aria-label="Exterior trim specification"
-              value={selectedAperture.exteriorTrim ?? 'fin'}
-              onChange={(e) => {
-                const exteriorTrim = e.target.value as NonNullable<typeof selectedAperture.exteriorTrim>;
-                onChange({
-                  ...state,
-                  apertures: state.apertures.map((a) =>
-                    a.id === selectedAperture.id ? { ...a, exteriorTrim } : a
-                  ),
-                });
-              }}
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
-            >
-              <option value="fin">Standard Nailing Fin</option>
-              <option value="brickmold">Exterior Brickmold</option>
-              <option value="capping">Aluminum Capping</option>
-              <option value="brickmold_subsill">Brickmold + Subsill</option>
-            </select>
-          </div>
-          <div className="flex justify-end pt-1 border-t border-slate-800">
-            <button
-              type="button"
-              onClick={onDelete}
-              className="px-2.5 py-1 bg-red-950/60 hover:bg-red-900 border border-red-500/30 text-red-300 rounded text-xs flex items-center gap-1 cursor-pointer"
-            >
-              <Trash2 className="w-3 h-3" />
-              Delete Opening
-            </button>
-          </div>
-        </div>
-      </details>
-    );
-  };
-
+  // Reserved extension slot for FLR-07 (FloorFixtureCard)
   const renderGenericSelectionCard = () => {
     if (selectedStamp) {
       return (
@@ -594,6 +512,8 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
     (selection.type === 'multiple' && owningShellsInSelection.length > 0) ||
     (selection.type === 'none' && showPlatformBeforeClose && closedShells.length === 0);
 
+  const selectionCardKey = `${selection.type}:${selectedElementIds.join(',')}`;
+
   return (
     <aside
       aria-label="Floor workspace inspector"
@@ -636,22 +556,23 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
               />
             )}
 
-            {/* Selected Room or Marquee Assembly: Parent Floor Platform Card */}
+            {/* Selected Room or Marquee Assembly: Parent Floor Platform Card (Collapsed by default) */}
             {showPlatformCard && (
               <FloorPlatformCard
+                key={`platform-${selectionCardKey}`}
                 activeShell={activeShell}
                 selectableShells={owningShellsInSelection}
                 multiShellSelectionCount={owningShellsInSelection.length}
                 platform={platform}
                 metric={metric}
-                defaultOpen
+                defaultOpen={false}
                 onSelectTargetShell={setSelectedShellId}
                 onUpdatePlatform={updatePlatform}
                 onRenameAssembly={renameActiveAssembly}
               />
             )}
 
-            {/* Split Exterior Walls & Interior Partitions Cards */}
+            {/* Split Exterior Walls & Interior Partitions Cards (Collapsed by default) */}
             {(() => {
               if (selectedWalls.length === 0) return null;
               const classes = classifyWalls(state.walls, state.rooms);
@@ -661,16 +582,14 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
                 classes.get(w.id)?.classification === 'exterior';
               const extWalls = selectedWalls.filter(isExt);
               const intWalls = selectedWalls.filter((w) => !isExt(w));
-              const isMultiCardSelection =
-                (extWalls.length > 0 && intWalls.length > 0) || selectedRooms.length > 0;
               return (
                 <>
                   {extWalls.length > 0 && (
                     <FloorWallCard
-                      key={`ext-${isMultiCardSelection ? 'multi' : 'single'}`}
+                      key={`ext-${selectionCardKey}`}
                       walls={extWalls}
                       mode="exterior"
-                      defaultOpen={!isMultiCardSelection}
+                      defaultOpen={false}
                       state={state}
                       nodeMap={nodeMap}
                       metric={metric}
@@ -681,10 +600,10 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
                   )}
                   {intWalls.length > 0 && (
                     <FloorWallCard
-                      key={`int-${isMultiCardSelection ? 'multi' : 'single'}`}
+                      key={`int-${selectionCardKey}`}
                       walls={intWalls}
                       mode="interior"
-                      defaultOpen={!isMultiCardSelection}
+                      defaultOpen={false}
                       state={state}
                       nodeMap={nodeMap}
                       metric={metric}
@@ -697,21 +616,34 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
               );
             })()}
 
-            {/* Single Room or Bulk Marquee Rooms Card */}
+            {/* Single Room or Bulk Marquee Rooms Card (Collapsed by default) */}
             {selectedRooms.length > 0 && (
               <FloorRoomCard
-                key={`rooms-${selection.type}-${showPlatformCard || selectedWalls.length > 0 ? 'multi' : 'single'}`}
+                key={`rooms-${selectionCardKey}`}
                 rooms={selectedRooms}
                 state={state}
                 metric={metric}
                 showBoundingWallHeight={selectedWalls.length === 0}
-                defaultOpen={!(showPlatformCard || selectedWalls.length > 0)}
+                defaultOpen={false}
                 onChange={onChange}
                 onCloseSelection={onCloseSelection}
               />
             )}
 
-            {renderApertureCard()}
+            {/* Single or Bulk Hosted Openings Card (Collapsed by default) */}
+            {selectedApertures.length > 0 && (
+              <FloorOpeningCard
+                key={`openings-${selectionCardKey}`}
+                apertures={selectedApertures}
+                state={state}
+                metric={metric}
+                defaultOpen={false}
+                onChange={onChange}
+                onCloseSelection={onCloseSelection}
+                onDelete={onDelete}
+              />
+            )}
+
             {renderGenericSelectionCard()}
 
             {selection.type === 'none' && closedShells.length === 0 && !showPlatformBeforeClose && (

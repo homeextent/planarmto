@@ -4090,19 +4090,43 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         if (proj.distance < 1.2) { hitWall = w; hitOffset = proj.t * distance(n1, n2); }
       });
       if (hitWall) {
-        let apType: Aperture['type'] = 'door_passage', width = 3.0, height = 6.67;
-        if (activeTool === 'aperture_window') { 
-          apType = 'window_standard'; 
-          width = DEFAULT_WINDOW_WIDTH; 
-          height = DEFAULT_WINDOW_HEIGHT; 
+        let apType: Aperture['type'] = 'door_passage';
+        let width = 32 / 12; // Passage Door (32")
+        let height = 80 / 12; // Standard 80" door height
+        let sillHeight = 0;
+        let windowStyle: Aperture['windowStyle'] | undefined;
+        let pocketDirection: Aperture['pocketDirection'] | undefined;
+
+        if (activeTool === 'aperture_window') {
+          apType = 'window_standard';
+          width = DEFAULT_WINDOW_WIDTH;
+          height = DEFAULT_WINDOW_HEIGHT;
+          sillHeight = 3.0;
+          windowStyle = 'slider';
+        } else if (activeTool === 'aperture_pocket_door') {
+          apType = 'door_pocket';
+          width = 32 / 12;
+          pocketDirection = 'left';
+        } else if (activeTool === 'aperture_exterior_door') {
+          apType = 'door_exterior';
+          width = 3.0;
+        } else if (activeTool === 'aperture_garage') {
+          apType = 'door_garage';
+          width = 9.0;
+          height = 8.0;
+        } else if (activeTool === 'aperture_patio_slider') {
+          apType = 'door_sliding_patio';
+          width = 6.0;
+        } else if (activeTool === 'aperture_bifold_single') {
+          apType = 'door_bifold_single';
+          width = 2.5;
+        } else if (activeTool === 'aperture_bifold_double') {
+          apType = 'door_bifold_double';
+          width = 5.0;
+        } else if (activeTool === 'aperture_cased_opening') {
+          apType = 'cased_opening';
+          width = 3.0;
         }
-        else if (activeTool === 'aperture_pocket_door') { apType = 'door_pocket'; width = 2.67; }
-        else if (activeTool === 'aperture_exterior_door') { apType = 'door_exterior'; width = 3.0; }
-        else if (activeTool === 'aperture_garage') { apType = 'door_garage'; width = 9.0; height = 8.0; }
-        else if (activeTool === 'aperture_patio_slider') { apType = 'door_sliding_patio'; width = 6.0; }
-        else if (activeTool === 'aperture_bifold_single') { apType = 'door_bifold_single'; width = 2.5; }
-        else if (activeTool === 'aperture_bifold_double') { apType = 'door_bifold_double'; width = 5.0; }
-        else if (activeTool === 'aperture_cased_opening') { apType = 'cased_opening'; width = 3.0; }
 
         // Boundary clamp: keep aperture fully within wall (min 1" jamb from each end)
         const wallGeom = getWallGeometry(hitWall, nodeMap);
@@ -4132,7 +4156,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         // Final clamp after overlap resolution
         clampedOffset = Math.max(minJamb, Math.min(wallLen - width - minJamb, clampedOffset));
 
-        const newAperture: Aperture = { id: `ap_${Date.now()}`, wallId: (hitWall as CadWall).id, offset: Math.round(clampedOffset * 100) / 100, width, height, type: apType, swingSide: 'inward' };
+        const newAperture: Aperture = {
+          id: `ap_${uuidv4().slice(0, 8)}`,
+          wallId: (hitWall as CadWall).id,
+          offset: Math.round(clampedOffset * 100) / 100,
+          width,
+          height,
+          sillHeight,
+          type: apType,
+          swingSide: 'inward',
+          ...(windowStyle ? { windowStyle } : {}),
+          ...(pocketDirection ? { pocketDirection } : {}),
+        };
         onChange({ ...state, apertures: [...state.apertures, newAperture] });
         onSelect({ type: 'aperture', id: newAperture.id });
         if (!isStickyMode) { onToolChange('select'); }

@@ -55,6 +55,7 @@ test('history retains Floor wall properties and resets selection at the project 
   await exact(page,'15');
   await page.keyboard.press('Escape');
   await click(page,370,250);
+  await page.getByLabel('Floor workspace inspector').getByText('Exterior Wall', { exact: true }).click();
   const length=page.getByLabel('Wall centerline length');
   const undo=page.getByTitle('Undo (Ctrl+Z)',{exact:true});
   const redo=page.getByTitle('Redo (Ctrl+Y)',{exact:true});
@@ -323,6 +324,7 @@ test('C.1S-B2: Docked FloorInspector tabs are nonmutating, keep Floor Platform c
   await click(page,492,492);
   await expect(inspector.getByLabel('Floor assemblies overview')).toBeVisible();
   await inspector.getByLabel('Floor assemblies overview').getByRole('button').first().click();
+  await inspector.getByText('Floor Platform', { exact: true }).click();
   const framingSelect=inspector.getByLabel('Framing system');
   await expect(framingSelect).toBeVisible();
 
@@ -385,6 +387,7 @@ test('C.1S-B2: Consistent wallJustification across wall_pen & room_box, Closed E
   // Select the wall and confirm Southern Ontario presets without Foundation Wall or pricing.
   await inspector.getByRole('tab',{name:'Construction'}).click();
   await click(page,372,252);
+  await inspector.getByText('Exterior Wall', { exact: true }).click();
   const presetSelect=inspector.getByLabel('Wall assembly preset');
   await expect(presetSelect).toBeVisible();
   await expect(presetSelect.locator('option[value="foundation_wall"]')).toHaveCount(0);
@@ -467,6 +470,7 @@ test('FLR-03 vertical slice: 16x9 exterior wall with 3x4 window computes exact 1
   // Select the wall in Construction and set height to 9 ft.
   await inspector.getByRole('tab',{name:'Construction'}).click();
   await click(page,444,252);
+  await inspector.getByText('Exterior Wall', { exact: true }).click();
   await inspector.getByLabel('Wall height').selectOption('9');
 
   // Place a standard 36"x48" (3'x4') window on the wall.
@@ -495,6 +499,7 @@ test('FLR-03 vertical slice: 16x9 exterior wall with 3x4 window computes exact 1
   // Changing wall height from 9' to 8' dynamically updates stud resolution to 92-5/8" Precut.
   await inspector.getByRole('tab',{name:'Construction'}).click();
   await click(page,320,252);
+  await inspector.getByText('Exterior Wall', { exact: true }).click();
   await inspector.getByLabel('Wall height').selectOption('8');
   await inspector.getByRole('tab',{name:'Quantities'}).click();
   await inspector.getByLabel('Quantities scope').selectOption('level');
@@ -503,6 +508,7 @@ test('FLR-03 vertical slice: 16x9 exterior wall with 3x4 window computes exact 1
 
   // Restore 9' height and test live length resize: 16' -> 20' => (20*9 - 12) = 168.00 SF, plates = 60.00 LF.
   await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.getByText('Exterior Wall', { exact: true }).click();
   await inspector.getByLabel('Wall height').selectOption('9');
   const lengthInput=inspector.getByLabel('Wall centerline length');
   await lengthInput.fill('20');
@@ -609,9 +615,10 @@ test('FLR-04: Closed 20x15 exterior box displays Floor Subfloor (300 SF), bounde
   await click(page,732,612);
   await exact(page,'20,15');
 
-  // Select the assembly from Floor Assemblies Overview, verify Platform dropdowns, then check Quantities at 16" O.C.
+  // Select the assembly from Floor Assemblies Overview, expand Floor Platform, verify dropdowns, then check Quantities at 16" O.C.
   await inspector.getByRole('tab',{name:'Construction'}).click();
   await inspector.getByLabel('Floor assemblies overview').getByRole('button').first().click();
+  await inspector.getByText('Floor Platform', { exact: true }).click();
   await expect(inspector.getByLabel('Framing system')).toBeVisible();
   await expect(inspector.getByLabel('Joist spacing')).toBeVisible();
   await expect(inspector.getByLabel('Subfloor material')).toBeVisible();
@@ -629,6 +636,7 @@ test('FLR-04: Closed 20x15 exterior box displays Floor Subfloor (300 SF), bounde
 
   // Switch Joist Spacing dropdown to 24" O.C. and verify live update to 11 EA / 165.00 LF.
   await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.getByText('Floor Platform', { exact: true }).click();
   await inspector.getByLabel('Joist spacing').selectOption('24');
   await inspector.getByRole('tab',{name:'Quantities'}).click();
   await inspector.getByRole('button',{name:'Expand All'}).click();
@@ -639,6 +647,7 @@ test('FLR-04: Closed 20x15 exterior box displays Floor Subfloor (300 SF), bounde
 
   // Switch Framing System to Slab-on-Grade (Foundation-owned) and verify platform framing rows are excluded cleanly.
   await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.getByText('Floor Platform', { exact: true }).click();
   await inspector.getByLabel('Framing system').selectOption('slab_on_grade');
   await expect(inspector.getByLabel('Joist spacing')).toHaveCount(0);
   await inspector.getByRole('tab',{name:'Quantities'}).click();
@@ -688,12 +697,14 @@ test('FLR-04B: Contextual Tool Options drawer auto-switches defaults and indepen
   await page.getByRole('button',{name:'Select & Move',exact:true}).click();
   await expect(page.getByLabel('Wall tool options')).toHaveCount(0);
 
-  // Select Box 1 interior (center around 300, 380) and change ONLY Box 1 to 2x12 SPF.
+  // Select Box 1 interior (center around 300, 380), expand Floor Platform, and change ONLY Box 1 to 2x12 SPF.
   await click(page,300,380);
+  await inspector.getByText('Floor Platform', { exact: true }).click();
   await inspector.getByLabel('Framing system').selectOption('2x12_spf');
 
-  // Select Box 2 interior (center around 768, 344) and verify Box 2 stayed 2x10 SPF.
+  // Select Box 2 interior (center around 768, 344), expand Floor Platform, and verify Box 2 stayed 2x10 SPF.
   await click(page,768,344);
+  await inspector.getByText('Floor Platform', { exact: true }).click();
   await expect(inspector.getByLabel('Framing system')).toHaveValue('2x10_spf');
 
   // Verify Quantities tab (Entire Level scope + Expand All) displays both independent joist rows plus combined subfloor & rim board.
@@ -738,14 +749,16 @@ test('FLR-04C: Collapsed accordion Quantities with unit-safe subtotals, selectio
   await expect(overview).not.toContainText('Living Room');
 
   // Click Floor Assembly 1 in Overview -> selects full assembly (Floor Platform + 4 Exterior Walls + Space 1).
-  // Wall and Room Finishes cards start collapsed by default in multi-card assembly selections.
+  // All Construction cards start collapsed by default.
   await overview.getByRole('button',{name:/Floor Assembly 1/}).click();
-  await expect(inspector.getByLabel('Assembly name')).toHaveValue('Floor Assembly 1');
+  await expect(inspector.getByLabel('Assembly name')).toBeHidden();
   await expect(inspector.getByText('Exterior Walls (4 selected)')).toBeVisible();
   await expect(inspector.getByLabel('Wall height')).toBeHidden();
   await expect(inspector.getByLabel('Room name', { exact: true })).toBeHidden();
 
-  // Expand Room Finishes and Exterior Walls cards to verify and bulk-edit.
+  // Expand Floor Platform, Room Finishes, and Exterior Walls cards to verify and bulk-edit.
+  await inspector.getByText('Floor Platform', { exact: true }).click();
+  await expect(inspector.getByLabel('Assembly name')).toHaveValue('Floor Assembly 1');
   await inspector.getByText('Room Finishes · Space 1').click();
   await expect(inspector.getByLabel('Room name', { exact: true })).toHaveValue('Space 1');
   await inspector.getByText('Exterior Walls (4 selected)').click();
@@ -901,6 +914,7 @@ test('FLR-05B: Subdivided 10x10 box deducts partition T-junction plates (26.75 L
   await page.getByRole('button',{name:'Select & Move',exact:true}).click();
   await click(page,180,456);
   await expect(inspector.getByText('Exterior Walls (2 selected)')).toBeVisible();
+  await inspector.getByText('Exterior Walls (2 selected)').click();
   await inspector.getByLabel('Exterior cladding').selectOption('brick_veneer');
   const cladDoc=await snapshot(page);
   const brickWalls=floor(cladDoc).walls.filter(w=>w.finishExterior==='brick_veneer');
@@ -908,6 +922,7 @@ test('FLR-05B: Subdivided 10x10 box deducts partition T-junction plates (26.75 L
 
   // Part D2: Select the interior partition and delete it -> split exterior walls auto-heal cleanly back to 4 walls!
   await click(page,240,340);
+  await inspector.getByText('Interior Partition', { exact: true }).click();
   await inspector.getByRole('button',{name:'Delete Wall',exact:true}).click();
   const healedDoc=await snapshot(page);
   expect(floor(healedDoc).walls).toHaveLength(4);
@@ -973,4 +988,74 @@ test('FLR-05C: Master Trade accordions with inline spray foam BF, explicit depth
   await page.locator('canvas').first().click({position:{x:180,y:456},modifiers:['Control']});
   await expect(inspector.getByText('Exterior Wall', {exact:true})).toBeVisible();
   await expect(inspector.getByText('Exterior Walls (2 selected)')).toHaveCount(0);
+});
+
+test('FLR-06: Passage Door (32") preset fix, context-aware FloorOpeningCard (interior vs exterior), Header/Lintel ply math, and Master Trade opening schedules',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+
+  // Draw 10' x 10' exterior-traced box and subdivide with vertical Interior Partition (2x4).
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,120,220);
+  await click(page,360,460);
+  await exact(page,'10,10');
+
+  await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await page.getByLabel('Wall type').selectOption('interior_2x4');
+  await click(page,240,220);
+  await click(page,240,460);
+  await page.keyboard.press('Escape');
+
+  // 1. Place Passage Door (32") on interior partition -> verify collapsed summary shows 32" × 80",
+  //    expand card, verify Width = 32, and confirm BOTH Exterior Trim & Header/Lintel are hidden.
+  await page.getByRole('button',{name:'Passage Door (32")',exact:true}).click();
+  await click(page,240,340);
+  await expect(inspector.locator('summary').getByText('Passage Door', { exact: true })).toBeVisible();
+  await expect(inspector).toContainText('32" × 80" · Interior Host');
+  await expect(inspector.getByLabel('Opening width')).toBeHidden();
+
+  await inspector.locator('summary').getByText('Passage Door', { exact: true }).click();
+  await expect(inspector.getByLabel('Opening width')).toHaveValue('32');
+  await expect(inspector.getByLabel('Exterior trim specification')).toHaveCount(0);
+  await expect(inspector.getByLabel('Header specification')).toHaveCount(0);
+
+  // 2. Place Exterior Door (36") on right exterior wall (x=360, y=340) -> expand card, verify Header defaults to 2-Ply 2x8,
+  //    switch Header to 2-Ply 2x10 SPF and Exterior Trim to Exterior Brickmold.
+  await page.getByRole('button',{name:'Exterior Door (36")',exact:true}).click();
+  await click(page,360,340);
+  await expect(inspector.locator('summary').getByText('Exterior Door', { exact: true })).toBeVisible();
+  await expect(inspector).toContainText('36" × 80" · Exterior Host');
+  await inspector.locator('summary').getByText('Exterior Door', { exact: true }).click();
+  await expect(inspector.getByLabel('Header specification')).toHaveValue('2ply_2x8');
+  await inspector.getByLabel('Header specification').selectOption('2ply_2x10');
+  await inspector.getByLabel('Exterior trim specification').selectOption('brickmold');
+  await page.screenshot({path:'/tmp/flr06-opening-card.png',fullPage:false});
+
+  // 3. Place Standard Window (36"x48") on left exterior wall (x=120, y=340) -> keeps default 2-Ply 2x8 SPF header.
+  await page.getByRole('button',{name:'Standard Window (36"x48")',exact:true}).click();
+  await click(page,120,340);
+  await expect(inspector.locator('summary').getByText('Slider Window', { exact: true })).toBeVisible();
+
+  // 4. Open Quantities tab (Entire Level + Expand All) -> verify Master Trade opening schedules, headers, and trim.
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByLabel('Quantities scope').selectOption('level');
+  await inspector.getByRole('button',{name:'Expand All'}).click();
+  const measured=inspector.getByLabel('Measured material quantities');
+
+  // Framing & Lumber -> Headers, Beams & Columns: 6.50 LF 2x10 SPF (ext door) + 6.50 LF 2x8 SPF (window)
+  await expect(measured.locator('[data-quantity-code="floor.structural.header.2x10.lf"]')).toContainText('6.50 LF');
+  await expect(measured.locator('[data-quantity-code="floor.structural.header.2x8.lf"]')).toContainText('6.50 LF');
+
+  // Doors & Windows -> Window Schedule (1 EA · 12.00 SF), Door Schedule (2 EA), Door Hardware (2 EA)
+  await expect(inspector.locator('[data-category-id="window_schedule"]')).toContainText('1 EA · 12.00 SF');
+  await expect(inspector.locator('[data-category-id="door_schedule"]')).toContainText('2 EA');
+  await expect(inspector.locator('[data-category-id="door_hardware"]')).toContainText('2 EA');
+
+  // Exterior Envelope & Siding -> Exterior Opening Trim (Brickmold 16.33 LF + Standard Nailing Fin 14.00 LF)
+  await expect(measured.locator('[data-quantity-code="floor.opening.exterior_trim.brickmold.lf"]')).toContainText('16.33 LF');
+  await expect(measured.locator('[data-quantity-code="floor.opening.exterior_trim.fin.lf"]')).toContainText('14.00 LF');
+
+  // Interior Finishes & Trim -> Interior Door Casing (32.00 + 16.33 = 48.33 LF) + Interior Window Casing (14.00 LF)
+  await expect(measured.locator('[data-quantity-code="floor.trim.casing.door.lf"]')).toContainText('48.33 LF');
+  await expect(measured.locator('[data-quantity-code="floor.trim.casing.window.lf"]')).toContainText('14.00 LF');
+  await page.screenshot({path:'/tmp/flr06-openings-ledger.png',fullPage:false});
 });
