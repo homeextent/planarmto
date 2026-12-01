@@ -42,6 +42,98 @@ export function convertInputToCenterlineNodes(
   });
 }
 
+export function offsetWallSegmentByJustification(
+  start: Point2D,
+  end: Point2D,
+  wallThickness: number,
+  justification: WallJustification
+): { start: Point2D; end: Point2D; offsetVector: Point2D } {
+  if (justification === 'centerline') {
+    return { start, end, offsetVector: { x: 0, y: 0 } };
+  }
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const len = Math.hypot(dx, dy);
+  if (len <= 1e-9) {
+    return { start, end, offsetVector: { x: 0, y: 0 } };
+  }
+  // Right-hand perpendicular in screen/world XY (+Y down): (-dy/len, dx/len) points inward for CW traces.
+  const effectiveThickness = getWallThickness({ thickness: wallThickness });
+  const sign = justification === 'exterior_face' ? 1 : -1;
+  const shift = (effectiveThickness / 2) * sign;
+  const offsetVector = { x: (-dy / len) * shift, y: (dx / len) * shift };
+  return {
+    start: { x: start.x + offsetVector.x, y: start.y + offsetVector.y },
+    end: { x: end.x + offsetVector.x, y: end.y + offsetVector.y },
+    offsetVector,
+  };
+}
+
+export function offsetOpenWallChainByJustification(
+  points: Point2D[],
+  wallThickness: number,
+  justification: WallJustification,
+  flipSide: 1 | -1 = 1
+): Point2D[] {
+  if (justification === 'centerline' || points.length < 2) return points;
+  const effectiveThickness = getWallThickness({ thickness: wallThickness });
+  const sign = justification === 'exterior_face' ? 1 : -1;
+  const shift = (effectiveThickness / 2) * sign * flipSide;
+
+  const segNormals: Point2D[] = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const dx = points[i + 1].x - points[i].x;
+    const dy = points[i + 1].y - points[i].y;
+    const len = Math.hypot(dx, dy);
+    segNormals.push(len > 1e-9 ? { x: -dy / len, y: dx / len } : { x: 0, y: 0 });
+  }
+
+  const result: Point2D[] = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (i === 0) {
+      const n = segNormals[0];
+      result.push({ x: p.x + n.x * shift, y: p.y + n.y * shift });
+    } else if (i === points.length - 1) {
+      const n = segNormals[segNormals.length - 1];
+      result.push({ x: p.x + n.x * shift, y: p.y + n.y * shift });
+    } else {
+      const n1 = segNormals[i - 1];
+      const n2 = segNormals[i];
+      const det = n1.x * n2.y - n1.y * n2.x;
+      if (Math.abs(det) < 1e-4) {
+        result.push({ x: p.x + n2.x * shift, y: p.y + n2.y * shift });
+      } else {
+        const dx = (shift * n2.y - shift * n1.y) / det;
+        const dy = (n1.x * shift - n2.x * shift) / det;
+        result.push({ x: p.x + dx, y: p.y + dy });
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * Winding-independent closed polygon justification offset (convex and concave corners).
+ * Exterior face always offsets inward (smaller area); interior face always offsets outward (larger area).
+ */
+export function convertPolygonToCenterlineNodes(
+  points: Point2D[],
+  wallThickness: number,
+  justification: WallJustification
+): Point2D[] {
+  if (justification === 'centerline' || points.length < 3) return points;
+  const halfT = getWallThickness({ thickness: wallThickness }) / 2;
+  const candPos = getVariableOffsetPolygon(points, points.map(() => halfT));
+  const candNeg = getVariableOffsetPolygon(points, points.map(() => -halfT));
+  const areaPos = Math.abs(calculateSignedPolygonArea(candPos));
+  const areaNeg = Math.abs(calculateSignedPolygonArea(candNeg));
+  if (justification === 'exterior_face') {
+    return areaPos <= areaNeg ? candPos : candNeg;
+  }
+  return areaPos >= areaNeg ? candPos : candNeg;
+}
+
 /**
  * PHASE 2: Inset Interior Polygon Derivation
  * Generates an inward parallel offset polygon (shrunken by t/2) from centerline cycle.

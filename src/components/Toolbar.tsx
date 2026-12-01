@@ -53,8 +53,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 }) => {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({
     structural: false,
-    electrical: false,
-    plumbing: false,
+    electrical: true,
+    plumbing: true,
   });
 
   const toggleGroup = (groupId: string) => {
@@ -69,6 +69,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         { id: 'select', label: 'Select & Move', icon: <MousePointer className="w-4 h-4" /> },
         { id: 'wall_pen', label: 'Wall Pen (Continuous)', icon: <PenTool className="w-4 h-4 text-sky-400" /> },
         { id: 'room_box', label: '4-Wall Room Box', icon: <Square className="w-4 h-4 text-sky-400" /> },
+        { id: 'floor_polygon', label: 'Polygon Perimeter / Room', icon: <Layers className="w-4 h-4 text-cyan-400" /> },
         { id: 'text_label', label: 'Text Label / Note', icon: <Type className="w-4 h-4 text-violet-400" /> },
         { id: 'ruler_measure', label: 'Measure Ruler', icon: <Ruler className="w-4 h-4 text-amber-400" /> },
         { id: 'calibrate_scale', label: 'Calibrate Underlay Scale', icon: <Maximize2 className="w-4 h-4 text-sky-400" /> },
@@ -94,7 +95,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       title: 'CARPENTRY & STRUCTURAL',
       tools: [
         { id: 'stamp_column', label: 'Support Column (Post)', icon: <Columns className="w-4 h-4 text-slate-200" /> },
-        { id: 'stamp_pier', label: 'Helical Pier / Pile', icon: <Disc className="w-4 h-4 text-amber-500" /> },
         { id: 'stamp_beam', label: 'Structural Beam', icon: <Spline className="w-4 h-4 text-rose-400" /> },
         { id: 'stamp_stair', label: 'Stair Run Flight', icon: <GitCommit className="w-4 h-4 text-indigo-400" /> },
       ],
@@ -123,14 +123,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     },
     {
       id: 'plumbing',
-      title: 'PLUMBING & CIVIL',
+      title: 'PLUMBING',
       tools: [
         { id: 'stamp_plumbing_toilet', label: 'Water Closet (Toilet)', icon: <Droplets className="w-4 h-4 text-cyan-400" /> },
         { id: 'stamp_plumbing_sink', label: 'Lavatory / Kitchen Sink', icon: <Droplets className="w-4 h-4 text-cyan-400" /> },
         { id: 'stamp_plumbing_shower', label: 'Walk-In Shower', icon: <Droplets className="w-4 h-4 text-cyan-400" /> },
         { id: 'stamp_plumbing_tub', label: 'Soaker Bathtub', icon: <Droplets className="w-4 h-4 text-cyan-400" /> },
         { id: 'stamp_plumbing_water_heater', label: 'Water Heater / Boiler', icon: <Droplets className="w-4 h-4 text-cyan-500" /> },
-        { id: 'stamp_utility_trench', label: 'Utility Trenching (LF)', icon: <Layers className="w-4 h-4 text-amber-400" /> },
       ],
     },
   ];
@@ -169,9 +168,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                       </label>
                       <div className="grid grid-cols-1 gap-1">
                         {[
+                          { id: 'exterior_2x6', label: 'Ext Wall (2x6 Envelope)', icon: <Home className="w-3.5 h-3.5" /> },
                           { id: 'interior_2x4', label: 'Int Partition (2x4)', icon: <Layout className="w-3.5 h-3.5" /> },
-                          { id: 'exterior_2x6', label: 'Ext Wall (2x6)', icon: <Home className="w-3.5 h-3.5" /> },
-                          { id: 'foundation_10', label: 'Foundation (10")', icon: <Shield className="w-3.5 h-3.5" /> },
                         ].map((preset) => (
                           <button
                             key={preset.id}

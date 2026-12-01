@@ -14,6 +14,7 @@ import {
   ActiveTool,
   SelectionState,
   WallPreset,
+  FloorLayerVisibility,
   UnitCostRates,
   CategoryInclusions,
   DEFAULT_CATEGORY_INCLUSIONS,
@@ -39,6 +40,7 @@ import { Toolbar } from './components/Toolbar';
 import { CadCanvas } from './components/CadCanvas';
 import { MtoMatrixPanel } from './components/MtoMatrixPanel';
 import { InspectorPanel } from './components/InspectorPanel';
+import { FloorInspector } from './components/FloorInspector';
 import { HelpModal } from './components/HelpModal';
 import { PrintReportModal } from './components/PrintReportModal';
 import { RateCustomizerModal } from './components/RateCustomizerModal';
@@ -148,7 +150,8 @@ function AppContent() {
   const [slabMode,setSlabMode]=useState<'rectangle'|'polygon'>('rectangle');
 
   // Active wall preset for drafting
-  const [activeWallPreset, setActiveWallPreset] = useState<WallPreset>('interior_2x4');
+  const [activeWallPreset, setActiveWallPreset] = useState<WallPreset>('exterior_2x6');
+  const [floorLayerVisibility, setFloorLayerVisibility] = useState<FloorLayerVisibility>('all');
 
   // Selection State
   const [selection, setSelection] = useState<SelectionState>({ type: 'none' });
@@ -946,6 +949,8 @@ function AppContent() {
           onSelect={setSelection}
           onDeleteSelected={handleDeleteSelected}
           activeWallPreset={activeWallPreset}
+          floorLayerVisibility={floorLayerVisibility}
+          onFloorLayerVisibilityChange={setFloorLayerVisibility}
           onContextMenu={roofEntities||foundationEntities ? undefined : (e, worldPos) => {
             setContextMenu({
               x: e.clientX,
@@ -989,15 +994,27 @@ function AppContent() {
           onToggleCalculationMode={handleToggleCalculationMode}
         />}
 
-        {/* Floating Context Inspector for selected item */}
-          {selection.type!=='roof' && selection.type!=='foundation' && <InspectorPanel
+        {/* Docked Floor Workspace Inspector (C.1S-B2) */}
+        {activeWorkspace.type === 'floor' && (
+          <FloorInspector
             state={state}
             onChange={handleStateChange}
             selection={selection}
-            onClose={() => setSelection({ type: 'none' })}
+            onCloseSelection={() => setSelection({ type: 'none' })}
             onDelete={handleDeleteSelected}
             onToolChange={handleToolChange}
-          />}
+          />
+        )}
+
+        {/* Legacy Floating Context Inspector for non-floor/roof/foundation workspaces */}
+        {activeWorkspace.type !== 'floor' && selection.type !== 'roof' && selection.type !== 'foundation' && <InspectorPanel
+          state={state}
+          onChange={handleStateChange}
+          selection={selection}
+          onClose={() => setSelection({ type: 'none' })}
+          onDelete={handleDeleteSelected}
+          onToolChange={handleToolChange}
+        />}
       </div>
 
       {/* Global Project & Engine Settings Modal */}

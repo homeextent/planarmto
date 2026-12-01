@@ -23,7 +23,25 @@ export type UnitSystem = 'imperial' | 'metric'; // imperial: feet/inches & SF, m
 export type CanvasTheme = 'dark' | 'light' | 'blueprint';
 export type WallJustification = 'interior_face' | 'centerline' | 'exterior_face';
 
-export type WallType = 'exterior_2x6' | 'interior_2x4' | 'partition_2x4' | 'plumbing_2x6' | 'bearing_2x6' | 'foundation_wall';
+export type WallType = 'exterior_2x6' | 'interior_2x4' | 'partition_2x4' | 'plumbing_2x6' | 'bearing_2x6' | 'garage_separation' | 'foundation_wall';
+
+export type FloorPlatformSystem = '2x10_spf' | 'i_joist' | 'floor_truss' | 'slab_on_grade';
+
+export interface FloorPlatformSpec {
+  system: FloorPlatformSystem;
+  subfloor?: 'osb_34_tg';
+  joistSpacingInches?: 16 | 24;
+  rimBoard?: boolean;
+}
+
+export const DEFAULT_FLOOR_PLATFORM: FloorPlatformSpec = {
+  system: '2x10_spf',
+  subfloor: 'osb_34_tg',
+  joistSpacingInches: 16,
+  rimBoard: true,
+};
+
+export type FloorLayerVisibility = 'all' | 'framing_finishes' | 'electrical_lighting' | 'plumbing';
 
 export type WallPreset = 'interior_2x4' | 'exterior_2x6' | 'foundation_10';
 
@@ -144,7 +162,7 @@ export interface CadWall {
   wallType: WallType;
   isExteriorManualOverride?: boolean; // optional override
   customStudSpacing?: 16 | 24; // inches on center (default 16)
-  finishExterior?: 'vinyl_siding' | 'brick_veneer' | 'stucco' | 'none';
+  finishExterior?: 'vinyl_siding' | 'brick_veneer' | 'fiber_cement' | 'stucco' | 'none';
   soundInsulated?: boolean;
   insulationType?: string;
   insulationDepthInches?: number;
@@ -508,6 +526,7 @@ export type ActiveTool =
   | 'wall_pen'
   | 'wall_rect'
   | 'room_box'
+  | 'floor_polygon'
   | 'text_label'
   | 'aperture_window'
   | 'aperture_door'
@@ -736,6 +755,7 @@ export interface FloorplanState {
   rooms: RoomPolygon[];
   decks: DeckArea[];
   hardscapes: HardscapeArea[];
+  floorPlatform?: FloorPlatformSpec;
   settings: ProjectSettings;
   underlay?: UnderlayImage;
 }
