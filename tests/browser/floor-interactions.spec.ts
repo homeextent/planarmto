@@ -738,10 +738,17 @@ test('FLR-04C: Collapsed accordion Quantities with unit-safe subtotals, selectio
   await expect(overview).not.toContainText('Living Room');
 
   // Click Floor Assembly 1 in Overview -> selects full assembly (Floor Platform + 4 Exterior Walls + Space 1).
+  // Wall and Room Finishes cards start collapsed by default in multi-card assembly selections.
   await overview.getByRole('button',{name:/Floor Assembly 1/}).click();
   await expect(inspector.getByLabel('Assembly name')).toHaveValue('Floor Assembly 1');
   await expect(inspector.getByText('Exterior Walls (4 selected)')).toBeVisible();
+  await expect(inspector.getByLabel('Wall height')).toBeHidden();
+  await expect(inspector.getByLabel('Room name', { exact: true })).toBeHidden();
+
+  // Expand Room Finishes and Exterior Walls cards to verify and bulk-edit.
+  await inspector.getByText('Room Finishes · Space 1').click();
   await expect(inspector.getByLabel('Room name', { exact: true })).toHaveValue('Space 1');
+  await inspector.getByText('Exterior Walls (4 selected)').click();
 
   // Rename assembly to "Main House" and bulk-edit all 4 walls to 10'-0" via single-source Wall Height preset in FloorWallCard.
   await inspector.getByLabel('Assembly name').fill('Main House');
@@ -818,8 +825,10 @@ test('FLR-05: Single-source Wall Height preset syncs Match Walls ceiling, Resili
   await click(page,360,460);
   await exact(page,'10,10');
 
-  // Select the assembly from Overview -> FloorWallCard owns Wall Height preset, FloorRoomCard hides duplicate & shows Match Walls (9'-0").
+  // Select the assembly from Overview -> Wall & Room Finishes cards start collapsed; expand both to inspect sync.
   await inspector.getByLabel('Floor assemblies overview').getByRole('button').first().click();
+  await inspector.getByText('Exterior Walls (4 selected)').click();
+  await inspector.getByText('Room Finishes · Space 1').click();
   await expect(inspector.getByLabel('Room bounding wall height')).toHaveCount(0);
   await expect(inspector.getByTestId('ceiling-height-sync')).toContainText('Match Walls (9\'-0")');
 
@@ -833,9 +842,10 @@ test('FLR-05: Single-source Wall Height preset syncs Match Walls ceiling, Resili
   await expect(inspector).toContainText('Resilient Channel (16" O.C.)');
   await page.screenshot({path:'/tmp/flr05-height-presets.png',fullPage:false});
 
-  // Switch to standalone room selection, enable Resilient Channel, set Wall Drywall to Greenboard, Finish Flooring to Porcelain Tile, Ceiling Type to Vaulted.
+  // Switch to standalone room selection, expand Room Finishes, enable Resilient Channel, set Wall Drywall to Greenboard, Finish Flooring to Porcelain Tile.
   await page.getByRole('button',{name:'Select & Move',exact:true}).click();
   await click(page,240,340);
+  await inspector.getByText('Room Finishes · Space 1').click();
   await expect(inspector.getByLabel('Room bounding wall height')).toBeVisible();
   await inspector.getByLabel('Room floor finish').selectOption('porcelain_tile');
   await inspector.getByLabel('Room wall drywall').selectOption('drywall_greenboard_12');
@@ -854,6 +864,7 @@ test('FLR-05: Single-source Wall Height preset syncs Match Walls ceiling, Resili
 
   // Switch ceiling board to 5/8" Type X -> Resilient Channel updates to 24" O.C. (53.50 LF).
   await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.getByText('Room Finishes · Space 1').click();
   await inspector.getByLabel('Room ceiling drywall').selectOption('drywall_58');
   await expect(inspector).toContainText('Resilient Channel (24" O.C.)');
   await inspector.getByRole('tab',{name:'Quantities'}).click();
@@ -919,12 +930,15 @@ test('FLR-05C: Master Trade accordions with inline spray foam BF, explicit depth
   await click(page,240,460);
   await page.keyboard.press('Escape');
 
-  // Select full assembly from Overview -> Exterior Walls (6 selected) and Interior Partition render as two clean sibling cards.
+  // Select full assembly from Overview -> Exterior Walls (6 selected), Interior Partition, and Room Finishes start collapsed.
   await inspector.getByLabel('Floor assemblies overview').getByRole('button').first().click();
   await expect(inspector.getByText('Exterior Walls (6 selected)')).toBeVisible();
   await expect(inspector.getByText('Interior Partition', {exact:true})).toBeVisible();
+  await expect(inspector.getByLabel('Wall insulation')).toBeHidden();
+  await expect(inspector.getByLabel('Target room')).toBeHidden();
 
-  // Multi-Room Target Switcher lists All Selected Rooms (2), Room 1, Room 2; pick Room 1 and rename via Room Name Preset to Bathroom.
+  // Expand Room Finishes -> Multi-Room Target Switcher lists All Selected Rooms (2), Room 1, Room 2; pick Room 1 and rename via Room Name Preset to Bathroom.
+  await inspector.getByText('Room Finishes (2 selected)').click();
   const targetRoom=inspector.getByLabel('Target room');
   await expect(targetRoom).toBeVisible();
   const room1OptVal=await targetRoom.locator('option').nth(1).getAttribute('value');
@@ -932,7 +946,8 @@ test('FLR-05C: Master Trade accordions with inline spray foam BF, explicit depth
   await inspector.getByLabel('Room name preset').selectOption('Bathroom');
   await expect(inspector.getByText('Room Finishes · Bathroom')).toBeVisible();
 
-  // Switch Exterior Walls insulation to Closed-Cell Spray Foam R-22 -> Spray Depth pre-fills 3.5", override to 4".
+  // Expand Exterior Walls -> switch insulation to Closed-Cell Spray Foam R-22 -> Spray Depth pre-fills 3.5", override to 4".
+  await inspector.getByText('Exterior Walls (6 selected)').click();
   await inspector.getByLabel('Wall insulation').selectOption('closed_cell_foam_wall_r22');
   const depthInput=inspector.getByLabel('Wall spray foam depth');
   await expect(depthInput).toHaveValue('3.5');

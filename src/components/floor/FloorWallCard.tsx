@@ -101,6 +101,7 @@ function applyWallPreset(wall: CadWall, wallType: Exclude<WallType, 'foundation_
 interface FloorWallCardProps {
   walls: CadWall[];
   mode?: 'exterior' | 'interior' | 'mixed';
+  defaultOpen?: boolean;
   state: FloorplanState;
   nodeMap: Map<string, CadNode>;
   metric: boolean;
@@ -112,6 +113,7 @@ interface FloorWallCardProps {
 export const FloorWallCard: React.FC<FloorWallCardProps> = ({
   walls,
   mode = 'mixed',
+  defaultOpen = true,
   state,
   nodeMap,
   metric,
@@ -190,7 +192,7 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
 
   return (
     <details
-      open
+      open={defaultOpen}
       className="rounded-xl border border-slate-700 border-l-4 border-l-sky-400 bg-slate-900/70"
     >
       <summary className="cursor-pointer p-2.5 flex items-start justify-between gap-2">

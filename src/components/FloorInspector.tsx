@@ -661,12 +661,16 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
                 classes.get(w.id)?.classification === 'exterior';
               const extWalls = selectedWalls.filter(isExt);
               const intWalls = selectedWalls.filter((w) => !isExt(w));
+              const isMultiCardSelection =
+                (extWalls.length > 0 && intWalls.length > 0) || selectedRooms.length > 0;
               return (
                 <>
                   {extWalls.length > 0 && (
                     <FloorWallCard
+                      key={`ext-${isMultiCardSelection ? 'multi' : 'single'}`}
                       walls={extWalls}
                       mode="exterior"
+                      defaultOpen={!isMultiCardSelection}
                       state={state}
                       nodeMap={nodeMap}
                       metric={metric}
@@ -677,8 +681,10 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
                   )}
                   {intWalls.length > 0 && (
                     <FloorWallCard
+                      key={`int-${isMultiCardSelection ? 'multi' : 'single'}`}
                       walls={intWalls}
                       mode="interior"
+                      defaultOpen={!isMultiCardSelection}
                       state={state}
                       nodeMap={nodeMap}
                       metric={metric}
@@ -694,10 +700,12 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
             {/* Single Room or Bulk Marquee Rooms Card */}
             {selectedRooms.length > 0 && (
               <FloorRoomCard
+                key={`rooms-${selection.type}-${showPlatformCard || selectedWalls.length > 0 ? 'multi' : 'single'}`}
                 rooms={selectedRooms}
                 state={state}
                 metric={metric}
                 showBoundingWallHeight={selectedWalls.length === 0}
+                defaultOpen={!(showPlatformCard || selectedWalls.length > 0)}
                 onChange={onChange}
                 onCloseSelection={onCloseSelection}
               />

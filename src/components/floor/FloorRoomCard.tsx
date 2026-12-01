@@ -85,6 +85,7 @@ interface FloorRoomCardProps {
   metric: boolean;
   /** Render bounding-wall height preset ONLY when FloorWallCard is not already on screen. */
   showBoundingWallHeight?: boolean;
+  defaultOpen?: boolean;
   onChange: (newState: FloorplanState) => void;
   onCloseSelection: () => void;
 }
@@ -94,6 +95,7 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
   state,
   metric,
   showBoundingWallHeight = true,
+  defaultOpen = true,
   onChange,
   onCloseSelection,
 }) => {
@@ -211,7 +213,7 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
 
   return (
     <details
-      open
+      open={defaultOpen}
       className="rounded-xl border border-slate-700 border-l-4 border-l-emerald-400 bg-slate-900/70"
     >
       <summary className="cursor-pointer p-2.5 flex items-start justify-between gap-2">
