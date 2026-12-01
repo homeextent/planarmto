@@ -5,7 +5,7 @@ description: Enforces PlanarMTO frozen Foundation R5.12, protected Roof C.1S-B1,
 
 # PlanarMTO Protected Path Boundaries
 
-Before modifying any file, verify its protection classification:
+Before modifying any file, verify its protection classification. This is a practical protection map—not a blanket freeze against owner-authorized work (such as coordinated Floor development) that preserves accepted behavior in protected workspaces:
 
 1. **FROZEN — Foundation R5.12 (Do Not Modify Without Explicit Override Authorization):**
    - `src/components/Foundation*`
