@@ -19,12 +19,15 @@ import {
 } from '../engine/cadMath';
 import { parseDimension } from '../engine/precisionDrafting';
 import { resizeWallSegment } from '../engine/floorPrecision';
-import { detectFloorExteriorShell } from '../engine/measurements/floorShell';
+import { measureFloor } from '../engine/measurements/floor/measureFloor';
+import { resolveStudLengthSpec } from '../engine/measurements/floor/wallMeasurements';
+import { FloorQuantitiesPanel } from './floor/FloorQuantitiesPanel';
 import { Trash2, X } from 'lucide-react';
 
 type FloorInspectorTab = 'Construction' | 'Geometry' | 'Quantities';
 
 interface FloorInspectorProps {
+  workspaceId: string;
   state: FloorplanState;
   onChange: (newState: FloorplanState) => void;
   selection: SelectionState;
@@ -76,6 +79,14 @@ const FLOOR_FINISH_LABELS: Record<FloorFinish, string> = {
   osb_subfloor_only: 'OSB Subfloor Only',
 };
 
+const STUD_LENGTH_PRESETS = [
+  '92-5/8" Precut',
+  '104-5/8" Precut',
+  '116-5/8" Precut',
+  "10' Stock",
+  "12' Stock",
+] as const;
+
 const fmtLen = (feet: number, metric: boolean) =>
   metric ? `${(feet * 0.3048).toFixed(2)} m` : `${feet.toFixed(2)} LF`;
 
@@ -86,6 +97,7 @@ const fmtSection = (feet: number, metric: boolean) =>
   metric ? `${(feet * 304.8).toFixed(0)} mm` : `${(feet * 12).toFixed(1)}"`;
 
 export const FloorInspector: React.FC<FloorInspectorProps> = ({
+  workspaceId,
   state,
   onChange,
   selection,
@@ -103,10 +115,11 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
     return map;
   }, [state.nodes]);
 
-  const shell = useMemo(
-    () => detectFloorExteriorShell(state.nodes, state.walls, state.rooms),
-    [state.nodes, state.walls, state.rooms]
+  const measurementResult = useMemo(
+    () => measureFloor(workspaceId, state),
+    [workspaceId, state]
   );
+  const shell = measurementResult.shell;
   const hasClosedShellOrRoom = shell.status === 'closed' || state.rooms.length > 0;
 
   const platform = state.floorPlatform ?? DEFAULT_FLOOR_PLATFORM;
@@ -312,6 +325,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
               </label>
               <input
                 type="number"
+                aria-label="Wall height"
                 step="0.5"
                 min="6"
                 max="24"
@@ -326,6 +340,65 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+              Stud Length
+            </label>
+            {(() => {
+              const autoResolved = resolveStudLengthSpec(selectedWall.height);
+              const rawOverride = selectedWall.studLengthOverride;
+              const isPreset = rawOverride !== undefined && (STUD_LENGTH_PRESETS as readonly string[]).includes(rawOverride);
+              const isCustom = rawOverride !== undefined && rawOverride !== '' && !isPreset;
+              const selectValue = !rawOverride ? '' : isPreset ? rawOverride : '__custom__';
+              return (
+                <div className="space-y-1.5">
+                  <select
+                    aria-label="Stud length"
+                    value={selectValue}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const studLengthOverride =
+                        val === '' ? undefined : val === '__custom__' ? (isCustom ? rawOverride : `${Math.max(12, Math.round(selectedWall.height * 12 - 4.5))}" Custom`) : val;
+                      onChange({
+                        ...state,
+                        walls: state.walls.map((w) =>
+                          w.id === selectedWall.id ? { ...w, studLengthOverride } : w
+                        ),
+                      });
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    <option value="">Auto ({autoResolved})</option>
+                    {STUD_LENGTH_PRESETS.map((preset) => (
+                      <option key={preset} value={preset}>
+                        {preset}
+                      </option>
+                    ))}
+                    <option value="__custom__">Custom</option>
+                  </select>
+                  {isCustom && (
+                    <input
+                      type="text"
+                      aria-label="Custom stud length"
+                      value={rawOverride}
+                      onChange={(e) => {
+                        const studLengthOverride = e.target.value;
+                        onChange({
+                          ...state,
+                          walls: state.walls.map((w) =>
+                            w.id === selectedWall.id ? { ...w, studLengthOverride } : w
+                          ),
+                        });
+                      }}
+                      placeholder={'e.g. 112" Cut'}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+                    />
+                  )}
+                </div>
+              );
+            })()}
           </div>
 
           <div>
@@ -1166,61 +1239,20 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
         )}
 
         {tab === 'Quantities' && (
-          <>
-            <div
-              role="status"
-              className="rounded-xl border border-amber-500/40 bg-amber-950/25 p-3 space-y-1"
-            >
-              <div className="font-semibold text-amber-200">
-                Authoritative Floor Ledger Pending (C.1E)
-              </div>
-              <p className="text-[11px] text-slate-300">
-                Full-precision net Floor material quantities are governed by the separately gated C.1E ledger. Unavailable material quantities are not displayed as zero.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-slate-700 bg-slate-950/60 p-3 space-y-1.5">
-              <div className="text-[10px] uppercase font-bold text-slate-400">
-                Geometric Reference Summary (Non-Additive)
-              </div>
-              <div className="flex justify-between text-[11px]">
-                <span className="text-slate-400">Walls ({state.walls.length})</span>
-                <span className="font-mono text-slate-200">{fmtLen(totalWallLengthLf, metric)}</span>
-              </div>
-              <div className="flex justify-between text-[11px]">
-                <span className="text-slate-400">Rooms ({state.rooms.length}) Net Area</span>
-                <span className="font-mono text-slate-200">{fmtArea(totalNetRoomAreaSf, metric)}</span>
-              </div>
-              <div className="flex justify-between text-[11px]">
-                <span className="text-slate-400">Exterior Shell</span>
-                <span className="font-mono text-slate-200">
-                  {shell.status === 'closed'
-                    ? `${fmtArea(shell.grossFootprintAreaSf, metric)} (${fmtLen(shell.exteriorPerimeterLf, metric)})`
-                    : shell.status === 'open'
-                    ? 'Open perimeter'
-                    : 'Not traced'}
-                </span>
-              </div>
-              <div className="flex justify-between text-[11px]">
-                <span className="text-slate-400">Floor Platform</span>
-                <span className="font-mono text-slate-200">
-                  {platform.system === 'slab_on_grade' ? 'Excluded (Foundation)' : platform.system}
-                </span>
-              </div>
-              <div className="flex justify-between text-[11px]">
-                <span className="text-slate-400">Openings / Doors & Windows</span>
-                <span className="font-mono text-slate-200">{state.apertures.length} EA</span>
-              </div>
-              <div className="flex justify-between text-[11px]">
-                <span className="text-slate-400">Electrical & Lighting</span>
-                <span className="font-mono text-slate-200">{electricalCount} EA</span>
-              </div>
-              <div className="flex justify-between text-[11px]">
-                <span className="text-slate-400">Plumbing Fixtures</span>
-                <span className="font-mono text-slate-200">{plumbingCount} EA</span>
-              </div>
-            </div>
-          </>
+          <FloorQuantitiesPanel
+            result={measurementResult}
+            metric={metric}
+            wallCount={state.walls.length}
+            totalWallLengthLf={totalWallLengthLf}
+            roomCount={state.rooms.length}
+            totalNetRoomAreaSf={totalNetRoomAreaSf}
+            platformLabel={
+              platform.system === 'slab_on_grade' ? 'Excluded (Foundation)' : platform.system
+            }
+            apertureCount={state.apertures.length}
+            electricalCount={electricalCount}
+            plumbingCount={plumbingCount}
+          />
         )}
       </div>
     </aside>

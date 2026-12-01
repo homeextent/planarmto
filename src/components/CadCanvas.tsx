@@ -190,7 +190,7 @@ function splitWallAtPoint(
 
   if (!wall || !n1 || !n2) {
     const fallbackNode: CadNode = {
-      id: `node_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      id: `n_${uuidv4()}`,
       x: splitPoint.x,
       y: splitPoint.y,
     };
@@ -203,21 +203,21 @@ function splitWallAtPoint(
   }
 
   const splitNode: CadNode = {
-    id: `node_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    id: `n_${uuidv4()}`,
     x: Math.round(splitPoint.x * 100) / 100,
     y: Math.round(splitPoint.y * 100) / 100,
   };
 
   const w1: CadWall = {
     ...wall,
-    id: `wall_${Date.now()}_1`,
+    id: `w_${uuidv4()}`,
     startNodeId: wall.startNodeId,
     endNodeId: splitNode.id,
   };
 
   const w2: CadWall = {
     ...wall,
-    id: `wall_${Date.now()}_2`,
+    id: `w_${uuidv4()}`,
     startNodeId: splitNode.id,
     endNodeId: wall.endNodeId,
   };

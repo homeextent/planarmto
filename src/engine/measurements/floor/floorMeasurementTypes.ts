@@ -1,0 +1,44 @@
+import type { QuantityContribution, QuantityUnit } from '../measurementTypes';
+import type { FloorExteriorShell } from '../floorShell';
+
+export type FloorMaterialFamily =
+  | '03_exterior_wall_framing'
+  | '04_interior_wall_framing'
+  | '06_exterior_sheathing'
+  | '07_housewrap'
+  | '08_exterior_cladding'
+  | '09_cavity_insulation'
+  | '10_acoustic_insulation'
+  | '12_interior_wall_drywall';
+
+export type FloorQuantityContribution = QuantityContribution & {
+  family: FloorMaterialFamily;
+  label: string;
+  specification: string;
+  /** Optional additive breakdown for grouped stud provenance (field + end/corner + trimmers/kings). */
+  studBreakdown?: { field: number; endCorner: number; opening: number };
+  /** True for non-additive informational or rule-based equivalents (e.g., spray foam BF) per UWS-MEA-07. */
+  informational?: true;
+};
+
+export interface FloorQuantityGroup {
+  key: string;
+  family: FloorMaterialFamily;
+  code: string;
+  label: string;
+  specification: string;
+  unit: QuantityUnit;
+  quantity: number;
+  informational: boolean;
+  sourceElementIds: string[];
+  studBreakdown?: { field: number; endCorner: number; opening: number };
+}
+
+export interface FloorMeasurementResult {
+  workspaceId: string;
+  rows: FloorQuantityContribution[];
+  measuredGroups: FloorQuantityGroup[];
+  informationalGroups: FloorQuantityGroup[];
+  unquantifiedRows: Extract<FloorQuantityContribution, { status: 'unquantified' }>[];
+  shell: FloorExteriorShell;
+}

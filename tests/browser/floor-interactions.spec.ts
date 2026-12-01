@@ -312,7 +312,7 @@ test('C.1S-B2: Docked FloorInspector tabs are nonmutating, keep Floor Platform c
   await expect(inspector.getByText('Closed Exterior Shell')).toBeVisible();
   await expect(inspector.getByRole('button',{name:'Configure Floor Platform before closing shell'})).toBeVisible();
   await inspector.getByRole('tab',{name:'Quantities'}).click();
-  await expect(inspector.getByText('Authoritative Floor Ledger Pending (C.1E)')).toBeVisible();
+  await expect(inspector.getByText('Measured Material Quantities (C.1E)')).toBeVisible();
   await expect(inspector).not.toContainText('$');
   await inspector.getByRole('tab',{name:'Construction'}).click();
 
@@ -454,4 +454,148 @@ test('C.1S-B2: Polygon Perimeter / Room traces concave L-shape with automatic wi
   // Under interior_face justification, net interior area of the 6-vertex L-shape equals exact 250 SF.
   expect(netRoomArea(doc,0)).toBeCloseTo(250,1);
   await expect(inspector.getByText('closed',{exact:true})).toBeVisible();
+});
+
+test('FLR-03 vertical slice: 16x9 exterior wall with 3x4 window computes exact 132 SF net layers, reacts live, and survives reload',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+  await inspector.getByRole('tab',{name:'Geometry'}).click();
+  await inspector.getByRole('group',{name:'Wall justification'}).getByRole('button',{name:'Centerline'}).click();
+
+  // Trace a 16' exterior 2x6 wall and set height to 9'.
+  await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await click(page,252,252);
+  await click(page,636,252);
+  await exact(page,'16');
+  await page.keyboard.press('Escape');
+
+  // Select the wall in Construction and set height to 9 ft.
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await click(page,444,252);
+  const heightInput=inspector.locator('input[type="number"]').first();
+  await heightInput.fill('9');
+  await heightInput.dispatchEvent('change');
+
+  // Place a standard 36"x48" (3'x4') window on the wall.
+  await page.getByRole('button',{name:'Standard Window (36"x48")',exact:true}).click();
+  await click(page,444,252);
+  await page.keyboard.press('Escape');
+
+  // Open Quantities tab and verify exact 132.00 SF net layers, 48.00 LF plates, 15 EA primary studs (104-5/8" Precut), and zero pricing.
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  const measured=inspector.getByLabel('Measured material quantities');
+  await expect(measured.locator('[data-quantity-code="floor.wall.exterior.sheathing.sf"]')).toContainText('132.00 SF');
+  await expect(measured.locator('[data-quantity-code="floor.wall.exterior.housewrap.sf"]')).toContainText('132.00 SF');
+  await expect(measured.locator('[data-quantity-code="floor.wall.cladding.vinyl_siding.sf"]')).toContainText('132.00 SF');
+  await expect(measured.locator('[data-quantity-code="floor.wall.insulation.mineral_wool_batt_r22.sf"]')).toContainText('132.00 SF');
+  await expect(measured.locator('[data-quantity-code="floor.wall.drywall.12.sf"]')).toContainText('132.00 SF');
+  await expect(measured.locator('[data-quantity-code="floor.wall.plates.lf"]')).toContainText('48.00 LF');
+  const studsRow=measured.locator('[data-quantity-code="floor.wall.studs.count"]');
+  await expect(studsRow).toContainText('15 EA');
+  await expect(studsRow).toContainText('104-5/8" Precut');
+  await expect(inspector).not.toContainText('$');
+
+  // Capture browser verification screenshot of the FLR-03 vertical slice with primary precut studs.
+  await page.screenshot({path:'/tmp/flr03-vertical-slice.png',fullPage:false});
+
+  // Changing wall height from 9' to 8' dynamically updates stud resolution to 92-5/8" Precut.
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await click(page,320,252);
+  await inspector.getByLabel('Wall height').fill('8');
+  await inspector.getByLabel('Wall height').dispatchEvent('change');
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await expect(studsRow).toContainText('92-5/8" Precut');
+
+  // Restore 9' height and test live length resize: 16' -> 20' => (20*9 - 12) = 168.00 SF, plates = 60.00 LF.
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.getByLabel('Wall height').fill('9');
+  await inspector.getByLabel('Wall height').dispatchEvent('change');
+  const lengthInput=inspector.getByLabel('Wall centerline length');
+  await lengthInput.fill('20');
+  await lengthInput.press('Enter');
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await expect(measured.locator('[data-quantity-code="floor.wall.exterior.sheathing.sf"]')).toContainText('168.00 SF');
+  await expect(measured.locator('[data-quantity-code="floor.wall.plates.lf"]')).toContainText('60.00 LF');
+
+  // Persistence across save & reload: export JSON, reload fresh session, re-import, and verify deterministic reproduction.
+  const savedDoc=await snapshot(page);
+  await page.reload();
+  await expect(page.locator('canvas').first()).toBeVisible();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('[title="Import JSON Project"] input[type=file]').setInputFiles({
+    name:'flr03-vertical-slice.json',
+    mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify(savedDoc)),
+  });
+  const reloadedInspector=page.getByLabel('Floor workspace inspector');
+  await reloadedInspector.getByRole('tab',{name:'Quantities'}).click();
+  await expect(reloadedInspector.locator('[data-quantity-code="floor.wall.exterior.sheathing.sf"]')).toContainText('168.00 SF');
+  await expect(reloadedInspector.locator('[data-quantity-code="floor.wall.plates.lf"]')).toContainText('60.00 LF');
+});
+
+test('Fixture F01: 4-wall 20x15 9ft enclosure with 3x4 window aggregates into single unified stud (64 EA) and plate (210 LF) rows',async ({page})=>{
+  // Set project default wall height to 9 ft and wall justification to Centerline so exact 20'x15' centerlines are created.
+  await page.getByTitle('Global Project & Engine Settings',{exact:true}).click();
+  await page.locator('#input-global-wall-height').fill('9');
+  await page.locator('#select-wall-justification').selectOption('centerline');
+  await page.locator('#save-settings-button').click();
+
+  // Trace the 4-wall 20' x 15' exterior 2x6 box via 4-Wall Room Box + exact keyboard dimensions.
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,252,252);
+  await click(page,732,612);
+  await exact(page,'20,15');
+
+  // Insert one 36"x48" (3'x4') window on the top 20' wall (y=252, x midpoint=492).
+  await page.getByRole('button',{name:'Standard Window (36"x48")',exact:true}).click();
+  await click(page,492,252);
+  await page.keyboard.press('Escape');
+
+  const inspector=page.getByLabel('Floor workspace inspector');
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  const measured=inspector.getByLabel('Measured material quantities');
+
+  // Strict rollup invariant: exactly 1 unified row for studs (64 EA) and 1 for plates (210.00 LF).
+  const studRows=measured.locator('[data-quantity-code="floor.wall.studs.count"]');
+  const plateRows=measured.locator('[data-quantity-code="floor.wall.plates.lf"]');
+  await expect(studRows).toHaveCount(1);
+  await expect(plateRows).toHaveCount(1);
+  await expect(studRows).toContainText('Exterior Wall Studs (2x6)');
+  await expect(studRows).toContainText('64 EA');
+  await expect(studRows).toContainText('2x6 SPF · 104-5/8" Precut @ 16" O.C.');
+  await expect(plateRows).toContainText('210.00 LF');
+
+  // Net envelope layers: 630 - 12 = 618.00 SF (single unified row per code).
+  for(const code of [
+    'floor.wall.exterior.sheathing.sf',
+    'floor.wall.exterior.housewrap.sf',
+    'floor.wall.cladding.vinyl_siding.sf',
+    'floor.wall.insulation.mineral_wool_batt_r22.sf',
+    'floor.wall.drywall.12.sf',
+  ]){
+    const rows=measured.locator(`[data-quantity-code="${code}"]`);
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('618.00 SF');
+  }
+  await expect(inspector).not.toContainText('$');
+
+  await page.screenshot({path:'/tmp/fixture-f01-quantities.png',fullPage:false});
+});
+
+test('Interior partition from midpoint of one wall to opposite wall splits both walls cleanly without duplicate ID rejection',async ({page})=>{
+  // Create a 20' x 15' room box (top y=252, bottom y=612, left x=252, right x=732).
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,252,252);
+  await click(page,732,612);
+
+  // Switch to Int Partition (2x4) and draw Wall Pen from left wall midpoint (252, 432) to right wall midpoint (732, 432).
+  await page.getByRole('button',{name:'Int Partition (2x4)',exact:true}).click();
+  await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await click(page,252,432);
+  await click(page,732,432);
+
+  // Must not show duplicate entity ID error or Wall placement rejected.
+  await expect(page.getByText(/Wall placement rejected|duplicate entity ID/i)).toHaveCount(0);
+  const doc=await snapshot(page),g=floor(doc);
+  expect(g.rooms).toHaveLength(2);
+  expect(g.walls).toHaveLength(7);
 });

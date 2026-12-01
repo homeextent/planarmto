@@ -162,6 +162,7 @@ export interface CadWall {
   wallType: WallType;
   isExteriorManualOverride?: boolean; // optional override
   customStudSpacing?: 16 | 24; // inches on center (default 16)
+  studLengthOverride?: string; // optional override (e.g., '92-5/8" Precut', "12' Stock", custom); omitted = Auto
   finishExterior?: 'vinyl_siding' | 'brick_veneer' | 'fiber_cement' | 'stucco' | 'none';
   soundInsulated?: boolean;
   insulationType?: string;

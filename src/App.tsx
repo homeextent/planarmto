@@ -997,6 +997,7 @@ function AppContent() {
         {/* Docked Floor Workspace Inspector (C.1S-B2) */}
         {activeWorkspace.type === 'floor' && (
           <FloorInspector
+            workspaceId={activeWorkspace.id}
             state={state}
             onChange={handleStateChange}
             selection={selection}
