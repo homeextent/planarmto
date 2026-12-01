@@ -164,3 +164,120 @@ test('connected wall correction refuses to detach the existing endpoint',async (
   await expect(page.getByRole('alert').filter({hasText:/connected geometry/i})).toBeVisible();
   expect(floor(await snapshot(page))).toEqual(floor(before));
 });
+
+test('OST-B: Floor wall_pen acquires endpoint after dwell, aligns tracking over grid, and yields to exact dimension',async ({page})=>{
+  const canvas=page.locator('canvas').first();
+  const box=await canvas.boundingBox();
+  if(!box)throw Error('Canvas bounding box missing');
+  const move=async (x:number,y:number)=>page.mouse.move(box.x+x,box.y+y);
+
+  await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'Hold S to bypass snaps'})).toBeVisible();
+
+  // Place a reference wall with an off-grid right endpoint (3.0 + 10.17 = 13.17 ft -> screen x ~496.08 px).
+  await click(page,252,252);
+  await click(page,492,252);
+  await exact(page,'10.17');
+  await page.keyboard.press('Escape');
+
+  const refDoc=await snapshot(page);
+  const refNodes=floor(refDoc).nodes;
+  const refEnd=refNodes.reduce((a,b)=>a.x>b.x?a:b);
+  const refEndScreenX=200+refEnd.x*24;
+  const refEndScreenY=150+refEnd.y*24;
+
+  // Start a second wall below the reference wall and acquire refEnd via >=250ms hover dwell.
+  await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await click(page,252,420);
+  await move(refEndScreenX,refEndScreenY);
+  await page.waitForTimeout(320);
+
+  // Move straight down and offset 6px from refEndScreenX (within 12px tracking capture, off the 0.25 ft grid).
+  await move(refEndScreenX+6,420);
+  await click(page,refEndScreenX+6,420);
+
+  const trackedDoc=await snapshot(page);
+  const secondWall=floor(trackedDoc).walls[1];
+  const secondEnd=floor(trackedDoc).nodes.find(n=>n.id===secondWall.endNodeId)!;
+  expect(secondEnd.x).toBeCloseTo(refEnd.x,6);
+
+  // Exact keyboard dimension overrides the tracked placement (use explicit Dimensions field since snapshot focuses header).
+  await page.getByLabel('Dimensions',{exact:true}).fill('12');
+  await page.getByLabel('Dimensions',{exact:true}).press('Enter');
+  const exactDoc=await snapshot(page);
+  expect(lengths(exactDoc)[1]).toBeCloseTo(12,6);
+});
+
+test('OST-B: Hold-S bypasses Floor snaps, resets on blur, and stays blocked during dimension input',async ({page})=>{
+  const status=page.getByRole('status');
+  await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await expect(status.filter({hasText:'Hold S to bypass snaps'})).toBeVisible();
+
+  await page.keyboard.down('s');
+  await expect(status.filter({hasText:'Snaps temporarily off'})).toBeVisible();
+  // Click an off-grid point (257, 307) -> world (3.2083, 6.9583), not a multiple of 0.5 ft.
+  await click(page,257,307);
+  await click(page,413,307);
+  await page.keyboard.up('s');
+  await expect(status.filter({hasText:'Hold S to bypass snaps'})).toBeVisible();
+
+  const doc=await snapshot(page);
+  const startNode=floor(doc).nodes[0];
+  expect(Math.abs(startNode.x-Math.round(startNode.x*2)/2)).toBeGreaterThan(0.05);
+
+  // Window blur resets active hold-S override cleanly.
+  await page.keyboard.down('s');
+  await expect(status.filter({hasText:'Snaps temporarily off'})).toBeVisible();
+  await page.evaluate(()=>window.dispatchEvent(new Event('blur')));
+  await expect(status.filter({hasText:'Hold S to bypass snaps'})).toBeVisible();
+  await page.keyboard.up('s');
+
+  // Hold-S is blocked while typing in the Dimensions input.
+  const dimInput=page.getByLabel('Dimensions',{exact:true});
+  await dimInput.focus();
+  await page.keyboard.down('s');
+  await expect(status.filter({hasText:'Hold S to bypass snaps'})).toBeVisible();
+  await page.keyboard.up('s');
+});
+
+test('OST-B: room_box aligns to tracked reference and ruler_measure activates OST status',async ({page})=>{
+  const canvas=page.locator('canvas').first();
+  const box=await canvas.boundingBox();
+  if(!box)throw Error('Canvas bounding box missing');
+  const move=async (x:number,y:number)=>page.mouse.move(box.x+x,box.y+y);
+
+  // Create off-grid reference wall endpoint.
+  await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await click(page,252,252);
+  await click(page,492,252);
+  await exact(page,'10.17');
+  await page.keyboard.press('Escape');
+
+  const refDoc=await snapshot(page);
+  const refEnd=floor(refDoc).nodes.reduce((a,b)=>a.x>b.x?a:b);
+  const refEndScreenX=200+refEnd.x*24;
+  const refEndScreenY=150+refEnd.y*24;
+
+  // Use 4-Wall Room Box and track off refEnd for the opposite corner.
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'Hold S to bypass snaps'})).toBeVisible();
+  await click(page,252,380);
+  await move(refEndScreenX,refEndScreenY);
+  await page.waitForTimeout(320);
+  await move(refEndScreenX+6,500);
+  await click(page,refEndScreenX+6,500);
+
+  const roomDoc=await snapshot(page);
+  expect(floor(roomDoc).rooms).toHaveLength(1);
+  // Default interior_face justification offsets room wall centerlines outward by half wall thickness.
+  const roomWall=floor(roomDoc).walls.find(w=>floor(roomDoc).rooms[0].wallIds.includes(w.id))!;
+  const halfT=(Math.abs(roomWall.thickness-3.5/12)<0.001?4.5/12:roomWall.thickness)/2;
+  const maxRoomX=Math.max(...floor(roomDoc).rooms[0].points.map(p=>p.x));
+  expect(maxRoomX).toBeCloseTo(refEnd.x+halfT,6);
+
+  // Measure Ruler activates OST status and clears cleanly on Undo.
+  await page.getByRole('button',{name:'Measure Ruler',exact:true}).click();
+  await expect(page.getByRole('status').filter({hasText:'Hold S to bypass snaps'})).toBeVisible();
+  await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();
+  expect(floor(await snapshot(page)).rooms).toHaveLength(0);
+});

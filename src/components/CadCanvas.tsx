@@ -450,10 +450,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [draftMousePos, setDraftMousePos] = useState<Point2D | null>(null);
   const [snapCandidate, setSnapCandidate] = useState<{
     point: Point2D;
-    type: 'node' | 'grid' | 'wall';
+    type: 'node' | 'grid' | 'wall' | 'tracking' | 'free' | 'none';
     nodeId?: string;
     wallId?: string;
+    axis?: TrackingAxis;
+    reference?: TrackingReference;
   } | null>(null);
+  const floorPlacementActive = !roofEntities && !foundationEntities && (
+    activeTool === 'wall_pen' || activeTool === 'wall_rect' || activeTool === 'room_box' || activeTool === 'ruler_measure'
+  );
+  const [floorTracking] = useState(() => new ObjectSnapTracking<TrackingReference>());
+  const [floorAcquired, setFloorAcquired] = useState<TrackingReference | null>(null);
+  const [floorOverride, setFloorOverride] = useState(false);
+  const floorPointer = useRef<Point2D | null>(null);
+  const floorDwellTimer = useRef<number | undefined>(undefined);
 
   // Dragging selected elements
   const [isDraggingElement, setIsDraggingElement] = useState(false);
@@ -572,12 +582,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Find nearest snap point (node snap has highest priority, then grid snap)
   const getSmartSnapPoint = useCallback(
-    (rawWorld: Point2D, excludeNodeId?: string | null) => {
+    (rawWorld: Point2D, excludeNodeId?: string | null, travel?: { axis: TrackingAxis; start: Point2D }) => {
       // Step 3: Calibration Mode Override
       if (activeTool === 'calibrate_scale') {
         return {
           point: { x: rawWorld.x, y: rawWorld.y },
           type: 'grid' as const,
+        };
+      }
+
+      if (floorPlacementActive && floorTracking.overridden) {
+        lockedSnapNodeRef.current = null;
+        return {
+          point: { x: rawWorld.x, y: rawWorld.y },
+          type: 'free' as const,
         };
       }
 
@@ -593,6 +611,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         } else {
           const distPx = distance(rawWorld, locked) * transform.scale;
           if (distPx <= SNAP_BREAKOUT_RADIUS_PX) {
+            if (floorPlacementActive) floorTracking.releaseGuide();
             return {
               point: { x: locked.x, y: locked.y },
               type: 'node' as const,
@@ -626,6 +645,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         if (isDrawingTool) {
           lockedSnapNodeRef.current = { id: n.id, x: n.x, y: n.y };
         }
+        if (floorPlacementActive) floorTracking.releaseGuide();
         return {
           point: { x: n.x, y: n.y },
           type: 'node' as const,
@@ -653,11 +673,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
       if (nearestWallProj) {
         const p = nearestWallProj as { point: Point2D; wallId: string };
+        if (floorPlacementActive) floorTracking.releaseGuide();
         return {
           point: p.point,
           type: 'wall' as const,
           wallId: p.wallId,
         };
+      }
+
+      // Step 1c: Universal Object Snap Tracking (OST-B)
+      if (floorPlacementActive) {
+        const guide = floorTracking.project(rawWorld, transform.scale, travel);
+        if (guide) {
+          return {
+            point: guide.point,
+            type: 'tracking' as const,
+            axis: guide.axis,
+            reference: guide.reference,
+          };
+        }
       }
 
       // Step 2: Check Grid Snap
@@ -675,7 +709,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         type: 'grid' as const,
       };
     },
-    [state.nodes, state.walls, state.settings.gridSnapSize, state.settings.gridSnap, activeTool, transform.scale]
+    [state.nodes, state.walls, state.settings.gridSnapSize, state.settings.gridSnap, activeTool, transform.scale, floorPlacementActive, floorTracking]
   );
 
   // Unified drafting point computation: harmonizes angle constraints and OSNAP for mousemove & mousedown
@@ -683,19 +717,30 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     (rawWorld: Point2D, startNodeId: string | null) => {
       const startNode = startNodeId ? state.nodes.find((n) => n.id === startNodeId) || (pendingWallStart?.id===startNodeId?pendingWallStart:null) : null;
       let angleConstrained = rawWorld;
+      let travel: { axis: TrackingAxis; start: Point2D } | undefined;
       if (startNode) {
         angleConstrained = snapAngle(startNode, rawWorld, state.settings.angleSnapIncrement, state.settings.orthoMode);
         if (state.settings.orthoMode) {
           if (Math.abs(angleConstrained.x - startNode.x) >= Math.abs(angleConstrained.y - startNode.y)) {
             angleConstrained.y = startNode.y;
+            travel = { axis: 'x', start: { x: startNode.x, y: startNode.y } };
           } else {
             angleConstrained.x = startNode.x;
+            travel = { axis: 'y', start: { x: startNode.x, y: startNode.y } };
           }
         }
       }
 
-      const snapResult = getSmartSnapPoint(angleConstrained, startNodeId);
-      if (snapResult.type === 'node') {
+      if (floorPlacementActive && floorTracking.overridden) {
+        lockedSnapNodeRef.current = null;
+        return {
+          point: angleConstrained,
+          type: 'free' as const,
+        };
+      }
+
+      const snapResult = getSmartSnapPoint(angleConstrained, startNodeId, travel);
+      if (snapResult.type === 'node' || snapResult.type === 'tracking') {
         return snapResult;
       }
 
@@ -723,8 +768,122 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
       return snapResult;
     },
-    [state.nodes, pendingWallStart, state.settings.angleSnapIncrement, state.settings.orthoMode, state.settings.gridSnapSize, state.settings.gridSnap, getSmartSnapPoint]
+    [state.nodes, pendingWallStart, state.settings.angleSnapIncrement, state.settings.orthoMode, state.settings.gridSnapSize, state.settings.gridSnap, getSmartSnapPoint, floorPlacementActive, floorTracking]
   );
+
+  const floorReferences = useMemo<TrackingReference[]>(() => {
+    if (roofEntities || foundationEntities) return [];
+    const refs: TrackingReference[] = state.nodes.map((n) => ({
+      id: 'node:' + n.id,
+      point: { x: n.x, y: n.y },
+    }));
+    if (pendingWallStart) {
+      refs.push({ id: 'pending:' + pendingWallStart.id, point: { x: pendingWallStart.x, y: pendingWallStart.y } });
+    }
+    if (roomBoxStart) {
+      refs.push({ id: 'roomStart', point: { x: roomBoxStart.x, y: roomBoxStart.y } });
+    }
+    return refs;
+  }, [roofEntities, foundationEntities, state.nodes, pendingWallStart, roomBoxStart]);
+
+  const cancelFloorDwell = () => window.clearTimeout(floorDwellTimer.current);
+  const resetFloorTracking = (direction: 'clear' | 'preserve' = 'clear') => {
+    cancelFloorDwell();
+    const screen = floorPointer.current;
+    const wasOverridden = floorTracking.overridden;
+    floorTracking.reset();
+    lockedSnapNodeRef.current = null;
+    if (direction === 'clear') floorPointer.current = null;
+    setFloorAcquired(null);
+    setFloorOverride(false);
+    if (direction === 'preserve' && screen && wasOverridden && floorPlacementActive) {
+      const rawWorld = screenToWorld(screen.x, screen.y);
+      const nextSnap = activeTool === 'wall_pen' && activeWallStartNodeId
+        ? computeDraftPoint(rawWorld, activeWallStartNodeId)
+        : getSmartSnapPoint(rawWorld, activeWallStartNodeId);
+      setSnapCandidate(nextSnap);
+      setDraftMousePos(nextSnap.point);
+    }
+  };
+  const refreshFloorPlacement = (screen: Point2D, hover: boolean) => {
+    const rawWorld = screenToWorld(screen.x, screen.y);
+    if (floorPlacementActive) {
+      if (hover) {
+        cancelFloorDwell();
+        const delay = floorTracking.hover(rawWorld, transform.scale, floorReferences, performance.now());
+        if (delay !== null) {
+          floorDwellTimer.current = window.setTimeout(() => {
+            if (floorPointer.current) floorPlacementEvents.current.refreshFloorPlacement(floorPointer.current, true);
+          }, Math.ceil(delay));
+        }
+      }
+      setFloorAcquired(floorTracking.acquired);
+    }
+    const nextSnap = activeTool === 'wall_pen' && activeWallStartNodeId
+      ? computeDraftPoint(rawWorld, activeWallStartNodeId)
+      : getSmartSnapPoint(rawWorld, activeWallStartNodeId);
+    setSnapCandidate(nextSnap);
+    setDraftMousePos(nextSnap.point);
+  };
+  const floorPlacementEvents = useRef({ refreshFloorPlacement, resetFloorTracking, dimensionA });
+  floorPlacementEvents.current = { refreshFloorPlacement, resetFloorTracking, dimensionA };
+
+  useEffect(() => {
+    resetFloorTracking('clear');
+    return cancelFloorDwell;
+  }, [floorPlacementActive, activeTool, state.activeProjectId, state.underlay?.id, state.underlay?.feetPerPixel]);
+
+  useEffect(() => {
+    if (!floorPlacementActive) return;
+    floorTracking.retainEligible(floorReferences);
+    setFloorAcquired(floorTracking.acquired);
+    if (floorPointer.current) refreshFloorPlacement(floorPointer.current, false);
+  }, [floorPlacementActive, floorReferences, transform, state.settings.gridSnap, state.settings.gridSnapSize, state.settings.orthoMode]);
+
+  useEffect(() => {
+    if (!floorPlacementActive) return;
+    const blocked = (target: EventTarget | null) => target instanceof HTMLElement &&
+      (target.isContentEditable || !!target.closest('input, textarea, select, [role="textbox"], [role="dialog"]'));
+    const setOverride = (active: boolean) => {
+      if (!floorTracking.setOverride(active)) return;
+      cancelFloorDwell();
+      lockedSnapNodeRef.current = null;
+      setFloorOverride(active);
+      setFloorAcquired(floorTracking.acquired);
+      if (floorPointer.current) floorPlacementEvents.current.refreshFloorPlacement(floorPointer.current, false);
+    };
+    let keyCode: string | null = null;
+    const restore = () => { keyCode = null; setOverride(false); };
+    const down = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) { restore(); return; }
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.key.toLowerCase() !== 's' ||
+        floorPlacementEvents.current.dimensionA || blocked(event.target) ||
+        document.querySelector('[aria-modal="true"]')) return;
+      keyCode = event.code;
+      setOverride(true);
+    };
+    const up = (event: KeyboardEvent) => {
+      if (keyCode !== null && (keyCode ? event.code === keyCode : event.key.toLowerCase() === 's')) restore();
+    };
+    const focus = (event: FocusEvent) => { if (blocked(event.target)) restore(); };
+    const blur = () => {
+      keyCode = null;
+      floorPlacementEvents.current.resetFloorTracking('preserve');
+    };
+    const visibility = () => { if (document.hidden) blur(); };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', blur);
+    window.addEventListener('focusin', focus);
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', blur);
+      window.removeEventListener('focusin', focus);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+  }, [floorPlacementActive, floorTracking]);
 
   // Zoom controls
   const handleZoom = useCallback((factor: number, centerX?: number, centerY?: number) => {
@@ -2167,7 +2326,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const sp = worldToScreen(snapCandidate.point.x, snapCandidate.point.y);
       ctx.save();
       const drafting = activeTool === 'wall_pen' || activeTool === 'wall_rect' || activeTool === 'room_box';
-      const snapColor = snapCandidate.type === 'node' ? '#10b981' : snapCandidate.type === 'wall' ? '#f59e0b' : drafting ? '#fbbf24' : '#38bdf8';
+      const snapColor = snapCandidate.type === 'node' ? '#10b981' : snapCandidate.type === 'wall' ? '#f59e0b' : snapCandidate.type === 'tracking' ? '#22d3ee' : drafting ? '#fbbf24' : '#38bdf8';
       ctx.beginPath();
       ctx.arc(sp.x, sp.y, 7, 0, Math.PI * 2);
       if (drafting) {
@@ -2293,6 +2452,31 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           }
         }
       }
+      ctx.restore();
+    }
+
+    if (floorPlacementActive && floorAcquired) {
+      const anchor = worldToScreen(floorAcquired.point.x, floorAcquired.point.y);
+      ctx.save();
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 1.5;
+      if (snapCandidate?.type === 'tracking') {
+        const point = worldToScreen(snapCandidate.point.x, snapCandidate.point.y);
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(anchor.x, anchor.y);
+        ctx.lineTo(point.x, point.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.strokeRect(point.x - 3, point.y - 3, 6, 6);
+      }
+      ctx.beginPath();
+      ctx.moveTo(anchor.x, anchor.y - 6);
+      ctx.lineTo(anchor.x + 6, anchor.y);
+      ctx.lineTo(anchor.x, anchor.y + 6);
+      ctx.lineTo(anchor.x - 6, anchor.y);
+      ctx.closePath();
+      ctx.stroke();
       ctx.restore();
     }
 
@@ -2652,6 +2836,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     marqueeEnd,
     traceCorrection,correctionVertex,cornerCursor,foundationEntities,visibleFoundation,foundationPreview,primaryDraft,primaryTrace,assemblyDraftOutline,validPerimeterCandidate,perimeterOutline,foundationStart,foundationCursor,foundationGuide,foundationVertices,foundationMarquee,wallReference,wallReferenceWidth,
     roofEntities, identifiedRoofEdges, roofDraft, roofCursor, roofVertex, roofMode, roofTarget, roofAcquired, generationOutline, paintedRoofPreview, roofMarquee,
+    floorPlacementActive, floorAcquired,
   ]);
 
   useEffect(() => {
@@ -3297,12 +3482,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     if (activeTool === 'ruler_measure') {
       const rulerSnap = getSmartSnapPoint(rawWorld);
+      cancelFloorDwell();
+      floorTracking.clearHover();
       if (!rulerStart) { setRulerStart(rulerSnap.point); setRulerEnd(rulerSnap.point); }
       else { setRulerEnd(rulerSnap.point); }
       return;
     }
 
     if (activeTool === 'wall_rect' || activeTool === 'room_box') {
+      cancelFloorDwell();
+      floorTracking.clearHover();
       if (!roomBoxStart) { setRoomBoxStart(worldPoint); }
       else {
         if(!commitFloorRectangle(roomBoxStart,worldPoint))return;
@@ -3314,6 +3503,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
 
     if (activeTool === 'wall_pen') {
+      cancelFloorDwell();
+      floorTracking.clearHover();
       if (e.detail >= 2) {
         setActiveWallStartNodeId(null);
         setDraftMousePos(null);
@@ -3527,6 +3718,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setIsHoveringUnderlay(isOver);
     } else {
       setIsHoveringUnderlay(false);
+    }
+
+    if (floorPlacementActive) {
+      floorPointer.current = { x: clientX, y: clientY };
+      cancelFloorDwell();
+      const delay = floorTracking.hover(rawWorld, transform.scale, floorReferences, performance.now());
+      if (delay !== null) {
+        floorDwellTimer.current = window.setTimeout(() => {
+          if (floorPointer.current) floorPlacementEvents.current.refreshFloorPlacement(floorPointer.current, true);
+        }, Math.ceil(delay));
+      }
+      setFloorAcquired(floorTracking.acquired);
     }
 
     const snap = getSmartSnapPoint(rawWorld, activeWallStartNodeId);
@@ -4044,6 +4247,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {foundationTool&&!primaryTrace&&foundationArea(activeTool)&&<select aria-label="Foundation drawing mode" title="Choose rectangle or polygon for this component" value={foundationMode} onChange={e=>setFoundationMode(e.target.value as 'rectangle'|'polygon')} className="bg-slate-800 rounded px-2 py-1"><option value="rectangle">Rectangle</option><option value="polygon">Polygon</option></select>}
         {roofDraft.length>=3&&<button className="bg-sky-700 px-2 py-1 rounded" onClick={()=>finishRoofPolygon()}>{polygonAssembly?'Close perimeter':'Finish polygon'}</button>}
         {roofPlacementActive&&<span role="status">{roofOverride?'Snaps temporarily off':'Hold S to bypass snaps'}</span>}
+        {floorPlacementActive&&<span role="status">{floorOverride?'Snaps temporarily off':'Hold S to bypass snaps'}</span>}
         {roofAreaTool&&activeTool!=='roof_generate'&&activeTool!=='roof_plane'&&<select aria-label="Roof drawing mode" value={roofMode} onChange={e=>setRoofMode(e.target.value as 'rectangle'|'polygon')} className="bg-slate-800 rounded px-2 py-1"><option value="rectangle">Rectangle</option><option value="polygon">Polygon</option></select>}
         {/* Precision Grid Snapping Selector */}
         <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg px-1.5 py-0.5">
