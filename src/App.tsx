@@ -1025,6 +1025,7 @@ function AppContent() {
             state={state}
             onChange={handleStateChange}
             selection={selection}
+            onSelect={setSelection}
             onCloseSelection={() => setSelection({ type: 'none' })}
             onDelete={handleDeleteSelected}
             onToolChange={handleToolChange}

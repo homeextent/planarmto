@@ -9,9 +9,11 @@ import {
   getWallThickness,
 } from '../../cadMath';
 import {
+  resolveShellAssemblyName,
   resolveShellPlatformSpec,
   type FloorExteriorShell,
 } from '../floorShell';
+import { resolveCategoryId } from './floorCategoryRegistry';
 import type {
   FloorExcludedItem,
   FloorQuantityContribution,
@@ -44,13 +46,6 @@ function snapStockLengthFt(spanFt: number): number {
 
 /**
  * Authoritative Floor Platform measurement engine (FMTO-R1 Families 01, 02, 11).
- *
- * - Iterates over every connected FloorExteriorShell from detectFloorExteriorShells().
- * - Resolves each assembly's independent FloorPlatformSpec via resolveShellPlatformSpec().
- * - Uses bounded short-span estimating convention (W_short = min(bboxW, bboxH), L_long = max(bboxW, bboxH))
- *   to compute actionable joist piece count (EA, snapped to 2-ft commercial stock) and total joist footage (LF).
- * - Emits per-assembly Foundation-owned exclusion items when platform system is 'slab_on_grade'.
- * - Emits explicit 'unquantified' diagnostics when an assembly's exterior wall boundary is not closed.
  */
 export function measureFloorPlatform(
   workspaceId: string,
@@ -63,13 +58,20 @@ export function measureFloorPlatform(
   const rows: FloorQuantityContribution[] = [];
   const excludedItems: FloorExcludedItem[] = [];
   const multiShell = shells.length > 1;
+  const shellByRoomId = new Map<string, string>();
+  for (const s of shells) {
+    for (const rid of s.roomIds) {
+      shellByRoomId.set(rid, s.id);
+    }
+  }
 
   for (const shell of shells) {
     const platform = resolveShellPlatformSpec(shell, state);
+    const assemblyName = resolveShellAssemblyName(shell, state);
     const spacingIn = platform.joistSpacingInches ?? 16;
     const subfloorKey: FloorSubfloorMaterial = platform.subfloor ?? 'osb_34_tg';
     const subfloorSpec = SUBFLOOR_SPEC_LABELS[subfloorKey] ?? SUBFLOOR_SPEC_LABELS.osb_34_tg;
-    const shellTag = multiShell ? ` (${shell.label})` : '';
+    const shellTag = multiShell ? ` (${assemblyName})` : '';
 
     // Families 01 & 02: Subfloor Sheathing + Joists (EA & LF) + Rim Board
     if (platform.system === 'slab_on_grade') {
@@ -80,24 +82,30 @@ export function measureFloorPlatform(
           code: 'floor.platform.subfloor.sf',
           label: `Floor Subfloor${shellTag}`,
           reason,
+          shellId: shell.id,
         },
         {
           family: '02_floor_framing',
           code: 'floor.platform.joists.count',
           label: `Floor Joists & Rim Board${shellTag}`,
           reason,
+          shellId: shell.id,
         }
       );
       continue;
     }
 
     if (shell.status === 'open') {
+      const subCode = 'floor.platform.subfloor.sf';
       rows.push({
         workspaceId,
         elementId: shell.id,
+        entityType: 'shell',
+        shellId: shell.id,
         physicalId: `platform:${shell.id}`,
         assemblyId: `platform:unclosed:${shell.id}`,
-        code: 'floor.platform.subfloor.sf',
+        code: subCode,
+        categoryId: resolveCategoryId('01_floor_subfloor', subCode),
         unit: 'SF',
         basis: 'closed exterior shell required for floor platform takeoff',
         source: { reference: `floor:${shell.id}`, note: 'open exterior boundary' },
@@ -113,7 +121,7 @@ export function measureFloorPlatform(
     if (shell.status === 'closed' && shell.grossFootprintAreaSf > 0 && shell.exteriorFacePolygon.length >= 3) {
       const source = {
         reference: `floor:${shell.id}`,
-        note: `${shell.label} · ${shell.wallIds.length} exterior shell walls`,
+        note: `${assemblyName} · ${shell.wallIds.length} exterior shell walls`,
       };
 
       const xs = shell.exteriorFacePolygon.map((p) => p.x);
@@ -124,12 +132,16 @@ export function measureFloorPlatform(
       const longRun = Math.max(bboxW, bboxH);
 
       // Family 01: Subfloor Sheathing
+      const subCode = 'floor.platform.subfloor.sf';
       rows.push({
         workspaceId,
         elementId: shell.id,
+        entityType: 'shell',
+        shellId: shell.id,
         physicalId: `platform:${shell.id}`,
         assemblyId: `platform:subfloor:${subfloorKey}`,
-        code: 'floor.platform.subfloor.sf',
+        code: subCode,
+        categoryId: resolveCategoryId('01_floor_subfloor', subCode),
         unit: 'SF',
         basis: 'closed exterior shell gross footprint area (exterior face polygon)',
         source,
@@ -148,12 +160,16 @@ export function measureFloorPlatform(
       const systemLabel = FRAMING_SYSTEM_LABELS[platform.system];
       const joistSpec = `${systemLabel} · ${stockLengthFt}' Stock @ ${spacingIn}" O.C.`;
 
+      const joistCountCode = 'floor.platform.joists.count';
       rows.push({
         workspaceId,
         elementId: shell.id,
+        entityType: 'shell',
+        shellId: shell.id,
         physicalId: `platform:${shell.id}`,
         assemblyId: `platform:joists_count:${platform.system}:${stockLengthFt}:${spacingIn}`,
-        code: 'floor.platform.joists.count',
+        code: joistCountCode,
+        categoryId: resolveCategoryId('02_floor_framing', joistCountCode),
         unit: 'EA',
         basis: `short-span convention: ceil(${longRun.toFixed(2)}' / ${spacingIn}") + 1; span ${shortSpan.toFixed(2)}' -> ${stockLengthFt}' stock`,
         source,
@@ -164,12 +180,16 @@ export function measureFloorPlatform(
         specification: joistSpec,
       });
 
+      const joistLfCode = 'floor.platform.joists.lf';
       rows.push({
         workspaceId,
         elementId: shell.id,
+        entityType: 'shell',
+        shellId: shell.id,
         physicalId: `platform:${shell.id}`,
         assemblyId: `platform:joists_lf:${platform.system}:${stockLengthFt}:${spacingIn}`,
-        code: 'floor.platform.joists.lf',
+        code: joistLfCode,
+        categoryId: resolveCategoryId('02_floor_framing', joistLfCode),
         unit: 'LF',
         basis: `${joistCount} joists × ${shortSpan.toFixed(2)}' short span`,
         source,
@@ -182,12 +202,16 @@ export function measureFloorPlatform(
 
       // Family 02: Rim Board / Band Joist
       if (platform.rimBoard !== false && shell.exteriorPerimeterLf > 0) {
+        const rimCode = 'floor.platform.rim_board.lf';
         rows.push({
           workspaceId,
           elementId: shell.id,
+          entityType: 'shell',
+          shellId: shell.id,
           physicalId: `platform:${shell.id}`,
           assemblyId: `platform:rim_board:${platform.system}`,
-          code: 'floor.platform.rim_board.lf',
+          code: rimCode,
+          categoryId: resolveCategoryId('02_floor_framing', rimCode),
           unit: 'LF',
           basis: 'closed exterior shell exterior face perimeter',
           source,
@@ -216,13 +240,18 @@ export function measureFloorPlatform(
 
     const insLabel = FLOOR_INSULATION_LABELS[insType] ?? insType;
     const source = { reference: `room:${room.id}`, note: room.name };
+    const roomShellId = shellByRoomId.get(room.id);
+    const insSfCode = `floor.platform.insulation.${insType}.sf`;
 
     rows.push({
       workspaceId,
       elementId: room.id,
+      entityType: 'room',
+      shellId: roomShellId,
       physicalId: `room:${room.id}`,
       assemblyId: `floor_insulation:${insType}`,
-      code: `floor.platform.insulation.${insType}.sf`,
+      code: insSfCode,
+      categoryId: resolveCategoryId('11_floor_cavity_insulation', insSfCode),
       unit: 'SF',
       basis: 'net interior room polygon area',
       source,
@@ -235,12 +264,16 @@ export function measureFloorPlatform(
 
     if (insType.includes('foam') || insType.includes('cell')) {
       const depthIn = room.floorInsulationDepthInches ?? (insType.includes('open') ? 3.5 : 5.17);
+      const insBfCode = `floor.platform.insulation.${insType}.bf`;
       rows.push({
         workspaceId,
         elementId: room.id,
+        entityType: 'room',
+        shellId: roomShellId,
         physicalId: `room:${room.id}`,
         assemblyId: `floor_insulation_bf:${insType}`,
-        code: `floor.platform.insulation.${insType}.bf`,
+        code: insBfCode,
+        categoryId: resolveCategoryId('11_floor_cavity_insulation', insBfCode),
         unit: 'BF',
         basis: `informational: net room SF × ${depthIn.toFixed(2)}" depth`,
         source,

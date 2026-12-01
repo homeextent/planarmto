@@ -1,5 +1,13 @@
 import type { Aperture, CadNode, CadWall, FloorplanState } from '../../../types';
-import { classifyWalls, getWallGeometry } from '../../cadMath';
+import {
+  classifyWalls,
+  distance,
+  getNetInteriorPolygon,
+  getWallGeometry,
+  getWallThickness,
+} from '../../cadMath';
+import type { FloorExteriorShell } from '../floorShell';
+import { resolveCategoryId } from './floorCategoryRegistry';
 import type { FloorQuantityContribution } from './floorMeasurementTypes';
 
 const CLADDING_SPEC_LABELS: Record<string, string> = {
@@ -52,18 +60,67 @@ export function resolveStudLengthSpec(wallHeightFt: number, override?: string): 
 /**
  * Authoritative full-precision Floor wall measurement engine (FMTO-R1 Families 03, 04, 06, 07, 08, 09, 10, 12).
  *
- * - All internal geometry and quantities remain in canonical decimal feet with full floating-point precision.
- * - Zero premature rounding, zero pricing/waste coupling, and zero foundation_wall leakage (Foundation R5.12 boundary).
- * - Physical plates (3 × wall length) are authoritative measured rows; stud counts and spray foam BF are explicitly
- *   tagged informational/rule-based per UWS-MEA-07.
+ * Physical Wall-Face Geometry Separation (FLR-04C):
+ * - Exterior Envelope (sheathing, WRB, cladding): true mitered exterior face length minus openings.
+ * - Wall Cavity (thermal & acoustic insulation): physical centerline length minus openings.
+ * - Interior Finishes (drywall): exact net interior face length from getNetInteriorPolygon minus openings.
+ * - Plates & Studs: physical centerline framing length with node-level shared corner/junction allocation.
  */
 export function measureFloorWalls(
   workspaceId: string,
-  state: FloorplanState
+  state: FloorplanState,
+  shells: FloorExteriorShell[] = []
 ): FloorQuantityContribution[] {
   const rows: FloorQuantityContribution[] = [];
   const nodeMap = new Map<string, CadNode>();
   state.nodes.forEach((n) => nodeMap.set(n.id, n));
+
+  const wallMap = new Map<string, CadWall>();
+  state.walls.forEach((w) => wallMap.set(w.id, w));
+
+  // Map each wall and node to its owning connected-component Floor Assembly (shellId)
+  // and collect exact mitered exterior face lengths from closed shells.
+  const shellByWallId = new Map<string, string>();
+  const shellByNodeId = new Map<string, string>();
+  const exteriorFaceLengthByWall = new Map<string, number>();
+
+  for (const s of shells) {
+    for (const wid of s.componentWallIds) {
+      shellByWallId.set(wid, s.id);
+    }
+    for (const nid of s.componentNodeIds) {
+      shellByNodeId.set(nid, s.id);
+    }
+    if (s.status === 'closed' && s.wallExteriorFaceLengths) {
+      for (const [wid, len] of Object.entries(s.wallExteriorFaceLengths)) {
+        exteriorFaceLengthByWall.set(wid, (exteriorFaceLengthByWall.get(wid) ?? 0) + len);
+      }
+    }
+  }
+
+  // Compute exact net interior face lengths per wall from room getNetInteriorPolygon edges (1:1 parity with room finishes).
+  const interiorFaceByWall = new Map<string, { totalLength: number; faceCount: number }>();
+  for (const room of state.rooms) {
+    if (!room.points || room.points.length < 3 || !room.wallIds || room.wallIds.length !== room.points.length) {
+      continue;
+    }
+    const thicknesses = room.wallIds.map((wid) => {
+      const w = wallMap.get(wid);
+      return w ? getWallThickness(w) : state.settings.defaultWallThickness || 0.375;
+    });
+    const netPoly = getNetInteriorPolygon(room.points, thicknesses);
+    if (netPoly.length !== room.wallIds.length) continue;
+    for (let i = 0; i < room.wallIds.length; i++) {
+      const wid = room.wallIds[i];
+      const p1 = netPoly[i];
+      const p2 = netPoly[(i + 1) % netPoly.length];
+      const edgeLen = distance(p1, p2);
+      const existing = interiorFaceByWall.get(wid) ?? { totalLength: 0, faceCount: 0 };
+      existing.totalLength += edgeLen;
+      existing.faceCount += 1;
+      interiorFaceByWall.set(wid, existing);
+    }
+  }
 
   const wallClassification = classifyWalls(state.walls, state.rooms);
   const aperturesByWall = new Map<string, Aperture[]>();
@@ -83,6 +140,7 @@ export function measureFloorWalls(
     studLengthSpec: string;
     studBaseSpec: string;
     dir: { x: number; y: number };
+    shellId?: string;
   };
   const nodeIncidence = new Map<string, WallFramingContext[]>();
 
@@ -95,17 +153,30 @@ export function measureFloorWalls(
 
     const wallLength = geom.length;
     const wallHeight = wall.height > 0 ? wall.height : state.settings.defaultWallHeight;
-    const grossFaceArea = wallLength * wallHeight;
+    const shellId = shellByWallId.get(wall.id);
 
     const wallApertures = aperturesByWall.get(wall.id) ?? [];
     const openingArea = wallApertures.reduce((sum, ap) => sum + ap.width * ap.height, 0);
-    const netFaceArea = Math.max(0, grossFaceArea - openingArea);
 
     const classification = wallClassification.get(wall.id)?.classification ?? 'partition';
     const isExterior =
       wall.wallType === 'exterior_2x6' ||
       Boolean(wall.isExteriorManualOverride) ||
       classification === 'exterior';
+
+    // Three distinct physical face areas (FLR-04C)
+    const exteriorFaceLength = exteriorFaceLengthByWall.get(wall.id) ?? wallLength;
+    const netExteriorFaceArea = Math.max(0, exteriorFaceLength * wallHeight - openingArea);
+    const netCavityArea = Math.max(0, wallLength * wallHeight - openingArea);
+
+    const drywallFaces = isExterior ? 1 : 2;
+    const interiorEntry = interiorFaceByWall.get(wall.id);
+    const hasNetInterior = Boolean(interiorEntry && interiorEntry.faceCount > 0);
+    const grossInteriorArea = hasNetInterior
+      ? interiorEntry!.totalLength * wallHeight
+      : wallLength * wallHeight * drywallFaces;
+    const interiorOpeningDeduction = openingArea * (hasNetInterior ? interiorEntry!.faceCount : drywallFaces);
+    const netInteriorDrywallArea = Math.max(0, grossInteriorArea - interiorOpeningDeduction);
 
     const framingSize = wallFramingSize(wall);
     const studSpacingIn = wall.customStudSpacing ?? state.settings.studSpacingInches ?? 16;
@@ -125,6 +196,7 @@ export function measureFloorWalls(
       studLengthSpec,
       studBaseSpec,
       dir: geom.dir,
+      shellId,
     };
     const startList = nodeIncidence.get(wall.startNodeId) ?? [];
     startList.push(wallCtx);
@@ -133,13 +205,17 @@ export function measureFloorWalls(
     endList.push(wallCtx);
     nodeIncidence.set(wall.endNodeId, endList);
 
-    // 1. Physical Wall Plates (Bottom + Double Top = 3 × wall length) — Families 03 / 04
+    // 1. Physical Wall Plates (Bottom + Double Top = 3 × wall centerline length) — Families 03 / 04
+    const platesCode = 'floor.wall.plates.lf';
     rows.push({
       workspaceId,
       elementId: wall.id,
+      entityType: 'wall',
+      shellId,
       physicalId: `wall:${wall.id}`,
       assemblyId: `plates:${framingSize}`,
-      code: 'floor.wall.plates.lf',
+      code: platesCode,
+      categoryId: resolveCategoryId(framingFamily, platesCode),
       unit: 'LF',
       basis: '3 × physical wall centerline length (bottom + double top plate)',
       source,
@@ -157,12 +233,16 @@ export function measureFloorWalls(
     const wallStudCount = fieldStuds + openingKingJackStuds;
 
     if (wallStudCount > 0) {
+      const studsCode = 'floor.wall.studs.count';
       rows.push({
         workspaceId,
         elementId: wall.id,
+        entityType: 'wall',
+        shellId,
         physicalId: `wall:${wall.id}`,
         assemblyId: `studs:${framingSize}:${studLengthSpec}:${studSpacingIn}`,
-        code: 'floor.wall.studs.count',
+        code: studsCode,
+        categoryId: resolveCategoryId(framingFamily, studsCode),
         unit: 'EA',
         basis: `wall field (${fieldStuds}) + openings (${openingKingJackStuds})`,
         source,
@@ -179,101 +259,118 @@ export function measureFloorWalls(
       });
     }
 
-    // 3. Exterior Envelope Layers (Families 06, 07, 08)
+    // 3. Exterior Envelope Layers (Families 06, 07, 08) — Exterior Face Length
     if (isExterior) {
-      // Family 06: Net Exterior Sheathing (7/16" OSB)
+      const sheathingCode = 'floor.wall.exterior.sheathing.sf';
       rows.push({
         workspaceId,
         elementId: wall.id,
+        entityType: 'wall',
+        shellId,
         physicalId: `wall:${wall.id}`,
         assemblyId: 'sheathing:osb_7_16',
-        code: 'floor.wall.exterior.sheathing.sf',
+        code: sheathingCode,
+        categoryId: resolveCategoryId('06_exterior_sheathing', sheathingCode),
         unit: 'SF',
-        basis: 'net exterior wall face area minus hosted openings',
+        basis: `exterior face length (${exteriorFaceLength.toFixed(4)}') × height minus openings`,
         source,
         status: 'measured',
-        quantity: netFaceArea,
+        quantity: netExteriorFaceArea,
         family: '06_exterior_sheathing',
         label: 'Exterior Wall Sheathing',
         specification: '7/16" OSB',
       });
 
-      // Family 07: Net Housewrap / Weather-Resistive Barrier (binding owner decision: net area deducting openings)
+      const wrbCode = 'floor.wall.exterior.housewrap.sf';
       rows.push({
         workspaceId,
         elementId: wall.id,
+        entityType: 'wall',
+        shellId,
         physicalId: `wall:${wall.id}`,
         assemblyId: 'housewrap:wrb',
-        code: 'floor.wall.exterior.housewrap.sf',
+        code: wrbCode,
+        categoryId: resolveCategoryId('07_housewrap', wrbCode),
         unit: 'SF',
-        basis: 'net exterior wall face area minus hosted openings',
+        basis: `exterior face length (${exteriorFaceLength.toFixed(4)}') × height minus openings`,
         source,
         status: 'measured',
-        quantity: netFaceArea,
+        quantity: netExteriorFaceArea,
         family: '07_housewrap',
         label: 'Exterior Housewrap (WRB)',
         specification: 'Weather-Resistive Barrier',
       });
 
-      // Family 08: Net Exterior Cladding (grouped by material specification)
       const claddingKey = wall.finishExterior && wall.finishExterior !== 'none' ? wall.finishExterior : 'vinyl_siding';
       const claddingSpec = CLADDING_SPEC_LABELS[claddingKey] ?? claddingKey;
+      const claddingCode = `floor.wall.cladding.${claddingKey}.sf`;
       rows.push({
         workspaceId,
         elementId: wall.id,
+        entityType: 'wall',
+        shellId,
         physicalId: `wall:${wall.id}`,
         assemblyId: `cladding:${claddingKey}`,
-        code: `floor.wall.cladding.${claddingKey}.sf`,
+        code: claddingCode,
+        categoryId: resolveCategoryId('08_exterior_cladding', claddingCode),
         unit: 'SF',
-        basis: 'net exterior wall face area minus hosted openings',
+        basis: `exterior face length (${exteriorFaceLength.toFixed(4)}') × height minus openings`,
         source,
         status: 'measured',
-        quantity: netFaceArea,
+        quantity: netExteriorFaceArea,
         family: '08_exterior_cladding',
         label: 'Exterior Cladding',
         specification: claddingSpec,
       });
     }
 
-    // 4. Wall Cavity Thermal Insulation & Acoustic Sound Batt (Families 09, 10)
+    // 4. Wall Cavity Thermal Insulation & Acoustic Sound Batt (Families 09, 10) — Centerline Length
     const effectiveInsulation =
       wall.insulationType ?? (isExterior ? 'mineral_wool_batt_r22' : 'none');
 
     if (effectiveInsulation !== 'none' && effectiveInsulation !== 'uninsulated') {
       const isAcoustic = effectiveInsulation === 'sound_batt';
       const insSpec = INSULATION_SPEC_LABELS[effectiveInsulation] ?? effectiveInsulation;
+      const insFamily = isAcoustic ? '10_acoustic_insulation' : '09_cavity_insulation';
+      const insCode = isAcoustic
+        ? 'floor.wall.insulation.acoustic.sf'
+        : `floor.wall.insulation.${effectiveInsulation}.sf`;
       rows.push({
         workspaceId,
         elementId: wall.id,
+        entityType: 'wall',
+        shellId,
         physicalId: `wall:${wall.id}`,
         assemblyId: `insulation:${effectiveInsulation}`,
-        code: isAcoustic
-          ? 'floor.wall.insulation.acoustic.sf'
-          : `floor.wall.insulation.${effectiveInsulation}.sf`,
+        code: insCode,
+        categoryId: resolveCategoryId(insFamily, insCode),
         unit: 'SF',
-        basis: 'net wall cavity area minus hosted openings',
+        basis: `centerline cavity length (${wallLength.toFixed(4)}') × height minus openings`,
         source,
         status: 'measured',
-        quantity: netFaceArea,
-        family: isAcoustic ? '10_acoustic_insulation' : '09_cavity_insulation',
+        quantity: netCavityArea,
+        family: insFamily,
         label: isAcoustic ? 'Acoustic Sound Batt Insulation' : 'Wall Cavity Thermal Insulation',
         specification: insSpec,
       });
 
-      // Non-additive informational Board Feet for spray foam (UWS-MEA-07)
       if (effectiveInsulation.includes('foam') || effectiveInsulation.includes('cell')) {
         const depthIn = wall.insulationDepthInches ?? defaultSprayFoamDepthInches(effectiveInsulation);
+        const bfCode = `floor.wall.insulation.${effectiveInsulation}.bf`;
         rows.push({
           workspaceId,
           elementId: wall.id,
+          entityType: 'wall',
+          shellId,
           physicalId: `wall:${wall.id}`,
           assemblyId: `insulation_bf:${effectiveInsulation}`,
-          code: `floor.wall.insulation.${effectiveInsulation}.bf`,
+          code: bfCode,
+          categoryId: resolveCategoryId('09_cavity_insulation', bfCode),
           unit: 'BF',
           basis: `informational: net cavity SF × ${depthIn.toFixed(2)}" depth`,
           source,
           status: 'measured',
-          quantity: netFaceArea * depthIn,
+          quantity: netCavityArea * depthIn,
           family: '09_cavity_insulation',
           label: 'Spray Foam Board Feet (Informational)',
           specification: `${insSpec} @ ${depthIn.toFixed(2)}"`,
@@ -282,27 +379,29 @@ export function measureFloorWalls(
       }
     }
 
-    // Separate acoustic checkbox on interior walls (when not already using sound_batt as primary cavity type)
     if (wall.soundInsulated && effectiveInsulation !== 'sound_batt') {
+      const acousticCode = 'floor.wall.insulation.acoustic.sf';
       rows.push({
         workspaceId,
         elementId: wall.id,
+        entityType: 'wall',
+        shellId,
         physicalId: `wall:${wall.id}`,
         assemblyId: 'insulation:acoustic_checkbox',
-        code: 'floor.wall.insulation.acoustic.sf',
+        code: acousticCode,
+        categoryId: resolveCategoryId('10_acoustic_insulation', acousticCode),
         unit: 'SF',
-        basis: 'net wall cavity area minus hosted openings',
+        basis: `centerline cavity length (${wallLength.toFixed(4)}') × height minus openings`,
         source,
         status: 'measured',
-        quantity: netFaceArea,
+        quantity: netCavityArea,
         family: '10_acoustic_insulation',
         label: 'Acoustic Sound Batt Insulation',
         specification: 'Acoustic Sound Batt',
       });
     }
 
-    // 5. Interior Wall Drywall (Family 12: 1 face for exterior walls, 2 faces for interior partitions)
-    const drywallFaces = isExterior ? 1 : 2;
+    // 5. Interior Wall Drywall (Family 12) — Net Interior Face Length
     const isGarageSeparation = wall.wallType === 'garage_separation';
     const drywallCode = isGarageSeparation ? 'floor.wall.drywall.58_type_x.sf' : 'floor.wall.drywall.12.sf';
     const drywallSpec = isGarageSeparation ? '5/8" Type X Fire-Rated' : '1/2" Standard Gypsum Board';
@@ -310,14 +409,19 @@ export function measureFloorWalls(
     rows.push({
       workspaceId,
       elementId: wall.id,
+      entityType: 'wall',
+      shellId,
       physicalId: `wall:${wall.id}`,
       assemblyId: isGarageSeparation ? 'drywall:58_type_x' : 'drywall:12',
       code: drywallCode,
+      categoryId: resolveCategoryId('12_interior_wall_drywall', drywallCode),
       unit: 'SF',
-      basis: `${drywallFaces} face${drywallFaces > 1 ? 's' : ''} × net wall face area minus hosted openings`,
+      basis: hasNetInterior
+        ? `net interior face length (${interiorEntry!.totalLength.toFixed(4)}') × height minus openings`
+        : `${drywallFaces} face${drywallFaces > 1 ? 's' : ''} × wall centerline length × height minus openings`,
       source,
       status: 'measured',
-      quantity: netFaceArea * drywallFaces,
+      quantity: netInteriorDrywallArea,
       family: '12_interior_wall_drywall',
       label: 'Interior Wall Drywall',
       specification: drywallSpec,
@@ -327,9 +431,10 @@ export function measureFloorWalls(
   // Node-level corner, free-end, T-junction, and cross-intersection stud allocations (allocated once per node)
   for (const [nodeId, incident] of nodeIncidence.entries()) {
     if (incident.length === 0) continue;
-    // Prefer an exterior wall's framing spec at shared exterior/interior junctions
     const primary = incident.find((c) => c.isExterior) ?? incident[0];
     const degree = incident.length;
+    const incidentWallIds = incident.map((c) => c.wall.id);
+    const nodeShellId = shellByNodeId.get(nodeId) ?? primary.shellId;
 
     let nodeStuds = 1;
     let nodeBasis = 'degree-1 free wall end stud';
@@ -350,12 +455,17 @@ export function measureFloorWalls(
       nodeBasis = 'degree-4+ cross-intersection backing assembly';
     }
 
+    const studsCode = 'floor.wall.studs.count';
     rows.push({
       workspaceId,
       elementId: nodeId,
+      entityType: 'node',
+      shellId: nodeShellId,
+      incidentWallIds,
       physicalId: `node:${nodeId}`,
       assemblyId: `studs:${primary.framingSize}:${primary.studLengthSpec}:${primary.studSpacingIn}`,
-      code: 'floor.wall.studs.count',
+      code: studsCode,
+      categoryId: resolveCategoryId(primary.framingFamily, studsCode),
       unit: 'EA',
       basis: nodeBasis,
       source: { reference: `node:${nodeId}`, note: `degree-${degree}` },

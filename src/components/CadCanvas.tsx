@@ -474,9 +474,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [wallFlipSide, setWallFlipSide] = useState<1 | -1>(1);
   const wallPenChainRef = useRef<{ points: Point2D[]; baseState: FloorplanState; firstNodeId?: string; flip: 1 | -1 } | null>(null);
   const [floorPolygonDraft, setFloorPolygonDraft] = useState<Point2D[]>([]);
+  const [closePerimeterHovered, setClosePerimeterHovered] = useState(false);
   useEffect(()=>{
     if(activeTool!=='wall_pen'){setPendingWallStart(null);setActiveWallStartNodeId(null);pendingStartWall.current=undefined;pendingStartState.current=null;wallPenChainRef.current=null;}
-    if(activeTool!=='floor_polygon'){setFloorPolygonDraft([]);}
+    if(activeTool!=='floor_polygon'){setFloorPolygonDraft([]);setClosePerimeterHovered(false);}
     if(activeTool!=='select'&&activeTool!=='wall_pen'&&activeTool!=='floor_polygon')setCorrection(null);
   },[activeTool]);
   const [draftMousePos, setDraftMousePos] = useState<Point2D | null>(null);
@@ -2255,43 +2256,67 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
     }
 
-    // A2. Active Floor Polygon Perimeter / Room drafting preview
+    // A2. Active Floor Polygon Perimeter / Room drafting preview (open wall chain + active rubber-band only)
     if (activeTool === 'floor_polygon' && floorPolygonDraft.length > 0) {
       ctx.save();
-      const presetProps = getWallPropertiesFromPreset(activeWallPreset);
-      const wallT = getWallThickness(presetProps);
-      const pts = draftMousePos ? [...floorPolygonDraft, draftMousePos] : floorPolygonDraft;
-
-      if (floorPolygonDraft.length >= 3) {
-        const previewCenterlines = convertPolygonToCenterlineNodes(
-          floorPolygonDraft,
-          wallT,
-          state.settings.wallJustification
+      const lastVertex = floorPolygonDraft[floorPolygonDraft.length - 1];
+      const isSnappingToStart =
+        floorPolygonDraft.length >= 3 &&
+        Boolean(
+          draftMousePos &&
+            distance(draftMousePos, floorPolygonDraft[0]) * transform.scale <= SNAP_CAPTURE_RADIUS_PX
         );
-        ctx.strokeStyle = 'rgba(34, 211, 238, 0.28)';
-        ctx.lineWidth = Math.max(4, wallT * transform.scale);
+
+      // 1. Placed open wall chain (solid cyan, never prematurely closed)
+      if (floorPolygonDraft.length >= 2) {
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        previewCenterlines.forEach((p, idx) => {
+        floorPolygonDraft.forEach((p, idx) => {
           const sp = worldToScreen(p.x, p.y);
           if (idx === 0) ctx.moveTo(sp.x, sp.y);
           else ctx.lineTo(sp.x, sp.y);
         });
-        ctx.closePath();
         ctx.stroke();
       }
 
-      ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      pts.forEach((p, idx) => {
-        const sp = worldToScreen(p.x, p.y);
-        if (idx === 0) ctx.moveTo(sp.x, sp.y);
-        else ctx.lineTo(sp.x, sp.y);
-      });
-      ctx.stroke();
-      ctx.setLineDash([]);
+      // 2. Active rubber-band segment from last placed vertex to cursor (or closing chord when snapping/hovering Close Perimeter)
+      const activeTarget =
+        isSnappingToStart || (closePerimeterHovered && floorPolygonDraft.length >= 3)
+          ? floorPolygonDraft[0]
+          : draftMousePos;
+      if (activeTarget && distance(lastVertex, activeTarget) > 1e-4) {
+        const sPrev = worldToScreen(lastVertex.x, lastVertex.y);
+        const sCurr = worldToScreen(activeTarget.x, activeTarget.y);
+        ctx.strokeStyle = isSnappingToStart || closePerimeterHovered ? '#4ade80' : '#22d3ee';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(sPrev.x, sPrev.y);
+        ctx.lineTo(sCurr.x, sCurr.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
 
+        const len = distance(lastVertex, activeTarget);
+        const midX = (sPrev.x + sCurr.x) / 2;
+        const midY = (sPrev.y + sCurr.y) / 2;
+        ctx.fillStyle = '#0f172a';
+        ctx.strokeStyle = isSnappingToStart || closePerimeterHovered ? '#4ade80' : '#22d3ee';
+        ctx.lineWidth = 1;
+        const label = formatLength(len);
+        ctx.font = '700 11px system-ui, sans-serif';
+        const w = Math.max(64, ctx.measureText(label).width + 14);
+        ctx.beginPath();
+        ctx.roundRect(midX - w / 2, midY - 22, w, 20, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#cffafe';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, midX, midY - 12);
+      }
+
+      // 3. Placed vertex markers + start-node close target indicator
       floorPolygonDraft.forEach((p, idx) => {
         const sp = worldToScreen(p.x, p.y);
         ctx.fillStyle = idx === 0 ? '#4ade80' : '#22d3ee';
@@ -2304,35 +2329,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         ctx.beginPath();
         ctx.arc(firstSp.x, firstSp.y, 10, 0, Math.PI * 2);
         ctx.stroke();
-        if (draftMousePos && distance(draftMousePos, floorPolygonDraft[0]) * transform.scale <= SNAP_CAPTURE_RADIUS_PX) {
+        if (isSnappingToStart) {
           ctx.fillStyle = '#4ade80';
           ctx.font = '700 10px system-ui, sans-serif';
           ctx.fillText('CLOSE POLYGON', firstSp.x + 12, firstSp.y - 10);
-        }
-      }
-
-      if (draftMousePos) {
-        const prev = floorPolygonDraft[floorPolygonDraft.length - 1];
-        const sPrev = worldToScreen(prev.x, prev.y);
-        const sCurr = worldToScreen(draftMousePos.x, draftMousePos.y);
-        const len = distance(prev, draftMousePos);
-        if (len > 1e-4) {
-          const midX = (sPrev.x + sCurr.x) / 2;
-          const midY = (sPrev.y + sCurr.y) / 2;
-          ctx.fillStyle = '#0f172a';
-          ctx.strokeStyle = '#22d3ee';
-          ctx.lineWidth = 1;
-          const label = formatLength(len);
-          ctx.font = '700 11px system-ui, sans-serif';
-          const w = Math.max(64, ctx.measureText(label).width + 14);
-          ctx.beginPath();
-          ctx.roundRect(midX - w / 2, midY - 22, w, 20, 4);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#cffafe';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(label, midX, midY - 12);
         }
       }
       ctx.restore();
@@ -3011,7 +3011,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     marqueeEnd,
     traceCorrection,correctionVertex,cornerCursor,foundationEntities,visibleFoundation,foundationPreview,primaryDraft,primaryTrace,assemblyDraftOutline,validPerimeterCandidate,perimeterOutline,foundationStart,foundationCursor,foundationGuide,foundationVertices,foundationMarquee,wallReference,wallReferenceWidth,
     roofEntities, identifiedRoofEdges, roofDraft, roofCursor, roofVertex, roofMode, roofTarget, roofAcquired, generationOutline, paintedRoofPreview, roofMarquee,
-    floorPlacementActive, floorAcquired, floorLayerVisibility, wallFlipSide, floorPolygonDraft, activeWallPreset,
+    floorPlacementActive, floorAcquired, floorLayerVisibility, wallFlipSide, floorPolygonDraft, closePerimeterHovered, activeWallPreset,
   ]);
 
   useEffect(() => {
@@ -3325,8 +3325,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
   };
 
-  const addFloorPolygonVertex = (point: Point2D) => {
-    const closeRadius = Math.max(1e-6, SNAP_CAPTURE_RADIUS_PX / transform.scale);
+  const addFloorPolygonVertex = (point: Point2D, fromKeyboard = false) => {
+    const closeRadius = fromKeyboard ? 1e-3 : Math.max(1e-6, SNAP_CAPTURE_RADIUS_PX / transform.scale);
     if (floorPolygonDraft.length >= 3 && distance(point, floorPolygonDraft[0]) <= closeRadius) {
       finishFloorPolygon(floorPolygonDraft);
       return;
@@ -3337,6 +3337,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
     setDimensionError('');
     setFloorPolygonDraft((prev) => [...prev, point]);
+    if (fromKeyboard) {
+      // Advance rubber-band anchor to the newly committed vertex so subsequent segments never spike backward
+      setDraftMousePos(point);
+    }
   };
 
   const commitFloorSegment=(draftResult:{point:Point2D;type:string;nodeId?:string;wallId?:string})=>{
@@ -3609,7 +3613,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       else if(foundationPolygon){if(!addFoundationVertex(end))return;}
       else if(foundationTool&&start){if(!placeFoundation(start,end))return;}
       else if(roofAreaTool)addRoofPoint(end);
-      else if(activeTool==='floor_polygon')addFloorPolygonVertex(end);
+      else if(activeTool==='floor_polygon'){
+        if(distance(start,toward)<=1e-6)throw Error('Move cursor in the desired direction before entering length.');
+        addFloorPolygonVertex(end,true);
+      }
       else if(rectangle){if(!commitFloorRectangle(start,end,true))return;setRoomBoxStart(null);onToolChange('select');}
       else commitFloorSegment({point:end,type:'none'});
       setDimensionA('');setDimensionError('');draftDirection.current=null;
@@ -4659,6 +4666,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {activeTool==='floor_polygon'&&floorPolygonDraft.length>=3&&(
           <button
             type="button"
+            onMouseEnter={()=>setClosePerimeterHovered(true)}
+            onMouseLeave={()=>setClosePerimeterHovered(false)}
             onClick={()=>finishFloorPolygon()}
             className="bg-sky-700 hover:bg-sky-600 px-2 py-0.5 rounded text-[10px] font-semibold text-white cursor-pointer"
           >

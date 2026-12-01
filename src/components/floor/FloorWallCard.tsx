@@ -1,0 +1,369 @@
+import React from 'react';
+import type { CadNode, CadWall, FloorplanState, WallType } from '../../types';
+import { getWallGeometry, getWallThickness } from '../../engine/cadMath';
+import { parseDimension } from '../../engine/precisionDrafting';
+import { resizeWallSegment } from '../../engine/floorPrecision';
+import { resolveStudLengthSpec } from '../../engine/measurements/floor/wallMeasurements';
+import { Trash2, X } from 'lucide-react';
+
+const WALL_TYPE_LABELS: Record<Exclude<WallType, 'foundation_wall'>, string> = {
+  exterior_2x6: 'Exterior 2x6 Envelope (R-22 + 7/16" OSB + Housewrap)',
+  interior_2x4: 'Interior 2x4 Partition (Double 1/2" Drywall)',
+  partition_2x4: 'Partition 2x4',
+  plumbing_2x6: '2x6 Plumbing Wet Wall',
+  bearing_2x6: '2x6 Load-Bearing Wall',
+  garage_separation: 'Garage Separation (5/8" Type X)',
+};
+
+const CLADDING_LABELS: Record<string, string> = {
+  vinyl_siding: 'Vinyl / Lap Siding',
+  brick_veneer: 'Brick / Stone Veneer',
+  fiber_cement: 'Fiber Cement Siding',
+  stucco: 'Cement Stucco',
+  none: 'None (Interior)',
+};
+
+const INSULATION_LABELS: Record<string, string> = {
+  mineral_wool_batt_r22: 'R-22 Cavity Batt (Standard)',
+  fiberglass_batt_r20: 'Fiberglass Batt R-20',
+  closed_cell_foam_wall_r22: 'Closed-Cell Spray Foam R-22',
+  open_cell_foam: 'Open-Cell Spray Foam',
+  sound_batt: 'Acoustic Sound Batt',
+  none: 'Uninsulated',
+};
+
+const STUD_LENGTH_PRESETS = [
+  '92-5/8" Precut',
+  '104-5/8" Precut',
+  '116-5/8" Precut',
+  "10' Stock",
+  "12' Stock",
+] as const;
+
+const fmtLen = (feet: number, metric: boolean) =>
+  metric ? `${(feet * 0.3048).toFixed(2)} m` : `${feet.toFixed(2)} LF`;
+
+const fmtSection = (feet: number, metric: boolean) =>
+  metric ? `${(feet * 304.8).toFixed(0)} mm` : `${(feet * 12).toFixed(1)}"`;
+
+function uniformOrMixed<T>(values: T[]): T | '__mixed__' {
+  if (values.length === 0) return '__mixed__';
+  const first = values[0];
+  return values.every((v) => v === first) ? first : '__mixed__';
+}
+
+function applyWallPreset(wall: CadWall, wallType: Exclude<WallType, 'foundation_wall'>): CadWall {
+  if (wallType === 'exterior_2x6') {
+    return {
+      ...wall,
+      wallType,
+      thickness: 6.5 / 12,
+      customStudSpacing: 16 as const,
+      finishExterior: wall.finishExterior && wall.finishExterior !== 'none' ? wall.finishExterior : ('vinyl_siding' as const),
+      insulationType: 'mineral_wool_batt_r22',
+    };
+  }
+  if (wallType === 'plumbing_2x6' || wallType === 'bearing_2x6') {
+    return {
+      ...wall,
+      wallType,
+      thickness: 6.5 / 12,
+      finishExterior: 'none' as const,
+    };
+  }
+  if (wallType === 'garage_separation') {
+    return {
+      ...wall,
+      wallType,
+      thickness: 6.5 / 12,
+      finishExterior: 'none' as const,
+      insulationType: 'mineral_wool_batt_r22',
+    };
+  }
+  return {
+    ...wall,
+    wallType,
+    thickness: 4.5 / 12,
+    finishExterior: 'none' as const,
+    insulationType: wall.insulationType === 'sound_batt' ? 'sound_batt' : 'none',
+  };
+}
+
+interface FloorWallCardProps {
+  walls: CadWall[];
+  state: FloorplanState;
+  nodeMap: Map<string, CadNode>;
+  metric: boolean;
+  onChange: (newState: FloorplanState) => void;
+  onCloseSelection: () => void;
+  onDelete: () => void;
+}
+
+export const FloorWallCard: React.FC<FloorWallCardProps> = ({
+  walls,
+  state,
+  nodeMap,
+  metric,
+  onChange,
+  onCloseSelection,
+  onDelete,
+}) => {
+  if (walls.length === 0) return null;
+
+  const isBulk = walls.length > 1;
+  const singleWall = walls.length === 1 ? walls[0] : null;
+  const wallIdSet = new Set(walls.map((w) => w.id));
+
+  const singleGeom = singleWall ? getWallGeometry(singleWall, nodeMap) : null;
+  const totalSelectedLen = walls.reduce((sum, w) => sum + (getWallGeometry(w, nodeMap)?.length ?? 0), 0);
+
+  const wallTypeVal = uniformOrMixed(
+    walls.map((w) => (w.wallType === 'foundation_wall' ? 'exterior_2x6' : w.wallType))
+  );
+  const heightVal = uniformOrMixed(walls.map((w) => w.height));
+  const claddingVal = uniformOrMixed(walls.map((w) => w.finishExterior || 'none'));
+  const insulationVal = uniformOrMixed(walls.map((w) => w.insulationType || 'none'));
+  const soundVal = uniformOrMixed(walls.map((w) => Boolean(w.soundInsulated)));
+
+  const updateSelectedWalls = (updater: (w: CadWall) => CadWall) => {
+    onChange({
+      ...state,
+      walls: state.walls.map((w) => (wallIdSet.has(w.id) ? updater(w) : w)),
+    });
+  };
+
+  return (
+    <details
+      open
+      className="rounded-xl border border-slate-700 border-l-4 border-l-sky-400 bg-slate-900/70"
+    >
+      <summary className="cursor-pointer p-2.5 flex items-start justify-between gap-2">
+        <div>
+          <div className="font-semibold text-slate-100">
+            {isBulk ? `Walls (${walls.length} selected)` : 'Wall Assembly'}
+          </div>
+          <div className="text-[11px] text-slate-400">
+            {singleWall && singleGeom
+              ? `${fmtLen(singleGeom.length, metric)} · ${fmtSection(getWallThickness(singleWall), metric)} thick`
+              : `${fmtLen(totalSelectedLen, metric)} total centerline`}
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            onCloseSelection();
+          }}
+          aria-label="Clear selection"
+          className="p-1 text-slate-400 hover:text-white rounded cursor-pointer"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </summary>
+
+      <div className="px-2.5 pb-3 space-y-3 border-t border-slate-800 pt-2.5">
+        <div>
+          <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+            Assembly Preset
+          </label>
+          <select
+            aria-label="Wall assembly preset"
+            value={wallTypeVal}
+            onChange={(e) => {
+              if (e.target.value === '__mixed__') return;
+              const nextType = e.target.value as Exclude<WallType, 'foundation_wall'>;
+              updateSelectedWalls((w) => applyWallPreset(w, nextType));
+            }}
+            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+          >
+            {wallTypeVal === '__mixed__' && <option value="__mixed__">Mixed wall types</option>}
+            {(Object.keys(WALL_TYPE_LABELS) as Array<Exclude<WallType, 'foundation_wall'>>).map((key) => (
+              <option key={key} value={key}>
+                {WALL_TYPE_LABELS[key]}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className={singleWall ? 'grid grid-cols-2 gap-2' : ''}>
+          {singleWall && singleGeom && (
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                Length (centerline)
+              </label>
+              <input
+                key={singleWall.id + '-' + singleGeom.length}
+                aria-label="Wall centerline length"
+                defaultValue={String(Number((metric ? singleGeom.length * 0.3048 : singleGeom.length).toFixed(6)))}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                }}
+                onBlur={(e) => {
+                  const n = parseDimension(e.target.value, metric);
+                  if (n !== null && Math.abs(n - singleGeom.length) < 1e-6) return;
+                  try {
+                    if (n === null) throw Error('Enter a positive dimension.');
+                    onChange(resizeWallSegment(state, singleWall.id, n));
+                  } catch (err) {
+                    e.target.value = String(
+                      Number((metric ? singleGeom.length * 0.3048 : singleGeom.length).toFixed(6))
+                    );
+                    alert(err instanceof Error ? err.message : String(err));
+                  }
+                }}
+              />
+            </div>
+          )}
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+              Wall Height (ft)
+            </label>
+            <input
+              type="number"
+              aria-label="Wall height"
+              step="0.5"
+              min="6"
+              max="24"
+              placeholder={heightVal === '__mixed__' ? 'Mixed' : undefined}
+              value={heightVal === '__mixed__' ? '' : heightVal}
+              onChange={(e) => {
+                const parsed = parseFloat(e.target.value);
+                if (!Number.isFinite(parsed) || parsed <= 0) return;
+                updateSelectedWalls((w) => ({ ...w, height: parsed }));
+              }}
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+            />
+          </div>
+        </div>
+
+        {singleWall && (
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+              Stud Length
+            </label>
+            {(() => {
+              const autoResolved = resolveStudLengthSpec(singleWall.height);
+              const rawOverride = singleWall.studLengthOverride;
+              const isPreset = rawOverride !== undefined && (STUD_LENGTH_PRESETS as readonly string[]).includes(rawOverride);
+              const isCustom = rawOverride !== undefined && rawOverride !== '' && !isPreset;
+              const selectValue = !rawOverride ? '' : isPreset ? rawOverride : '__custom__';
+              return (
+                <div className="space-y-1.5">
+                  <select
+                    aria-label="Stud length"
+                    value={selectValue}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const studLengthOverride =
+                        val === ''
+                          ? undefined
+                          : val === '__custom__'
+                          ? isCustom
+                            ? rawOverride
+                            : `${Math.max(12, Math.round(singleWall.height * 12 - 4.5))}" Custom`
+                          : val;
+                      updateSelectedWalls((w) => ({ ...w, studLengthOverride }));
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    <option value="">Auto ({autoResolved})</option>
+                    {STUD_LENGTH_PRESETS.map((preset) => (
+                      <option key={preset} value={preset}>
+                        {preset}
+                      </option>
+                    ))}
+                    <option value="__custom__">Custom</option>
+                  </select>
+                  {isCustom && (
+                    <input
+                      type="text"
+                      aria-label="Custom stud length"
+                      value={rawOverride}
+                      onChange={(e) => {
+                        const studLengthOverride = e.target.value;
+                        updateSelectedWalls((w) => ({ ...w, studLengthOverride }));
+                      }}
+                      placeholder={'e.g. 112" Cut'}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+                    />
+                  )}
+                </div>
+              );
+            })()}
+          </div>
+        )}
+
+        <div>
+          <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+            Exterior Cladding
+          </label>
+          <select
+            aria-label="Exterior cladding"
+            value={claddingVal}
+            onChange={(e) => {
+              if (e.target.value === '__mixed__') return;
+              const finishExterior = e.target.value as CadWall['finishExterior'];
+              updateSelectedWalls((w) => ({ ...w, finishExterior }));
+            }}
+            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+          >
+            {claddingVal === '__mixed__' && <option value="__mixed__">Mixed cladding</option>}
+            {Object.entries(CLADDING_LABELS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+            Cavity Insulation
+          </label>
+          <select
+            aria-label="Wall insulation"
+            value={insulationVal}
+            onChange={(e) => {
+              if (e.target.value === '__mixed__') return;
+              const insulationType = e.target.value;
+              updateSelectedWalls((w) => ({ ...w, insulationType }));
+            }}
+            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+          >
+            {insulationVal === '__mixed__' && <option value="__mixed__">Mixed insulation</option>}
+            {Object.entries(INSULATION_LABELS).map(([k, label]) => (
+              <option key={k} value={k}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={soundVal === true}
+            onChange={(e) => {
+              const soundInsulated = e.target.checked;
+              updateSelectedWalls((w) => ({ ...w, soundInsulated }));
+            }}
+            className="rounded bg-slate-950 border-slate-700 text-sky-500"
+          />
+          <span>Acoustic Sound Batt {soundVal === '__mixed__' ? '(Mixed)' : ''}</span>
+        </label>
+
+        <div className="flex justify-end pt-1 border-t border-slate-800">
+          <button
+            type="button"
+            onClick={onDelete}
+            className="px-2.5 py-1 bg-red-950/60 hover:bg-red-900 border border-red-500/30 text-red-300 rounded text-xs flex items-center gap-1 cursor-pointer"
+          >
+            <Trash2 className="w-3 h-3" />
+            {isBulk ? `Delete ${walls.length} Walls` : 'Delete Wall'}
+          </button>
+        </div>
+      </div>
+    </details>
+  );
+};

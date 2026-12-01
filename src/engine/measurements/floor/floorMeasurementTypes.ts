@@ -1,5 +1,6 @@
 import type { QuantityContribution, QuantityUnit } from '../measurementTypes';
 import type { FloorExteriorShell } from '../floorShell';
+import type { FloorCategoryId } from './floorCategoryRegistry';
 
 export type FloorMaterialFamily =
   | '01_floor_subfloor'
@@ -14,15 +15,24 @@ export type FloorMaterialFamily =
   | '11_floor_cavity_insulation'
   | '12_interior_wall_drywall';
 
+export type FloorEntityType = 'shell' | 'wall' | 'room' | 'node' | 'opening' | 'fixture';
+
 export interface FloorExcludedItem {
   family: FloorMaterialFamily;
   code: string;
   label: string;
   reason: string;
+  shellId?: string;
 }
 
 export type FloorQuantityContribution = QuantityContribution & {
   family: FloorMaterialFamily;
+  categoryId: FloorCategoryId;
+  entityType: FloorEntityType;
+  /** Owning connected-component Floor Assembly ID (shell.id), when applicable. */
+  shellId?: string;
+  /** For node-level corner/junction studs, the incident wall IDs that share this node. */
+  incidentWallIds?: string[];
   label: string;
   specification: string;
   /** Optional additive breakdown for grouped stud provenance (field + end/corner + trimmers/kings). */
@@ -34,6 +44,7 @@ export type FloorQuantityContribution = QuantityContribution & {
 export interface FloorQuantityGroup {
   key: string;
   family: FloorMaterialFamily;
+  categoryId: FloorCategoryId;
   code: string;
   label: string;
   specification: string;
@@ -43,6 +54,20 @@ export interface FloorQuantityGroup {
   sourceElementIds: string[];
   studBreakdown?: { field: number; endCorner: number; opening: number };
 }
+
+export type FloorQuantityScope =
+  | { kind: 'level' }
+  | { kind: 'assembly'; shellId: string }
+  | {
+      kind: 'selection';
+      label: string;
+      selectedWallIds: string[];
+      selectedRoomIds: string[];
+      selectedNodeIds: string[];
+      selectedElementIds: string[];
+      owningShellIds: string[];
+      includeOwningShellPlatform: boolean;
+    };
 
 export interface FloorMeasurementResult {
   workspaceId: string;

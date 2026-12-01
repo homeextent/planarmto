@@ -1,10 +1,15 @@
 import type { FloorplanState } from '../../../types';
-import { detectFloorExteriorShell, detectFloorExteriorShells } from '../floorShell';
+import {
+  detectFloorExteriorShell,
+  detectFloorExteriorShells,
+  resolveShellAssemblyName,
+} from '../floorShell';
 import type {
   FloorMaterialFamily,
   FloorMeasurementResult,
   FloorQuantityContribution,
   FloorQuantityGroup,
+  FloorQuantityScope,
 } from './floorMeasurementTypes';
 import { measureFloorWalls } from './wallMeasurements';
 import { measureFloorPlatform } from './platformMeasurements';
@@ -80,6 +85,7 @@ function groupContributions(rows: FloorQuantityContribution[]): {
       target.set(key, {
         key,
         family: row.family,
+        categoryId: row.categoryId,
         code: row.code,
         label: row.label,
         specification: row.specification,
@@ -100,15 +106,84 @@ function groupContributions(rows: FloorQuantityContribution[]): {
 }
 
 /**
+ * Pure scope filter for Entire Level, specific Floor Assembly, or live canvas Selection.
+ * Automatically attributes node-level corner/junction studs when their incident walls are selected
+ * (e.g. marquee-selecting a closed box yields full 40 EA studs including all 4 corners).
+ */
+export function filterFloorMeasurementResult(
+  result: FloorMeasurementResult,
+  scope: FloorQuantityScope
+): FloorMeasurementResult {
+  if (scope.kind === 'level') return result;
+
+  if (scope.kind === 'assembly') {
+    const filteredRows = result.rows.filter((r) => r.shellId === scope.shellId);
+    const filteredExcluded = result.excludedItems.filter((item) => item.shellId === scope.shellId);
+    const { measuredGroups, informationalGroups, unquantifiedRows } = groupContributions(filteredRows);
+    const targetShell = result.shells.find((s) => s.id === scope.shellId) ?? result.shell;
+    return {
+      ...result,
+      rows: filteredRows,
+      measuredGroups,
+      informationalGroups,
+      unquantifiedRows,
+      excludedItems: filteredExcluded,
+      shell: targetShell,
+    };
+  }
+
+  const elementSet = new Set(scope.selectedElementIds);
+  const wallSet = new Set(scope.selectedWallIds);
+  const nodeSet = new Set(scope.selectedNodeIds);
+  const owningShellSet = new Set(scope.owningShellIds);
+
+  const filteredRows = result.rows.filter((row) => {
+    if (row.entityType === 'shell') {
+      return scope.includeOwningShellPlatform && Boolean(row.shellId && owningShellSet.has(row.shellId));
+    }
+    if (row.entityType === 'node') {
+      if (nodeSet.has(row.elementId) || elementSet.has(row.elementId)) return true;
+      // Include node corner/junction studs when all of its incident walls are in the selected wall set
+      if (row.incidentWallIds && row.incidentWallIds.length > 0 && wallSet.size > 0) {
+        return row.incidentWallIds.every((wid) => wallSet.has(wid));
+      }
+      return false;
+    }
+    return elementSet.has(row.elementId);
+  });
+
+  const filteredExcluded = scope.includeOwningShellPlatform
+    ? result.excludedItems.filter((item) => !item.shellId || owningShellSet.has(item.shellId))
+    : [];
+
+  const { measuredGroups, informationalGroups, unquantifiedRows } = groupContributions(filteredRows);
+  return {
+    ...result,
+    rows: filteredRows,
+    measuredGroups,
+    informationalGroups,
+    unquantifiedRows,
+    excludedItems: filteredExcluded,
+  };
+}
+
+/**
  * Authoritative C.1E Floor Measurement Ledger Orchestrator.
  * Preserves full floating-point precision in canonical feet and remains strictly
  * independent of legacy financial rates, waste factors, and src/engine/estimator.ts.
  */
 export function measureFloor(workspaceId: string, state: FloorplanState): FloorMeasurementResult {
-  const shells = detectFloorExteriorShells(state.nodes, state.walls, state.rooms);
-  const shell = shells.find((s) => s.status === 'closed') ?? shells[0] ?? detectFloorExteriorShell(state.nodes, state.walls, state.rooms);
+  const rawShells = detectFloorExteriorShells(state.nodes, state.walls, state.rooms);
+  const shells = rawShells.map((s) => ({
+    ...s,
+    label: resolveShellAssemblyName(s, state),
+  }));
+  const shell =
+    shells.find((s) => s.status === 'closed') ??
+    shells[0] ??
+    detectFloorExteriorShell(state.nodes, state.walls, state.rooms);
   const platformResult = measureFloorPlatform(workspaceId, state, shells);
-  const wallRows = measureFloorWalls(workspaceId, state);
+  const wallRows = measureFloorWalls(workspaceId, state, shells);
   const rows: FloorQuantityContribution[] = [...platformResult.rows, ...wallRows];
   const { measuredGroups, informationalGroups, unquantifiedRows } = groupContributions(rows);
 

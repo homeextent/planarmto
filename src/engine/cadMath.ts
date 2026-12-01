@@ -588,62 +588,68 @@ export function detectRoomFaces(
     }
   });
 
-  // Map existing room metadata (name, floorFinish, ceilingHeight) if available, or assign default smart room names
-  const defaultRoomNames = [
-    'Living Room',
-    'Kitchen & Dining',
-    'Primary Bedroom',
-    'Bedroom 2',
-    'Bathroom',
-    'Home Office',
-    'Hallway / Foyer',
-    'Garage / Workshop',
-    'Laundry & Utility',
-    'Patio / Sunroom',
-  ];
+  const isNeutralAutoName = (n?: string) =>
+    !n || /^Space \d+$|^Room \d+$|^Unassigned Space$/.test(n.trim());
 
+  const claimedExistingIds = new Set<string>();
   const resultRooms: RoomPolygon[] = detectedCycles.map((cycle, idx) => {
     const area = Math.abs(cycle.signedArea);
     const perimeter = calculatePolygonPerimeter(cycle.points);
     const centroid = calculatePolygonCentroid(cycle.points);
 
-    // Check if an existing room matches closely (by centroid distance < 3 ft)
-    const existing = existingRooms.find(
-      (r) => distance(r.centroid, centroid) < 3.0
+    // Check if an unclaimed existing room matches closely (by centroid distance < 3 ft)
+    let existing = existingRooms.find(
+      (r) => !claimedExistingIds.has(r.id) && distance(r.centroid, centroid) < 3.0
     );
 
-    // If no existing room found via centroid (maybe a merge), look for overlapping parents
+    // If no centroid match, look for overlapping parents (e.g., after interior partition split)
     let inheritedCeilingHeight = defaultWallHeight;
+    let overlappingParents: RoomPolygon[] = [];
     if (existing) {
+      claimedExistingIds.add(existing.id);
       inheritedCeilingHeight = existing.ceilingHeight;
     } else {
-      // Find all parents that overlap with this new room
-      const overlappingParents = existingRooms.filter(parent => 
-        isPointInPolygon(parent.centroid, cycle.points) || 
-        cycle.points.some(pt => isPointInPolygon(pt, parent.points))
+      overlappingParents = existingRooms.filter(parent =>
+        isPointInPolygon(parent.centroid, cycle.points) ||
+        cycle.points.some(pt => isPointInPolygon(pt, parent.points)) ||
+        isPointInPolygon(centroid, parent.points)
       );
-      
+
       if (overlappingParents.length > 0) {
         inheritedCeilingHeight = Math.max(...overlappingParents.map(p => p.ceilingHeight), defaultWallHeight);
+        // Preserve a user-customized name on the first unclaimed overlapping child polygon
+        const customParent = overlappingParents.find(
+          (p) => !claimedExistingIds.has(p.id) && !isNeutralAutoName(p.name)
+        );
+        if (customParent) {
+          existing = customParent;
+          claimedExistingIds.add(customParent.id);
+        }
       }
     }
 
-    // Check if it's a foundation room (bounded by foundation walls)
+    // Check if it's a foundation room or bounded by any interior partition wall
     let isFoundationRoom = false;
+    let hasInteriorBoundary = false;
     cycle.wallIds.forEach(wid => {
-      if (walls.find(w => w.id === wid)?.wallType === 'foundation_wall') isFoundationRoom = true;
+      const w = walls.find(wall => wall.id === wid);
+      if (w?.wallType === 'foundation_wall') isFoundationRoom = true;
+      if (w && w.wallType !== 'exterior_2x6' && w.wallType !== 'foundation_wall') {
+        hasInteriorBoundary = true;
+      }
     });
 
     let name = existing?.name;
     let floorFinish = existing?.floorFinish;
 
-    if (!existing) {
+    if (!existing || isNeutralAutoName(existing.name)) {
       if (isFoundationRoom) {
         name = 'Basement / Foundation Space';
-        floorFinish = 'polished_concrete';
+        floorFinish = floorFinish ?? 'polished_concrete';
       } else {
-        name = defaultRoomNames[idx % defaultRoomNames.length];
-        floorFinish = (idx === 1 ? 'porcelain_tile' : idx === 4 ? 'porcelain_tile' : 'hardwood');
+        // Neutral space naming: undivided exterior shells default to Space N; subdivided interiors default to Room N
+        name = hasInteriorBoundary ? `Room ${idx + 1}` : `Space ${idx + 1}`;
+        floorFinish = floorFinish ?? 'hardwood';
       }
     }
 

@@ -317,10 +317,12 @@ test('C.1S-B2: Docked FloorInspector tabs are nonmutating, keep Floor Platform c
   await expect(undo).toBeDisabled();
   expect(floor(await snapshot(page))).toEqual(floor(initial));
 
-  // Drawing a closed room automatically reveals the Floor Platform card in Construction.
+  // Drawing a closed room reveals Floor Assemblies Overview; clicking the assembly opens Floor Platform.
   await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
   await click(page,252,252);
   await click(page,492,492);
+  await expect(inspector.getByLabel('Floor assemblies overview')).toBeVisible();
+  await inspector.getByLabel('Floor assemblies overview').getByRole('button').first().click();
   const framingSelect=inspector.getByLabel('Framing system');
   await expect(framingSelect).toBeVisible();
 
@@ -474,8 +476,9 @@ test('FLR-03 vertical slice: 16x9 exterior wall with 3x4 window computes exact 1
   await click(page,444,252);
   await page.keyboard.press('Escape');
 
-  // Open Quantities tab and verify exact 132.00 SF net layers, 48.00 LF plates, 15 EA primary studs (104-5/8" Precut), and zero pricing.
+  // Open Quantities tab, expand accordions, and verify exact 132.00 SF net layers, 48.00 LF plates, 15 EA primary studs (104-5/8" Precut), and zero pricing.
   await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByRole('button',{name:'Expand All'}).click();
   const measured=inspector.getByLabel('Measured material quantities');
   await expect(measured.locator('[data-quantity-code="floor.wall.exterior.sheathing.sf"]')).toContainText('132.00 SF');
   await expect(measured.locator('[data-quantity-code="floor.wall.exterior.housewrap.sf"]')).toContainText('132.00 SF');
@@ -497,6 +500,8 @@ test('FLR-03 vertical slice: 16x9 exterior wall with 3x4 window computes exact 1
   await inspector.getByLabel('Wall height').fill('8');
   await inspector.getByLabel('Wall height').dispatchEvent('change');
   await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByLabel('Quantities scope').selectOption('level');
+  await inspector.getByRole('button',{name:'Expand All'}).click();
   await expect(studsRow).toContainText('92-5/8" Precut');
 
   // Restore 9' height and test live length resize: 16' -> 20' => (20*9 - 12) = 168.00 SF, plates = 60.00 LF.
@@ -507,6 +512,8 @@ test('FLR-03 vertical slice: 16x9 exterior wall with 3x4 window computes exact 1
   await lengthInput.fill('20');
   await lengthInput.press('Enter');
   await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByLabel('Quantities scope').selectOption('level');
+  await inspector.getByRole('button',{name:'Expand All'}).click();
   await expect(measured.locator('[data-quantity-code="floor.wall.exterior.sheathing.sf"]')).toContainText('168.00 SF');
   await expect(measured.locator('[data-quantity-code="floor.wall.plates.lf"]')).toContainText('60.00 LF');
 
@@ -522,6 +529,7 @@ test('FLR-03 vertical slice: 16x9 exterior wall with 3x4 window computes exact 1
   });
   const reloadedInspector=page.getByLabel('Floor workspace inspector');
   await reloadedInspector.getByRole('tab',{name:'Quantities'}).click();
+  await reloadedInspector.getByRole('button',{name:'Expand All'}).click();
   await expect(reloadedInspector.locator('[data-quantity-code="floor.wall.exterior.sheathing.sf"]')).toContainText('168.00 SF');
   await expect(reloadedInspector.locator('[data-quantity-code="floor.wall.plates.lf"]')).toContainText('60.00 LF');
 });
@@ -546,6 +554,7 @@ test('Fixture F01: 4-wall 20x15 9ft enclosure with 3x4 window aggregates into si
 
   const inspector=page.getByLabel('Floor workspace inspector');
   await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByRole('button',{name:'Expand All'}).click();
   const measured=inspector.getByLabel('Measured material quantities');
 
   // Strict rollup invariant: exactly 1 unified row for studs (64 EA) and 1 for plates (210.00 LF).
@@ -558,18 +567,18 @@ test('Fixture F01: 4-wall 20x15 9ft enclosure with 3x4 window aggregates into si
   await expect(studRows).toContainText('2x6 SPF · 104-5/8" Precut @ 16" O.C.');
   await expect(plateRows).toContainText('210.00 LF');
 
-  // Net envelope layers: 630 - 12 = 618.00 SF (single unified row per code).
+  // Reconciled physical wall-face areas (FLR-04C): exterior 637.50 SF, cavity 618.00 SF, interior drywall 598.50 SF.
   for(const code of [
     'floor.wall.exterior.sheathing.sf',
     'floor.wall.exterior.housewrap.sf',
     'floor.wall.cladding.vinyl_siding.sf',
-    'floor.wall.insulation.mineral_wool_batt_r22.sf',
-    'floor.wall.drywall.12.sf',
   ]){
     const rows=measured.locator(`[data-quantity-code="${code}"]`);
     await expect(rows).toHaveCount(1);
-    await expect(rows).toContainText('618.00 SF');
+    await expect(rows).toContainText('637.50 SF');
   }
+  await expect(measured.locator('[data-quantity-code="floor.wall.insulation.mineral_wool_batt_r22.sf"]')).toContainText('618.00 SF');
+  await expect(measured.locator('[data-quantity-code="floor.wall.drywall.12.sf"]')).toContainText('598.50 SF');
   await expect(inspector).not.toContainText('$');
 
   await page.screenshot({path:'/tmp/fixture-f01-quantities.png',fullPage:false});
@@ -604,13 +613,15 @@ test('FLR-04: Closed 20x15 exterior box displays Floor Subfloor (300 SF), bounde
   await click(page,732,612);
   await exact(page,'20,15');
 
-  // Verify Floor Platform dropdowns appeared in Construction, then check Quantities tab at 16" O.C.
+  // Select the assembly from Floor Assemblies Overview, verify Platform dropdowns, then check Quantities at 16" O.C.
   await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.getByLabel('Floor assemblies overview').getByRole('button').first().click();
   await expect(inspector.getByLabel('Framing system')).toBeVisible();
   await expect(inspector.getByLabel('Joist spacing')).toBeVisible();
   await expect(inspector.getByLabel('Subfloor material')).toBeVisible();
 
   await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByRole('button',{name:'Expand All'}).click();
   const measured=inspector.getByLabel('Measured material quantities');
   await expect(measured.locator('[data-quantity-code="floor.platform.subfloor.sf"]')).toContainText('300.00 SF');
   await expect(measured.locator('[data-quantity-code="floor.platform.subfloor.sf"]')).toContainText('3/4" T&G OSB');
@@ -624,6 +635,7 @@ test('FLR-04: Closed 20x15 exterior box displays Floor Subfloor (300 SF), bounde
   await inspector.getByRole('tab',{name:'Construction'}).click();
   await inspector.getByLabel('Joist spacing').selectOption('24');
   await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByRole('button',{name:'Expand All'}).click();
   await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('11 EA');
   await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('2x10 SPF · 16\' Stock @ 24" O.C.');
   await expect(measured.locator('[data-quantity-code="floor.platform.joists.lf"]')).toContainText('165.00 LF');
@@ -688,8 +700,10 @@ test('FLR-04B: Contextual Tool Options drawer auto-switches defaults and indepen
   await click(page,768,344);
   await expect(inspector.getByLabel('Framing system')).toHaveValue('2x10_spf');
 
-  // Verify Quantities tab displays both independent joist rows plus combined subfloor & rim board.
+  // Verify Quantities tab (Entire Level scope + Expand All) displays both independent joist rows plus combined subfloor & rim board.
   await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByLabel('Quantities scope').selectOption('level');
+  await inspector.getByRole('button',{name:'Expand All'}).click();
   const measured=inspector.getByLabel('Measured material quantities');
   const joistCountRows=measured.locator('[data-quantity-code="floor.platform.joists.count"]');
   const joistLfRows=measured.locator('[data-quantity-code="floor.platform.joists.lf"]');
@@ -704,4 +718,96 @@ test('FLR-04B: Contextual Tool Options drawer auto-switches defaults and indepen
   await expect(measured.locator('[data-quantity-code="floor.platform.subfloor.sf"]')).toContainText('468.00 SF');
   await expect(measured.locator('[data-quantity-code="floor.platform.rim_board.lf"]')).toContainText('122.00 LF');
   await page.screenshot({path:'/tmp/flr04b-multi-shell-quantities.png',fullPage:false});
+});
+
+test('FLR-04C: Collapsed accordion Quantities with unit-safe subtotals, selection scoping, assembly overview/rename, and bulk wall height editing',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+
+  // Draw Box 1 (10' x 10') and separate Box 2 (14' x 12') under default Exterior justification.
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,80,220);
+  await click(page,320,460);
+  await exact(page,'10,10');
+
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,420,220);
+  await click(page,756,508);
+  await exact(page,'14,12');
+
+  // Unselected Construction tab shows Floor Assemblies Overview with neutral Floor Assembly 1 & 2 (no Living Room guessing).
+  const overview=inspector.getByLabel('Floor assemblies overview');
+  await expect(overview).toBeVisible();
+  await expect(overview).toContainText('Floor Assembly 1');
+  await expect(overview).toContainText('Floor Assembly 2');
+  await expect(overview).not.toContainText('Living Room');
+
+  // Click Floor Assembly 1 in Overview -> selects full assembly (Floor Platform + 4 Walls + Space 1).
+  await overview.getByRole('button',{name:/Floor Assembly 1/}).click();
+  await expect(inspector.getByLabel('Assembly name')).toHaveValue('Floor Assembly 1');
+  await expect(inspector.getByText('Walls (4 selected)')).toBeVisible();
+  await expect(inspector.getByLabel('Room name')).toHaveValue('Space 1');
+
+  // Rename assembly to "Main House" and bulk-edit all 4 walls to 10 ft in one edit.
+  await inspector.getByLabel('Assembly name').fill('Main House');
+  await inspector.getByLabel('Room bounding wall height').fill('10');
+  await inspector.getByLabel('Room bounding wall height').dispatchEvent('change');
+  await page.screenshot({path:'/tmp/flr04c-marquee-inspector.png',fullPage:false});
+
+  // Switch to Quantities tab: Scope auto-selects Selection ("Main House"), accordions start collapsed with unit-safe subtotals.
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  const scopeSelect=inspector.getByLabel('Quantities scope');
+  await expect(scopeSelect).toHaveValue('selection');
+  await expect(scopeSelect.locator('option[value="selection"]')).toContainText('Main House');
+
+  const joistsCat=inspector.locator('[data-category-id="floor_joists"]');
+  await expect(joistsCat.getByRole('button')).toHaveAttribute('aria-expanded','false');
+  await expect(joistsCat).toContainText('9 EA · 90.00 LF');
+  // Exterior wall studs for the marquee-selected 10x10 assembly include all 4 corner nodes -> 40 EA!
+  await expect(inspector.locator('[data-category-id="exterior_wall_studs"]')).toContainText('40 EA');
+  // Exterior sheathing at 10ft height = 40 LF * 10ft = 400.00 SF (exact exterior face)
+  await expect(inspector.locator('[data-category-id="exterior_wall_sheathing"]')).toContainText('400.00 SF');
+  await page.screenshot({path:'/tmp/flr04c-accordions-scope.png',fullPage:false});
+
+  // Switch Scope to Entire Level: joists subtotal becomes 21 EA · 234.00 LF (9+12 EA, 90+144 LF).
+  await scopeSelect.selectOption('level');
+  await expect(joistsCat).toContainText('21 EA · 234.00 LF');
+});
+
+test('FLR-04C Part D: Polygon Perimeter / Room traces 6-vertex concave L-shape via keyboard dimension entry and closes cleanly',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+  const canvas=page.locator('canvas').first();
+  const box=await canvas.boundingBox();
+  if(!box)throw Error('Canvas bounding box missing');
+  const move=async (x:number,y:number)=>page.mouse.move(box.x+x,box.y+y);
+
+  // Activate Polygon Perimeter / Room (defaults to Exterior justification).
+  await page.getByRole('button',{name:'Polygon Perimeter / Room',exact:true}).click();
+
+  // Anchor start vertex at (120, 220), then trace 6-vertex L-shape via keyboard dimensions:
+  // Right 20' -> Down 10' -> Left 10' -> Down 5' -> Left 10' -> Close Perimeter (Up 15').
+  await click(page,120,220);
+  await move(320,220);
+  await exact(page,'20');
+  await move(600,420);
+  await exact(page,'10');
+  await move(400,460);
+  await exact(page,'10');
+  await move(360,580);
+  await exact(page,'5');
+  await move(160,580);
+  await exact(page,'10');
+
+  await page.getByRole('button',{name:'Close Perimeter',exact:true}).click();
+
+  const doc=await snapshot(page),g=floor(doc);
+  expect(g.walls).toHaveLength(6);
+  expect(g.rooms).toHaveLength(1);
+
+  await inspector.getByRole('tab',{name:'Geometry'}).click();
+  await expect(inspector.getByText('closed',{exact:true})).toBeVisible();
+  await expect(inspector).toContainText('250.00 SF');
+  await expect(inspector).toContainText('70.00 LF');
+
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await expect(inspector.locator('[data-category-id="exterior_wall_sheathing"]')).toContainText('630.00 SF');
 });

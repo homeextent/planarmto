@@ -10,6 +10,7 @@ import {
   calculatePolygonPerimeter,
   calculateSignedPolygonArea,
   classifyWalls,
+  distance,
   getVariableOffsetPolygon,
   getWallThickness,
   type Point2D,
@@ -26,6 +27,8 @@ export interface FloorExteriorShell {
   roomIds: string[];
   centerlinePolygon: Point2D[];
   exteriorFacePolygon: Point2D[];
+  /** Exact mitered exterior face length (ft) per exterior wall ID along exteriorFacePolygon. */
+  wallExteriorFaceLengths: Record<string, number>;
   grossFootprintAreaSf: number;
   exteriorPerimeterLf: number;
   centerlinePerimeterLf: number;
@@ -44,6 +47,7 @@ function createEmptyShell(): FloorExteriorShell {
     roomIds: [],
     centerlinePolygon: [],
     exteriorFacePolygon: [],
+    wallExteriorFaceLengths: {},
     grossFootprintAreaSf: 0,
     exteriorPerimeterLf: 0,
     centerlinePerimeterLf: 0,
@@ -61,12 +65,7 @@ function buildComponentShell(
   const sortedNodeIds = [...compNodeIds].sort();
   const baseId = `shell:${sortedNodeIds[0] ?? `comp_${fallbackIndex}`}`;
   const roomIds = compRooms.map((r) => r.id);
-  const label =
-    compRooms.length === 1
-      ? compRooms[0].name || `Floor Assembly ${fallbackIndex + 1}`
-      : compRooms.length > 1
-      ? `${compRooms[0].name || 'Room'} + ${compRooms.length - 1} room${compRooms.length - 1 === 1 ? '' : 's'}`
-      : `Floor Assembly ${fallbackIndex + 1}`;
+  const label = `Floor Assembly ${fallbackIndex + 1}`;
   const componentWallIds = compWalls.map((w) => w.id);
 
   const classifications = classifyWalls(compWalls, compRooms);
@@ -84,6 +83,7 @@ function buildComponentShell(
       roomIds,
       centerlinePolygon: [],
       exteriorFacePolygon: [],
+      wallExteriorFaceLengths: {},
       grossFootprintAreaSf: 0,
       exteriorPerimeterLf: 0,
       centerlinePerimeterLf: 0,
@@ -180,6 +180,7 @@ function buildComponentShell(
       roomIds,
       centerlinePolygon: [],
       exteriorFacePolygon: [],
+      wallExteriorFaceLengths: {},
       grossFootprintAreaSf: 0,
       exteriorPerimeterLf: 0,
       centerlinePerimeterLf: 0,
@@ -194,15 +195,33 @@ function buildComponentShell(
     return w ? getWallThickness(w) / 2 : 0.2708333333333333;
   });
 
-  // Positive outward offset: ensure polygon orientation produces larger area on exterior face
+  // Positive outward offset: ensure polygon orientation produces larger area on exterior face.
+  // When reversing [p0, p1, ..., p_{n-1}], edge i of the reversed polygon corresponds to
+  // bestCycle.wallIds[n - 2 - i] for i < n - 1 and bestCycle.wallIds[n - 1] for i === n - 1.
   const signedArea = calculateSignedPolygonArea(bestCycle.points);
-  const orientedPoints = signedArea < 0 ? [...bestCycle.points].reverse() : bestCycle.points;
-  const orientedHalfT = signedArea < 0 ? [...halfThicknesses].reverse() : halfThicknesses;
+  const reversed = signedArea < 0;
+  const orientedPoints = reversed ? [...bestCycle.points].reverse() : bestCycle.points;
+  const orientedWallIds = reversed
+    ? [...bestCycle.wallIds.slice(0, -1).reverse(), bestCycle.wallIds[bestCycle.wallIds.length - 1]]
+    : bestCycle.wallIds;
+  const orientedHalfT = reversed
+    ? [...halfThicknesses.slice(0, -1).reverse(), halfThicknesses[halfThicknesses.length - 1]]
+    : halfThicknesses;
   const candidateA = getVariableOffsetPolygon(orientedPoints, orientedHalfT);
   const candidateB = getVariableOffsetPolygon(orientedPoints, orientedHalfT.map((t) => -t));
   const areaA = Math.abs(calculateSignedPolygonArea(candidateA));
   const areaB = Math.abs(calculateSignedPolygonArea(candidateB));
   const exteriorFacePolygon = areaA >= areaB ? candidateA : candidateB;
+
+  const wallExteriorFaceLengths: Record<string, number> = {};
+  if (exteriorFacePolygon.length === orientedWallIds.length) {
+    for (let i = 0; i < orientedWallIds.length; i++) {
+      const p1 = exteriorFacePolygon[i];
+      const p2 = exteriorFacePolygon[(i + 1) % exteriorFacePolygon.length];
+      const wid = orientedWallIds[i];
+      wallExteriorFaceLengths[wid] = (wallExteriorFaceLengths[wid] ?? 0) + distance(p1, p2);
+    }
+  }
 
   const shellWallSet = new Set(bestCycle.wallIds);
   const openWallCount = exteriorWalls.filter((w) => !shellWallSet.has(w.id)).length;
@@ -219,6 +238,7 @@ function buildComponentShell(
     roomIds,
     centerlinePolygon: bestCycle.points,
     exteriorFacePolygon,
+    wallExteriorFaceLengths,
     grossFootprintAreaSf: Math.abs(calculateSignedPolygonArea(exteriorFacePolygon)),
     exteriorPerimeterLf: calculatePolygonPerimeter(exteriorFacePolygon),
     centerlinePerimeterLf: calculatePolygonPerimeter(bestCycle.points),
@@ -304,7 +324,7 @@ export function detectFloorExteriorShells(
   }
 
   // Deterministic ordering: closed shells first, sorted top-to-bottom then left-to-right by bounding-box origin
-  return rawShells.sort((a, b) => {
+  const sorted = rawShells.sort((a, b) => {
     if (a.status !== b.status) {
       if (a.status === 'closed') return -1;
       if (b.status === 'closed') return 1;
@@ -315,6 +335,14 @@ export function detectFloorExteriorShells(
     if (Math.abs(oa.x - ob.x) > 1e-3) return oa.x - ob.x;
     return a.id.localeCompare(b.id);
   });
+
+  // Assign clean sequential structural labels (Floor Assembly 1, Floor Assembly 2, ...) after deterministic sort
+  let closedIdx = 0;
+  let openIdx = 0;
+  return sorted.map((s) => ({
+    ...s,
+    label: s.status === 'closed' ? `Floor Assembly ${++closedIdx}` : `Open Wall Group ${++openIdx}`,
+  }));
 }
 
 /**
@@ -335,6 +363,27 @@ export function resolveShellPlatformSpec(
     if (match) return match.platform;
   }
   return state.floorPlatform ?? DEFAULT_FLOOR_PLATFORM;
+}
+
+/**
+ * Resolves the display name of an individual connected Floor Assembly.
+ * Preserves any user-assigned custom assembly name across interior partition splits,
+ * falling back to its neutral structural label (e.g. "Floor Assembly 1").
+ */
+export function resolveShellAssemblyName(
+  shell: FloorExteriorShell,
+  state: FloorplanState
+): string {
+  const assemblies = state.floorPlatformAssemblies;
+  if (assemblies && assemblies.length > 0) {
+    const compNodes = new Set(shell.componentNodeIds.length > 0 ? shell.componentNodeIds : shell.nodeIds);
+    const match = assemblies.find(
+      (entry) => entry.id === shell.id || entry.anchorNodeIds.some((nid) => compNodes.has(nid))
+    );
+    const custom = match?.name?.trim();
+    if (custom) return custom;
+  }
+  return shell.label;
 }
 
 /**

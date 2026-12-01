@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBlankProject } from '../src/engine/samplePlans';
 import { convertPolygonToCenterlineNodes, detectRoomFaces } from '../src/engine/cadMath';
-import { measureFloor } from '../src/engine/measurements/floor/measureFloor';
+import { filterFloorMeasurementResult, measureFloor } from '../src/engine/measurements/floor/measureFloor';
+import { aggregateCategorySubtotals } from '../src/engine/measurements/floor/floorCategoryRegistry';
 import { resolveStudLengthSpec } from '../src/engine/measurements/floor/wallMeasurements';
 import { validateContributionSet } from '../src/engine/measurements/measurementTypes';
 import type { FloorplanState } from '../src/types';
@@ -77,22 +78,25 @@ test('FLR-02/FLR-03 vertical slice: 16x9 exterior 2x6 wall with 3x4 window produ
   assert.equal(infoByCode('floor.wall.studs.count'), undefined);
 });
 
-test('Fixture F01 — 4-Wall Rectangular Enclosure with Window (20x15, 9ft, 16" O.C.) rolls up into single unified rows', () => {
+test('Fixture F01 — 4-Wall Rectangular Enclosure with Window (20x15, 9ft, 16" O.C.) rolls up into single unified rows with exact face separation', () => {
   const base = createBlankProject();
+  const nodes = [
+    { id: 'c1', x: 0, y: 0 },
+    { id: 'c2', x: 20, y: 0 },
+    { id: 'c3', x: 20, y: 15 },
+    { id: 'c4', x: 0, y: 15 },
+  ];
+  const walls = [
+    { id: 'wN', startNodeId: 'c1', endNodeId: 'c2', thickness: 6.5 / 12, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'wE', startNodeId: 'c2', endNodeId: 'c3', thickness: 6.5 / 12, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'wS', startNodeId: 'c3', endNodeId: 'c4', thickness: 6.5 / 12, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'wW', startNodeId: 'c4', endNodeId: 'c1', thickness: 6.5 / 12, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+  ];
   const state: FloorplanState = {
     ...base,
-    nodes: [
-      { id: 'c1', x: 0, y: 0 },
-      { id: 'c2', x: 20, y: 0 },
-      { id: 'c3', x: 20, y: 15 },
-      { id: 'c4', x: 0, y: 15 },
-    ],
-    walls: [
-      { id: 'wN', startNodeId: 'c1', endNodeId: 'c2', thickness: 6.5 / 12, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
-      { id: 'wE', startNodeId: 'c2', endNodeId: 'c3', thickness: 6.5 / 12, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
-      { id: 'wS', startNodeId: 'c3', endNodeId: 'c4', thickness: 6.5 / 12, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
-      { id: 'wW', startNodeId: 'c4', endNodeId: 'c1', thickness: 6.5 / 12, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
-    ],
+    nodes,
+    walls,
+    rooms: detectRoomFaces(nodes, walls, [], 9),
     apertures: [
       { id: 'win1', wallId: 'wN', offset: 8.5, width: 3, height: 4, sillHeight: 3, type: 'window_standard', exteriorTrim: 'brickmold' },
     ],
@@ -114,19 +118,22 @@ test('Fixture F01 — 4-Wall Rectangular Enclosure with Window (20x15, 9ft, 16" 
   assert.equal(studRows[0].specification, '2x6 SPF · 104-5/8" Precut @ 16" O.C.');
   assert.equal(studRows[0].informational, false);
 
-  // Gross = 70 × 9 = 630 SF; Aperture = 12 SF; Net = 618.00 SF
+  // Physical wall-face geometry separation (FLR-04C):
+  // Exterior face = (70 + 4 * 6.5/12) * 9 - 12 = 637.50 SF
+  // Cavity (centerline) = 70 * 9 - 12 = 618.00 SF
+  // Interior drywall = (70 - 4 * 6.5/12) * 9 - 12 = 598.50 SF
   const byCode = (code: string) => result.measuredGroups.filter((g) => g.code === code);
   for (const code of [
     'floor.wall.exterior.sheathing.sf',
     'floor.wall.exterior.housewrap.sf',
     'floor.wall.cladding.vinyl_siding.sf',
-    'floor.wall.insulation.mineral_wool_batt_r22.sf',
-    'floor.wall.drywall.12.sf',
   ]) {
     const matches = byCode(code);
     assert.equal(matches.length, 1, `Expected single aggregated row for ${code}`);
-    assert.equal(matches[0].quantity, 618);
+    assert.ok(Math.abs(matches[0].quantity - 637.5) < 1e-2);
   }
+  assert.ok(Math.abs(byCode('floor.wall.insulation.mineral_wool_batt_r22.sf')[0].quantity - 618) < 1e-6);
+  assert.ok(Math.abs(byCode('floor.wall.drywall.12.sf')[0].quantity - 598.5) < 1e-2);
 });
 
 test('Precut and stock stud length resolution handles 8ft, 9ft, 10ft, custom heights, and explicit override', () => {
@@ -536,4 +543,175 @@ test('FLR-04B Test C: Mixed slab_on_grade (Shell 1) + framed 2x10_spf (Shell 2) 
   assert.equal(joistCount.quantity, 12);
   assert.ok(Math.abs(joistLf.quantity - 144) < 1e-6);
   assert.ok(Math.abs(rim.quantity - 52) < 1e-6);
+});
+
+function makeExterior10x10Baseline(): FloorplanState {
+  const base = createBlankProject();
+  const t = 6.5 / 12;
+  const ext = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
+  const cl = convertPolygonToCenterlineNodes(ext, t, 'exterior_face');
+  const nodes = cl.map((p, i) => ({ id: `b10_${i + 1}`, x: p.x, y: p.y }));
+  const walls = [
+    { id: 'w10_1', startNodeId: 'b10_1', endNodeId: 'b10_2', thickness: t, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_2', startNodeId: 'b10_2', endNodeId: 'b10_3', thickness: t, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3', startNodeId: 'b10_3', endNodeId: 'b10_4', thickness: t, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_4', startNodeId: 'b10_4', endNodeId: 'b10_1', thickness: t, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const, finishExterior: 'vinyl_siding' as const, insulationType: 'mineral_wool_batt_r22' },
+  ];
+  return {
+    ...base,
+    nodes,
+    walls,
+    rooms: detectRoomFaces(nodes, walls, [], 9),
+  };
+}
+
+test('FLR-04C Test A: 10x10 exterior-traced baseline separates exact 360.00 SF exterior, 340.50 SF cavity, and 321.00 SF interior drywall', () => {
+  const state = makeExterior10x10Baseline();
+  const result = measureFloor('floor-10x10', state);
+  validateContributionSet(result.rows);
+
+  const byCode = (code: string) => result.measuredGroups.find((g) => g.code === code);
+  assert.ok(Math.abs((byCode('floor.platform.subfloor.sf')?.quantity ?? 0) - 100) < 1e-6);
+  assert.equal(byCode('floor.platform.joists.count')?.quantity, 9);
+  assert.ok(Math.abs((byCode('floor.platform.joists.lf')?.quantity ?? 0) - 90) < 1e-6);
+  assert.ok(Math.abs((byCode('floor.platform.rim_board.lf')?.quantity ?? 0) - 40) < 1e-6);
+  assert.equal(byCode('floor.wall.studs.count')?.quantity, 40);
+  assert.ok(Math.abs((byCode('floor.wall.plates.lf')?.quantity ?? 0) - 113.5) < 1e-6);
+
+  // True physical face separation:
+  assert.ok(Math.abs((byCode('floor.wall.exterior.sheathing.sf')?.quantity ?? 0) - 360) < 1e-6);
+  assert.ok(Math.abs((byCode('floor.wall.exterior.housewrap.sf')?.quantity ?? 0) - 360) < 1e-6);
+  assert.ok(Math.abs((byCode('floor.wall.cladding.vinyl_siding.sf')?.quantity ?? 0) - 360) < 1e-6);
+  assert.ok(Math.abs((byCode('floor.wall.insulation.mineral_wool_batt_r22.sf')?.quantity ?? 0) - 340.5) < 1e-6);
+  assert.ok(Math.abs((byCode('floor.wall.drywall.12.sf')?.quantity ?? 0) - 321) < 1e-2);
+});
+
+test('FLR-04C Test B: 6-wall concave L-shape preserves exact mitered exterior face area (70 LF x 9ft = 630 SF) across reflex corner', () => {
+  const base = createBlankProject();
+  const t = 6.5 / 12;
+  // 20' x 15' with 10' x 5' notch -> exterior perimeter = 20+10+10+5+10+15 = 70 LF, footprint = 250 SF
+  const extL = [
+    { x: 0, y: 0 },
+    { x: 20, y: 0 },
+    { x: 20, y: 10 },
+    { x: 10, y: 10 },
+    { x: 10, y: 15 },
+    { x: 0, y: 15 },
+  ];
+  const cl = convertPolygonToCenterlineNodes(extL, t, 'exterior_face');
+  const nodes = cl.map((p, i) => ({ id: `l${i + 1}`, x: p.x, y: p.y }));
+  const walls = nodes.map((n, i) => ({
+    id: `lw${i + 1}`,
+    startNodeId: n.id,
+    endNodeId: nodes[(i + 1) % nodes.length].id,
+    thickness: t,
+    height: 9,
+    wallType: 'exterior_2x6' as const,
+    customStudSpacing: 16 as const,
+    finishExterior: 'vinyl_siding' as const,
+    insulationType: 'mineral_wool_batt_r22',
+  }));
+  const state: FloorplanState = {
+    ...base,
+    nodes,
+    walls,
+    rooms: detectRoomFaces(nodes, walls, [], 9),
+  };
+
+  const result = measureFloor('floor-lshape', state);
+  validateContributionSet(result.rows);
+  assert.ok(Math.abs(result.shell.grossFootprintAreaSf - 250) < 1e-4);
+  assert.ok(Math.abs(result.shell.exteriorPerimeterLf - 70) < 1e-4);
+  const sheathing = result.measuredGroups.find((g) => g.code === 'floor.wall.exterior.sheathing.sf');
+  assert.ok(sheathing);
+  assert.ok(Math.abs(sheathing.quantity - 630) < 1e-3);
+});
+
+test('FLR-04C Test C: Selection scope filter includes marquee corner studs (40 EA), isolates single wall, and computes unit-safe category subtotals', () => {
+  const state = makeExterior10x10Baseline();
+  const full = measureFloor('floor-scope', state);
+
+  // Single wall selection: strictly 1 wall's quantities, zero platform
+  const singleWallScope = filterFloorMeasurementResult(full, {
+    kind: 'selection',
+    label: '1 Wall',
+    selectedWallIds: ['w10_1'],
+    selectedRoomIds: [],
+    selectedNodeIds: [],
+    selectedElementIds: ['w10_1'],
+    owningShellIds: [],
+    includeOwningShellPlatform: false,
+  });
+  assert.equal(singleWallScope.measuredGroups.some((g) => g.code.startsWith('floor.platform.')), false);
+  assert.ok(Math.abs((singleWallScope.measuredGroups.find((g) => g.code === 'floor.wall.exterior.sheathing.sf')?.quantity ?? 0) - 90) < 1e-6);
+
+  // Marquee selection of all 4 walls + room (even without explicit node IDs): automatically attributes all 4 corner nodes -> 40 EA studs!
+  const marqueeScope = filterFloorMeasurementResult(full, {
+    kind: 'selection',
+    label: full.shell.label,
+    selectedWallIds: ['w10_1', 'w10_2', 'w10_3', 'w10_4'],
+    selectedRoomIds: state.rooms.map((r) => r.id),
+    selectedNodeIds: [],
+    selectedElementIds: ['w10_1', 'w10_2', 'w10_3', 'w10_4', ...state.rooms.map((r) => r.id)],
+    owningShellIds: [full.shell.id],
+    includeOwningShellPlatform: true,
+  });
+  assert.equal(marqueeScope.measuredGroups.find((g) => g.code === 'floor.wall.studs.count')?.quantity, 40);
+  assert.ok(Math.abs((marqueeScope.measuredGroups.find((g) => g.code === 'floor.platform.subfloor.sf')?.quantity ?? 0) - 100) < 1e-6);
+
+  // Unit-safe category subtotals never mix EA + LF
+  const multi = makeTwoIndependentShells();
+  multi.floorPlatformAssemblies = [
+    {
+      id: 'shell:a1',
+      anchorNodeIds: ['a1', 'a2', 'a3', 'a4'],
+      platform: { system: '2x12_spf', subfloor: 'osb_34_tg', joistSpacingInches: 16, rimBoard: true },
+    },
+  ];
+  const multiRes = measureFloor('floor-subtotals', multi);
+  const joistGroups = multiRes.measuredGroups.filter((g) => g.categoryId === 'floor_joists');
+  const subtotals = aggregateCategorySubtotals(joistGroups);
+  assert.equal(subtotals.length, 2);
+  assert.deepEqual(subtotals[0], { unit: 'EA', total: 28 }); // 16 + 12
+  assert.equal(subtotals[1].unit, 'LF');
+  assert.ok(Math.abs(subtotals[1].total - 384) < 1e-6); // 240 + 144
+});
+
+test('FLR-04C Test D: Decoupled assembly naming persists across interior partition splits and rooms default neutrally without Living Room guessing', () => {
+  const state = makeExterior10x10Baseline();
+  // Undivided shell: neutral structural assembly label + neutral Space 1 (no Living Room!)
+  assert.equal(state.rooms[0].name, 'Space 1');
+  const res1 = measureFloor('floor-naming', state);
+  assert.equal(res1.shell.label, 'Floor Assembly 1');
+
+  // Rename assembly to "Main House"
+  state.floorPlatformAssemblies = [
+    {
+      id: res1.shell.id,
+      name: 'Main House',
+      anchorNodeIds: res1.shell.nodeIds,
+      platform: { system: '2x12_spf', subfloor: 'osb_34_tg', joistSpacingInches: 16, rimBoard: true },
+    },
+  ];
+
+  // Subdivide with an interior 2x4 partition
+  const n1 = state.nodes.find((n) => n.id === 'b10_1')!;
+  const n3 = state.nodes.find((n) => n.id === 'b10_3')!;
+  const t = 6.5 / 12;
+  state.nodes.push({ id: 'm1', x: 5, y: n1.y }, { id: 'm2', x: 5, y: n3.y });
+  state.walls = [
+    ...state.walls.filter((w) => w.id !== 'w10_1' && w.id !== 'w10_3'),
+    { id: 'w10_1a', startNodeId: 'b10_1', endNodeId: 'm1', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_1b', startNodeId: 'm1', endNodeId: 'b10_2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3a', startNodeId: 'b10_3', endNodeId: 'm2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3b', startNodeId: 'm2', endNodeId: 'b10_4', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w_int_div', startNodeId: 'm1', endNodeId: 'm2', thickness: 4.5 / 12, height: 9, wallType: 'interior_2x4', customStudSpacing: 16, finishExterior: 'none', insulationType: 'none' },
+  ];
+  state.rooms = detectRoomFaces(state.nodes, state.walls, state.rooms, 9);
+
+  assert.equal(state.rooms.length, 2);
+  assert.ok(state.rooms.every((r) => /^Room \d+$/.test(r.name)));
+  const res2 = measureFloor('floor-naming', state);
+  assert.equal(res2.shells.length, 1);
+  assert.equal(res2.shell.label, 'Main House');
 });

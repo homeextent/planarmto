@@ -38,6 +38,7 @@ export interface FloorPlatformSpec {
 
 export interface FloorPlatformAssemblyOverride {
   id: string;
+  name?: string;
   anchorNodeIds: string[];
   platform: FloorPlatformSpec;
 }
