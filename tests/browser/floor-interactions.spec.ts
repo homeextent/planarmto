@@ -859,3 +859,47 @@ test('FLR-05: Single-source Wall Height preset syncs Match Walls ceiling, Resili
   await inspector.getByRole('tab',{name:'Quantities'}).click();
   await expect(inspector.locator('[data-category-id="ceiling_drywall_strapping"]')).toContainText('53.50 LF · 79.51 SF');
 });
+
+test('FLR-05B: Subdivided 10x10 box deducts partition T-junction plates (26.75 LF), selects collinear exterior run in 1 click, and auto-heals on partition delete',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+
+  // Draw 10' x 10' exterior-traced box at (120,220)-(360,460).
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,120,220);
+  await click(page,360,460);
+  await exact(page,'10,10');
+
+  // Draw vertical Interior Partition (2x4) from top midpoint (240,220) to bottom midpoint (240,460).
+  await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await page.getByLabel('Wall type').selectOption('interior_2x4');
+  await click(page,240,220);
+  await click(page,240,460);
+  await page.keyboard.press('Escape');
+
+  const splitDoc=await snapshot(page);
+  expect(floor(splitDoc).walls).toHaveLength(7);
+  expect(floor(splitDoc).rooms).toHaveLength(2);
+
+  // Verify T-junction framing deduction in Quantities: Interior Wall Plates ~ 26.75 LF (down from 28.38 LF; 0.01 LF tolerance for 2-decimal canvas node rounding).
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await expect(inspector.locator('[data-category-id="interior_wall_plates"]')).toContainText(/26\.7[56] LF/);
+  await page.screenshot({path:'/tmp/flr05b-subdivided-canvas.png',fullPage:false});
+
+  // Part D1: Click one half of the split bottom exterior wall -> selects BOTH collinear exterior segments together.
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await page.getByRole('button',{name:'Select & Move',exact:true}).click();
+  await click(page,180,456);
+  await expect(inspector.getByText('Walls (2 selected)')).toBeVisible();
+  await inspector.getByLabel('Exterior cladding').selectOption('brick_veneer');
+  const cladDoc=await snapshot(page);
+  const brickWalls=floor(cladDoc).walls.filter(w=>w.finishExterior==='brick_veneer');
+  expect(brickWalls).toHaveLength(2);
+
+  // Part D2: Select the interior partition and delete it -> split exterior walls auto-heal cleanly back to 4 walls!
+  await click(page,240,340);
+  await inspector.getByRole('button',{name:'Delete Wall',exact:true}).click();
+  const healedDoc=await snapshot(page);
+  expect(floor(healedDoc).walls).toHaveLength(4);
+  expect(floor(healedDoc).nodes).toHaveLength(4);
+  expect(floor(healedDoc).rooms).toHaveLength(1);
+});

@@ -65,7 +65,11 @@ import {
   deduplicateWalls,
   partitionCrossingWalls,
   computeDeckLedger,
+  classifyWalls,
+  getCollinearExteriorWallRun,
 } from '../engine/cadMath';
+import { detectFloorExteriorShells } from '../engine/measurements/floorShell';
+import { computePartitionEndpointSetbacks } from '../engine/measurements/floor/wallMeasurements';
 import { getRoomCategory } from '../engine/roomCategories';
 import { DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT } from '../constants/stamps';
 import {
@@ -1418,20 +1422,50 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
     });
 
-    // 4. Draw Walls (Framing + Finish outline + Centerline)
+    // 4. Draw Walls (Framing + Finish outline + Centerline) with T-Junction Partition Clipping (Part B)
+    const wallClassifications = classifyWalls(state.walls, state.rooms);
+    const detectedShells = detectFloorExteriorShells(state.nodes, state.walls, state.rooms);
+    const closedShellWallIds = new Set<string>();
+    detectedShells.forEach((s) => {
+      if (s.status === 'closed') s.wallIds.forEach((wid) => closedShellWallIds.add(wid));
+    });
+    const roomWallIds = new Set<string>();
+    state.rooms.forEach((r) => (r.wallIds || []).forEach((wid) => roomWallIds.add(wid)));
+
     state.walls.forEach((wall) => {
       const geom = getWallGeometry(wall, nodeMap);
       if (!geom) return;
 
       const isSelected = isEntitySelected('wall', wall.id);
-      const s1 = worldToScreen(geom.start.x, geom.start.y);
-      const s2 = worldToScreen(geom.end.x, geom.end.y);
+      const isExtWall =
+        wall.wallType === 'exterior_2x6' ||
+        Boolean(wall.isExteriorManualOverride) ||
+        wallClassifications.get(wall.id)?.classification === 'exterior';
+
+      // Part B: Clip interior partition walls at perpendicular host wall interior faces
+      const { startSetback, endSetback } = computePartitionEndpointSetbacks(
+        wall,
+        state.walls,
+        nodeMap,
+        isExtWall
+      );
+      const isTrimmed = startSetback > 1e-6 || endSetback > 1e-6;
+      const renderStart = isTrimmed
+        ? { x: geom.start.x + geom.dir.x * startSetback, y: geom.start.y + geom.dir.y * startSetback }
+        : geom.start;
+      const renderEnd = isTrimmed
+        ? { x: geom.end.x - geom.dir.x * endSetback, y: geom.end.y - geom.dir.y * endSetback }
+        : geom.end;
+      if (distance(renderStart, renderEnd) <= 1e-4) return;
+
+      const s1 = worldToScreen(renderStart.x, renderStart.y);
+      const s2 = worldToScreen(renderEnd.x, renderEnd.y);
 
       const halfThickPx = (wall.thickness / 2) * scale;
 
-      // Draw Wall Body (thick stroke or mitered polygon)
+      // Draw Wall Body (thick stroke; flush butt cap when trimmed at T-junction)
       ctx.save();
-      ctx.lineCap = 'square';
+      ctx.lineCap = isTrimmed ? 'butt' : 'square';
       ctx.lineJoin = 'miter';
 
       // Outline fill
@@ -1466,51 +1500,150 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       ctx.lineTo(s2.x, s2.y);
       ctx.stroke();
 
-      // Wall Dimension Callout
-      if (state.settings.showDimensions && geom.length >= 2.0) {
+      // Freestanding / unclosed wall centerline callout only (closed shells & rooms use Part A architectural dimensions below)
+      if (
+        state.settings.showDimensions &&
+        geom.length >= 2.0 &&
+        !closedShellWallIds.has(wall.id) &&
+        !roomWallIds.has(wall.id)
+      ) {
         const midX = (s1.x + s2.x) / 2;
         const midY = (s1.y + s2.y) / 2;
-        const dimOffset = (halfThickPx + 14);
+        const dimOffset = halfThickPx + 14;
         const dimX = midX + geom.normal.x * dimOffset;
         const dimY = midY + geom.normal.y * dimOffset;
 
         ctx.save();
         ctx.translate(dimX, dimY);
-        // Align text angle along wall
         let angle = geom.angleRad;
         if (angle > Math.PI / 2 || angle < -Math.PI / 2) {
           angle += Math.PI;
         }
         ctx.rotate(angle);
-
         ctx.fillStyle = isSelected ? '#38bdf8' : '#94a3b8';
         ctx.font = '600 11px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-
-        // Calculate display length based on wall justification
-        let displayLength = geom.length;
-        const fullThickness = getWallThickness(wall);
-        if (state.settings.wallJustification === 'interior_face') {
-          const startWallCount = state.walls.filter(w => w.startNodeId === wall.startNodeId || w.endNodeId === wall.startNodeId).length;
-          const endWallCount = state.walls.filter(w => w.startNodeId === wall.endNodeId || w.endNodeId === wall.endNodeId).length;
-          const startDeduct = startWallCount >= 2 ? fullThickness / 2 : 0;
-          const endDeduct = endWallCount >= 2 ? fullThickness / 2 : 0;
-          displayLength = Math.max(0.5, geom.length - startDeduct - endDeduct);
-        } else if (state.settings.wallJustification === 'exterior_face') {
-          const startWallCount = state.walls.filter(w => w.startNodeId === wall.startNodeId || w.endNodeId === wall.startNodeId).length;
-          const endWallCount = state.walls.filter(w => w.startNodeId === wall.endNodeId || w.endNodeId === wall.endNodeId).length;
-          const startAdd = startWallCount >= 2 ? fullThickness / 2 : 0;
-          const endAdd = endWallCount >= 2 ? fullThickness / 2 : 0;
-          displayLength = geom.length + startAdd + endAdd;
-        }
-
-        ctx.fillText(formatLength(displayLength), 0, 0);
+        ctx.fillText(formatLength(geom.length), 0, 0);
         ctx.restore();
       }
 
       ctx.restore();
     });
+
+    // 4b. Architectural Canvas Dimensions (Part A: Outside Exterior Face Runs + Inside Clear Room Dimensions)
+    if (state.settings.showDimensions) {
+      const drawEdgeDimension = (
+        p1: Point2D,
+        p2: Point2D,
+        polygon: Point2D[],
+        placeOutside: boolean,
+        offsetPx: number,
+        color: string,
+        avoidScreenPoint?: { x: number; y: number }
+      ) => {
+        const edgeLen = distance(p1, p2);
+        if (edgeLen < 1.5) return;
+        const midWorld = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+        const dx = (p2.x - p1.x) / edgeLen;
+        const dy = (p2.y - p1.y) / edgeLen;
+        let nx = -dy;
+        let ny = dx;
+        const testPt = { x: midWorld.x + nx * 0.05, y: midWorld.y + ny * 0.05 };
+        const testInside = isPointInPolygon(testPt, polygon);
+        if ((placeOutside && testInside) || (!placeOutside && !testInside)) {
+          nx = -nx;
+          ny = -ny;
+        }
+        const sMid = worldToScreen(midWorld.x, midWorld.y);
+        const dimX = sMid.x + nx * offsetPx;
+        const dimY = sMid.y + ny * offsetPx;
+        if (avoidScreenPoint && Math.hypot(dimX - avoidScreenPoint.x, dimY - avoidScreenPoint.y) < 18) {
+          return;
+        }
+        let angle = Math.atan2(dy, dx);
+        if (angle > Math.PI / 2 || angle < -Math.PI / 2) {
+          angle += Math.PI;
+        }
+        ctx.save();
+        ctx.translate(dimX, dimY);
+        ctx.rotate(angle);
+        ctx.fillStyle = color;
+        ctx.font = '600 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(formatLength(edgeLen), 0, 0);
+        ctx.restore();
+      };
+
+      // A1. Closed Exterior Shell Dimensions — strictly OUTSIDE, merging collinear split edges
+      for (const sh of detectedShells) {
+        if (sh.status !== 'closed' || sh.exteriorFacePolygon.length < 3) continue;
+        const poly = sh.exteriorFacePolygon;
+        const n = poly.length;
+        // Merge consecutive collinear edges into continuous exterior facade runs
+        const mergedRuns: Array<{ start: Point2D; end: Point2D }> = [];
+        for (let i = 0; i < n; i++) {
+          const a = poly[i];
+          const b = poly[(i + 1) % n];
+          const len = distance(a, b);
+          if (len <= 1e-6) continue;
+          const dir = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+          const prev = mergedRuns[mergedRuns.length - 1];
+          if (prev) {
+            const pLen = distance(prev.start, prev.end);
+            const pDir = { x: (prev.end.x - prev.start.x) / pLen, y: (prev.end.y - prev.start.y) / pLen };
+            const cross = Math.abs(pDir.x * dir.y - pDir.y * dir.x);
+            const dot = pDir.x * dir.x + pDir.y * dir.y;
+            if (cross < 1e-4 && dot > 0.99) {
+              prev.end = b;
+              continue;
+            }
+          }
+          mergedRuns.push({ start: a, end: b });
+        }
+        // Check wrap-around collinearity between last and first run
+        if (mergedRuns.length >= 2) {
+          const first = mergedRuns[0];
+          const last = mergedRuns[mergedRuns.length - 1];
+          const fLen = distance(first.start, first.end);
+          const lLen = distance(last.start, last.end);
+          const fDir = { x: (first.end.x - first.start.x) / fLen, y: (first.end.y - first.start.y) / fLen };
+          const lDir = { x: (last.end.x - last.start.x) / lLen, y: (last.end.y - last.start.y) / lLen };
+          if (Math.abs(fDir.x * lDir.y - fDir.y * lDir.x) < 1e-4 && fDir.x * lDir.x + fDir.y * lDir.y > 0.99) {
+            first.start = last.start;
+            mergedRuns.pop();
+          }
+        }
+
+        for (const run of mergedRuns) {
+          drawEdgeDimension(run.start, run.end, poly, true, 16, '#cbd5e1');
+        }
+      }
+
+      // A2. Clear Interior Room Dimensions — strictly INSIDE each room via getNetInteriorPolygon
+      for (const room of state.rooms) {
+        if (!room.points || room.points.length < 3) continue;
+        const thicknesses = (room.wallIds || []).map((wid) => {
+          const w = state.walls.find((wall) => wall.id === wid);
+          return w ? getWallThickness(w) : state.settings.defaultWallThickness || 0.375;
+        });
+        const netPoly = getNetInteriorPolygon(room.points, thicknesses);
+        if (netPoly.length < 3) continue;
+        const centroidScreen = worldToScreen(room.centroid.x, room.centroid.y);
+        for (let i = 0; i < netPoly.length; i++) {
+          drawEdgeDimension(
+            netPoly[i],
+            netPoly[(i + 1) % netPoly.length],
+            netPoly,
+            false,
+            13,
+            '#94a3b8',
+            centroidScreen
+          );
+        }
+      }
+    }
 
     // 5. Draw Apertures (Doors, Windows, Openings)
     state.apertures.forEach((ap) => {
@@ -2148,9 +2281,26 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       ctx.restore();
     });
 
-    // 7. Draw Nodes (Junction Handles)
+    // 7. Draw Nodes (Junction Handles — suppress inline exterior T-junction circles during normal Select viewing)
     state.nodes.forEach((n) => {
       const isSelected = isEntitySelected('node', n.id);
+      if (activeTool === 'select' && !isSelected) {
+        const incident = state.walls.filter((w) => w.startNodeId === n.id || w.endNodeId === n.id);
+        const extWallsAtNode = incident.filter(
+          (w) =>
+            w.wallType === 'exterior_2x6' ||
+            Boolean(w.isExteriorManualOverride) ||
+            wallClassifications.get(w.id)?.classification === 'exterior'
+        );
+        if (extWallsAtNode.length === 2 && incident.length >= 3) {
+          const g1 = getWallGeometry(extWallsAtNode[0], nodeMap);
+          const g2 = getWallGeometry(extWallsAtNode[1], nodeMap);
+          if (g1 && g2 && Math.abs(g1.dir.x * g2.dir.x + g1.dir.y * g2.dir.y) > 0.99) {
+            return; // Hide inline T-node circle so exterior facade reads visually unbroken
+          }
+        }
+      }
+
       const sp = worldToScreen(n.x, n.y);
 
       ctx.save();
@@ -4051,7 +4201,23 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const n1 = nodeMap.get(w.startNodeId), n2 = nodeMap.get(w.endNodeId); if (!n1 || !n2) return false;
         return projectPointOntoSegment(rawWorld, n1, n2).distance < (w.thickness / 2) + 0.5;
       });
-      if (hitWall) { toggleSelection('wall', hitWall.id, e); setIsDraggingElement(true); setDragStartPoint(worldPoint); setHasMovedDuringDrag(false); return; }
+      if (hitWall) {
+        if (!e.altKey && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+          const runIds = getCollinearExteriorWallRun(hitWall.id, state.walls, state.nodes, state.rooms);
+          if (runIds.length >= 2) {
+            onSelect({ type: 'multiple', ids: runIds });
+            setIsDraggingElement(true);
+            setDragStartPoint(worldPoint);
+            setHasMovedDuringDrag(false);
+            return;
+          }
+        }
+        toggleSelection('wall', hitWall.id, e);
+        setIsDraggingElement(true);
+        setDragStartPoint(worldPoint);
+        setHasMovedDuringDrag(false);
+        return;
+      }
       const hitRoom = state.rooms.find((room) => isPointInPolygon(rawWorld, room.points) || distance(rawWorld, room.centroid) < 4.0);
       if (hitRoom) {
         toggleSelection('room', hitRoom.id, e); setIsDraggingElement(true); setDragStartPoint(worldPoint); setHasMovedDuringDrag(false);

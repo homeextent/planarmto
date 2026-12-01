@@ -1145,3 +1145,148 @@ export function computeDeckLedger(
 
   return Math.round(ledgerLf * 100) / 100;
 }
+
+/**
+ * Walks contiguous collinear exterior wall segments across interior T-junction nodes
+ * so clicking any segment of a split exterior facade selects the full continuous run.
+ */
+export function getCollinearExteriorWallRun(
+  seedWallId: string,
+  walls: CadWall[],
+  nodes: CadNode[],
+  rooms: RoomPolygon[]
+): string[] {
+  const seed = walls.find((w) => w.id === seedWallId);
+  if (!seed) return [seedWallId];
+
+  const classifications = classifyWalls(walls, rooms);
+  const isExt = (w: CadWall) =>
+    w.wallType === 'exterior_2x6' ||
+    Boolean(w.isExteriorManualOverride) ||
+    classifications.get(w.id)?.classification === 'exterior';
+
+  if (!isExt(seed)) return [seedWallId];
+
+  const nodeMap = new Map<string, CadNode>();
+  nodes.forEach((n) => nodeMap.set(n.id, n));
+  const seedGeom = getWallGeometry(seed, nodeMap);
+  if (!seedGeom || seedGeom.length <= 1e-9) return [seedWallId];
+
+  const visited = new Set<string>([seed.id]);
+  const queue: CadWall[] = [seed];
+
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    const currGeom = getWallGeometry(curr, nodeMap);
+    if (!currGeom) continue;
+
+    for (const nodeId of [curr.startNodeId, curr.endNodeId]) {
+      const incident = walls.filter(
+        (w) => w.id !== curr.id && (w.startNodeId === nodeId || w.endNodeId === nodeId)
+      );
+      const extIncident = incident.filter(isExt);
+      // Only traverse across a shared T-junction where there is exactly 1 other exterior wall
+      // and all remaining incident walls at this node are interior partitions.
+      if (extIncident.length !== 1) continue;
+      const nextWall = extIncident[0];
+      if (visited.has(nextWall.id)) continue;
+      const nextGeom = getWallGeometry(nextWall, nodeMap);
+      if (!nextGeom || nextGeom.length <= 1e-9) continue;
+      const dot = Math.abs(currGeom.dir.x * nextGeom.dir.x + currGeom.dir.y * nextGeom.dir.y);
+      if (dot > 0.99) {
+        visited.add(nextWall.id);
+        queue.push(nextWall);
+      }
+    }
+  }
+
+  return Array.from(visited);
+}
+
+function wallsShareConstructionSpec(a: CadWall, b: CadWall): boolean {
+  return (
+    a.wallType === b.wallType &&
+    Math.abs(a.height - b.height) < 1e-6 &&
+    Math.abs(a.thickness - b.thickness) < 1e-6 &&
+    (a.finishExterior || 'none') === (b.finishExterior || 'none') &&
+    (a.insulationType || 'none') === (b.insulationType || 'none') &&
+    (a.studLengthOverride || '') === (b.studLengthOverride || '') &&
+    Boolean(a.soundInsulated) === Boolean(b.soundInsulated) &&
+    (a.customStudSpacing ?? 16) === (b.customStudSpacing ?? 16)
+  );
+}
+
+/**
+ * Auto-heals collinear split wall segments when an interior partition is deleted,
+ * removing degree-2 inline nodes and remapping all hosted apertures to their exact
+ * world positions along the healed wall.
+ */
+export function healCollinearWallsAtNodes(
+  nodes: CadNode[],
+  walls: CadWall[],
+  apertures: Aperture[],
+  candidateNodeIds: string[]
+): { nodes: CadNode[]; walls: CadWall[]; apertures: Aperture[] } {
+  let nextNodes = [...nodes];
+  let nextWalls = [...walls];
+  let nextApertures = [...apertures];
+
+  for (const midNodeId of candidateNodeIds) {
+    const incident = nextWalls.filter(
+      (w) => w.startNodeId === midNodeId || w.endNodeId === midNodeId
+    );
+    if (incident.length !== 2) continue;
+
+    const [w1, w2] = incident;
+    if (!wallsShareConstructionSpec(w1, w2)) continue;
+
+    const nodeMap = new Map<string, CadNode>();
+    nextNodes.forEach((n) => nodeMap.set(n.id, n));
+    const g1 = getWallGeometry(w1, nodeMap);
+    const g2 = getWallGeometry(w2, nodeMap);
+    if (!g1 || !g2 || g1.length <= 1e-9 || g2.length <= 1e-9) continue;
+
+    const dot = Math.abs(g1.dir.x * g2.dir.x + g1.dir.y * g2.dir.y);
+    if (dot <= 0.99) continue;
+
+    const outerAId = w1.startNodeId === midNodeId ? w1.endNodeId : w1.startNodeId;
+    const outerBId = w2.startNodeId === midNodeId ? w2.endNodeId : w2.startNodeId;
+    if (outerAId === outerBId) continue;
+
+    const len1 = g1.length;
+    const len2 = g2.length;
+    const w1Reversed = w1.startNodeId === midNodeId; // true if w1 goes mid -> outerA
+    const w2Reversed = w2.endNodeId === midNodeId;   // true if w2 goes outerB -> mid
+
+    // Merge into w1 spanning outerA -> outerB
+    const healedWall: CadWall = {
+      ...w1,
+      startNodeId: outerAId,
+      endNodeId: outerBId,
+    };
+
+    // Remap apertures on w1 and w2 so every opening center stays locked at its exact world coordinates
+    nextApertures = nextApertures.map((ap) => {
+      if (ap.wallId === w1.id) {
+        const halfW = ap.width / 2;
+        const clamped = Math.max(halfW, Math.min(len1 - halfW, ap.offset));
+        const newOffset = w1Reversed ? len1 - clamped : clamped;
+        return { ...ap, wallId: healedWall.id, offset: newOffset };
+      }
+      if (ap.wallId === w2.id) {
+        const halfW = ap.width / 2;
+        const clamped = Math.max(halfW, Math.min(len2 - halfW, ap.offset));
+        const distFromMid = w2Reversed ? len2 - clamped : clamped;
+        return { ...ap, wallId: healedWall.id, offset: len1 + distFromMid };
+      }
+      return ap;
+    });
+
+    nextWalls = nextWalls
+      .filter((w) => w.id !== w2.id)
+      .map((w) => (w.id === w1.id ? healedWall : w));
+    nextNodes = nextNodes.filter((n) => n.id !== midNodeId);
+  }
+
+  return { nodes: nextNodes, walls: nextWalls, apertures: nextApertures };
+}

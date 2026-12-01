@@ -1,10 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createBlankProject } from '../src/engine/samplePlans';
-import { convertPolygonToCenterlineNodes, detectRoomFaces } from '../src/engine/cadMath';
+import {
+  convertPolygonToCenterlineNodes,
+  detectRoomFaces,
+  getApertureGeometry,
+  getCollinearExteriorWallRun,
+  healCollinearWallsAtNodes,
+} from '../src/engine/cadMath';
 import { filterFloorMeasurementResult, measureFloor } from '../src/engine/measurements/floor/measureFloor';
 import { aggregateCategorySubtotals } from '../src/engine/measurements/floor/floorCategoryRegistry';
-import { resolveStudLengthSpec } from '../src/engine/measurements/floor/wallMeasurements';
+import {
+  computePartitionEndpointSetbacks,
+  resolveStudLengthSpec,
+} from '../src/engine/measurements/floor/wallMeasurements';
 import { validateContributionSet } from '../src/engine/measurements/measurementTypes';
 import type { FloorplanState } from '../src/types';
 
@@ -841,4 +850,131 @@ test('FLR-05 Test C: Mixed flooring and Vaulted (1.18x) ceiling across two indep
   const asm2Tile = asm2.measuredGroups.find((g) => g.code === 'floor.finish.flooring.porcelain_tile.sf')!;
   const asm2Ceiling = asm2.measuredGroups.find((g) => g.code === 'floor.ceiling.drywall.12.sf')!;
   assert.ok(Math.abs(asm2Ceiling.quantity - asm2Tile.quantity * 1.18) < 1e-4);
+});
+
+test('FLR-05B Test A: T-junction interior partition framing deduction on 10x10 box yields exact 26.75 LF plates, 6 field studs, and 80.25 SF acoustic cavity', () => {
+  const state = makeExterior10x10Baseline();
+  const n1 = state.nodes.find((n) => n.id === 'b10_1')!;
+  const n3 = state.nodes.find((n) => n.id === 'b10_3')!;
+  const t = 6.5 / 12;
+  state.nodes.push({ id: 'm1', x: 5, y: n1.y }, { id: 'm2', x: 5, y: n3.y });
+  state.walls = [
+    ...state.walls.filter((w) => w.id !== 'w10_1' && w.id !== 'w10_3'),
+    { id: 'w10_1a', startNodeId: 'b10_1', endNodeId: 'm1', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_1b', startNodeId: 'm1', endNodeId: 'b10_2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3a', startNodeId: 'b10_3', endNodeId: 'm2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3b', startNodeId: 'm2', endNodeId: 'b10_4', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w_part', startNodeId: 'm1', endNodeId: 'm2', thickness: 4.5 / 12, height: 9, wallType: 'interior_2x4', customStudSpacing: 16, finishExterior: 'none', insulationType: 'sound_batt' },
+  ];
+  state.rooms = detectRoomFaces(state.nodes, state.walls, [], 9);
+
+  const nodeMap = new Map(state.nodes.map((n) => [n.id, n]));
+  const partWall = state.walls.find((w) => w.id === 'w_part')!;
+  const extWall = state.walls.find((w) => w.id === 'w10_2')!;
+
+  const partSetbacks = computePartitionEndpointSetbacks(partWall, state.walls, nodeMap, false);
+  assert.ok(Math.abs(partSetbacks.startSetback - 3.25 / 12) < 1e-6);
+  assert.ok(Math.abs(partSetbacks.endSetback - 3.25 / 12) < 1e-6);
+
+  const extSetbacks = computePartitionEndpointSetbacks(extWall, state.walls, nodeMap, true);
+  assert.deepEqual(extSetbacks, { startSetback: 0, endSetback: 0 });
+
+  const res = measureFloor('floor-flr05b-a', state);
+  validateContributionSet(res.rows);
+
+  const intPlates = res.measuredGroups.find(
+    (g) => g.family === '04_interior_wall_framing' && g.code === 'floor.wall.plates.lf'
+  );
+  const intStuds = res.measuredGroups.find(
+    (g) => g.family === '04_interior_wall_framing' && g.code === 'floor.wall.studs.count'
+  );
+  const acoustic = res.measuredGroups.find((g) => g.code === 'floor.wall.insulation.acoustic.sf');
+
+  assert.ok(intPlates && intStuds && acoustic);
+  // Clear framing length = 9.458333 - 6.5/12 = 8.916667' -> 3 * 8.916667 = 26.75 LF
+  assert.ok(Math.abs(intPlates.quantity - 26.75) < 1e-4);
+  // Field studs = ceil(8.916667 / (16/12)) - 1 = 7 - 1 = 6 EA
+  assert.equal(intStuds.quantity, 6);
+  // Clear acoustic cavity = 8.916667 * 9' = 80.25 SF
+  assert.ok(Math.abs(acoustic.quantity - 80.25) < 1e-4);
+});
+
+test('FLR-05B Test B: Secondary 4.5" partition meeting a 4.5" interior partition and 6.5" exterior wall deducts 2.25" and 3.25" respectively', () => {
+  const state = makeExterior10x10Baseline();
+  const n1 = state.nodes.find((n) => n.id === 'b10_1')!;
+  const n2 = state.nodes.find((n) => n.id === 'b10_2')!;
+  const n3 = state.nodes.find((n) => n.id === 'b10_3')!;
+  const t = 6.5 / 12;
+  state.nodes.push(
+    { id: 'mTop', x: 5, y: n1.y },
+    { id: 'mBot', x: 5, y: n3.y },
+    { id: 'mMid', x: 5, y: 5 },
+    { id: 'mRight', x: n2.x, y: 5 }
+  );
+  state.walls = [
+    ...state.walls.filter((w) => w.id !== 'w10_1' && w.id !== 'w10_2' && w.id !== 'w10_3'),
+    { id: 'w10_1a', startNodeId: 'b10_1', endNodeId: 'mTop', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_1b', startNodeId: 'mTop', endNodeId: 'b10_2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_2a', startNodeId: 'b10_2', endNodeId: 'mRight', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_2b', startNodeId: 'mRight', endNodeId: 'b10_3', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3a', startNodeId: 'b10_3', endNodeId: 'mBot', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3b', startNodeId: 'mBot', endNodeId: 'b10_4', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'p_v1', startNodeId: 'mTop', endNodeId: 'mMid', thickness: 4.5 / 12, height: 9, wallType: 'interior_2x4', customStudSpacing: 16, finishExterior: 'none', insulationType: 'none' },
+    { id: 'p_v2', startNodeId: 'mMid', endNodeId: 'mBot', thickness: 4.5 / 12, height: 9, wallType: 'interior_2x4', customStudSpacing: 16, finishExterior: 'none', insulationType: 'none' },
+    { id: 'p_h', startNodeId: 'mMid', endNodeId: 'mRight', thickness: 4.5 / 12, height: 9, wallType: 'interior_2x4', customStudSpacing: 16, finishExterior: 'none', insulationType: 'none' },
+  ];
+
+  const nodeMap = new Map(state.nodes.map((n) => [n.id, n]));
+  const pH = state.walls.find((w) => w.id === 'p_h')!;
+  const sb = computePartitionEndpointSetbacks(pH, state.walls, nodeMap, false);
+  assert.ok(Math.abs(sb.startSetback - 2.25 / 12) < 1e-6);
+  assert.ok(Math.abs(sb.endSetback - 3.25 / 12) < 1e-6);
+});
+
+test('FLR-05B Test C: Collinear exterior wall run selection walks split facades and auto-heal merges walls while preserving hosted window world position', () => {
+  const state = makeExterior10x10Baseline();
+  const n1 = state.nodes.find((n) => n.id === 'b10_1')!;
+  const n3 = state.nodes.find((n) => n.id === 'b10_3')!;
+  const t = 6.5 / 12;
+  state.nodes.push({ id: 'm1', x: 5, y: n1.y }, { id: 'm2', x: 5, y: n3.y });
+  state.walls = [
+    ...state.walls.filter((w) => w.id !== 'w10_1' && w.id !== 'w10_3'),
+    { id: 'w10_1a', startNodeId: 'b10_1', endNodeId: 'm1', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_1b', startNodeId: 'm1', endNodeId: 'b10_2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3a', startNodeId: 'b10_3', endNodeId: 'm2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3b', startNodeId: 'm2', endNodeId: 'b10_4', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w_part', startNodeId: 'm1', endNodeId: 'm2', thickness: 4.5 / 12, height: 9, wallType: 'interior_2x4', customStudSpacing: 16, finishExterior: 'none', insulationType: 'none' },
+  ];
+  state.rooms = detectRoomFaces(state.nodes, state.walls, [], 9);
+
+  // Place a 3' window on the right half (w10_1b) at offset 1.0' from m1
+  state.apertures = [
+    { id: 'win_right', wallId: 'w10_1b', offset: 1.0, width: 3, height: 4, sillHeight: 3, type: 'window_standard' },
+  ];
+
+  // Record exact world coordinates of the window before healing
+  const preNodeMap = new Map(state.nodes.map((n) => [n.id, n]));
+  const preWinGeom = getApertureGeometry(state.apertures[0], state.walls.find((w) => w.id === 'w10_1b')!, preNodeMap)!;
+
+  // Part D1: Clicking either half of the split top exterior wall selects both collinear segments
+  const run = getCollinearExteriorWallRun('w10_1a', state.walls, state.nodes, state.rooms);
+  assert.deepEqual(run.sort(), ['w10_1a', 'w10_1b']);
+
+  // Part D2: Delete w_part and auto-heal m1 & m2
+  const remainingWalls = state.walls.filter((w) => w.id !== 'w_part');
+  const healed = healCollinearWallsAtNodes(state.nodes, remainingWalls, state.apertures, ['m1', 'm2']);
+  assert.equal(healed.walls.length, 4);
+  assert.equal(healed.nodes.length, 4);
+  assert.equal(healed.apertures.length, 1);
+
+  const postNodeMap = new Map(healed.nodes.map((n) => [n.id, n]));
+  const healedHostWall = healed.walls.find((w) => w.id === healed.apertures[0].wallId)!;
+  assert.ok(healedHostWall);
+  const postWinGeom = getApertureGeometry(healed.apertures[0], healedHostWall, postNodeMap)!;
+
+  // Window remains locked at its exact world coordinates after auto-heal
+  assert.ok(Math.abs(postWinGeom.start.x - preWinGeom.start.x) < 1e-6);
+  assert.ok(Math.abs(postWinGeom.start.y - preWinGeom.start.y) < 1e-6);
+  assert.ok(Math.abs(postWinGeom.end.x - preWinGeom.end.x) < 1e-6);
+  assert.ok(Math.abs(postWinGeom.end.y - preWinGeom.end.y) < 1e-6);
 });

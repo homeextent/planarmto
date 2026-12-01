@@ -187,6 +187,44 @@ export function resolveStudLengthSpec(wallHeightFt: number, override?: string): 
 }
 
 /**
+ * Computes T-junction endpoint setbacks for interior partition walls.
+ * At each endpoint where a non-collinear host wall (e.g. exterior wall or perpendicular partition)
+ * meets this interior partition, returns hostWallThickness / 2 so both visual rendering (CadCanvas)
+ * and framing quantification (wallMeasurements) stay 100% flush with the host interior face.
+ * Exterior walls always return { startSetback: 0, endSetback: 0 }.
+ */
+export function computePartitionEndpointSetbacks(
+  wall: CadWall,
+  allWalls: CadWall[],
+  nodeMap: Map<string, CadNode>,
+  isExterior: boolean
+): { startSetback: number; endSetback: number } {
+  if (isExterior) return { startSetback: 0, endSetback: 0 };
+  const geom = getWallGeometry(wall, nodeMap);
+  if (!geom || geom.length <= 1e-9) return { startSetback: 0, endSetback: 0 };
+
+  const setbackAt = (nodeId: string): number => {
+    let maxHalfT = 0;
+    for (const other of allWalls) {
+      if (other.id === wall.id || other.wallType === 'foundation_wall') continue;
+      if (other.startNodeId !== nodeId && other.endNodeId !== nodeId) continue;
+      const og = getWallGeometry(other, nodeMap);
+      if (!og || og.length <= 1e-9) continue;
+      const dot = Math.abs(geom.dir.x * og.dir.x + geom.dir.y * og.dir.y);
+      if (dot < 0.99) {
+        maxHalfT = Math.max(maxHalfT, getWallThickness(other) / 2);
+      }
+    }
+    return maxHalfT;
+  };
+
+  return {
+    startSetback: setbackAt(wall.startNodeId),
+    endSetback: setbackAt(wall.endNodeId),
+  };
+}
+
+/**
  * Authoritative full-precision Floor wall measurement engine (FMTO-R1 Families 03, 04, 06, 07, 08, 09, 10, 12).
  */
 export function measureFloorWalls(
@@ -261,7 +299,15 @@ export function measureFloorWalls(
 
     const exteriorFaceLength = exteriorFaceLengthByWall.get(wall.id) ?? wallLength;
     const netExteriorFaceArea = Math.max(0, exteriorFaceLength * wallHeight - openingArea);
-    const netCavityArea = Math.max(0, wallLength * wallHeight - openingArea);
+    const { startSetback, endSetback } = computePartitionEndpointSetbacks(
+      wall,
+      state.walls,
+      nodeMap,
+      isExterior
+    );
+    const totalSetback = startSetback + endSetback;
+    const framingLength = Math.max(0, wallLength - totalSetback);
+    const netCavityArea = Math.max(0, framingLength * wallHeight - openingArea);
 
     const framingSize = wallFramingSize(wall);
     const studSpacingIn = wall.customStudSpacing ?? state.settings.studSpacingInches ?? 16;
@@ -290,7 +336,7 @@ export function measureFloorWalls(
     endList.push(wallCtx);
     nodeIncidence.set(wall.endNodeId, endList);
 
-    // 1. Physical Wall Plates (3 × centerline length)
+    // 1. Physical Wall Plates (3 × clear framing length)
     const platesCode = 'floor.wall.plates.lf';
     rows.push({
       workspaceId,
@@ -302,17 +348,20 @@ export function measureFloorWalls(
       code: platesCode,
       categoryId: resolveCategoryId(framingFamily, platesCode),
       unit: 'LF',
-      basis: '3 × physical wall centerline length (bottom + double top plate)',
+      basis:
+        totalSetback > 1e-6
+          ? `3 × clear framing length (${framingLength.toFixed(4)}' after ${totalSetback.toFixed(4)}' T-junction setback)`
+          : '3 × physical wall centerline length (bottom + double top plate)',
       source,
       status: 'measured',
-      quantity: wallLength * 3,
+      quantity: framingLength * 3,
       family: framingFamily,
       label: `${isExterior ? 'Exterior' : 'Interior'} Wall Plates (${framingSize})`,
       specification: `${framingSize} SPF (Bottom + Double Top)`,
     });
 
     // 2. Wall Field Studs & Opening Trimmers/Kings
-    const fieldSpaces = Math.ceil(wallLength / studSpacingFt);
+    const fieldSpaces = Math.ceil(framingLength / studSpacingFt);
     const fieldStuds = Math.max(0, fieldSpaces - 1);
     const openingKingJackStuds = wallApertures.length * 2;
     const wallStudCount = fieldStuds + openingKingJackStuds;
