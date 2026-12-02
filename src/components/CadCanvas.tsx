@@ -1076,6 +1076,34 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey && activeTool === 'wall_pen' && !dimensionA && state.settings.wallJustification !== 'centerline') {
         e.preventDefault();
         setWallFlipSide((prev) => (prev === 1 ? -1 : 1));
+      } else if (!roofEntities && !foundationEntities && !e.ctrlKey && !e.metaKey && !e.altKey && !dimensionA) {
+        const lower = e.key.toLowerCase();
+        const floorShortcutMap: Record<string, ActiveTool> = {
+          w: 'wall_pen',
+          r: 'room_box',
+          p: 'floor_polygon',
+          v: 'select',
+          m: 'ruler_measure',
+          t: 'text_label',
+        };
+        if (lower in floorShortcutMap) {
+          e.preventDefault();
+          onToolChange(floorShortcutMap[lower]);
+          return;
+        }
+        if (e.key === 'Escape') {
+          if(polygonAssembly)reportPolygonRoofDraft?.(false);
+          setCorrection(null);setPendingWallStart(null);pendingStartWall.current=undefined;pendingStartState.current=null;wallPenChainRef.current=null;setFloorPolygonDraft([]);
+          clearFoundationDrag();clearRoofDrag();setRoofDraft([]); setRoofCursor(null); setRoofVertex(null);
+          setActiveWallStartNodeId(null);
+          setDraftMousePos(null);
+          setRoomBoxStart(null);
+          setRulerStart(null);
+          setRulerEnd(null);
+          lockedSnapNodeRef.current = null;
+          onSelect({ type: 'none' });
+          onToolChange('select');
+        }
       } else if (e.key === 'Escape') {
         if(polygonAssembly)reportPolygonRoofDraft?.(false);
         setCorrection(null);setPendingWallStart(null);pendingStartWall.current=undefined;pendingStartState.current=null;wallPenChainRef.current=null;setFloorPolygonDraft([]);
@@ -1093,7 +1121,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selection, onDeleteSelected, onSelect, onToolChange, roofEntities, foundationEntities, polygonAssembly, reportPolygonRoofDraft]);
+  }, [selection, onDeleteSelected, onSelect, onToolChange, roofEntities, foundationEntities, polygonAssembly, reportPolygonRoofDraft, dimensionA]);
 
   // Main rendering function
   const renderCanvas = useCallback(() => {
@@ -2757,22 +2785,22 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               ctx.lineTo(offEnd2.x, offEnd2.y);
               ctx.stroke();
 
-              // Dimension Badges (align arrows vertically on vertical walls, horizontally on horizontal walls)
+              // Dimension Badges (rotate -90° on vertical walls so text & arrows run cleanly north-south)
               const mid1 = { x: (offStart1.x + offSnap.x) / 2, y: (offStart1.y + offSnap.y) / 2 };
               const mid2 = { x: (offSnap.x + offEnd2.x) / 2, y: (offSnap.y + offEnd2.y) / 2 };
 
               const isVerticalWall = Math.abs(dy) > Math.abs(dx);
               const text1 = isVerticalWall
                 ? dy >= 0
-                  ? `↑ ${formatLength(d1)}`
-                  : `↓ ${formatLength(d1)}`
+                  ? `${formatLength(d1)} ⟶`
+                  : `⟵ ${formatLength(d1)}`
                 : dx >= 0
                 ? `⟵ ${formatLength(d1)}`
                 : `${formatLength(d1)} ⟶`;
               const text2 = isVerticalWall
                 ? dy >= 0
-                  ? `${formatLength(d2)} ↓`
-                  : `${formatLength(d2)} ↑`
+                  ? `⟵ ${formatLength(d2)}`
+                  : `${formatLength(d2)} ⟶`
                 : dx >= 0
                 ? `${formatLength(d2)} ⟶`
                 : `⟵ ${formatLength(d2)}`;
@@ -2786,26 +2814,34 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
               if (d1 > 0.4) {
                 const m1 = ctx.measureText(text1);
+                ctx.save();
+                ctx.translate(mid1.x, mid1.y);
+                if (isVerticalWall) ctx.rotate(-Math.PI / 2);
                 ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
                 ctx.beginPath();
-                ctx.roundRect(mid1.x - m1.width / 2 - padX, mid1.y - 7 - padY, m1.width + padX * 2, 14 + padY * 2, 4);
+                ctx.roundRect(-m1.width / 2 - padX, -7 - padY, m1.width + padX * 2, 14 + padY * 2, 4);
                 ctx.fill();
                 ctx.strokeStyle = '#f59e0b';
                 ctx.stroke();
                 ctx.fillStyle = '#fbbf24';
-                ctx.fillText(text1, mid1.x, mid1.y);
+                ctx.fillText(text1, 0, 0);
+                ctx.restore();
               }
 
               if (d2 > 0.4) {
                 const m2 = ctx.measureText(text2);
+                ctx.save();
+                ctx.translate(mid2.x, mid2.y);
+                if (isVerticalWall) ctx.rotate(-Math.PI / 2);
                 ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
                 ctx.beginPath();
-                ctx.roundRect(mid2.x - m2.width / 2 - padX, mid2.y - 7 - padY, m2.width + padX * 2, 14 + padY * 2, 4);
+                ctx.roundRect(-m2.width / 2 - padX, -7 - padY, m2.width + padX * 2, 14 + padY * 2, 4);
                 ctx.fill();
                 ctx.strokeStyle = '#f59e0b';
                 ctx.stroke();
                 ctx.fillStyle = '#fbbf24';
-                ctx.fillText(text2, mid2.x, mid2.y);
+                ctx.fillText(text2, 0, 0);
+                ctx.restore();
               }
             }
           }
@@ -2908,15 +2944,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               const isVerticalWall = Math.abs(dy) > Math.abs(dx);
               const text1 = isVerticalWall
                 ? dy >= 0
-                  ? `↑ ${formatLength(d1)}`
-                  : `↓ ${formatLength(d1)}`
+                  ? `${formatLength(d1)} ⟶`
+                  : `⟵ ${formatLength(d1)}`
                 : dx >= 0
                 ? `⟵ ${formatLength(d1)}`
                 : `${formatLength(d1)} ⟶`;
               const text2 = isVerticalWall
                 ? dy >= 0
-                  ? `${formatLength(d2)} ↓`
-                  : `${formatLength(d2)} ↑`
+                  ? `⟵ ${formatLength(d2)}`
+                  : `${formatLength(d2)} ⟶`
                 : dx >= 0
                 ? `${formatLength(d2)} ⟶`
                 : `⟵ ${formatLength(d2)}`;
@@ -2926,26 +2962,34 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
               if (d1 > 0.4) {
                 const m1 = ctx.measureText(text1);
+                ctx.save();
+                ctx.translate(mid1.x, mid1.y);
+                if (isVerticalWall) ctx.rotate(-Math.PI / 2);
                 ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
                 ctx.beginPath();
-                ctx.roundRect(mid1.x - m1.width / 2 - padX, mid1.y - 8 - padY, m1.width + padX * 2, 16 + padY * 2, 4);
+                ctx.roundRect(-m1.width / 2 - padX, -8 - padY, m1.width + padX * 2, 16 + padY * 2, 4);
                 ctx.fill();
                 ctx.strokeStyle = '#38bdf8';
                 ctx.stroke();
                 ctx.fillStyle = '#e0f2fe';
-                ctx.fillText(text1, mid1.x, mid1.y);
+                ctx.fillText(text1, 0, 0);
+                ctx.restore();
               }
 
               if (d2 > 0.4) {
                 const m2 = ctx.measureText(text2);
+                ctx.save();
+                ctx.translate(mid2.x, mid2.y);
+                if (isVerticalWall) ctx.rotate(-Math.PI / 2);
                 ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
                 ctx.beginPath();
-                ctx.roundRect(mid2.x - m2.width / 2 - padX, mid2.y - 8 - padY, m2.width + padX * 2, 16 + padY * 2, 4);
+                ctx.roundRect(-m2.width / 2 - padX, -8 - padY, m2.width + padX * 2, 16 + padY * 2, 4);
                 ctx.fill();
                 ctx.strokeStyle = '#38bdf8';
                 ctx.stroke();
                 ctx.fillStyle = '#e0f2fe';
-                ctx.fillText(text2, mid2.x, mid2.y);
+                ctx.fillText(text2, 0, 0);
+                ctx.restore();
               }
 
               ctx.restore();

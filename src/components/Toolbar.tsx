@@ -40,11 +40,21 @@ interface ToolItem {
   label: string;
   icon: React.ReactNode;
   badge?: string;
+  shortcut?: string;
+}
+
+interface ToolGroupAccent {
+  borderLeft: string;
+  headerBg: string;
+  headerHoverBg: string;
+  titleText: string;
+  chevronText: string;
 }
 
 interface ToolGroup {
   id: string;
   title: string;
+  accent: ToolGroupAccent;
   tools: ToolItem[];
 }
 
@@ -75,15 +85,15 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   };
 
   const primaryDrawingTools: ToolItem[] = [
-    { id: 'wall_pen', label: 'Wall Pen (Continuous)', icon: <PenTool className="w-4 h-4 text-sky-400" /> },
-    { id: 'room_box', label: '4-Wall Room Box', icon: <Square className="w-4 h-4 text-sky-400" /> },
-    { id: 'floor_polygon', label: 'Polygon Perimeter / Room', icon: <Layers className="w-4 h-4 text-cyan-400" /> },
+    { id: 'wall_pen', label: 'Wall Pen (Continuous)', shortcut: 'W', icon: <PenTool className="w-4 h-4 text-sky-400" /> },
+    { id: 'room_box', label: '4-Wall Room Box', shortcut: 'R', icon: <Square className="w-4 h-4 text-sky-400" /> },
+    { id: 'floor_polygon', label: 'Polygon Perimeter / Room', shortcut: 'P', icon: <Layers className="w-4 h-4 text-cyan-400" /> },
   ];
 
   const utilityDrawingTools: ToolItem[] = [
-    { id: 'select', label: 'Select & Move', icon: <MousePointer className="w-4 h-4" /> },
-    { id: 'ruler_measure', label: 'Measure Ruler', icon: <Ruler className="w-4 h-4 text-amber-400" /> },
-    { id: 'text_label', label: 'Text Label / Note', icon: <Type className="w-4 h-4 text-violet-400" /> },
+    { id: 'select', label: 'Select & Move', shortcut: 'V', icon: <MousePointer className="w-4 h-4" /> },
+    { id: 'ruler_measure', label: 'Measure Ruler', shortcut: 'M', icon: <Ruler className="w-4 h-4 text-amber-400" /> },
+    { id: 'text_label', label: 'Text Label / Note', shortcut: 'T', icon: <Type className="w-4 h-4 text-violet-400" /> },
     { id: 'calibrate_scale', label: 'Calibrate Underlay Scale', icon: <Maximize2 className="w-4 h-4 text-sky-400" /> },
   ];
 
@@ -91,11 +101,25 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     {
       id: 'drafting',
       title: 'DRAFTING & GEOMETRY',
+      accent: {
+        borderLeft: 'border-l-sky-400',
+        headerBg: 'bg-sky-950/35',
+        headerHoverBg: 'hover:bg-sky-950/55',
+        titleText: 'text-sky-200',
+        chevronText: 'text-sky-400',
+      },
       tools: [...primaryDrawingTools, ...utilityDrawingTools],
     },
     {
       id: 'apertures',
       title: 'APERTURES & DOORS',
+      accent: {
+        borderLeft: 'border-l-cyan-400',
+        headerBg: 'bg-cyan-950/35',
+        headerHoverBg: 'hover:bg-cyan-950/55',
+        titleText: 'text-cyan-200',
+        chevronText: 'text-cyan-400',
+      },
       tools: [
         { id: 'aperture_door', label: 'Passage Door (32")', icon: <DoorOpen className="w-4 h-4 text-emerald-400" /> },
         { id: 'aperture_exterior_door', label: 'Exterior Door (36")', icon: <DoorOpen className="w-4 h-4 text-emerald-400" /> },
@@ -111,6 +135,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     {
       id: 'structural',
       title: 'CARPENTRY & STRUCTURAL',
+      accent: {
+        borderLeft: 'border-l-amber-400',
+        headerBg: 'bg-amber-950/35',
+        headerHoverBg: 'hover:bg-amber-950/55',
+        titleText: 'text-amber-200',
+        chevronText: 'text-amber-400',
+      },
       tools: [
         { id: 'stamp_column', label: 'Support Column (Post)', icon: <Columns className="w-4 h-4 text-slate-200" /> },
         { id: 'stamp_beam', label: 'Structural Beam', icon: <Spline className="w-4 h-4 text-rose-400" /> },
@@ -120,6 +151,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     {
       id: 'electrical',
       title: 'ELECTRICAL & LIGHTING',
+      accent: {
+        borderLeft: 'border-l-yellow-400',
+        headerBg: 'bg-yellow-950/35',
+        headerHoverBg: 'hover:bg-yellow-950/55',
+        titleText: 'text-yellow-200',
+        chevronText: 'text-yellow-400',
+      },
       tools: [
         { id: 'stamp_switch', label: 'Standard Switch ($)', icon: <Zap className="w-4 h-4 text-yellow-400" /> },
         { id: 'stamp_dimmer', label: 'Dimmer Switch ($D)', icon: <Zap className="w-4 h-4 text-yellow-500" /> },
@@ -142,6 +180,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     {
       id: 'plumbing',
       title: 'PLUMBING',
+      accent: {
+        borderLeft: 'border-l-blue-400',
+        headerBg: 'bg-blue-950/35',
+        headerHoverBg: 'hover:bg-blue-950/55',
+        titleText: 'text-blue-200',
+        chevronText: 'text-blue-400',
+      },
       tools: [
         { id: 'stamp_plumbing_toilet', label: 'Water Closet (Toilet)', icon: <Droplets className="w-4 h-4 text-cyan-400" /> },
         { id: 'stamp_plumbing_sink', label: 'Lavatory / Kitchen Sink', icon: <Droplets className="w-4 h-4 text-cyan-400" /> },
@@ -153,6 +198,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     {
       id: 'hvac',
       title: 'HVAC & MECHANICAL',
+      accent: {
+        borderLeft: 'border-l-orange-400',
+        headerBg: 'bg-orange-950/35',
+        headerHoverBg: 'hover:bg-orange-950/55',
+        titleText: 'text-orange-200',
+        chevronText: 'text-orange-400',
+      },
       tools: [
         { id: 'stamp_hvac_furnace', label: 'Furnace', icon: <Flame className="w-4 h-4 text-orange-400" /> },
         { id: 'stamp_hvac_ac_condenser', label: 'Air Conditioner (Outdoor)', icon: <Wind className="w-4 h-4 text-orange-300" /> },
@@ -176,15 +228,31 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       <button
         key={tool.id}
         type="button"
+        aria-label={tool.label}
+        title={tool.shortcut ? `${tool.label} [${tool.shortcut}]` : tool.label}
         onClick={() => onSelectTool(tool.id)}
-        className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all text-left cursor-pointer ${
+        className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-all text-left cursor-pointer ${
           isActive
             ? 'bg-sky-600 text-white font-semibold shadow-md shadow-sky-900/30 ring-1 ring-sky-400'
             : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
         }`}
       >
-        <div className="shrink-0">{tool.icon}</div>
-        <span className="truncate">{tool.label}</span>
+        <span className="flex items-center gap-2.5 min-w-0">
+          <span className="shrink-0">{tool.icon}</span>
+          <span className="truncate">{tool.label}</span>
+        </span>
+        {tool.shortcut && (
+          <kbd
+            aria-hidden="true"
+            className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
+              isActive
+                ? 'bg-sky-500/40 border-sky-300/60 text-white'
+                : 'bg-slate-950/70 border-slate-700/80 text-slate-400'
+            }`}
+          >
+            {tool.shortcut}
+          </kbd>
+        )}
       </button>
     );
   };
@@ -197,21 +265,23 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         </h2>
       </div>
 
-      <div className="p-2 space-y-4">
+      <div className="p-2 space-y-2.5">
         {toolGroups.map((group) => {
           const isCollapsed = collapsedGroups[group.id];
+          const { accent } = group;
           return (
-            <div key={group.id} className="space-y-1">
+            <div key={group.id} data-palette-group={group.id} className="space-y-1">
               <button
                 type="button"
+                aria-expanded={!isCollapsed}
                 onClick={() => toggleGroup(group.id)}
-                className="w-full flex items-center justify-between px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-md border border-slate-800/80 border-l-4 ${accent.borderLeft} ${accent.headerBg} ${accent.headerHoverBg} text-[10px] font-bold uppercase tracking-wider ${accent.titleText} transition-colors cursor-pointer`}
               >
                 <span>{group.title}</span>
                 {isCollapsed ? (
-                  <ChevronRight className="w-3 h-3 text-slate-500" />
+                  <ChevronRight className={`w-3 h-3 ${accent.chevronText} opacity-75 shrink-0`} />
                 ) : (
-                  <ChevronDown className="w-3 h-3 text-slate-500" />
+                  <ChevronDown className={`w-3 h-3 ${accent.chevronText} shrink-0`} />
                 )}
               </button>
 

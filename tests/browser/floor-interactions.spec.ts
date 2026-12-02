@@ -1235,3 +1235,58 @@ test('FLR-07B: Collapsed palette defaults, Ortho 90° in canvas HUD, rotated bea
   await expect(measured.locator('[data-quantity-code="floor.opening.door.count"]')).toContainText(/(LH|RH) (Inswing|Outswing)/);
   await page.screenshot({path:'/tmp/flr07b-hvac-handing-ledger.png',fullPage:false});
 });
+
+test('FLR-07C: Color-coded left palette headers, verified keyboard shortcut badges & triggers, and rotated north-south vertical aperture callouts',async ({page})=>{
+  const pageErrors:string[]=[];
+  page.on('pageerror',err=>pageErrors.push(err.message));
+
+  // 1. All 6 Floor left-palette section headers carry matching color-coded accents; DRAFTING expanded, other 5 collapsed.
+  const expectedGroups:Array<[string,string,string]>=[
+    ['drafting','border-l-sky-400','true'],
+    ['apertures','border-l-cyan-400','false'],
+    ['structural','border-l-amber-400','false'],
+    ['electrical','border-l-yellow-400','false'],
+    ['plumbing','border-l-blue-400','false'],
+    ['hvac','border-l-orange-400','false'],
+  ];
+  for(const [groupId,accentClass,expanded] of expectedGroups){
+    const btn=page.locator(`[data-palette-group="${groupId}"] > button`);
+    await expect(btn).toHaveClass(new RegExp(accentClass));
+    await expect(btn).toHaveAttribute('aria-expanded',expanded);
+  }
+
+  // 2. Verified <kbd> shortcut badges & tooltips appear on DRAFTING & GEOMETRY tools and trigger live tool switches.
+  const wallPenBtn=page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true});
+  const roomBoxBtn=page.getByRole('button',{name:'4-Wall Room Box',exact:true});
+  const selectBtn=page.getByRole('button',{name:'Select & Move',exact:true});
+  const rulerBtn=page.getByRole('button',{name:'Measure Ruler',exact:true});
+  await expect(wallPenBtn).toHaveAttribute('title','Wall Pen (Continuous) [W]');
+  await expect(wallPenBtn.locator('kbd')).toHaveText('W');
+  await expect(roomBoxBtn.locator('kbd')).toHaveText('R');
+  await expect(selectBtn.locator('kbd')).toHaveText('V');
+  await expect(rulerBtn.locator('kbd')).toHaveText('M');
+
+  await page.keyboard.press('w');
+  await expect(page.getByLabel('Wall tool options')).toBeVisible();
+  await page.keyboard.press('r');
+  await expect(roomBoxBtn).toHaveClass(/bg-sky-600/);
+  await page.keyboard.press('m');
+  await expect(rulerBtn).toHaveClass(/bg-sky-600/);
+  await expect(page.getByLabel('Wall tool options')).toHaveCount(0);
+  await page.keyboard.press('v');
+  await expect(selectBtn).toHaveClass(/bg-sky-600/);
+
+  // 3. Draw a 10' x 10' box (via 'r' shortcut) and place a Passage Door (32") on the vertical right wall so rotated -90° callouts render cleanly.
+  await page.keyboard.press('r');
+  await click(page,160,220);
+  await click(page,400,460);
+  await exact(page,'10,10');
+
+  await page.getByRole('button',{name:'APERTURES & DOORS',exact:true}).click();
+  await page.getByRole('button',{name:'Passage Door (32")',exact:true}).click();
+  await click(page,400,340);
+
+  // Capture verification screenshot showing both color-coded left palette + shortcut badges and rotated north-south vertical aperture callouts.
+  await page.screenshot({path:'/tmp/flr07c-palette-and-callouts.png',fullPage:false});
+  expect(pageErrors).toHaveLength(0);
+});
