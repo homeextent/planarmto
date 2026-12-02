@@ -1887,11 +1887,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             <button
               onClick={() => {
-                saveSnapSetting({ enabled: state.settings.gridSnap, size: state.settings.gridSnapSize });
-                onChange({
-                  ...state,
-                  settings: { ...state.settings, gridSnap: false }
-                });
                 if (onToolChange) onToolChange('calibrate_scale');
                 onClose();
               }}

@@ -23,6 +23,23 @@ import { RoofAssemblyPitch, assemblyPitch } from './RoofAssemblyPitch';
 import { generateRectangularRoof, type RoofConfig } from '../engine/measurements/roofGenerator';
 import {projectedArea, validateRoofTopology, polygonDraftError } from '../engine/measurements/roofMeasurements';
 import { parseDimension, exactEndpoint, exactRectangleCorner, rectanglePoints, orthoPoint, resizeRectangle } from '../engine/precisionDrafting';
+import {
+  applyUnderlayCalibration,
+  buildCalibrationProposal,
+  clickTapeMeasure,
+  COMMITTED_GEOMETRY_CALIBRATION_WARNING,
+  computeTapeMeasureMetrics,
+  createIdleTapeMeasure,
+  createUnderlayCalibrationContext,
+  escapeTapeMeasure,
+  evaluateCalibrationProposal,
+  formatTapeDistance,
+  isCalibrationProposalCurrent,
+  moveTapeMeasure,
+  type CalibrationReviewProposal,
+  type TapeMeasureEndpoint,
+  type TapeMeasureState,
+} from '../engine/tapeMeasure';
 import { roofPoints, roofSnap, type RoofSnap, boundaryAt, moveRoofVertex, segmentDistance } from '../engine/measurements/roofEditing';
 import { ENDPOINT_CAPTURE_PX, ENDPOINT_RELEASE_PX, ObjectSnapTracking, type TrackingAxis, type TrackingReference } from '../engine/objectSnapTracking';
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
@@ -90,6 +107,9 @@ import {
 import { useProject } from '../context/ProjectContext';
 
 interface CadCanvasProps {
+  workspaceId?: string;
+  workspaceHistoryRevision?: number;
+  tapeReferenceRequest?: number;
   historyRevision: number;
   foundationEntities?: FoundationEntity[];
   foundationPreview?: FoundationEntity[];
@@ -261,6 +281,9 @@ type RoofPlacement = Omit<RoofSnap, 'type'> & {
 };
 
 export const CadCanvas: React.FC<CadCanvasProps> = ({
+  workspaceId = 'default',
+  workspaceHistoryRevision = 0,
+  tapeReferenceRequest = 0,
   historyRevision,
   state,
   onChange,
@@ -376,12 +399,21 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     setRecent(null);
     setGenerationPreview(null);
   },[historyRevision]);
+  const [tapeMeasure, setTapeMeasure] = useState<TapeMeasureState>(() => createIdleTapeMeasure());
+  const [tapeUnderlayRefMode, setTapeUnderlayRefMode] = useState(false);
+  const [calibrationReview, setCalibrationReview] = useState<{
+    proposal: CalibrationReviewProposal;
+    input: string;
+    error: string;
+  } | null>(null);
+  const [underlayImageSize, setUnderlayImageSize] = useState<{ width: number; height: number } | null>(null);
   const [roofVertex, setRoofVertex] = useState<number | null>(null);
   const roofAreaTool=['roof_plane','roof_opening','roof_soffit','roof_insulation','roof_generate'].includes(activeTool);
   const roofPlacementActive=!!roofEntities&&!generationOutline&&(
     roofAreaTool&&!(activeTool==='roof_generate'&&!polygonAssembly&&selection.type==='roof')&&
     (activeTool!=='roof_opening'||roofEntities.some(e=>e.id===selection.id&&e.kind==='roofPlane'))||
-    activeTool==='roof_vertex'&&roofVertex!==null
+    activeTool==='roof_vertex'&&roofVertex!==null||
+    activeTool==='ruler_measure'&&!tapeUnderlayRefMode
   );
   const committedRoofReferences=useMemo(()=>roofEntities?.flatMap(entity=>roofPoints(entity)
     .map((point,index)=>({id:'entity:'+entity.id+':'+index,point,entityId:entity.id,index})))??[],[roofEntities]);
@@ -494,7 +526,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     reference?: TrackingReference;
   } | null>(null);
   const floorPlacementActive = !roofEntities && !foundationEntities && (
-    activeTool === 'wall_pen' || activeTool === 'wall_rect' || activeTool === 'room_box' || activeTool === 'floor_polygon' || activeTool === 'ruler_measure'
+    activeTool === 'wall_pen' || activeTool === 'wall_rect' || activeTool === 'room_box' || activeTool === 'floor_polygon' || (activeTool === 'ruler_measure' && !tapeUnderlayRefMode)
   );
   const [floorTracking] = useState(() => new ObjectSnapTracking<TrackingReference>());
   const [floorAcquired, setFloorAcquired] = useState<TrackingReference | null>(null);
@@ -534,9 +566,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Underlay interaction state
   const [isHoveringUnderlay, setIsHoveringUnderlay] = useState(false);
 
-  // Calibration tool state
-  const [calibrationPoints, setCalibrationPoints] = useState<Point2D[]>([]);
-
   // Track last project and underlay to detect "Load" or "Import" events
   const lastProjectId = useRef<string | undefined>(undefined);
   const lastUnderlayId = useRef<string | undefined>(state.underlay?.id);
@@ -549,6 +578,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const imageSrc = state.underlay?.src || state.underlay?.url;
     if (!imageSrc) {
       underlayImageRef.current = null;
+      setUnderlayImageSize(null);
       return;
     }
     const img = new Image();
@@ -556,24 +586,50 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     img.src = imageSrc;
     img.onload = () => {
       underlayImageRef.current = img;
+      setUnderlayImageSize({ width: img.naturalWidth, height: img.naturalHeight });
       // Force canvas re-render frame
       requestAnimationFrame(renderCanvas);
     };
   }, [state.underlay?.src, state.underlay?.url]);
 
-  // Measurement ruler drafting
-  const [rulerPoints, setRulerPoints] = useState<Point2D[]>([]);
-  const [rulerStart, setRulerStart] = useState<Point2D | null>(null);
-  const [rulerEnd, setRulerEnd] = useState<Point2D | null>(null);
-  
-  // Expose ruler reset via state
+  const hasCommittedWorkspaceGeometry = useMemo(() => {
+    if (foundationEntities) return foundationEntities.length > 0;
+    if (roofEntities) return roofEntities.length > 0;
+    return state.nodes.length > 0 || state.walls.length > 0 || state.rooms.length > 0 || state.stamps.length > 0 || state.decks.length > 0 || state.hardscapes.length > 0;
+  }, [foundationEntities, roofEntities, state.nodes.length, state.walls.length, state.rooms.length, state.stamps.length, state.decks.length, state.hardscapes.length]);
+
+  const liveCalibrationContext = useMemo(() => {
+    const width = underlayImageSize?.width ?? underlayImageRef.current?.naturalWidth ?? 0;
+    const height = underlayImageSize?.height ?? underlayImageRef.current?.naturalHeight ?? 0;
+    return createUnderlayCalibrationContext(workspaceId, state.underlay, width, height, hasCommittedWorkspaceGeometry);
+  }, [workspaceId, state.underlay, underlayImageSize, hasCommittedWorkspaceGeometry]);
+
+  // Clear transient Tape Measure and calibration state on tool change, workspace/project switch, or history restoration
   useEffect(() => {
-    if (state.nodes.length === 0 && state.walls.length === 0 && state.stamps.length === 0 && (state.annotations || []).length === 0) {
-      setRulerPoints([]);
-      setRulerStart(null);
-      setRulerEnd(null);
+    setTapeMeasure(createIdleTapeMeasure());
+    setCalibrationReview(null);
+    if (activeTool !== 'ruler_measure') {
+      setTapeUnderlayRefMode(false);
     }
-  }, [state]);
+  }, [activeTool, workspaceId, state.activeProjectId, workspaceHistoryRevision]);
+
+  // Disable underlay reference mode if underlay is removed
+  useEffect(() => {
+    if (!state.underlay) {
+      setTapeUnderlayRefMode(false);
+    }
+  }, [state.underlay]);
+
+  // Honor explicit calibration-reference requests (e.g. Inspector "Re-Calibrate Scale")
+  const lastTapeReferenceRequest = useRef(tapeReferenceRequest);
+  useEffect(() => {
+    if (tapeReferenceRequest > lastTapeReferenceRequest.current) {
+      lastTapeReferenceRequest.current = tapeReferenceRequest;
+      setTapeUnderlayRefMode(!!state.underlay);
+      setTapeMeasure(createIdleTapeMeasure());
+      setCalibrationReview(null);
+    }
+  }, [tapeReferenceRequest, state.underlay]);
 
   // Screen to World coordinates (world is in feet)
   const screenToWorld = useCallback(
@@ -1062,9 +1118,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     };
   }, [handleZoom]);
 
-  // Keyboard shortcut listener (Delete, Escape, Space)
+  // Keyboard shortcut listener (Delete, Escape, Space, universal M)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && calibrationReview) {
+        e.preventDefault();
+        setCalibrationReview(null);
+        return;
+      }
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLElement && e.target.isContentEditable)) return;
       if(e.defaultPrevented)return;
       if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -1076,14 +1137,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey && activeTool === 'wall_pen' && !dimensionA && state.settings.wallJustification !== 'centerline') {
         e.preventDefault();
         setWallFlipSide((prev) => (prev === 1 ? -1 : 1));
-      } else if (!roofEntities && !foundationEntities && !e.ctrlKey && !e.metaKey && !e.altKey && !dimensionA) {
+      } else if ((e.key === 'm' || e.key === 'M') && !e.ctrlKey && !e.metaKey && !e.altKey && !dimensionA && !document.querySelector('[aria-modal="true"]')) {
+        e.preventDefault();
+        onToolChange('ruler_measure');
+        return;
+      } else if (!roofEntities && !foundationEntities && !e.ctrlKey && !e.metaKey && !e.altKey && !dimensionA && !document.querySelector('[aria-modal="true"]')) {
         const lower = e.key.toLowerCase();
         const floorShortcutMap: Record<string, ActiveTool> = {
           w: 'wall_pen',
           r: 'room_box',
           p: 'floor_polygon',
           v: 'select',
-          m: 'ruler_measure',
           t: 'text_label',
         };
         if (lower in floorShortcutMap) {
@@ -1092,27 +1156,45 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           return;
         }
         if (e.key === 'Escape') {
+          if (activeTool === 'ruler_measure') {
+            e.preventDefault();
+            const esc = escapeTapeMeasure(tapeMeasure);
+            setTapeMeasure(esc.next);
+            if (esc.exitTool) {
+              setTapeUnderlayRefMode(false);
+              onToolChange('select');
+            }
+            return;
+          }
           if(polygonAssembly)reportPolygonRoofDraft?.(false);
           setCorrection(null);setPendingWallStart(null);pendingStartWall.current=undefined;pendingStartState.current=null;wallPenChainRef.current=null;setFloorPolygonDraft([]);
           clearFoundationDrag();clearRoofDrag();setRoofDraft([]); setRoofCursor(null); setRoofVertex(null);
           setActiveWallStartNodeId(null);
           setDraftMousePos(null);
           setRoomBoxStart(null);
-          setRulerStart(null);
-          setRulerEnd(null);
+          setTapeMeasure(createIdleTapeMeasure());
           lockedSnapNodeRef.current = null;
           onSelect({ type: 'none' });
           onToolChange('select');
         }
       } else if (e.key === 'Escape') {
+        if (activeTool === 'ruler_measure') {
+          e.preventDefault();
+          const esc = escapeTapeMeasure(tapeMeasure);
+          setTapeMeasure(esc.next);
+          if (esc.exitTool) {
+            setTapeUnderlayRefMode(false);
+            onToolChange('select');
+          }
+          return;
+        }
         if(polygonAssembly)reportPolygonRoofDraft?.(false);
         setCorrection(null);setPendingWallStart(null);pendingStartWall.current=undefined;pendingStartState.current=null;wallPenChainRef.current=null;setFloorPolygonDraft([]);
         clearFoundationDrag();clearRoofDrag();setRoofDraft([]); setRoofCursor(null); setRoofVertex(null);
         setActiveWallStartNodeId(null);
         setDraftMousePos(null);
         setRoomBoxStart(null);
-        setRulerStart(null);
-        setRulerEnd(null);
+        setTapeMeasure(createIdleTapeMeasure());
         lockedSnapNodeRef.current = null;
         onSelect({ type: 'none' });
         onToolChange('select');
@@ -1121,7 +1203,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selection, onDeleteSelected, onSelect, onToolChange, roofEntities, foundationEntities, polygonAssembly, reportPolygonRoofDraft, dimensionA]);
+  }, [selection, onDeleteSelected, onSelect, onToolChange, roofEntities, foundationEntities, polygonAssembly, reportPolygonRoofDraft, dimensionA, activeTool, tapeMeasure, calibrationReview, state.settings.wallJustification]);
 
   // Main rendering function
   const renderCanvas = useCallback(() => {
@@ -2585,68 +2667,85 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       ctx.restore();
     }
 
-    // C. Measurement ruler line
-    if (activeTool === 'ruler_measure' && rulerStart && rulerEnd) {
-      const sp1 = worldToScreen(rulerStart.x, rulerStart.y);
-      const sp2 = worldToScreen(rulerEnd.x, rulerEnd.y);
-      const d = distance(rulerStart, rulerEnd);
+    // C. Unified Tape Measure (live preview & completed measurement)
+    if (activeTool === 'ruler_measure' && tapeMeasure.phase !== 'idle') {
+      const startPt = tapeMeasure.start.point;
+      const endPt = tapeMeasure.phase === 'measuring' ? tapeMeasure.previewEnd.point : tapeMeasure.end.point;
+      const sp1 = worldToScreen(startPt.x, startPt.y);
+      const sp2 = worldToScreen(endPt.x, endPt.y);
+      const metrics = computeTapeMeasureMetrics(startPt, endPt);
+      const isMeasuring = tapeMeasure.phase === 'measuring';
+      const accent = tapeUnderlayRefMode ? '#ffea00' : '#f59e0b';
 
       ctx.save();
-      ctx.strokeStyle = '#f59e0b';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(sp1.x, sp1.y);
-      ctx.lineTo(sp2.x, sp2.y);
-      ctx.stroke();
-
-      ctx.fillStyle = '#f59e0b';
-      ctx.font = '700 12px system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(`📏 ${formatLength(d)}`, (sp1.x + sp2.x) / 2, (sp1.y + sp2.y) / 2 - 10);
-      ctx.restore();
-    }
-
-    // --- CALIBRATION PREVIEW ---
-    if (activeTool === 'calibrate_scale' && calibrationPoints.length > 0 && draftMousePos) {
-      const sp1 = worldToScreen(calibrationPoints[0].x, calibrationPoints[0].y);
-      const sp2 = worldToScreen(draftMousePos.x, draftMousePos.y);
-      
-      ctx.save();
+      // High-contrast dark halo under line for legibility on light/PDF backgrounds
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 5;
-      ctx.strokeStyle = '#111827';
       ctx.beginPath();
       ctx.moveTo(sp1.x, sp1.y);
       ctx.lineTo(sp2.x, sp2.y);
       ctx.stroke();
-      ctx.strokeStyle = '#ffea00';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 4]);
+
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2.5;
+      if (isMeasuring) ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.moveTo(sp1.x, sp1.y);
+      ctx.lineTo(sp2.x, sp2.y);
       ctx.stroke();
       ctx.setLineDash([]);
-      for (const p of [sp1, sp2]) {
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 8, 0, Math.PI * 2);
-        ctx.moveTo(p.x - 11, p.y);
-        ctx.lineTo(p.x + 11, p.y);
-        ctx.moveTo(p.x, p.y - 11);
-        ctx.lineTo(p.x, p.y + 11);
-        ctx.strokeStyle = '#111827';
-        ctx.lineWidth = 5;
-        ctx.stroke();
-        ctx.strokeStyle = '#ffea00';
-        ctx.lineWidth = 2;
-        ctx.stroke();
-      }
+
+      // Start marker (high-contrast ring + filled dot)
+      ctx.beginPath();
+      ctx.arc(sp1.x, sp1.y, 7, 0, Math.PI * 2);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(sp1.x, sp1.y, 3, 0, Math.PI * 2);
+      ctx.fillStyle = accent;
+      ctx.fill();
+
+      // End marker (high-contrast crosshair + ring)
+      ctx.beginPath();
+      ctx.arc(sp2.x, sp2.y, 7, 0, Math.PI * 2);
+      ctx.moveTo(sp2.x - 10, sp2.y);
+      ctx.lineTo(sp2.x + 10, sp2.y);
+      ctx.moveTo(sp2.x, sp2.y - 10);
+      ctx.lineTo(sp2.x, sp2.y + 10);
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // High-contrast midpoint distance pill
+      const primaryLabel = formatTapeDistance(metrics.distanceFt, state.settings.unitSystem);
+      const label = metrics.isDiagonal
+        ? `${primaryLabel}  (ΔX ${formatTapeDistance(metrics.absDxFt, state.settings.unitSystem)} · ΔY ${formatTapeDistance(metrics.absDyFt, state.settings.unitSystem)})`
+        : primaryLabel;
       ctx.font = '700 12px system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const label = 'Select Second Point for Calibration';
       const lx = (sp1.x + sp2.x) / 2;
       const ly = (sp1.y + sp2.y) / 2 - 18;
-      ctx.fillStyle = '#111827';
       const tw = ctx.measureText(label).width;
-      ctx.fillRect(lx - tw / 2 - 5, ly - 9, tw + 10, 18);
-      ctx.fillStyle = '#ffea00';
+      const padX = 8;
+      const pillW = tw + padX * 2;
+      const pillH = 22;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+      ctx.strokeStyle = accent;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.roundRect(lx - pillW / 2, ly - pillH / 2, pillW, pillH, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = accent;
       ctx.fillText(label, lx, ly);
       ctx.restore();
     }
@@ -2676,9 +2775,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       ctx.restore();
     }
 
-    // Calibration uses a high-contrast free-point cursor, not the normal snap ring.
-    if (activeTool === 'calibrate_scale' && calibrationPoints.length === 0 && snapCandidate) {
-      const sp = worldToScreen(snapCandidate.point.x, snapCandidate.point.y);
+    // Underlay Reference (Unsnapped) mode uses a high-contrast free-point crosshair, not the normal snap ring.
+    if (activeTool === 'ruler_measure' && tapeUnderlayRefMode && draftMousePos) {
+      const sp = worldToScreen(draftMousePos.x, draftMousePos.y);
       ctx.save();
       ctx.setLineDash([]);
       ctx.beginPath();
@@ -2696,7 +2795,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       ctx.restore();
     }
 
-    if (snapCandidate && activeTool !== 'calibrate_scale') {
+    if (snapCandidate && !(activeTool === 'ruler_measure' && tapeUnderlayRefMode)) {
       const sp = worldToScreen(snapCandidate.point.x, snapCandidate.point.y);
       ctx.save();
       const drafting = activeTool === 'wall_pen' || activeTool === 'wall_rect' || activeTool === 'room_box';
@@ -3242,8 +3341,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     draftMousePos,
     snapCandidate,
     roomBoxStart,
-    rulerStart,
-    rulerEnd,
+    tapeMeasure,
+    tapeUnderlayRefMode,
     formatLength,
     worldToScreen,
     isHoveringUnderlay,
@@ -4039,76 +4138,97 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
     };
     
-    // --- TOOL: CALIBRATE SCALE ---
-    if (activeTool === 'calibrate_scale') {
-      if (calibrationPoints.length === 0) {
-        setCalibrationPoints([rawWorld]);
-      } else {
-        const p1 = calibrationPoints[0];
-        let p2 = rawWorld;
-
-        // Apply Ortho snapping if Shift is held
-        if (e.shiftKey) {
-          const dx = Math.abs(p2.x - p1.x);
-          const dy = Math.abs(p2.y - p1.y);
-          if (dx > dy) {
-            p2 = { x: p2.x, y: p1.y };
-          } else {
-            p2 = { x: p1.x, y: p2.y };
-          }
-        }
-
-        const distWorld = distance(p1, p2);
-        
-        const actualDist = prompt("Enter actual distance for this segment (e.g. 12' 6\" or 12.5):", "10");
-        if (actualDist && state.underlay && underlayImageRef.current) {
-          let feet = parseFloat(actualDist);
-          if (actualDist.includes("'")) {
-            const parts = actualDist.split("'");
-            feet = parseFloat(parts[0]);
-            if (parts[1] && parts[1].includes('"')) {
-              feet += parseFloat(parts[1].replace('"', '')) / 12;
-            } else if (parts[1] && parts[1].trim()) {
-              feet += parseFloat(parts[1]) / 12;
-            }
-          }
-
-          if (!isNaN(feet) && feet > 0) {
-            // Convert canvas screen click coordinates to Image Native Pixels
-            const imgX1 = (p1.x - state.underlay.worldX) / state.underlay.feetPerPixel;
-            const imgY1 = (p1.y - state.underlay.worldY) / state.underlay.feetPerPixel;
-            const imgX2 = (p2.x - state.underlay.worldX) / state.underlay.feetPerPixel;
-            const imgY2 = (p2.y - state.underlay.worldY) / state.underlay.feetPerPixel;
-            
-            // Calculate raw native pixel distance
-            const nativePixelDist = Math.hypot(imgX2 - imgX1, imgY2 - imgY1);
-            
-            // Calculate new scale (World Feet per native image pixel)
-            const newFeetPerPixel = feet / nativePixelDist;
-            
-            const updatedUnderlay = {
-              ...state.underlay,
-              feetPerPixel: newFeetPerPixel,
-            };
-            
-            onChange({ ...state, underlay: updatedUnderlay });
-          }
-        }
-        setCalibrationPoints([]);
-        onToolChange('select');
+    const resolveTapeMeasureEndpoint = (
+      world: Point2D,
+      shiftKey: boolean,
+      startPoint: Point2D | null
+    ): TapeMeasureEndpoint => {
+      const applyOrtho = !!startPoint && (shiftKey || (!tapeUnderlayRefMode && state.settings.orthoMode));
+      if (tapeUnderlayRefMode) {
+        const pt = applyOrtho && startPoint ? orthoPoint(startPoint, world) : { x: world.x, y: world.y };
+        return { point: pt, snapKind: 'free' };
       }
-      return;
-    }
+
+      if (roofEntities) {
+        const roofRes = resolveRoofPlacement(world);
+        if (roofRes.type === 'free') {
+          const pt = applyOrtho && startPoint ? orthoPoint(startPoint, roofRes.point) : roofRes.point;
+          return { point: pt, snapKind: 'free' };
+        }
+        let pt = roofRes.point;
+        if (applyOrtho && startPoint) {
+          const aligned = Math.abs(pt.x - startPoint.x) < 1e-6 || Math.abs(pt.y - startPoint.y) < 1e-6;
+          if (!aligned) pt = orthoPoint(startPoint, roofRes.type === 'grid' ? roofRes.point : world);
+        }
+        const snapKind = roofRes.type === 'tracking' ? 'tracking' : roofRes.type === 'grid' ? 'grid' : 'roof';
+        return { point: pt, snapKind };
+      }
+
+      if (foundationEntities) {
+        const tolerance = 12 / transform.scale;
+        const near = nearestFoundationSnap(world, visibleFoundation ?? [], tolerance);
+        if (near && (!applyOrtho || !startPoint || Math.abs(near.point.x - startPoint.x) < 1e-6 || Math.abs(near.point.y - startPoint.y) < 1e-6)) {
+          return { point: near.point, snapKind: 'foundation' };
+        }
+        const projected = applyOrtho && startPoint ? orthoPoint(startPoint, world) : world;
+        const axis = applyOrtho && startPoint ? (projected.x === startPoint.x ? 'y' : 'x') : undefined;
+        const alignment = foundationAlignment(projected, foundationSnapAnchors, tolerance, axis);
+        if (alignment) {
+          return { point: alignment.point, snapKind: 'foundation' };
+        }
+        if (state.settings.gridSnap) {
+          const gridPt = snapPointToGrid(projected, state.settings.gridSnapSize);
+          return { point: applyOrtho && startPoint ? orthoPoint(startPoint, gridPt) : gridPt, snapKind: 'grid' };
+        }
+        return { point: projected, snapKind: 'free' };
+      }
+
+      // Floor workspace: OSNAP, OST-B, hold-S override, grid snap, and Ortho
+      if (floorPlacementActive && floorTracking.overridden) {
+        const pt = applyOrtho && startPoint ? orthoPoint(startPoint, world) : { x: world.x, y: world.y };
+        return { point: pt, snapKind: 'free' };
+      }
+      if (applyOrtho && startPoint) {
+        const constrained = orthoPoint(startPoint, world);
+        const travel: { axis: TrackingAxis; start: Point2D } = {
+          axis: constrained.y === startPoint.y ? 'x' : 'y',
+          start: startPoint,
+        };
+        const floorSnap = getSmartSnapPoint(constrained, null, travel);
+        const pt =
+          floorSnap.type === 'node' || floorSnap.type === 'wall' || floorSnap.type === 'tracking'
+            ? Math.abs(floorSnap.point.x - startPoint.x) < 1e-6 || Math.abs(floorSnap.point.y - startPoint.y) < 1e-6
+              ? floorSnap.point
+              : orthoPoint(startPoint, floorSnap.point)
+            : orthoPoint(startPoint, floorSnap.point);
+        const snapKind =
+          floorSnap.type === 'grid' ? (state.settings.gridSnap ? 'grid' : 'free') : floorSnap.type === 'none' ? 'free' : floorSnap.type;
+        return { point: pt, snapKind };
+      }
+
+      const floorSnap = getSmartSnapPoint(world);
+      const snapKind =
+        floorSnap.type === 'grid' ? (state.settings.gridSnap ? 'grid' : 'free') : floorSnap.type === 'none' ? 'free' : floorSnap.type;
+      return { point: floorSnap.point, snapKind };
+    };
 
     const snapInc = state.settings.gridSnapSize || 0.5;
     let worldPoint = snap.point;
 
     if (activeTool === 'ruler_measure') {
-      const rulerSnap = getSmartSnapPoint(rawWorld);
-      cancelFloorDwell();
-      floorTracking.clearHover();
-      if (!rulerStart) { setRulerStart(rulerSnap.point); setRulerEnd(rulerSnap.point); }
-      else { setRulerEnd(rulerSnap.point); }
+      const startPt = tapeMeasure.phase === 'measuring' ? tapeMeasure.start.point : null;
+      const acquired = resolveTapeMeasureEndpoint(rawWorld, e.shiftKey, startPt);
+      if (floorPlacementActive) {
+        cancelFloorDwell();
+        floorTracking.clearHover();
+      }
+      if (roofPlacementActive) {
+        cancelRoofDwell();
+        roofTracking.clearHover();
+      }
+      setCalibrationReview(null);
+      setTapeMeasure((prev) => clickTapeMeasure(prev, acquired, tapeUnderlayRefMode));
+      setDraftMousePos(acquired.point);
       return;
     }
 
@@ -4446,25 +4566,98 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setFloorAcquired(floorTracking.acquired);
     }
 
+    if (activeTool === 'ruler_measure') {
+      if (roofPlacementActive) {
+        roofPointer.current = { x: clientX, y: clientY };
+        refreshRoofPlacement({ x: clientX, y: clientY }, true);
+      }
+      const startPt = tapeMeasure.phase === 'measuring' ? tapeMeasure.start.point : null;
+      const applyOrtho = !!startPt && (e.shiftKey || (!tapeUnderlayRefMode && state.settings.orthoMode));
+      let previewEndpoint: TapeMeasureEndpoint;
+
+      if (tapeUnderlayRefMode) {
+        const pt = applyOrtho && startPt ? orthoPoint(startPt, rawWorld) : { x: rawWorld.x, y: rawWorld.y };
+        previewEndpoint = { point: pt, snapKind: 'free' };
+        setSnapCandidate({ point: pt, type: 'free' });
+      } else if (roofEntities) {
+        const roofRes = resolveRoofPlacement(rawWorld);
+        let pt = roofRes.point;
+        if (applyOrtho && startPt) {
+          if (roofRes.type === 'free') {
+            pt = orthoPoint(startPt, roofRes.point);
+          } else {
+            const aligned = Math.abs(pt.x - startPt.x) < 1e-6 || Math.abs(pt.y - startPt.y) < 1e-6;
+            if (!aligned) pt = orthoPoint(startPt, roofRes.type === 'grid' ? roofRes.point : rawWorld);
+          }
+        }
+        const snapKind = roofRes.type === 'free' ? 'free' : roofRes.type === 'tracking' ? 'tracking' : roofRes.type === 'grid' ? 'grid' : 'roof';
+        previewEndpoint = { point: pt, snapKind };
+        setSnapCandidate({
+          point: pt,
+          type: roofRes.type === 'node' || roofRes.type === 'edge' ? 'node' : roofRes.type === 'tracking' ? 'tracking' : roofRes.type === 'free' ? 'free' : 'grid',
+        });
+      } else if (foundationEntities) {
+        const tolerance = 12 / transform.scale;
+        const near = nearestFoundationSnap(rawWorld, visibleFoundation ?? [], tolerance);
+        if (near && (!applyOrtho || !startPt || Math.abs(near.point.x - startPt.x) < 1e-6 || Math.abs(near.point.y - startPt.y) < 1e-6)) {
+          previewEndpoint = { point: near.point, snapKind: 'foundation' };
+          setSnapCandidate({ point: near.point, type: 'node' });
+        } else {
+          const projected = applyOrtho && startPt ? orthoPoint(startPt, rawWorld) : rawWorld;
+          const axis = applyOrtho && startPt ? (projected.x === startPt.x ? 'y' : 'x') : undefined;
+          const alignment = foundationAlignment(projected, foundationSnapAnchors, tolerance, axis);
+          if (alignment) {
+            previewEndpoint = { point: alignment.point, snapKind: 'foundation' };
+            setSnapCandidate({ point: alignment.point, type: 'tracking' });
+          } else if (state.settings.gridSnap) {
+            const gridPt = snapPointToGrid(projected, state.settings.gridSnapSize);
+            const pt = applyOrtho && startPt ? orthoPoint(startPt, gridPt) : gridPt;
+            previewEndpoint = { point: pt, snapKind: 'grid' };
+            setSnapCandidate({ point: pt, type: 'grid' });
+          } else {
+            previewEndpoint = { point: projected, snapKind: 'free' };
+            setSnapCandidate({ point: projected, type: 'free' });
+          }
+        }
+      } else if (floorPlacementActive && floorTracking.overridden) {
+        const pt = applyOrtho && startPt ? orthoPoint(startPt, rawWorld) : { x: rawWorld.x, y: rawWorld.y };
+        previewEndpoint = { point: pt, snapKind: 'free' };
+        setSnapCandidate({ point: pt, type: 'free' });
+      } else if (applyOrtho && startPt) {
+        const constrained = orthoPoint(startPt, rawWorld);
+        const travel: { axis: TrackingAxis; start: Point2D } = {
+          axis: constrained.y === startPt.y ? 'x' : 'y',
+          start: startPt,
+        };
+        const floorSnap = getSmartSnapPoint(constrained, null, travel);
+        const pt =
+          floorSnap.type === 'node' || floorSnap.type === 'wall' || floorSnap.type === 'tracking'
+            ? Math.abs(floorSnap.point.x - startPt.x) < 1e-6 || Math.abs(floorSnap.point.y - startPt.y) < 1e-6
+              ? floorSnap.point
+              : orthoPoint(startPt, floorSnap.point)
+            : orthoPoint(startPt, floorSnap.point);
+        const snapKind =
+          floorSnap.type === 'grid' ? (state.settings.gridSnap ? 'grid' : 'free') : floorSnap.type === 'none' ? 'free' : floorSnap.type;
+        previewEndpoint = { point: pt, snapKind };
+        setSnapCandidate({ ...floorSnap, point: pt });
+      } else {
+        const floorSnap = getSmartSnapPoint(rawWorld);
+        const snapKind =
+          floorSnap.type === 'grid' ? (state.settings.gridSnap ? 'grid' : 'free') : floorSnap.type === 'none' ? 'free' : floorSnap.type;
+        previewEndpoint = { point: floorSnap.point, snapKind };
+        setSnapCandidate(floorSnap);
+      }
+
+      setDraftMousePos(previewEndpoint.point);
+      if (tapeMeasure.phase === 'measuring') {
+        setTapeMeasure((prev) => moveTapeMeasure(prev, previewEndpoint));
+      }
+      return;
+    }
+
     const snap = getSmartSnapPoint(rawWorld, activeWallStartNodeId);
     setSnapCandidate(snap);
     let currentPoint = snap.point;
-    
-    // Ortho snapping for calibration tool
-    if (activeTool === 'calibrate_scale' && calibrationPoints.length > 0) {
-      if (e.shiftKey) {
-        const p1 = calibrationPoints[0];
-        const dx = Math.abs(rawWorld.x - p1.x);
-        const dy = Math.abs(rawWorld.y - p1.y);
-        if (dx > dy) {
-          currentPoint = { x: rawWorld.x, y: p1.y };
-        } else {
-          currentPoint = { x: p1.x, y: rawWorld.y };
-        }
-      } else {
-        currentPoint = rawWorld;
-      }
-    }
 
     if (activeTool === 'wall_pen' && activeWallStartNodeId) {
       const tracedAnchor = wallPenChainRef.current?.points[wallPenChainRef.current.points.length - 1] ?? null;
@@ -4940,8 +5133,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             ? activeWallStartNodeId
               ? 'Click to place next wall node (Double-click / ESC to finish)'
               : 'Click to drop start node for wall'
-            : activeTool === 'calibrate_scale'
-            ? "Scale Calibration Mode: Click start and end points of a known dimension (Hold Shift for straight 90° lines)"
             : activeTool === 'wall_rect' || activeTool === 'room_box'
             ? 'Click & drag or click 2 points to create 4-wall Room'
             : activeTool === 'floor_polygon'
@@ -4953,7 +5144,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             : activeTool === 'text_label'
             ? 'Click anywhere on canvas to drop Text Note'
             : activeTool === 'ruler_measure'
-            ? 'Click two points to measure distance'
+            ? tapeUnderlayRefMode
+              ? tapeMeasure.phase === 'measuring'
+                ? 'Underlay Reference (Unsnapped): Click second point (Shift for 90° · ESC to clear)'
+                : tapeMeasure.phase === 'measured'
+                ? 'Underlay reference measured · Click to measure again or Calibrate Underlay'
+                : 'Underlay Reference (Unsnapped): Click first reference point on drawing'
+              : tapeMeasure.phase === 'measuring'
+              ? 'Tape Measure: Click end point (ESC to clear)'
+              : tapeMeasure.phase === 'measured'
+              ? 'Tape Measure: Click to start next measurement (ESC to clear)'
+              : 'Tape Measure: Click two points to measure distance'
             : foundationEntities?'Select foundation components · Shift-click toggles · drag left/right for window/crossing':roofEntities?'Select roof entities · Shift-click toggles · drag left/right for window/crossing':'Select & Move (Click wall, node, room, stamp, or note)'}
         </span>
         <div className="w-[1px] h-3.5 bg-slate-700 mx-1" />
@@ -4970,6 +5171,67 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {roofDraft.length>=3&&<button className="bg-sky-700 px-2 py-1 rounded" onClick={()=>finishRoofPolygon()}>{polygonAssembly?'Close perimeter':'Finish polygon'}</button>}
         {roofPlacementActive&&<span role="status">{roofOverride?'Snaps temporarily off':'Hold S to bypass snaps'}</span>}
         {floorPlacementActive&&<span role="status">{floorOverride?'Snaps temporarily off':'Hold S to bypass snaps'}</span>}
+        {activeTool==='ruler_measure'&&tapeMeasure.phase!=='idle'&&(()=>{
+          const endPt=tapeMeasure.phase==='measuring'?tapeMeasure.previewEnd.point:tapeMeasure.end.point;
+          const m=computeTapeMeasureMetrics(tapeMeasure.start.point,endPt);
+          const distLabel=formatTapeDistance(m.distanceFt,state.settings.unitSystem);
+          return <span role="status" aria-label="Tape measure distance" className="px-2 py-0.5 rounded bg-amber-950/70 border border-amber-500/50 text-amber-300 font-mono font-semibold">
+            {distLabel}
+            {m.isDiagonal?` (ΔX ${formatTapeDistance(m.absDxFt,state.settings.unitSystem)} · ΔY ${formatTapeDistance(m.absDyFt,state.settings.unitSystem)})`:''}
+          </span>;
+        })()}
+        {activeTool==='ruler_measure'&&state.underlay&&(
+          <button
+            type="button"
+            aria-pressed={tapeUnderlayRefMode}
+            onClick={()=>{
+              setTapeUnderlayRefMode((prev)=>!prev);
+              setTapeMeasure(createIdleTapeMeasure());
+              setCalibrationReview(null);
+            }}
+            className={`px-2 py-0.5 rounded border text-[11px] font-semibold cursor-pointer ${tapeUnderlayRefMode?'bg-amber-400 text-slate-950 border-amber-300':'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600'}`}
+          >
+            Underlay Reference (Unsnapped)
+          </button>
+        )}
+        {activeTool==='ruler_measure'&&tapeMeasure.phase==='measured'&&state.underlay&&(
+          <button
+            type="button"
+            onClick={()=>{
+              const unsnapped=tapeMeasure.start.snapKind==='free'&&tapeMeasure.end.snapKind==='free';
+              const built=buildCalibrationProposal(liveCalibrationContext,tapeMeasure.start.point,tapeMeasure.end.point,unsnapped,'manual_measurement');
+              if(built.ok===false){
+                setCalibrationReview({
+                  proposal:{
+                    source:'manual_measurement',
+                    context:liveCalibrationContext??{
+                      workspaceId,
+                      underlaySrc:state.underlay?.src||state.underlay?.url||'',
+                      worldX:state.underlay?.worldX??0,
+                      worldY:state.underlay?.worldY??0,
+                      feetPerPixel:state.underlay?.feetPerPixel??0,
+                      naturalWidth:0,
+                      naturalHeight:0,
+                      hasCommittedGeometry:hasCommittedWorkspaceGeometry,
+                    },
+                    start:tapeMeasure.start.point,
+                    end:tapeMeasure.end.point,
+                    measuredWorldFt:computeTapeMeasureMetrics(tapeMeasure.start.point,tapeMeasure.end.point).distanceFt,
+                    nativePixelDistance:0,
+                    unsnappedReference:unsnapped,
+                  },
+                  input:'',
+                  error:'error' in built ? built.error : 'Unable to calibrate segment.',
+                });
+                return;
+              }
+              setCalibrationReview({proposal:built.proposal,input:'',error:''});
+            }}
+            className="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold cursor-pointer"
+          >
+            Calibrate Underlay…
+          </button>
+        )}
         {activeTool==='wall_pen'&&state.settings.wallJustification!=='centerline'&&(
           <button
             type="button"
@@ -5121,6 +5383,166 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </div>
         )}
       </div>
+
+      {/* Non-blocking Underlay Scale Calibration Review (UTM-R1) */}
+      {calibrationReview && (() => {
+        const { proposal, input, error } = calibrationReview;
+        const proposalCurrent = isCalibrationProposalCurrent(proposal, liveCalibrationContext);
+        const evaluation = !error && proposalCurrent && proposal.unsnappedReference && input.trim()
+          ? evaluateCalibrationProposal(proposal, input, state.settings.unitSystem)
+          : null;
+        const canApply = !error && proposalCurrent && proposal.unsnappedReference && !!evaluation?.ok && !!state.underlay;
+
+        const handleApplyScale = (e: React.FormEvent) => {
+          e.preventDefault();
+          if (!state.underlay || !isCalibrationProposalCurrent(proposal, liveCalibrationContext)) {
+            setCalibrationReview((prev) => prev ? { ...prev, error: 'Calibration review is stale because the active workspace or underlay changed. Measure again to calibrate.' } : null);
+            return;
+          }
+          if (!proposal.unsnappedReference) {
+            setCalibrationReview((prev) => prev ? { ...prev, error: 'Acquire unsnapped underlay reference points before applying calibration.' } : null);
+            return;
+          }
+          const result = evaluateCalibrationProposal(proposal, input, state.settings.unitSystem);
+          if ('error' in result) {
+            setCalibrationReview((prev) => prev ? { ...prev, error: result.error } : null);
+            return;
+          }
+          const updatedUnderlay = applyUnderlayCalibration(state.underlay, result.newFeetPerPixel);
+          onChange({ ...state, underlay: updatedUnderlay });
+          setCalibrationReview(null);
+          setTapeMeasure(createIdleTapeMeasure());
+          setTapeUnderlayRefMode(false);
+        };
+
+        return (
+          <section
+            role="region"
+            aria-label="Underlay scale calibration review"
+            className="absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[26rem] max-w-[calc(100%-2rem)] bg-slate-900/95 border border-sky-500/60 rounded-xl shadow-2xl p-4 text-xs text-slate-200 space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-semibold text-sm text-sky-300">Underlay Scale Calibration Review</h3>
+              <button
+                type="button"
+                onClick={() => setCalibrationReview(null)}
+                className="text-slate-400 hover:text-slate-200 px-1.5 py-0.5 rounded cursor-pointer"
+                aria-label="Close calibration review"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="bg-slate-950/70 border border-slate-800 rounded-lg p-2.5 space-y-1">
+              <div className="flex justify-between">
+                <span className="text-slate-400">Measured distance:</span>
+                <span className="font-mono font-semibold text-amber-300">
+                  {formatTapeDistance(proposal.measuredWorldFt, state.settings.unitSystem)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Reference points:</span>
+                <span className={proposal.unsnappedReference ? 'text-emerald-300 font-medium' : 'text-amber-300 font-medium'}>
+                  {proposal.unsnappedReference ? 'Unsnapped underlay reference' : 'Snapped to geometry/grid'}
+                </span>
+              </div>
+              {evaluation?.ok && (
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Proposed scale change:</span>
+                  <span className="font-mono text-sky-300">
+                    {evaluation.scaleRatio.toFixed(4)}× ({evaluation.newFeetPerPixel.toFixed(6)} ft/px)
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {!proposalCurrent && (
+              <div role="alert" className="rounded-lg bg-red-950/60 border border-red-500/50 p-2.5 text-red-200">
+                This calibration review is stale because the active workspace, underlay, position, or scale changed. Cancel and re-measure on the current underlay.
+              </div>
+            )}
+
+            {proposalCurrent && !proposal.unsnappedReference && (
+              <div role="alert" className="rounded-lg bg-amber-950/60 border border-amber-500/50 p-2.5 text-amber-200 space-y-2">
+                <p>
+                  This measurement used geometry or grid snapping. Acquire unsnapped underlay reference points directly on the drawing before calibrating.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCalibrationReview(null);
+                    setTapeUnderlayRefMode(true);
+                    setTapeMeasure(createIdleTapeMeasure());
+                  }}
+                  className="px-2.5 py-1 rounded bg-amber-400 hover:bg-amber-300 text-slate-950 font-semibold cursor-pointer"
+                >
+                  Acquire Underlay Reference Points
+                </button>
+              </div>
+            )}
+
+            {proposalCurrent && proposal.context.hasCommittedGeometry && (
+              <div role="note" className="rounded-lg bg-amber-950/40 border border-amber-600/40 p-2.5 text-amber-200">
+                {COMMITTED_GEOMETRY_CALIBRATION_WARNING}
+              </div>
+            )}
+
+            {error && (
+              <div role="alert" className="rounded-lg bg-red-950/60 border border-red-500/50 p-2.5 text-red-200">
+                {error}
+              </div>
+            )}
+
+            <form onSubmit={handleApplyScale} className="space-y-2.5">
+              <label className="block space-y-1">
+                <span className="text-slate-300 font-medium">
+                  Known drawing distance ({state.settings.unitSystem === 'metric' ? 'e.g. 3.81 m, 3810 mm, or 12\' 6"' : 'e.g. 12\' 6", 12\'-6 1/2", 12.5 ft, or 3 m'})
+                </span>
+                <input
+                  type="text"
+                  aria-label="Known drawing distance"
+                  autoFocus
+                  disabled={!proposalCurrent || !proposal.unsnappedReference || !!error}
+                  value={input}
+                  onChange={(e) => setCalibrationReview((prev) => prev ? { ...prev, input: e.target.value, error: '' } : null)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setCalibrationReview(null);
+                    }
+                  }}
+                  placeholder={state.settings.unitSystem === 'metric' ? 'e.g. 3.81 m' : `e.g. 12' 6"`}
+                  className="w-full rounded-lg bg-slate-950 border border-slate-700 focus:border-sky-400 focus:outline-none px-2.5 py-1.5 text-xs text-slate-100 disabled:opacity-50"
+                />
+              </label>
+
+              {evaluation && 'error' in evaluation && (
+                <div role="alert" className="text-amber-300">
+                  {evaluation.error}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setCalibrationReview(null)}
+                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-medium cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={!canApply}
+                  className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-semibold cursor-pointer"
+                >
+                  Apply Scale
+                </button>
+              </div>
+            </form>
+          </section>
+        );
+      })()}
 
       {/* Drafting dimensions and zoom controls */}
       <div className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2">

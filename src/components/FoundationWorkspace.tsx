@@ -26,7 +26,7 @@ import {rectanglePoints} from '../engine/precisionDrafting';
 import {measureFoundation} from '../engine/measurements/foundationMeasurements';
 export function FoundationToolbar({activeTool,onSelectTool,onStandardSlab,onStandardPrimary,draftBlocksDrawing}:{activeTool:ActiveTool;draftBlocksDrawing?:boolean;onSelectTool:(t:ActiveTool)=>void;onStandardSlab:(mode:'rectangle'|'polygon')=>void;onStandardPrimary:(tool:'foundation_wall'|'foundation_pad',mode:'rectangle'|'polygon')=>void}){
  const primary=new Set<ActiveTool>(['foundation_rectangle','foundation_perimeter']);
- const renderTool=([tool,label]:readonly[ActiveTool,string])=><button key={tool} disabled={draftBlocksDrawing&&tool!=='select'} onClick={()=>onSelectTool(tool)}
+ const renderTool=([tool,label]:readonly[ActiveTool,string])=><button key={tool} type="button" aria-pressed={activeTool===tool} title={tool==='ruler_measure'?'Tape Measure [M]':undefined} disabled={draftBlocksDrawing&&tool!=='select'} onClick={()=>onSelectTool(tool)}
   className={'block w-full text-left text-xs rounded p-2 mb-1 '+(activeTool===tool?'bg-sky-700 text-white':'bg-slate-800 hover:bg-slate-700')}>{label}</button>;
  return <aside className="w-36 shrink-0 bg-slate-900 border-r border-slate-700 p-2 overflow-y-auto">
   <h2 className="text-xs uppercase text-slate-400 mb-3">Foundation tools</h2>
@@ -38,11 +38,10 @@ export function FoundationToolbar({activeTool,onSelectTool,onStandardSlab,onStan
   <button disabled={draftBlocksDrawing} onClick={()=>onStandardPrimary('foundation_pad','polygon')} className="block w-full text-left text-xs rounded p-2 mb-1 bg-slate-800 hover:bg-slate-700">Draw polygon pad footing</button>
   <button disabled={draftBlocksDrawing} onClick={()=>onStandardSlab('rectangle')} className="block w-full text-left text-xs rounded p-2 mb-1 bg-slate-800 hover:bg-slate-700">Draw rectangular slab</button>
   <button disabled={draftBlocksDrawing} onClick={()=>onStandardSlab('polygon')} className="block w-full text-left text-xs rounded p-2 mb-1 bg-slate-800 hover:bg-slate-700">Draw polygon slab</button>
-  {renderTool(['calibrate_scale','Calibrate scale'])}
+  {renderTool(['ruler_measure','Tape Measure'])}
   <details className="text-xs">
    <summary className="cursor-pointer mb-1">Specialist drawing tools</summary>
    {foundationTools.filter(([tool])=>!primary.has(tool)).map(renderTool)}
-   {renderTool(['ruler_measure','Measure'])}
    {renderTool(['text_label','Annotation'])}
   </details>
  </aside>;

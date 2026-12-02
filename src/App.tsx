@@ -840,31 +840,32 @@ function AppContent() {
   const draftBlocksDrawing=!!primaryDraft||!!activeTrace||pendingCorrectionOutline?.workspaceId===activeWorkspace.id||!!traceEdit;
   const [roofPlaneMode,setRoofPlaneMode]=useState<'rectangle'|'polygon'>('rectangle');
   const [roofAssemblyHost,setRoofAssemblyHost]=useState<HTMLDivElement|null>(null);
+  const [tapeReferenceRequest,setTapeReferenceRequest]=useState(0);
   const handleToolChange = useCallback((tool: ActiveTool) => {
-    if (tool !== activeTool && !confirmPolygonRoofInterruption()) return;
-    if(draftBlocksDrawing&&tool!=='select'){
+    const requestedCalibrationRef = tool === 'calibrate_scale';
+    const nextTool: ActiveTool = requestedCalibrationRef ? 'ruler_measure' : tool;
+    if (nextTool !== activeTool && !confirmPolygonRoofInterruption()) return;
+    if(draftBlocksDrawing&&nextTool!=='select'){
       setStorageWarning('Review, apply or cancel the active construction draft before starting another drawing operation.');
       return;
     }
     setTraceEdit(undefined);
-    if (tool === 'calibrate_scale' && activeTool !== 'calibrate_scale') {
-      saveSnapSetting({ enabled: state.settings.gridSnap, size: state.settings.gridSnapSize });
-      handleUpdateSettings({ ...state.settings, gridSnap: false }, false);
-    } else if (activeTool === 'calibrate_scale' && tool !== 'calibrate_scale') {
-      if (previousSnapSetting) {
-        handleUpdateSettings({
-          ...state.settings,
-          gridSnap: previousSnapSetting.enabled,
-          gridSnapSize: previousSnapSetting.size
-        }, false);
-        clearSnapSetting();
-      }
+    if (requestedCalibrationRef) {
+      setTapeReferenceRequest((n) => n + 1);
     }
-    setActiveTool(tool);
-    if (tool !== 'select' && tool !== 'roof_opening' && tool !== 'roof_vertex' && tool !== 'roof_generate') {
+    if (previousSnapSetting) {
+      handleUpdateSettings({
+        ...state.settings,
+        gridSnap: previousSnapSetting.enabled,
+        gridSnapSize: previousSnapSetting.size
+      }, false);
+      clearSnapSetting();
+    }
+    setActiveTool(nextTool);
+    if (nextTool !== 'select' && nextTool !== 'ruler_measure' && nextTool !== 'roof_opening' && nextTool !== 'roof_vertex' && nextTool !== 'roof_generate') {
       setSelection({ type: 'none' });
     }
-  }, [activeTool, draftBlocksDrawing, state.settings, handleUpdateSettings, previousSnapSetting, saveSnapSetting, clearSnapSetting]);
+  }, [activeTool, draftBlocksDrawing, state.settings, handleUpdateSettings, previousSnapSetting, clearSnapSetting]);
 
   // Real-Time Material Take-Off calculation
   const emptyReport = useMemo(() => calculateMTO(createBlankProject()), []);
@@ -954,6 +955,9 @@ function AppContent() {
         {/* Center Interactive 2D CAD Canvas */}
         <CadCanvas
           key={workspaceEpoch}
+          workspaceId={activeWorkspace.id}
+          workspaceHistoryRevision={historyRevision}
+          tapeReferenceRequest={tapeReferenceRequest}
           historyRevision={activeWorkspace.type==='floor'||activeWorkspace.type==='roof'?historyRevision:0}
           foundationEntities={foundationEntities}
           foundationPreview={foundationGhost?.workspaceId===activeWorkspace.id&&foundationGhost.source===foundationEntities?foundationGhost.members:undefined}

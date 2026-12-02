@@ -290,8 +290,8 @@ test('OST-B: room_box aligns to tracked reference and ruler_measure activates OS
   const maxRoomX=Math.max(...floor(roomDoc).rooms[0].points.map(p=>p.x));
   expect(maxRoomX).toBeCloseTo(refEnd.x-halfT,6);
 
-  // Measure Ruler activates OST status and clears cleanly on Undo.
-  await page.getByRole('button',{name:'Measure Ruler',exact:true}).click();
+  // Tape Measure activates OST status and clears cleanly on Undo.
+  await page.getByRole('button',{name:'Tape Measure',exact:true}).click();
   await expect(page.getByRole('status').filter({hasText:'Hold S to bypass snaps'})).toBeVisible();
   await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();
   expect(floor(await snapshot(page)).rooms).toHaveLength(0);
@@ -1259,7 +1259,7 @@ test('FLR-07C: Color-coded left palette headers, verified keyboard shortcut badg
   const wallPenBtn=page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true});
   const roomBoxBtn=page.getByRole('button',{name:'4-Wall Room Box',exact:true});
   const selectBtn=page.getByRole('button',{name:'Select & Move',exact:true});
-  const rulerBtn=page.getByRole('button',{name:'Measure Ruler',exact:true});
+  const rulerBtn=page.getByRole('button',{name:'Tape Measure',exact:true});
   await expect(wallPenBtn).toHaveAttribute('title','Wall Pen (Continuous) [W]');
   await expect(wallPenBtn.locator('kbd')).toHaveText('W');
   await expect(roomBoxBtn.locator('kbd')).toHaveText('R');
