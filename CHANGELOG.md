@@ -10,7 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ---
 
 
-## [Unreleased] — Increments B and C.1A–C.1E (staging release train)
+## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 (staging release train)
+
+### UTM-R1 — Unified Tape Measure & Non-Blocking Underlay Calibration (`PR #21`)
+
+- **Integrated on `staging` (`PR #21`):** Merged into `staging` on December 2, 2026 at `ab5cacd960d5c2efb08f6d14e062a0dd1c487ef3` (feature branch `feature/utm-r1-unified-tape-measure` @ `4f5b6238ac2ba6319a4f44c63e84499e60c687d8` retained). Exact pre-merge CI ([run `46914852485`](https://github.com/homeextent/planarmto/actions/runs/46914852485), job `143579906204`) and post-merge `staging` CI ([run `46939133597`](https://github.com/homeextent/planarmto/actions/runs/46939133597), job `143668889791`) passed all stages including 174 Chromium Playwright tests (`+4` UTM-R1 acceptance tests) and isolated WordPress integration.
+- **Pure Tape Measure & Calibration Engine (`src/engine/tapeMeasure.ts`, `tests/tape-measure.test.ts`):** Added 3-state lifecycle (`idle` → `measuring` → `measured`), repeated measurements without tool switching, 2-stage `Escape`, `1/16"` imperial fraction formatting with carry, `0.001 m` metric formatting, reuse of `parseDimension` (explicit imperial, metric, and active-unit bare decimals), degenerate/missing-underlay guards, and a transient `CalibrationReviewProposal` contract bound to workspace/underlay/transform/scale (stale-review invalidation and future Issue #14 preset-verification readiness without Schema `v3` changes).
+- **Cross-Workspace Consolidation & Non-Blocking Calibration Review (`CadCanvas.tsx`, `App.tsx`, `Toolbar.tsx`, `RoofWorkspace.tsx`, `FoundationWorkspace.tsx`, `InspectorPanel.tsx`):** Restored live dashed preview, start/end markers, high-contrast midpoint pill with diagonal `ΔX`/`ΔY`, Ortho/Shift-ortho, universal `M` shortcut across Floor, Roof, and Foundation (respecting active construction drafts and preserving existing selection), and read-only cross-workspace snapping (Floor/Roof OST + `Hold S`, read-only Foundation snap anchors without OST-C). Consolidated contractor-facing `Tape Measure` toolbars (promoting Foundation `Tape Measure` out of Specialist Drawing Tools and removing redundant `Calibrate scale` / `Calibrate Underlay Scale` buttons and legacy `window.prompt()`). Added deliberate **`Underlay Reference (Unsnapped)`** mode, geometry/grid-snapped calibration rejection, and the explicit UTM-D04 committed-geometry non-rescaling notice.
+- **CI Housekeeping (`.github/workflows/validate.yml`):** Added `tests/floor-measurements.test.ts` (33 tests) and `tests/tape-measure.test.ts` (5 tests) to the mandatory GitHub CI validation workflow (8 Node suites = 570 Node + 174 Chromium = 744 CI tests).
 
 ### Development V13 — Protected Floor Staging Baseline (`OST-B`, `C.1S-B2`, `C.1E` `FLR-01`–`FLR-07C`)
 

@@ -108,17 +108,15 @@ Use feature branches and PRs for application integration, with exact-head CI, te
 
 ## Next authorization gates
 
-All three active measurement workspaces are now protected staging baselines: **Foundation `R5.12` (frozen)**, **Roof `C.1S-B1` (protected)**, and **Floor `C.1E` (protected)** (`staging` `3c7dda9110e1e1f2fb93f689d26fee57cc6dfe8e`, PR #20, CI #226 & #227 702/702 + isolated WordPress integration).
-
-The owner has clarified that the existing tape measure does not function correctly in practical use; **Unified SketchUp-Style Tape Measure** is therefore reclassified as an **owner-reported functional defect and proposed shared drafting correction** rather than optional cosmetic polish.
+All three active measurement workspaces are now protected staging baselines: **Foundation `R5.12` (frozen)**, **Roof `C.1S-B1` (protected)**, and **Floor `C.1E` (protected)** (`staging` `3c7dda9110e1e1f2fb93f689d26fee57cc6dfe8e`, PR #20, CI #226 & #227 702/702 + isolated WordPress integration). **UTM-R1** (Unified Tape Measure & non-blocking underlay calibration, [PR #21](https://github.com/homeextent/planarmto/pull/21)) is now integrated on `staging` at `ab5cacd960d5c2efb08f6d14e062a0dd1c487ef3` (pre-merge [CI #46914852485](https://github.com/homeextent/planarmto/actions/runs/46914852485) and post-merge [CI #46939133597](https://github.com/homeextent/planarmto/actions/runs/46939133597), 174/174 Chromium + isolated WordPress integration).
 
 ### Revised development priority sequence
-1. **`C.1E` documentation closeout (`C.1E-CLO-01`)** — complete administrative closeout and protected Floor baseline preservation.
-2. **Unified Tape Measure functional restoration and calibration workflow reconciliation** — owner-reported functional defect and shared drafting correction across workspaces.
-3. **Issue #14** — multi-page PDF import, multiple document assignment, workspace creation as needed, and verified architectural scale presets (elevated ahead of substantive `C.2` implementation without creating a mathematical or architectural dependency on `C.2`; `C.2` planning may proceed independently).
+1. ~~**`C.1E` documentation closeout (`C.1E-CLO-01`)**~~ — **Complete** (`staging` `0e847d08bbbdef17f56a6ab3a057ea35b907c106`).
+2. ~~**Unified Tape Measure functional restoration and calibration workflow reconciliation (`UTM-R1`)**~~ — **Complete** ([PR #21](https://github.com/homeextent/planarmto/pull/21), `staging` `ab5cacd960d5c2efb08f6d14e062a0dd1c487ef3`; `tests/floor-measurements.test.ts` and `tests/tape-measure.test.ts` added to `.github/workflows/validate.yml`).
+3. **Issue #14** *(Next)* — multi-page PDF import, multiple document assignment, workspace creation as needed, and verified architectural scale presets (elevated ahead of substantive `C.2` implementation without creating a mathematical or architectural dependency on `C.2`; `C.2` planning may proceed independently).
 4. **Rim Joist Exterior Envelope Band** — optional exterior band sheathing/WRB/cladding continuity over floor rim joists.
 5. **`C.2` consolidated material reporting**.
 6. **`C.2` purchasing conversions, stock requirements, material catalogue, and optional pricing** (including 16' plate stock snapping, waste factors, and safe supplier synchronization adaptation).
 7. **Integrated acceptance and separately authorized production promotion (`v2.16.0`)**.
 
-Additionally, a future bounded review is logged to reconcile local versus six-suite CI Node test inclusion (`571` broader local Node tests vs. `532` six-suite CI Node tests) without duplicated execution or omitted regression coverage (`.github/workflows/validate.yml` remains unchanged during documentation closeout). Separately gated `OST-C` (Foundation tracker adoption), `ROOF-DER-03`, Site `C.1D`, and other deferred requirements retain their independent gates. [Development V13 handoff](docs/coding-agent-transition.md#development-v13-handoff-c1e-floor-closeout)
+`.github/workflows/validate.yml` now executes 8 Node suites (`570` Node tests, including `tests/floor-measurements.test.ts` and `tests/tape-measure.test.ts`) + `174` Chromium tests (`744` CI tests total) plus isolated WordPress integration. Separately gated `OST-C` (Foundation tracker adoption), `ROOF-DER-03`, Site `C.1D`, and other deferred requirements retain their independent gates. [Development V13 handoff](docs/coding-agent-transition.md#development-v13-handoff-c1e-floor-closeout)

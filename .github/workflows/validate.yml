@@ -40,6 +40,10 @@ jobs:
         run: npx --no-install tsx --test tests/roof-measurements.test.ts
       - name: Foundation measurement regression tests
         run: npx --no-install tsx --test tests/foundation-measurements.test.ts
+      - name: Floor measurement regression tests
+        run: npx --no-install tsx --test tests/floor-measurements.test.ts
+      - name: Tape Measure and calibration regression tests
+        run: npx --no-install tsx --test tests/tape-measure.test.ts
       - name: Production build
         run: npm run build
       - name: Dependency audit
