@@ -1,11 +1,13 @@
 import type {
   Aperture,
   ApertureType,
+  CadNode,
   CadWall,
   FloorOpeningHeaderSpec,
   FloorplanState,
+  RoomPolygon,
 } from '../../../types';
-import { classifyWalls } from '../../cadMath';
+import { classifyWalls, getWallGeometry } from '../../cadMath';
 import type { FloorExteriorShell } from '../floorShell';
 import { resolveCategoryId } from './floorCategoryRegistry';
 import type { FloorQuantityContribution } from './floorMeasurementTypes';
@@ -132,6 +134,62 @@ export function formatOpeningTypeLabel(ap: Aperture): string {
 }
 
 /**
+ * Deterministic North American door handing derived 1:1 from CadCanvas swing arc geometry
+ * (swingSide + hingeSide + wall exterior normal in Y-down screen coordinates).
+ * - Exterior doors: 'LH Inswing' | 'RH Inswing' | 'LH Outswing' | 'RH Outswing'
+ * - Interior passage doors: 'LH' | 'RH'
+ */
+export function resolveDoorHanding(
+  ap: Aperture,
+  hostWall: CadWall | undefined,
+  nodeById: Map<string, CadNode>,
+  rooms: RoomPolygon[],
+  isExterior: boolean
+): string | null {
+  if (ap.type !== 'door_passage' && ap.type !== 'door_exterior') return null;
+  if (!hostWall) return null;
+  const geom = getWallGeometry(hostWall, nodeById);
+  if (!geom || geom.length <= 1e-9) return null;
+
+  const { dir, normal } = geom;
+  const swingNormal = ap.swingSide === 'inward' ? -1 : 1;
+  const swingVec = { x: normal.x * swingNormal, y: normal.y * swingNormal };
+  const hingeFromCenter = ap.hingeSide === 'right' ? dir : { x: -dir.x, y: -dir.y };
+
+  if (ap.type === 'door_exterior' && isExterior) {
+    // Determine outward normal (pointing away from adjacent room centroid)
+    const wallMid = {
+      x: (geom.start.x + geom.end.x) / 2,
+      y: (geom.start.y + geom.end.y) / 2,
+    };
+    const adjRoom = rooms.find((r) => (r.wallIds || []).includes(hostWall.id));
+    let outwardUnit = normal;
+    if (adjRoom) {
+      const toRoomX = adjRoom.centroid.x - wallMid.x;
+      const toRoomY = adjRoom.centroid.y - wallMid.y;
+      if (toRoomX * normal.x + toRoomY * normal.y > 0) {
+        outwardUnit = { x: -normal.x, y: -normal.y };
+      }
+    }
+    // Viewer stands outside looking inward (lookDir = -outwardUnit)
+    const lookDir = { x: -outwardUnit.x, y: -outwardUnit.y };
+    const rightOfViewer = { x: -lookDir.y, y: lookDir.x };
+    const hand =
+      hingeFromCenter.x * rightOfViewer.x + hingeFromCenter.y * rightOfViewer.y > 0
+        ? 'RH'
+        : 'LH';
+    const isOutswing = swingVec.x * outwardUnit.x + swingVec.y * outwardUnit.y > 0;
+    return `${hand} ${isOutswing ? 'Outswing' : 'Inswing'}`;
+  }
+
+  // Interior passage door (or door_exterior on interior wall): stand on push side (lookDir = swingVec)
+  const rightOfViewer = { x: -swingVec.y, y: swingVec.x };
+  return hingeFromCenter.x * rightOfViewer.x + hingeFromCenter.y * rightOfViewer.y > 0
+    ? 'RH'
+    : 'LH';
+}
+
+/**
  * Authoritative C.1E Openings, Schedules & Trim Engine
  * (FMTO-R1 Families 05 Headers, 16 Interior Casing, 17 Windows, 18 Doors/Hardware, 19 Exterior Trim).
  * Strictly net physical EA, LF, and SF — zero legacy 6.0 SF billing floors, waste factors, or pricing.
@@ -146,6 +204,8 @@ export function measureFloorOpenings(
   const rows: FloorQuantityContribution[] = [];
   const wallById = new Map<string, CadWall>();
   state.walls.forEach((w) => wallById.set(w.id, w));
+  const nodeById = new Map<string, CadNode>();
+  state.nodes.forEach((n) => nodeById.set(n.id, n));
 
   const shellByWallId = new Map<string, string>();
   for (const s of shells) {
@@ -220,7 +280,10 @@ export function measureFloorOpenings(
     } else {
       const doorTypeLabel =
         DOOR_TYPE_LABELS[ap.type as Exclude<ApertureType, `window_${string}`>] ?? ap.type;
-      const doorSpec = `${doorTypeLabel} · ${sizeStr}`;
+      const handing = resolveDoorHanding(ap, hostWall, nodeById, state.rooms, isExterior);
+      const doorSpec = handing
+        ? `${doorTypeLabel} · ${sizeStr} · ${handing}`
+        : `${doorTypeLabel} · ${sizeStr}`;
 
       const doorCountCode = 'floor.opening.door.count';
       rows.push({
@@ -230,11 +293,13 @@ export function measureFloorOpenings(
         wallId: ap.wallId,
         shellId,
         physicalId: `aperture:${ap.id}:door_count`,
-        assemblyId: `door:${ap.type}:${sizeStr}`,
+        assemblyId: `door:${ap.type}:${sizeStr}:${handing ?? 'none'}`,
         code: doorCountCode,
         categoryId: resolveCategoryId('18_doors_cased_openings', doorCountCode),
         unit: 'EA',
-        basis: `door/opening schedule unit count (${doorTypeLabel}, ${sizeStr})`,
+        basis: handing
+          ? `door/opening schedule unit count (${doorTypeLabel}, ${sizeStr}, ${handing})`
+          : `door/opening schedule unit count (${doorTypeLabel}, ${sizeStr})`,
         source,
         status: 'measured',
         quantity: 1,

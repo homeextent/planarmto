@@ -1384,44 +1384,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
     });
 
-    // 3. Draw Structural Beams & Utility Trenches
-    state.stamps.forEach((st) => {
-      if (!isStampVisibleInLayer(st.type, floorLayerVisibility)) return;
-      if (st.type === 'beam_segment') {
-        const sp = worldToScreen(st.x, st.y);
-        const lenPx = (st.length || 10) * scale;
-        ctx.save();
-        ctx.strokeStyle = '#e11d48';
-        ctx.lineWidth = 4;
-        ctx.setLineDash([8, 6]);
-        ctx.beginPath();
-        ctx.moveTo(sp.x, sp.y);
-        ctx.lineTo(sp.x + lenPx, sp.y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = '#f43f5e';
-        ctx.font = '700 10px system-ui, sans-serif';
-        ctx.fillText(`BEAM ${st.length || 10}'`, sp.x + 4, sp.y - 6);
-        ctx.restore();
-      } else if (st.type === 'utility_trench') {
-        const sp = worldToScreen(st.x, st.y);
-        const lenPx = (st.length || 20) * scale;
-        ctx.save();
-        ctx.strokeStyle = '#eab308';
-        ctx.lineWidth = 3;
-        ctx.setLineDash([5, 5]);
-        ctx.beginPath();
-        ctx.moveTo(sp.x, sp.y);
-        ctx.lineTo(sp.x + lenPx, sp.y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = '#facc15';
-        ctx.font = '600 10px system-ui, sans-serif';
-        ctx.fillText(`UTILITY TRENCH ${st.length || 20} LF`, sp.x + 4, sp.y - 5);
-        ctx.restore();
-      }
-    });
-
     // 4. Draw Walls (Framing + Finish outline + Centerline) with T-Junction Partition Clipping (Part B)
     const wallClassifications = classifyWalls(state.walls, state.rooms);
     const detectedShells = detectFloorExteriorShells(state.nodes, state.walls, state.rooms);
@@ -1943,17 +1905,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ctx.strokeStyle = isSelected ? '#38bdf8' : '#e2e8f0';
           ctx.lineWidth = 2;
           ctx.strokeRect(-lenPx / 2, -wPx / 2, lenPx, wPx);
-          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = isSelected ? '#38bdf8' : '#f43f5e';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([6, 4]);
           ctx.beginPath();
           ctx.moveTo(-lenPx / 2, 0);
           ctx.lineTo(lenPx / 2, 0);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = isSelected ? '#38bdf8' : '#e2e8f0';
+          ctx.fillStyle = isSelected ? '#38bdf8' : '#f43f5e';
           ctx.font = '700 10px system-ui, sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'bottom';
-          ctx.fillText(`BEAM ${st.length || 12}'`, 0, -wPx / 2 - 2);
+          ctx.fillText(`BEAM ${st.length || 12}'`, 0, -wPx / 2 - 3);
         } else if (st.type === 'utility_trench') {
           const lenPx = (st.length || 25) * scale;
           ctx.strokeStyle = isSelected ? '#38bdf8' : '#f59e0b';
@@ -1995,25 +1959,55 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ctx.lineTo(0, 11);
           ctx.stroke();
         } else if (st.type === 'stair_run') {
-          // Stair Tread run
-          const szW = 28;
-          const szH = 48;
-          ctx.fillStyle = isSelected ? 'rgba(56, 189, 248, 0.15)' : 'rgba(203, 213, 225, 0.1)';
+          // True-scale architectural stair footprint: widthFt × ((risers - 1) × treadRunIn / 12)
+          const risers = st.stairRisers && st.stairRisers > 0 ? Math.round(st.stairRisers) : 14;
+          const widthFt = st.stairWidth && st.stairWidth > 0 ? st.stairWidth : 3.0;
+          const treadRunIn =
+            st.stairTreadRunInches && st.stairTreadRunInches > 0 ? st.stairTreadRunInches : 10;
+          const treadCount = Math.max(1, risers - 1);
+          const runFt = treadCount * (treadRunIn / 12);
+          const szW = Math.max(18, widthFt * scale);
+          const szH = Math.max(28, runFt * scale);
+
+          ctx.fillStyle = isSelected ? 'rgba(56, 189, 248, 0.16)' : 'rgba(203, 213, 225, 0.09)';
           ctx.fillRect(-szW / 2, -szH / 2, szW, szH);
           ctx.strokeStyle = isSelected ? '#38bdf8' : '#cbd5e1';
           ctx.lineWidth = 2;
           ctx.strokeRect(-szW / 2, -szH / 2, szW, szH);
+
+          // Individual architectural tread lines
+          ctx.strokeStyle = isSelected ? 'rgba(125, 211, 252, 0.75)' : 'rgba(203, 213, 225, 0.55)';
+          ctx.lineWidth = 1;
           ctx.beginPath();
-          for (let sy = -szH / 2 + 6; sy < szH / 2; sy += 7) {
+          const treadStepPx = szH / treadCount;
+          for (let i = 1; i < treadCount; i++) {
+            const sy = -szH / 2 + i * treadStepPx;
             ctx.moveTo(-szW / 2, sy);
             ctx.lineTo(szW / 2, sy);
           }
           ctx.stroke();
-          // UP Arrow
-          ctx.fillStyle = '#38bdf8';
+
+          // Centerline directional arrow pointing UP
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(0, szH / 2 - 8);
+          ctx.lineTo(0, -szH / 2 + 8);
+          ctx.moveTo(-5, -szH / 2 + 14);
+          ctx.lineTo(0, -szH / 2 + 8);
+          ctx.lineTo(5, -szH / 2 + 14);
+          ctx.stroke();
+
+          // Crisp UP badge
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+          const stairLabel = `UP ${risers}R · ${Math.round(widthFt * 12)}"W`;
           ctx.font = '700 9px system-ui, sans-serif';
+          const tw = ctx.measureText(stairLabel).width;
+          ctx.fillRect(-tw / 2 - 3, -7, tw + 6, 14);
+          ctx.fillStyle = '#38bdf8';
           ctx.textAlign = 'center';
-          ctx.fillText(`UP ↑ (${st.stairRisers || 14}R)`, 0, 0);
+          ctx.textBaseline = 'middle';
+          ctx.fillText(stairLabel, 0, 0);
         } else if (st.type.startsWith('switch_')) {
           // Switch symbol
           ctx.fillStyle = isSelected ? '#38bdf8' : '#e2e8f0';
@@ -2238,6 +2232,33 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
             ctx.stroke();
           }
+        } else if (st.type.startsWith('hvac_')) {
+          // HVAC & Mechanical Equipment symbols (Orange accent)
+          ctx.strokeStyle = isSelected ? '#38bdf8' : '#fb923c';
+          ctx.fillStyle = isSelected ? 'rgba(56, 189, 248, 0.18)' : 'rgba(251, 146, 60, 0.14)';
+          ctx.lineWidth = 1.8;
+          const hvacCodes: Record<string, { w: number; d: number; tag: string }> = {
+            hvac_furnace: { w: 2.0, d: 2.2, tag: 'FURN' },
+            hvac_ac_condenser: { w: 2.5, d: 2.5, tag: 'A/C' },
+            hvac_heat_pump_outdoor: { w: 2.5, d: 2.5, tag: 'HP' },
+            hvac_heat_pump_head: { w: 2.8, d: 0.9, tag: 'HEAD' },
+            hvac_air_handler: { w: 2.0, d: 2.2, tag: 'AHU' },
+            hvac_hrv_erv: { w: 2.2, d: 1.6, tag: 'HRV' },
+            hvac_baseboard_heater: { w: 4.0, d: 0.5, tag: 'BBH' },
+            hvac_thermostat: { w: 0.8, d: 0.8, tag: 'T' },
+            hvac_gas_fireplace: { w: 3.5, d: 1.8, tag: 'FP' },
+            hvac_dryer_vent: { w: 0.9, d: 0.9, tag: 'DV' },
+          };
+          const spec = hvacCodes[st.type] ?? { w: 1.8, d: 1.8, tag: 'HVAC' };
+          const hw = Math.max(16, spec.w * scale);
+          const hd = Math.max(12, spec.d * scale);
+          ctx.fillRect(-hw / 2, -hd / 2, hw, hd);
+          ctx.strokeRect(-hw / 2, -hd / 2, hw, hd);
+          ctx.fillStyle = isSelected ? '#38bdf8' : '#fdba74';
+          ctx.font = '700 8px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(spec.tag, 0, 0);
         }
 
         ctx.restore();
@@ -2756,12 +2777,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 ? `${formatLength(d2)} ⟶`
                 : `⟵ ${formatLength(d2)}`;
 
-              ctx.font = '700 10px system-ui, sans-serif';
+              ctx.font = '700 11px system-ui, sans-serif';
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
 
-              const padX = 5;
-              const padY = 3;
+              const padX = 7;
+              const padY = 4;
 
               if (d1 > 0.4) {
                 const m1 = ctx.measureText(text1);
@@ -2877,7 +2898,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               ctx.stroke();
 
               // Labels
-              ctx.font = '700 10px system-ui, sans-serif';
+              ctx.font = '700 11px system-ui, sans-serif';
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
 
@@ -2900,30 +2921,30 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 ? `${formatLength(d2)} ⟶`
                 : `⟵ ${formatLength(d2)}`;
 
-              const padX = 5;
-              const padY = 3;
+              const padX = 7;
+              const padY = 4;
 
               if (d1 > 0.4) {
                 const m1 = ctx.measureText(text1);
-                ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
                 ctx.beginPath();
-                ctx.roundRect(mid1.x - m1.width / 2 - padX, mid1.y - 7 - padY, m1.width + padX * 2, 14 + padY * 2, 4);
+                ctx.roundRect(mid1.x - m1.width / 2 - padX, mid1.y - 8 - padY, m1.width + padX * 2, 16 + padY * 2, 4);
                 ctx.fill();
                 ctx.strokeStyle = '#38bdf8';
                 ctx.stroke();
-                ctx.fillStyle = '#7dd3fc';
+                ctx.fillStyle = '#e0f2fe';
                 ctx.fillText(text1, mid1.x, mid1.y);
               }
 
               if (d2 > 0.4) {
                 const m2 = ctx.measureText(text2);
-                ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
                 ctx.beginPath();
-                ctx.roundRect(mid2.x - m2.width / 2 - padX, mid2.y - 7 - padY, m2.width + padX * 2, 14 + padY * 2, 4);
+                ctx.roundRect(mid2.x - m2.width / 2 - padX, mid2.y - 8 - padY, m2.width + padX * 2, 16 + padY * 2, 4);
                 ctx.fill();
                 ctx.strokeStyle = '#38bdf8';
                 ctx.stroke();
-                ctx.fillStyle = '#7dd3fc';
+                ctx.fillStyle = '#e0f2fe';
                 ctx.fillText(text2, mid2.x, mid2.y);
               }
 
@@ -4210,7 +4231,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       stamp_fan_ceiling: 'fan_ceiling', stamp_fan_exhaust: 'fan_exhaust', stamp_rangehood: 'fan_rangehood',
       alarm_smoke_co: 'alarm_smoke_co', stamp_plumbing_toilet: 'plumbing_toilet', stamp_plumbing_sink: 'plumbing_sink',
       stamp_plumbing_shower: 'plumbing_shower', stamp_plumbing_tub: 'plumbing_tub', stamp_plumbing_hose_bib: 'plumbing_hose_bib',
-      stamp_plumbing_water_heater: 'plumbing_water_heater', stamp_plumbing_fixture: 'plumbing_fixture', stamp_utility_trench: 'utility_trench',
+      stamp_plumbing_water_heater: 'plumbing_water_heater', stamp_plumbing_fixture: 'plumbing_fixture',
+      stamp_hvac_furnace: 'hvac_furnace', stamp_hvac_ac_condenser: 'hvac_ac_condenser',
+      stamp_hvac_heat_pump_outdoor: 'hvac_heat_pump_outdoor', stamp_hvac_heat_pump_head: 'hvac_heat_pump_head',
+      stamp_hvac_air_handler: 'hvac_air_handler', stamp_hvac_hrv_erv: 'hvac_hrv_erv',
+      stamp_hvac_baseboard_heater: 'hvac_baseboard_heater', stamp_hvac_thermostat: 'hvac_thermostat',
+      stamp_hvac_gas_fireplace: 'hvac_gas_fireplace', stamp_hvac_dryer_vent: 'hvac_dryer_vent',
+      stamp_utility_trench: 'utility_trench',
     };
 
     if (activeTool in stampTypeMap || activeTool.startsWith('stamp_') || activeTool === 'alarm_smoke_co') {
@@ -4223,6 +4250,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         parentType: 'canvas',
         rotation: 0,
         length: stampType === 'beam_segment' ? 12.0 : stampType === 'utility_trench' ? 25.0 : undefined,
+        columnHeight: stampType === 'column_post' ? 9.0 : undefined,
+        stairRisers: stampType === 'stair_run' ? 14 : undefined,
+        stairWidth: stampType === 'stair_run' ? 3.0 : undefined,
+        stairTreadRunInches: stampType === 'stair_run' ? 10 : undefined,
         panelType: (stampType === 'electrical_panel' || (stampType as string) === 'stamp_electrical_panel') ? 'main' : undefined,
         panelAmperage: (stampType === 'electrical_panel' || (stampType as string) === 'stamp_electrical_panel') ? '200A' : undefined
       };
@@ -4254,7 +4285,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const rad = -((st.rotation || 0) * Math.PI) / 180, dx = rawWorld.x - st.x, dy = rawWorld.y - st.y;
         const localX = Math.abs(dx * Math.cos(rad) - dy * Math.sin(rad)), localY = Math.abs(dx * Math.sin(rad) + dy * Math.cos(rad));
         let halfW = 1.0, halfH = 1.0;
-        if (st.type === 'plumbing_tub') { halfW = 2.7; halfH = 1.6; } else if (st.type === 'plumbing_shower') { halfW = 1.8; halfH = 1.8; } else if (st.type === 'stair_run') { halfW = 2.2; halfH = 3.5; } else if (st.type === 'plumbing_toilet') { halfW = 1.2; halfH = 1.6; } else if (st.type === 'plumbing_sink' || st.type === 'plumbing_water_heater') { halfW = 1.4; halfH = 1.4; } else if (st.type === 'fan_exhaust' || st.type === 'fan_rangehood') { halfW = 1.6; halfH = 1.4; } else if (st.type === 'column_post' || st.type === 'helical_pier') { halfW = 1.2; halfH = 1.2; } else if (st.type === 'fan_ceiling') { halfW = 1.8; halfH = 1.8; }
+        if (st.type === 'stair_run') {
+          const risers = st.stairRisers && st.stairRisers > 0 ? Math.round(st.stairRisers) : 14;
+          const widthFt = st.stairWidth && st.stairWidth > 0 ? st.stairWidth : 3.0;
+          const treadRunIn = st.stairTreadRunInches && st.stairTreadRunInches > 0 ? st.stairTreadRunInches : 10;
+          halfW = widthFt / 2;
+          halfH = (Math.max(1, risers - 1) * (treadRunIn / 12)) / 2;
+        } else if (st.type === 'plumbing_tub') { halfW = 2.7; halfH = 1.6; } else if (st.type === 'plumbing_shower') { halfW = 1.8; halfH = 1.8; } else if (st.type === 'plumbing_toilet') { halfW = 1.2; halfH = 1.6; } else if (st.type === 'plumbing_sink' || st.type === 'plumbing_water_heater') { halfW = 1.4; halfH = 1.4; } else if (st.type === 'fan_exhaust' || st.type === 'fan_rangehood') { halfW = 1.6; halfH = 1.4; } else if (st.type === 'column_post' || st.type === 'helical_pier') { halfW = 1.2; halfH = 1.2; } else if (st.type === 'fan_ceiling') { halfW = 1.8; halfH = 1.8; } else if (st.type === 'hvac_baseboard_heater') { halfW = 2.0; halfH = 0.6; } else if (st.type === 'hvac_gas_fireplace') { halfW = 1.8; halfH = 1.1; } else if (st.type.startsWith('hvac_')) { halfW = 1.3; halfH = 1.3; }
         return localX <= halfW + 0.4 && localY <= halfH + 0.4;
       });
       if (hitStamp) { toggleSelection('stamp', hitStamp.id, e); setIsDraggingElement(true); setDragStartPoint(worldPoint); setHasMovedDuringDrag(false); return; }
@@ -4989,6 +5026,27 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             );
           })}
         </div>
+        <div className="w-[1px] h-3.5 bg-slate-700 mx-1" />
+        <button
+          onClick={() =>
+            onChange({
+              ...state,
+              settings: {
+                ...state.settings,
+                orthoMode: !state.settings.orthoMode,
+              },
+            })
+          }
+          className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+            state.settings.orthoMode
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+              : 'bg-slate-800 hover:bg-slate-700 text-slate-400'
+          }`}
+          title="Ortho Mode (Lock 90° angles)"
+        >
+          <Compass className="w-3 h-3" />
+          Ortho 90°
+        </button>
         <div className="w-[1px] h-3.5 bg-slate-700 mx-1" />
         <button
           onClick={() => setIsStickyMode(!isStickyMode)}

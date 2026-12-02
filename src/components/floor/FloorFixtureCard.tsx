@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type {
   CadStamp,
   FloorBeamSpec,
@@ -9,6 +9,7 @@ import {
   BEAM_SPEC_DEFS,
   COLUMN_SPEC_DEFS,
   WATER_HEATER_LABELS,
+  formatHeightFeetInches,
   formatStampTypeLabel,
 } from '../../engine/measurements/floor/fixtureMeasurements';
 import { RotateCw, Trash2, X } from 'lucide-react';
@@ -39,6 +40,17 @@ const COLUMN_SPEC_ORDER: readonly FloorColumnSpec[] = [
   'wood_6x6',
 ];
 
+const COLUMN_HEIGHT_PRESETS = [
+  { value: 8, label: '8\'-0"' },
+  { value: 9, label: '9\'-0"' },
+  { value: 10, label: '10\'-0"' },
+  { value: 12, label: '12\'-0"' },
+] as const;
+const COLUMN_HEIGHT_PRESET_SET = new Set<number>(COLUMN_HEIGHT_PRESETS.map((p) => p.value));
+
+const STAIR_WIDTH_PRESETS = [36, 42, 48] as const;
+const STAIR_WIDTH_PRESET_SET = new Set<number>(STAIR_WIDTH_PRESETS);
+
 const PANEL_AMPERAGES: readonly NonNullable<CadStamp['panelAmperage']>[] = [
   '60A',
   '100A',
@@ -65,11 +77,15 @@ export const FloorFixtureCard: React.FC<FloorFixtureCardProps> = ({
   onCloseSelection,
   onDelete,
 }) => {
+  const [customColHeightOpen, setCustomColHeightOpen] = useState(false);
+  const [customStairWidthOpen, setCustomStairWidthOpen] = useState(false);
+
   if (stamps.length === 0) return null;
 
   const isBulk = stamps.length > 1;
   const single = !isBulk ? stamps[0] : null;
   const stampIdSet = new Set<string>(stamps.map((s) => s.id));
+  const hideRotate = stamps.every((s) => s.type === 'column_post');
 
   const beams = stamps.filter((s) => s.type === 'beam_segment');
   const columns = stamps.filter((s) => s.type === 'column_post');
@@ -80,10 +96,35 @@ export const FloorFixtureCard: React.FC<FloorFixtureCardProps> = ({
   const beamLengthVal = uniformOrMixed(beams.map((b) => b.length ?? 12));
   const beamSpecVal = uniformOrMixed(beams.map((b) => b.beamSpec ?? 'unspecified'));
   const colSpecVal = uniformOrMixed(columns.map((c) => c.columnSpec ?? 'telepost_steel'));
+  const colHeightVal = uniformOrMixed(columns.map((c) => c.columnHeight ?? 9.0));
+  const isPresetColHeight = typeof colHeightVal === 'number' && COLUMN_HEIGHT_PRESET_SET.has(colHeightVal);
+  const showCustomColHeight = customColHeightOpen || (typeof colHeightVal === 'number' && !isPresetColHeight);
+  const colHeightSelectVal =
+    colHeightVal === '__mixed__'
+      ? customColHeightOpen
+        ? '__custom__'
+        : '__mixed__'
+      : showCustomColHeight
+      ? '__custom__'
+      : String(colHeightVal);
+
   const stairRisersVal = uniformOrMixed(stairs.map((s) => s.stairRisers ?? 14));
   const stairWidthInVal = uniformOrMixed(
     stairs.map((s) => Math.round((s.stairWidth ?? 3.0) * 12))
   );
+  const isPresetStairWidth =
+    typeof stairWidthInVal === 'number' && STAIR_WIDTH_PRESET_SET.has(stairWidthInVal);
+  const showCustomStairWidth =
+    customStairWidthOpen || (typeof stairWidthInVal === 'number' && !isPresetStairWidth);
+  const stairWidthSelectVal =
+    stairWidthInVal === '__mixed__'
+      ? customStairWidthOpen
+        ? '__custom__'
+        : '__mixed__'
+      : showCustomStairWidth
+      ? '__custom__'
+      : String(stairWidthInVal);
+  const stairTreadRunVal = uniformOrMixed(stairs.map((s) => s.stairTreadRunInches ?? 10));
   const panelTypeVal = uniformOrMixed(panels.map((p) => p.panelType ?? 'main'));
   const panelAmpVal = uniformOrMixed(panels.map((p) => p.panelAmperage ?? '200A'));
   const heaterTypeVal = uniformOrMixed(waterHeaters.map((h) => h.heaterType ?? 'tank_50'));
@@ -110,12 +151,14 @@ export const FloorFixtureCard: React.FC<FloorFixtureCardProps> = ({
         return `${fmtLen(single.length ?? 12, metric)} · ${specDef.uiLabel}`;
       }
       if (single.type === 'column_post') {
-        return COLUMN_SPEC_DEFS[single.columnSpec ?? 'telepost_steel'].specification;
+        const hStr = formatHeightFeetInches(single.columnHeight ?? 9.0);
+        return `${COLUMN_SPEC_DEFS[single.columnSpec ?? 'telepost_steel'].specification} · ${hStr} H`;
       }
       if (single.type === 'stair_run') {
         const r = single.stairRisers ?? 14;
         const w = Math.round((single.stairWidth ?? 3.0) * 12);
-        return `${r} Risers · ${w}" W`;
+        const tread = single.stairTreadRunInches ?? 10;
+        return `${r} Risers · ${w}" W · ${tread}" Tread`;
       }
       if (single.type === 'electrical_panel') {
         return `${single.panelAmperage ?? '200A'} ${single.panelType === 'subpanel' ? 'Subpanel' : 'Main Panel'}`;
@@ -130,11 +173,13 @@ export const FloorFixtureCard: React.FC<FloorFixtureCardProps> = ({
       (s) => s.type === 'beam_segment' || s.type === 'column_post' || s.type === 'stair_run'
     ).length;
     const plumbCount = stamps.filter((s) => s.type.startsWith('plumbing_')).length;
-    const elecCount = stamps.length - structCount - plumbCount;
+    const hvacCount = stamps.filter((s) => s.type.startsWith('hvac_')).length;
+    const elecCount = stamps.length - structCount - plumbCount - hvacCount;
     return [
       structCount > 0 ? `${structCount} structural` : null,
       elecCount > 0 ? `${elecCount} electrical` : null,
       plumbCount > 0 ? `${plumbCount} plumbing` : null,
+      hvacCount > 0 ? `${hvacCount} hvac` : null,
     ]
       .filter(Boolean)
       .join(' · ');
@@ -213,77 +258,177 @@ export const FloorFixtureCard: React.FC<FloorFixtureCardProps> = ({
           </div>
         )}
 
-        {/* Support Column Controls */}
+        {/* Support Column Controls (Spec + Post Height preset; Rotate 90° hidden) */}
         {columns.length > 0 && (
-          <div>
-            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-              Column Specification
-            </label>
-            <select
-              aria-label="Column specification"
-              value={colSpecVal}
-              onChange={(e) => {
-                if (e.target.value === '__mixed__') return;
-                const columnSpec = e.target.value as FloorColumnSpec;
-                const colIds = new Set<string>(columns.map((c) => c.id));
-                updateStamps((s) => ({ ...s, columnSpec }), colIds);
-              }}
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
-            >
-              {colSpecVal === '__mixed__' && <option value="__mixed__">Mixed column specs</option>}
-              {COLUMN_SPEC_ORDER.map((key) => (
-                <option key={key} value={key}>
-                  {COLUMN_SPEC_DEFS[key].uiLabel}
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        {/* Stair Run Controls */}
-        {stairs.length > 0 && (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="space-y-2">
             <div>
               <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-                Risers
+                Column Specification
               </label>
-              <input
-                type="number"
-                aria-label="Stair risers"
-                step="1"
-                min="2"
-                max="30"
-                placeholder={stairRisersVal === '__mixed__' ? 'Mixed' : undefined}
-                value={stairRisersVal === '__mixed__' ? '' : stairRisersVal}
+              <select
+                aria-label="Column specification"
+                value={colSpecVal}
                 onChange={(e) => {
-                  const parsed = parseInt(e.target.value, 10);
-                  if (!Number.isFinite(parsed) || parsed < 2) return;
-                  const stairIds = new Set<string>(stairs.map((s) => s.id));
-                  updateStamps((s) => ({ ...s, stairRisers: parsed }), stairIds);
+                  if (e.target.value === '__mixed__') return;
+                  const columnSpec = e.target.value as FloorColumnSpec;
+                  const colIds = new Set<string>(columns.map((c) => c.id));
+                  updateStamps((s) => ({ ...s, columnSpec }), colIds);
                 }}
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
-              />
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+              >
+                {colSpecVal === '__mixed__' && <option value="__mixed__">Mixed column specs</option>}
+                {COLUMN_SPEC_ORDER.map((key) => (
+                  <option key={key} value={key}>
+                    {COLUMN_SPEC_DEFS[key].uiLabel}
+                  </option>
+                ))}
+              </select>
             </div>
             <div>
               <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-                Width (in)
+                Post Height
               </label>
-              <input
-                type="number"
-                aria-label="Stair width"
-                step="1"
-                min="24"
-                max="72"
-                placeholder={stairWidthInVal === '__mixed__' ? 'Mixed' : undefined}
-                value={stairWidthInVal === '__mixed__' ? '' : stairWidthInVal}
+              <select
+                aria-label="Column height"
+                value={colHeightSelectVal}
                 onChange={(e) => {
-                  const parsed = parseFloat(e.target.value);
-                  if (!Number.isFinite(parsed) || parsed < 24) return;
-                  const stairIds = new Set<string>(stairs.map((s) => s.id));
-                  updateStamps((s) => ({ ...s, stairWidth: parsed / 12 }), stairIds);
+                  const val = e.target.value;
+                  if (val === '__mixed__') return;
+                  if (val === '__custom__') {
+                    setCustomColHeightOpen(true);
+                    return;
+                  }
+                  setCustomColHeightOpen(false);
+                  const columnHeight = Number(val);
+                  const colIds = new Set<string>(columns.map((c) => c.id));
+                  updateStamps((s) => ({ ...s, columnHeight }), colIds);
                 }}
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
-              />
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+              >
+                {colHeightSelectVal === '__mixed__' && <option value="__mixed__">Mixed heights</option>}
+                {COLUMN_HEIGHT_PRESETS.map((p) => (
+                  <option key={p.value} value={String(p.value)}>
+                    {p.label}
+                  </option>
+                ))}
+                <option value="__custom__">Custom...</option>
+              </select>
+              {showCustomColHeight && (
+                <input
+                  type="number"
+                  aria-label="Custom column height"
+                  step="0.5"
+                  min="4"
+                  max="24"
+                  placeholder="Height (ft)"
+                  value={typeof colHeightVal === 'number' ? colHeightVal : ''}
+                  onChange={(e) => {
+                    const parsed = parseFloat(e.target.value);
+                    if (!Number.isFinite(parsed) || parsed < 4) return;
+                    const colIds = new Set<string>(columns.map((c) => c.id));
+                    updateStamps((s) => ({ ...s, columnHeight: parsed }), colIds);
+                  }}
+                  className="mt-1.5 w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+                />
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Stair Run Controls (Width Preset + Risers + Tread Run) */}
+        {stairs.length > 0 && (
+          <div className="space-y-2">
+            <div>
+              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                Stair Width
+              </label>
+              <select
+                aria-label="Stair width"
+                value={stairWidthSelectVal}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '__mixed__') return;
+                  if (val === '__custom__') {
+                    setCustomStairWidthOpen(true);
+                    return;
+                  }
+                  setCustomStairWidthOpen(false);
+                  const stairWidth = Number(val) / 12;
+                  const stairIds = new Set<string>(stairs.map((s) => s.id));
+                  updateStamps((s) => ({ ...s, stairWidth }), stairIds);
+                }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+              >
+                {stairWidthSelectVal === '__mixed__' && <option value="__mixed__">Mixed widths</option>}
+                {STAIR_WIDTH_PRESETS.map((w) => (
+                  <option key={w} value={String(w)}>
+                    {w}" ({(w / 12).toFixed(w % 12 === 0 ? 0 : 1)}')
+                  </option>
+                ))}
+                <option value="__custom__">Custom...</option>
+              </select>
+              {showCustomStairWidth && (
+                <input
+                  type="number"
+                  aria-label="Custom stair width"
+                  step="1"
+                  min="24"
+                  max="72"
+                  placeholder="Width (in)"
+                  value={typeof stairWidthInVal === 'number' ? stairWidthInVal : ''}
+                  onChange={(e) => {
+                    const parsed = parseFloat(e.target.value);
+                    if (!Number.isFinite(parsed) || parsed < 24) return;
+                    const stairIds = new Set<string>(stairs.map((s) => s.id));
+                    updateStamps((s) => ({ ...s, stairWidth: parsed / 12 }), stairIds);
+                  }}
+                  className="mt-1.5 w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+                />
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                  Riser Count
+                </label>
+                <input
+                  type="number"
+                  aria-label="Stair risers"
+                  step="1"
+                  min="2"
+                  max="30"
+                  placeholder={stairRisersVal === '__mixed__' ? 'Mixed' : undefined}
+                  value={stairRisersVal === '__mixed__' ? '' : stairRisersVal}
+                  onChange={(e) => {
+                    const parsed = parseInt(e.target.value, 10);
+                    if (!Number.isFinite(parsed) || parsed < 2) return;
+                    const stairIds = new Set<string>(stairs.map((s) => s.id));
+                    updateStamps((s) => ({ ...s, stairRisers: parsed }), stairIds);
+                  }}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+                />
+              </div>
+              <div>
+                <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                  Tread Run (in)
+                </label>
+                <input
+                  type="number"
+                  aria-label="Stair tread run"
+                  step="0.5"
+                  min="8"
+                  max="16"
+                  placeholder={stairTreadRunVal === '__mixed__' ? 'Mixed' : undefined}
+                  value={stairTreadRunVal === '__mixed__' ? '' : stairTreadRunVal}
+                  onChange={(e) => {
+                    const parsed = parseFloat(e.target.value);
+                    if (!Number.isFinite(parsed) || parsed < 8) return;
+                    const stairIds = new Set<string>(stairs.map((s) => s.id));
+                    updateStamps((s) => ({ ...s, stairTreadRunInches: parsed }), stairIds);
+                  }}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+                />
+              </div>
             </div>
           </div>
         )}
@@ -385,18 +530,22 @@ export const FloorFixtureCard: React.FC<FloorFixtureCardProps> = ({
           </div>
         )}
 
-        {/* Rotate 90° & Delete */}
+        {/* Rotate 90° (hidden for column_post) & Delete */}
         <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800">
-          <button
-            type="button"
-            onClick={() =>
-              updateStamps((s) => ({ ...s, rotation: ((s.rotation || 0) + 90) % 360 }))
-            }
-            className="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded text-xs flex items-center gap-1 cursor-pointer"
-          >
-            <RotateCw className="w-3 h-3" />
-            Rotate 90°
-          </button>
+          {hideRotate ? (
+            <span />
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                updateStamps((s) => ({ ...s, rotation: ((s.rotation || 0) + 90) % 360 }))
+              }
+              className="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded text-xs flex items-center gap-1 cursor-pointer"
+            >
+              <RotateCw className="w-3 h-3" />
+              Rotate 90°
+            </button>
+          )}
 
           <button
             type="button"

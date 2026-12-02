@@ -25,7 +25,8 @@ export type FloorMaterialFamily =
   | '19_exterior_opening_trim'
   | '20_stairs_railings'
   | '21_electrical_lighting'
-  | '22_plumbing_fixtures';
+  | '22_plumbing_fixtures'
+  | '23_hvac_mechanical';
 
 export type FloorEntityType = 'shell' | 'wall' | 'room' | 'node' | 'opening' | 'fixture';
 

@@ -474,6 +474,7 @@ test('FLR-03 vertical slice: 16x9 exterior wall with 3x4 window computes exact 1
   await inspector.getByLabel('Wall height').selectOption('9');
 
   // Place a standard 36"x48" (3'x4') window on the wall.
+  await page.getByRole('button',{name:'APERTURES & DOORS',exact:true}).click();
   await page.getByRole('button',{name:'Standard Window (36"x48")',exact:true}).click();
   await click(page,444,252);
   await page.keyboard.press('Escape');
@@ -550,6 +551,7 @@ test('Fixture F01: 4-wall 20x15 9ft enclosure with 3x4 window aggregates into si
   await exact(page,'20,15');
 
   // Insert one 36"x48" (3'x4') window on the top 20' wall (y=252, x midpoint=492).
+  await page.getByRole('button',{name:'APERTURES & DOORS',exact:true}).click();
   await page.getByRole('button',{name:'Standard Window (36"x48")',exact:true}).click();
   await click(page,492,252);
   await page.keyboard.press('Escape');
@@ -1007,6 +1009,7 @@ test('FLR-06: Passage Door (32") preset fix, context-aware FloorOpeningCard (int
 
   // 1. Place Passage Door (32") on interior partition -> verify collapsed summary shows 32" × 80",
   //    expand card, verify Width = 32, and confirm BOTH Exterior Trim & Header/Lintel are hidden.
+  await page.getByRole('button',{name:'APERTURES & DOORS',exact:true}).click();
   await page.getByRole('button',{name:'Passage Door (32")',exact:true}).click();
   await click(page,240,340);
   await expect(inspector.locator('summary').getByText('Passage Door', { exact: true })).toBeVisible();
@@ -1078,6 +1081,7 @@ test('FLR-07: MEP & Structural schedules, FloorFixtureCard beam ply math, color-
   await click(page,240,460);
   await page.keyboard.press('Escape');
 
+  await page.getByRole('button',{name:'APERTURES & DOORS',exact:true}).click();
   await page.getByRole('button',{name:'Passage Door (32")',exact:true}).click();
   await click(page,240,340);
 
@@ -1091,6 +1095,7 @@ test('FLR-07: MEP & Structural schedules, FloorFixtureCard beam ply math, color-
   expect(floor(doorDoc).apertures[0].hingeSide).toBe('right');
 
   // 3. Place Structural Beam, Support Column, Electrical devices (Switch, GFCI, Potlight), and Plumbing Toilet.
+  await page.getByRole('button',{name:'CARPENTRY & STRUCTURAL',exact:true}).click();
   await page.getByRole('button',{name:'Structural Beam',exact:true}).click();
   await click(page,180,290);
   await expect(inspector.locator('summary').getByText('Structural Beam', { exact: true })).toBeVisible();
@@ -1142,4 +1147,91 @@ test('FLR-07: MEP & Structural schedules, FloorFixtureCard beam ply math, color-
   await inspector.getByRole('button',{name:'Delete Element',exact:true}).click();
   const postDelete=await snapshot(page);
   expect(floor(postDelete).stamps.filter(s=>s.type==='plumbing_toilet')).toHaveLength(0);
+});
+
+test('FLR-07B: Collapsed palette defaults, Ortho 90° in canvas HUD, rotated beam & true-scale stair hit-testing, column height without Rotate 90°, live door handing, and Orange HVAC Master Trade',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+
+  // 1. Collapsed palette defaults: DRAFTING & GEOMETRY is expanded; APERTURES, CARPENTRY, ELECTRICAL, PLUMBING, HVAC are collapsed.
+  await expect(page.getByRole('button',{name:'4-Wall Room Box',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Passage Door (32")',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Structural Beam',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Furnace',exact:true})).toHaveCount(0);
+
+  // 2. Ortho 90° lives in the canvas HUD bar (preserving exact title) and toggles orthoMode cleanly.
+  const orthoBtn=page.getByTitle('Ortho Mode (Lock 90° angles)',{exact:true});
+  await expect(orthoBtn).toBeVisible();
+  await orthoBtn.click();
+  expect((await snapshot(page)).settings.orthoMode).toBe(true);
+  await orthoBtn.click();
+  expect((await snapshot(page)).settings.orthoMode).toBe(false);
+
+  // 3. Draw 20' x 15' room box for structural & HVAC placement.
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,120,180);
+  await click(page,600,540);
+  await exact(page,'20,15');
+
+  // 4. Place Exterior Door (36") on top exterior wall -> verify live Handing readout toggles on Flip Swing & Flip Hinge.
+  await page.getByRole('button',{name:'APERTURES & DOORS',exact:true}).click();
+  await page.getByRole('button',{name:'Exterior Door (36")',exact:true}).click();
+  await click(page,260,180);
+  await inspector.locator('summary').getByText('Exterior Door', { exact: true }).click();
+  const handingPill=inspector.getByTestId('door-handing-readout');
+  await expect(handingPill).toBeVisible();
+  const initialHanding=await handingPill.textContent();
+  await inspector.getByRole('button',{name:'Flip Hinge',exact:true}).click();
+  const afterHinge=await handingPill.textContent();
+  expect(afterHinge).not.toBe(initialHanding);
+  await inspector.getByRole('button',{name:'Flip Swing',exact:true}).click();
+  const afterSwing=await handingPill.textContent();
+  expect(afterSwing).not.toBe(afterHinge);
+
+  // 5. Place Support Column (Post) -> verify Rotate 90° is hidden and Post Height updates to 10'-0".
+  await page.getByRole('button',{name:'CARPENTRY & STRUCTURAL',exact:true}).click();
+  await page.getByRole('button',{name:'Support Column (Post)',exact:true}).click();
+  await click(page,200,320);
+  await inspector.locator('summary').getByText('Support Column (Post)', { exact: true }).click();
+  await expect(inspector.getByRole('button',{name:'Rotate 90°'})).toHaveCount(0);
+  await inspector.getByLabel('Column height').selectOption('10');
+
+  // 6. Place Structural Beam and rotate 90° (verifying clean single-pass rotated rendering).
+  await page.getByRole('button',{name:'Structural Beam',exact:true}).click();
+  await click(page,480,320);
+  await inspector.locator('summary').getByText('Structural Beam', { exact: true }).click();
+  await inspector.getByRole('button',{name:'Rotate 90°',exact:true}).click();
+
+  // 7. Place True-Scale Stair Run Flight at (340, 360), set Width 42", rotate 90°, deselect, then click its outer rotated end (x=445, y=360) to verify rotation-aware hit-testing!
+  await page.getByRole('button',{name:'Stair Run Flight',exact:true}).click();
+  await click(page,340,360);
+  await inspector.locator('summary').getByText('Stair Run Flight', { exact: true }).click();
+  await inspector.getByLabel('Stair width').selectOption('42');
+  await inspector.getByRole('button',{name:'Rotate 90°',exact:true}).click();
+  // Switch to Select & Move, clear selection, then click outer right end of the 10.83'-long rotated stair (+4.4' = +105px from center x=340 -> x=445)
+  await page.getByRole('button',{name:'Select & Move',exact:true}).click();
+  await inspector.getByLabel('Clear selection').click();
+  await click(page,445,360);
+  await expect(inspector.locator('summary').getByText('Stair Run Flight', { exact: true })).toBeVisible();
+  await expect(inspector).toContainText('14 Risers · 42" W');
+  await page.screenshot({path:'/tmp/flr07b-structural-canvas.png',fullPage:false});
+
+  // 8. Place Furnace and Air Conditioner (Outdoor) from HVAC & MECHANICAL.
+  await page.getByRole('button',{name:'HVAC & MECHANICAL',exact:true}).click();
+  await page.getByRole('button',{name:'Furnace',exact:true}).click();
+  await click(page,180,460);
+  await page.getByRole('button',{name:'Air Conditioner (Outdoor)',exact:true}).click();
+  await click(page,240,165);
+
+  // 9. Verify Quantities tab (Entire Level + Expand All): Orange HVAC Master Trade, 10'-0" H column, 42" W stair, and door handing!
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByLabel('Quantities scope').selectOption('level');
+  await inspector.getByRole('button',{name:'Expand All'}).click();
+  const measured=inspector.getByLabel('Measured material quantities');
+
+  await expect(inspector.locator('[data-master-trade="hvac_mechanical"]')).toHaveClass(/border-l-orange-400/);
+  await expect(inspector.locator('[data-category-id="hvac_mechanical"]')).toContainText('2 EA');
+  await expect(measured.locator('[data-quantity-code="floor.structural.column.telepost_steel.count"]')).toContainText('10\'-0" H');
+  await expect(measured.locator('[data-quantity-code="floor.stair.flight.count"]')).toContainText('14 Risers · 42" W');
+  await expect(measured.locator('[data-quantity-code="floor.opening.door.count"]')).toContainText(/(LH|RH) (Inswing|Outswing)/);
+  await page.screenshot({path:'/tmp/flr07b-hvac-handing-ledger.png',fullPage:false});
 });

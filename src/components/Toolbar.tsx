@@ -22,6 +22,8 @@ import {
   ChevronRight,
   Layout,
   Maximize2,
+  Thermometer,
+  Wind,
 } from 'lucide-react';
 
 interface ToolbarProps {
@@ -61,9 +63,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   onSelectWallJustification,
 }) => {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({
-    structural: false,
+    apertures: true,
+    structural: true,
     electrical: true,
     plumbing: true,
+    hvac: true,
   });
 
   const toggleGroup = (groupId: string) => {
@@ -144,6 +148,22 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         { id: 'stamp_plumbing_shower', label: 'Walk-In Shower', icon: <Droplets className="w-4 h-4 text-cyan-400" /> },
         { id: 'stamp_plumbing_tub', label: 'Soaker Bathtub', icon: <Droplets className="w-4 h-4 text-cyan-400" /> },
         { id: 'stamp_plumbing_water_heater', label: 'Water Heater / Boiler', icon: <Droplets className="w-4 h-4 text-cyan-500" /> },
+      ],
+    },
+    {
+      id: 'hvac',
+      title: 'HVAC & MECHANICAL',
+      tools: [
+        { id: 'stamp_hvac_furnace', label: 'Furnace', icon: <Flame className="w-4 h-4 text-orange-400" /> },
+        { id: 'stamp_hvac_ac_condenser', label: 'Air Conditioner (Outdoor)', icon: <Wind className="w-4 h-4 text-orange-300" /> },
+        { id: 'stamp_hvac_heat_pump_outdoor', label: 'Heat Pump (Outdoor)', icon: <Wind className="w-4 h-4 text-orange-400" /> },
+        { id: 'stamp_hvac_heat_pump_head', label: 'Heat Pump Indoor Head', icon: <Wind className="w-4 h-4 text-amber-300" /> },
+        { id: 'stamp_hvac_air_handler', label: 'Air Handler', icon: <Wind className="w-4 h-4 text-orange-400" /> },
+        { id: 'stamp_hvac_hrv_erv', label: 'HRV / ERV Unit', icon: <Wind className="w-4 h-4 text-orange-300" /> },
+        { id: 'stamp_hvac_baseboard_heater', label: 'Electric Baseboard Heater', icon: <Flame className="w-4 h-4 text-amber-400" /> },
+        { id: 'stamp_hvac_thermostat', label: 'Thermostat / Zone Control', icon: <Thermometer className="w-4 h-4 text-orange-400" /> },
+        { id: 'stamp_hvac_gas_fireplace', label: 'Gas Fireplace', icon: <Flame className="w-4 h-4 text-orange-500" /> },
+        { id: 'stamp_hvac_dryer_vent', label: 'Dryer Vent', icon: <Wind className="w-4 h-4 text-amber-300" /> },
       ],
     },
   ];

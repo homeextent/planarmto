@@ -147,6 +147,17 @@ export type StampType =
   | 'plumbing_tub'
   | 'plumbing_hose_bib'
   | 'plumbing_water_heater'
+  // HVAC & Mechanical
+  | 'hvac_furnace'
+  | 'hvac_ac_condenser'
+  | 'hvac_heat_pump_outdoor'
+  | 'hvac_heat_pump_head'
+  | 'hvac_air_handler'
+  | 'hvac_hrv_erv'
+  | 'hvac_baseboard_heater'
+  | 'hvac_thermostat'
+  | 'hvac_gas_fireplace'
+  | 'hvac_dryer_vent'
   // Civil / Trenching
   | 'utility_trench'
   // Site
@@ -175,10 +186,12 @@ export interface CadStamp {
   // Specific attributes:
   length?: number; // For beam or trench (in feet)
   columnSpec?: FloorColumnSpec;
+  columnHeight?: number; // Post height in feet (default 9.0)
   beamSpec?: FloorBeamSpec;
   points?: Array<{ x: number; y: number }>; // For multi-point paths like trenching or stair run
   stairRisers?: number; // Calculated or custom stair risers
-  stairWidth?: number;
+  stairWidth?: number; // Stair width in feet (default 3.0 = 36")
+  stairTreadRunInches?: number; // Tread run in inches (default 10" per 2024 OBC)
   panelType?: 'main' | 'subpanel';
   panelAmperage?: '60A' | '100A' | '125A' | '200A' | '400A';
   heaterType?: 'tank_40' | 'tank_50' | 'tankless' | 'hybrid';
@@ -597,6 +610,16 @@ export type ActiveTool =
   | 'stamp_plumbing_hose_bib'
   | 'stamp_plumbing_water_heater'
   | 'stamp_plumbing_fixture'
+  | 'stamp_hvac_furnace'
+  | 'stamp_hvac_ac_condenser'
+  | 'stamp_hvac_heat_pump_outdoor'
+  | 'stamp_hvac_heat_pump_head'
+  | 'stamp_hvac_air_handler'
+  | 'stamp_hvac_hrv_erv'
+  | 'stamp_hvac_baseboard_heater'
+  | 'stamp_hvac_thermostat'
+  | 'stamp_hvac_gas_fireplace'
+  | 'stamp_hvac_dryer_vent'
   | 'stamp_utility_trench'
   | 'polygon_deck'
   | 'polygon_hardscape'

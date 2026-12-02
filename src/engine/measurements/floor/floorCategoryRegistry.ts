@@ -9,7 +9,8 @@ export type FloorMasterTradeId =
   | 'interior_finishes'
   | 'doors_windows'
   | 'electrical_lighting'
-  | 'plumbing';
+  | 'plumbing'
+  | 'hvac_mechanical';
 
 export interface FloorMasterTradeAccent {
   borderLeft: string;
@@ -141,6 +142,20 @@ export const FLOOR_MASTER_TRADES: readonly FloorMasterTradeDefinition[] = [
       chevronText: 'text-blue-400',
     },
   },
+  {
+    id: 'hvac_mechanical',
+    label: 'HVAC & Mechanical',
+    order: 85,
+    accent: {
+      borderLeft: 'border-l-orange-400',
+      headerBg: 'bg-orange-950/35',
+      headerHoverBg: 'hover:bg-orange-950/55',
+      titleText: 'text-orange-200',
+      badgeBg: 'bg-orange-500/20',
+      badgeText: 'text-orange-300',
+      chevronText: 'text-orange-400',
+    },
+  },
 ] as const;
 
 export type FloorCategorySection =
@@ -179,7 +194,8 @@ export type FloorCategoryId =
   | 'electrical_outlets'
   | 'electrical_lighting'
   | 'electrical_panels_safety'
-  | 'plumbing_fixtures';
+  | 'plumbing_fixtures'
+  | 'hvac_mechanical';
 
 export interface FloorCategoryDefinition {
   id: FloorCategoryId;
@@ -459,6 +475,15 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     order: 220,
     families: ['22_plumbing_fixtures'],
     codePrefixes: ['floor.mep.plumbing.'],
+  },
+  {
+    id: 'hvac_mechanical',
+    label: 'HVAC & Mechanical Equipment',
+    masterTradeId: 'hvac_mechanical',
+    section: 'schedules',
+    order: 230,
+    families: ['23_hvac_mechanical'],
+    codePrefixes: ['floor.mep.hvac.'],
   },
 ] as const;
 

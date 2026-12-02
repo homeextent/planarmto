@@ -2,6 +2,7 @@ import React from 'react';
 import type {
   Aperture,
   ApertureType,
+  CadNode,
   CadWall,
   FloorOpeningHeaderSpec,
   FloorplanState,
@@ -14,6 +15,7 @@ import {
   formatOpeningSizeInches,
   formatOpeningTypeLabel,
   isWindowAperture,
+  resolveDoorHanding,
   resolveOpeningHostContext,
 } from '../../engine/measurements/floor/openingMeasurements';
 import { FlipHorizontal, Trash2, X } from 'lucide-react';
@@ -85,6 +87,18 @@ export const FloorOpeningCard: React.FC<FloorOpeningCardProps> = ({
   const isBulk = apertures.length > 1;
   const singleAp = !isBulk ? apertures[0] : null;
   const singleCtx = !isBulk ? hostContexts[0].ctx : null;
+  const nodeById = new Map<string, CadNode>();
+  state.nodes.forEach((n) => nodeById.set(n.id, n));
+  const singleHanding =
+    singleAp && singleCtx
+      ? resolveDoorHanding(
+          singleAp,
+          wallById.get(singleAp.wallId),
+          nodeById,
+          state.rooms,
+          singleCtx.isExterior
+        )
+      : null;
   const apertureIdSet = new Set(apertures.map((a) => a.id));
 
   const allWindows = apertures.every(isWindowAperture);
@@ -372,19 +386,29 @@ export const FloorOpeningCard: React.FC<FloorOpeningCardProps> = ({
                 Flip Swing
               </button>
               {(singleAp.type === 'door_passage' || singleAp.type === 'door_exterior') && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateApertures((a) => ({
-                      ...a,
-                      hingeSide: a.hingeSide === 'right' ? 'left' : 'right',
-                    }))
-                  }
-                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded text-xs flex items-center gap-1 cursor-pointer"
-                >
-                  <FlipHorizontal className="w-3 h-3 text-emerald-400" />
-                  Flip Hinge
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateApertures((a) => ({
+                        ...a,
+                        hingeSide: a.hingeSide === 'right' ? 'left' : 'right',
+                      }))
+                    }
+                    className="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded text-xs flex items-center gap-1 cursor-pointer"
+                  >
+                    <FlipHorizontal className="w-3 h-3 text-emerald-400" />
+                    Flip Hinge
+                  </button>
+                  {singleHanding && (
+                    <span
+                      data-testid="door-handing-readout"
+                      className="px-2 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[10px] font-mono font-semibold text-cyan-200"
+                    >
+                      {singleHanding}
+                    </span>
+                  )}
+                </>
               )}
             </div>
           ) : canFlipPocket && singleAp ? (

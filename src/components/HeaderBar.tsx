@@ -367,20 +367,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
         </div>
 
-        {/* Ortho Lock Toggle */}
-        <button
-          onClick={() => handleSettingChange('orthoMode', !state.settings.orthoMode)}
-          className={`px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors ${
-            state.settings.orthoMode
-              ? 'bg-sky-950/80 border-sky-500 text-sky-300'
-              : 'bg-slate-800/80 border-slate-700/60 text-slate-300 hover:bg-slate-700'
-          }`}
-          title="Ortho Mode (Lock 90° angles)"
-        >
-          <Compass className="w-3.5 h-3.5" />
-          <span>Ortho 90°</span>
-        </button>
-
         {/* Theme Selector */}
         <div className="flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-lg px-2 py-1">
           <Palette className="w-3 h-3 text-slate-400" />

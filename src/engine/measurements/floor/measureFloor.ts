@@ -41,6 +41,7 @@ const FAMILY_ORDER: Record<FloorMaterialFamily, number> = {
   '20_stairs_railings': 20,
   '21_electrical_lighting': 21,
   '22_plumbing_fixtures': 22,
+  '23_hvac_mechanical': 23,
 };
 
 function codeRankWithinFamily(code: string): number {

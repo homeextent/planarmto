@@ -203,6 +203,68 @@ const PLUMBING_FIXTURE_DEFS: Partial<
   },
 };
 
+export const HVAC_DEVICE_DEFS: Partial<
+  Record<StampType, { code: string; label: string; specification: string }>
+> = {
+  hvac_furnace: {
+    code: 'floor.mep.hvac.furnace.count',
+    label: 'Furnaces',
+    specification: 'Forced-Air Furnace',
+  },
+  hvac_ac_condenser: {
+    code: 'floor.mep.hvac.ac_condenser.count',
+    label: 'Air Conditioners (Outdoor)',
+    specification: 'Air Conditioner Condenser (Outdoor)',
+  },
+  hvac_heat_pump_outdoor: {
+    code: 'floor.mep.hvac.heat_pump_outdoor.count',
+    label: 'Heat Pumps (Outdoor)',
+    specification: 'Heat Pump Condenser (Outdoor)',
+  },
+  hvac_heat_pump_head: {
+    code: 'floor.mep.hvac.heat_pump_head.count',
+    label: 'Heat Pump Indoor Heads',
+    specification: 'Ductless Heat Pump Indoor Head',
+  },
+  hvac_air_handler: {
+    code: 'floor.mep.hvac.air_handler.count',
+    label: 'Air Handlers',
+    specification: 'Air Handler Unit (AHU)',
+  },
+  hvac_hrv_erv: {
+    code: 'floor.mep.hvac.hrv_erv.count',
+    label: 'HRV / ERV Units',
+    specification: 'HRV / ERV Ventilation Unit',
+  },
+  hvac_baseboard_heater: {
+    code: 'floor.mep.hvac.baseboard_heater.count',
+    label: 'Electric Baseboard Heaters',
+    specification: 'Electric Baseboard Heater',
+  },
+  hvac_thermostat: {
+    code: 'floor.mep.hvac.thermostat.count',
+    label: 'Thermostats / Zone Controls',
+    specification: 'Thermostat / Zone Control',
+  },
+  hvac_gas_fireplace: {
+    code: 'floor.mep.hvac.gas_fireplace.count',
+    label: 'Gas Fireplaces',
+    specification: 'Gas Fireplace Unit',
+  },
+  hvac_dryer_vent: {
+    code: 'floor.mep.hvac.dryer_vent.count',
+    label: 'Dryer Vents',
+    specification: 'Dryer Exhaust Vent Termination',
+  },
+};
+
+export function formatHeightFeetInches(feet: number): string {
+  const wholeFt = Math.floor(feet + 1e-6);
+  const remIn = Math.round((feet - wholeFt) * 12);
+  if (remIn === 12) return `${wholeFt + 1}'-0"`;
+  return `${wholeFt}'-${remIn}"`;
+}
+
 export function formatStampTypeLabel(stamp: Pick<CadStamp, 'type'>): string {
   if (stamp.type === 'column_post') return 'Support Column (Post)';
   if (stamp.type === 'beam_segment') return 'Structural Beam';
@@ -213,6 +275,8 @@ export function formatStampTypeLabel(stamp: Pick<CadStamp, 'type'>): string {
   if (elec) return elec.specification;
   const plumb = PLUMBING_FIXTURE_DEFS[stamp.type];
   if (plumb) return plumb.specification;
+  const hvac = HVAC_DEVICE_DEFS[stamp.type];
+  if (hvac) return hvac.specification;
   return stamp.type.replace(/_/g, ' ');
 }
 
@@ -329,10 +393,13 @@ export function measureFloorFixtures(
     const { roomId, shellId } = resolveStampLocation(st, state, shells, wallById, nodeById);
     const source = { reference: `stamp:${st.id}`, note: st.type };
 
-    // 1. Carpentry & Structural — Support Column (Post)
+    // 1. Carpentry & Structural — Support Column (Post) with height in spec (unit-safe EA)
     if (st.type === 'column_post') {
       const colKey: FloorColumnSpec = st.columnSpec ?? 'telepost_steel';
       const colDef = COLUMN_SPEC_DEFS[colKey] ?? COLUMN_SPEC_DEFS.telepost_steel;
+      const heightFt = st.columnHeight && st.columnHeight > 0 ? st.columnHeight : 9.0;
+      const heightStr = formatHeightFeetInches(heightFt);
+      const colSpecWithHeight = `${colDef.specification} · ${heightStr} H`;
       rows.push({
         workspaceId,
         elementId: st.id,
@@ -340,17 +407,17 @@ export function measureFloorFixtures(
         roomId,
         shellId,
         physicalId: `stamp:${st.id}:column`,
-        assemblyId: `column:${colKey}`,
+        assemblyId: `column:${colKey}:${heightStr}`,
         code: colDef.code,
         categoryId: resolveCategoryId('05_structural_beams_columns', colDef.code),
         unit: 'EA',
-        basis: `support column schedule count (${colDef.specification})`,
+        basis: `support column schedule count (${colSpecWithHeight})`,
         source,
         status: 'measured',
         quantity: 1,
         family: '05_structural_beams_columns',
         label: 'Support Columns',
-        specification: colDef.specification,
+        specification: colSpecWithHeight,
       });
       continue;
     }
@@ -390,6 +457,9 @@ export function measureFloorFixtures(
     if (st.type === 'stair_run') {
       const risers = st.stairRisers && st.stairRisers > 0 ? Math.round(st.stairRisers) : 14;
       const widthIn = st.stairWidth && st.stairWidth > 0 ? Math.round(st.stairWidth * 12) : 36;
+      const treadRunIn =
+        st.stairTreadRunInches && st.stairTreadRunInches > 0 ? st.stairTreadRunInches : 10;
+      const totalRunFt = Math.max(1, risers - 1) * (treadRunIn / 12);
       const stairCode = 'floor.stair.flight.count';
       rows.push({
         workspaceId,
@@ -398,11 +468,11 @@ export function measureFloorFixtures(
         roomId,
         shellId,
         physicalId: `stamp:${st.id}:stair`,
-        assemblyId: `stair:${risers}:${widthIn}`,
+        assemblyId: `stair:${risers}:${widthIn}:${treadRunIn}`,
         code: stairCode,
         categoryId: resolveCategoryId('20_stairs_railings', stairCode),
         unit: 'EA',
-        basis: `stair flight schedule count (${risers} risers · ${widthIn}" width)`,
+        basis: `stair flight schedule count (${risers} risers · ${widthIn}" W · ${treadRunIn}" tread run = ${totalRunFt.toFixed(2)}' total run)`,
         source,
         status: 'measured',
         quantity: 1,
@@ -513,6 +583,31 @@ export function measureFloorFixtures(
         family: '22_plumbing_fixtures',
         label: plumbDef.label,
         specification: plumbDef.specification,
+      });
+      continue;
+    }
+
+    // 8. HVAC & Mechanical Equipment (Family 23)
+    const hvacDef = HVAC_DEVICE_DEFS[st.type];
+    if (hvacDef) {
+      rows.push({
+        workspaceId,
+        elementId: st.id,
+        entityType: 'fixture',
+        roomId,
+        shellId,
+        physicalId: `stamp:${st.id}:${st.type}`,
+        assemblyId: `hvac:${st.type}`,
+        code: hvacDef.code,
+        categoryId: resolveCategoryId('23_hvac_mechanical', hvacDef.code),
+        unit: 'EA',
+        basis: `HVAC/mechanical unit count (${hvacDef.specification})`,
+        source,
+        status: 'measured',
+        quantity: 1,
+        family: '23_hvac_mechanical',
+        label: hvacDef.label,
+        specification: hvacDef.specification,
       });
     }
   }

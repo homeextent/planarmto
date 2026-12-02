@@ -1349,3 +1349,87 @@ test('FLR-07 Test C: Point-in-polygon room & shell attribution with exterior wal
   assert.ok(asmScope.measuredGroups.find((g) => g.code === 'floor.mep.electrical.light_coach.count'));
   assert.ok(rightRoom.id !== leftRoom.id);
 });
+
+test('FLR-07B Test A: North American door handing (LH/RH Inswing/Outswing) groups doors accurately and toggles deterministically on swing/hinge flips', () => {
+  const state = makeClosed20x15ExteriorShell();
+  state.apertures = [
+    { id: 'ext_1', wallId: 'pw1', offset: 2, width: 3.0, height: 80 / 12, type: 'door_exterior', swingSide: 'inward', hingeSide: 'left' },
+    { id: 'ext_2', wallId: 'pw1', offset: 10, width: 3.0, height: 80 / 12, type: 'door_exterior', swingSide: 'outward', hingeSide: 'right' },
+    { id: 'pass_1', wallId: 'pw2', offset: 2, width: 32 / 12, height: 80 / 12, type: 'door_passage', swingSide: 'inward', hingeSide: 'left' },
+    { id: 'pass_2', wallId: 'pw2', offset: 8, width: 32 / 12, height: 80 / 12, type: 'door_passage', swingSide: 'inward', hingeSide: 'right' },
+  ];
+
+  const res = measureFloor('floor-flr07b-handing', state);
+  validateContributionSet(res.rows);
+
+  const doorGroups = res.measuredGroups.filter((g) => g.code === 'floor.opening.door.count');
+  assert.equal(doorGroups.length, 4);
+
+  const extSpecs = doorGroups.filter((g) => g.specification.startsWith('Exterior Door')).map((g) => g.specification);
+  assert.ok(extSpecs.some((s) => /Inswing/.test(s)));
+  assert.ok(extSpecs.some((s) => /Outswing/.test(s)));
+  assert.ok(extSpecs.some((s) => /LH/.test(s)) && extSpecs.some((s) => /RH/.test(s)));
+
+  const passSpecs = doorGroups.filter((g) => g.specification.startsWith('Passage Door')).map((g) => g.specification);
+  assert.ok(passSpecs.some((s) => /· LH$/.test(s)));
+  assert.ok(passSpecs.some((s) => /· RH$/.test(s)));
+
+  // Flipping hingeSide on pass_2 makes both passage doors identical -> rolls up into 1 unified 2 EA row
+  state.apertures[3].hingeSide = 'left';
+  const resGrouped = measureFloor('floor-flr07b-handing-2', state);
+  const groupedPass = resGrouped.measuredGroups.filter(
+    (g) => g.code === 'floor.opening.door.count' && g.specification.startsWith('Passage Door')
+  );
+  assert.equal(groupedPass.length, 1);
+  assert.equal(groupedPass[0].quantity, 2);
+});
+
+test('FLR-07B Test B: Support column height spec (10\'-0" H EA), stair tread metadata, and all 10 HVAC & Mechanical stamps with exterior assembly attribution', () => {
+  const state = makeClosed20x15ExteriorShell();
+  const hvacTypes = [
+    'hvac_furnace',
+    'hvac_ac_condenser',
+    'hvac_heat_pump_outdoor',
+    'hvac_heat_pump_head',
+    'hvac_air_handler',
+    'hvac_hrv_erv',
+    'hvac_baseboard_heater',
+    'hvac_thermostat',
+    'hvac_gas_fireplace',
+    'hvac_dryer_vent',
+  ] as const;
+
+  state.stamps = [
+    { id: 'col_10', type: 'column_post', x: 10, y: 7.5, parentType: 'canvas', columnSpec: 'wood_6x6', columnHeight: 10 },
+    { id: 'stair_42', type: 'stair_run', x: 5, y: 7.5, parentType: 'canvas', stairRisers: 14, stairWidth: 42 / 12, stairTreadRunInches: 10 },
+    ...hvacTypes.map((type, idx) => ({
+      id: `hv_${idx}`,
+      type,
+      // Place outdoor condenser, outdoor heat pump, and dryer vent just outside the exterior perimeter (<= 1.0' fallback)
+      x: type === 'hvac_ac_condenser' || type === 'hvac_heat_pump_outdoor' || type === 'hvac_dryer_vent' ? 2 + idx * 1.5 : 8 + (idx % 4),
+      y: type === 'hvac_ac_condenser' || type === 'hvac_heat_pump_outdoor' || type === 'hvac_dryer_vent' ? -0.4 : 4 + Math.floor(idx / 4) * 2,
+      parentType: 'canvas' as const,
+    })),
+  ];
+
+  const res = measureFloor('floor-flr07b-hvac', state);
+  validateContributionSet(res.rows);
+
+  const col = res.measuredGroups.find((g) => g.code === 'floor.structural.column.wood_6x6.count');
+  assert.ok(col);
+  assert.equal(col.quantity, 1);
+  assert.equal(col.unit, 'EA');
+  assert.match(col.specification, /6x6 Wood Support Post · 10'-0" H/);
+
+  const stairRow = res.rows.find((r) => r.elementId === 'stair_42');
+  assert.ok(stairRow && stairRow.status === 'measured');
+  assert.match(stairRow.specification, /14 Risers · 42" W/);
+  assert.match(stairRow.basis, /10" tread run/);
+
+  // All 10 HVAC stamps emit under hvac_mechanical and attribute to the owning assembly (including outdoor units!)
+  const asm = filterFloorMeasurementResult(res, { kind: 'assembly', shellId: res.shell.id });
+  const hvacTotal = asm.measuredGroups
+    .filter((g) => g.categoryId === 'hvac_mechanical')
+    .reduce((sum, g) => sum + g.quantity, 0);
+  assert.equal(hvacTotal, 10);
+});
