@@ -429,7 +429,7 @@ Legend:
 | Requirement or group | Foundation | Roof | Floor | Site | Governing evidence or gate |
 |---|---|---|---|---|---|
 | Existing PDF import and manual calibration | S | S | S | F | Existing shared project infrastructure; protected |
-| UWS-PRJ batch assignment and architectural presets | D | D | D | F | GitHub Issue #14; elevated shared project setup enhancement |
+| UWS-PRJ batch assignment and architectural presets | S | S | S | S | Integrated on `staging` via [PR #23](https://github.com/homeextent/planarmto/pull/23) (`PDF-ASSIGN-R1`, Issue #14, `49b25933235676ed1e9736de10dcfb49c467fc6d`); Site container only (drafting deferred) |
 | GUI-02, 03, 05 — Graphical cards, accents and summaries | A | A | A | F | Foundation R5.12; ROOF-UI-14; Floor C.1S-B2 (PR #19) & C.1E (PR #20) |
 | GUI-01, 06 — Organization and visual consistency | P | A | A | F | C.1S interface alignment; Floor C.1S-B2 (PR #19) & C.1E (PR #20) |
 | GUI-04, 07, 08 — Applicability and contextual controls | A | A | A | F | Foundation R5.12; DER-D/F; Floor C.1S-B2 & C.1E modular inspector |
