@@ -153,6 +153,16 @@ export type StampType =
   | 'deck_point'
   | 'hardscape_point';
 
+export type FloorColumnSpec = 'telepost_steel' | 'wood_4x4' | 'wood_6x6';
+export type FloorBeamSpec =
+  | 'unspecified'
+  | '3ply_2x10'
+  | '3ply_2x12'
+  | '2ply_lvl'
+  | '3ply_lvl'
+  | 'steel_w8'
+  | 'glulam';
+
 export interface CadStamp {
   id: string;
   type: StampType;
@@ -164,6 +174,8 @@ export interface CadStamp {
   label?: string;
   // Specific attributes:
   length?: number; // For beam or trench (in feet)
+  columnSpec?: FloorColumnSpec;
+  beamSpec?: FloorBeamSpec;
   points?: Array<{ x: number; y: number }>; // For multi-point paths like trenching or stair run
   stairRisers?: number; // Calculated or custom stair risers
   stairWidth?: number;

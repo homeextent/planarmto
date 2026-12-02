@@ -11,21 +11,136 @@ export type FloorMasterTradeId =
   | 'electrical_lighting'
   | 'plumbing';
 
+export interface FloorMasterTradeAccent {
+  borderLeft: string;
+  headerBg: string;
+  headerHoverBg: string;
+  titleText: string;
+  badgeBg: string;
+  badgeText: string;
+  chevronText: string;
+}
+
 export interface FloorMasterTradeDefinition {
   id: FloorMasterTradeId;
   label: string;
   order: number;
+  accent: FloorMasterTradeAccent;
 }
 
 export const FLOOR_MASTER_TRADES: readonly FloorMasterTradeDefinition[] = [
-  { id: 'framing_lumber', label: 'Framing & Lumber', order: 10 },
-  { id: 'exterior_envelope', label: 'Exterior Envelope & Siding', order: 20 },
-  { id: 'insulation', label: 'Insulation', order: 30 },
-  { id: 'drywall_ceilings', label: 'Drywall & Ceilings', order: 40 },
-  { id: 'interior_finishes', label: 'Interior Finishes & Trim', order: 50 },
-  { id: 'doors_windows', label: 'Doors & Windows', order: 60 },
-  { id: 'electrical_lighting', label: 'Electrical & Lighting', order: 70 },
-  { id: 'plumbing', label: 'Plumbing', order: 80 },
+  {
+    id: 'framing_lumber',
+    label: 'Framing & Lumber',
+    order: 10,
+    accent: {
+      borderLeft: 'border-l-amber-400',
+      headerBg: 'bg-amber-950/35',
+      headerHoverBg: 'hover:bg-amber-950/55',
+      titleText: 'text-amber-200',
+      badgeBg: 'bg-amber-500/20',
+      badgeText: 'text-amber-300',
+      chevronText: 'text-amber-400',
+    },
+  },
+  {
+    id: 'exterior_envelope',
+    label: 'Exterior Envelope & Siding',
+    order: 20,
+    accent: {
+      borderLeft: 'border-l-sky-400',
+      headerBg: 'bg-sky-950/35',
+      headerHoverBg: 'hover:bg-sky-950/55',
+      titleText: 'text-sky-200',
+      badgeBg: 'bg-sky-500/20',
+      badgeText: 'text-sky-300',
+      chevronText: 'text-sky-400',
+    },
+  },
+  {
+    id: 'insulation',
+    label: 'Insulation',
+    order: 30,
+    accent: {
+      borderLeft: 'border-l-rose-400',
+      headerBg: 'bg-rose-950/35',
+      headerHoverBg: 'hover:bg-rose-950/55',
+      titleText: 'text-rose-200',
+      badgeBg: 'bg-rose-500/20',
+      badgeText: 'text-rose-300',
+      chevronText: 'text-rose-400',
+    },
+  },
+  {
+    id: 'drywall_ceilings',
+    label: 'Drywall & Ceilings',
+    order: 40,
+    accent: {
+      borderLeft: 'border-l-indigo-400',
+      headerBg: 'bg-indigo-950/35',
+      headerHoverBg: 'hover:bg-indigo-950/55',
+      titleText: 'text-indigo-200',
+      badgeBg: 'bg-indigo-500/20',
+      badgeText: 'text-indigo-300',
+      chevronText: 'text-indigo-400',
+    },
+  },
+  {
+    id: 'interior_finishes',
+    label: 'Interior Finishes & Trim',
+    order: 50,
+    accent: {
+      borderLeft: 'border-l-emerald-400',
+      headerBg: 'bg-emerald-950/35',
+      headerHoverBg: 'hover:bg-emerald-950/55',
+      titleText: 'text-emerald-200',
+      badgeBg: 'bg-emerald-500/20',
+      badgeText: 'text-emerald-300',
+      chevronText: 'text-emerald-400',
+    },
+  },
+  {
+    id: 'doors_windows',
+    label: 'Doors & Windows',
+    order: 60,
+    accent: {
+      borderLeft: 'border-l-cyan-400',
+      headerBg: 'bg-cyan-950/35',
+      headerHoverBg: 'hover:bg-cyan-950/55',
+      titleText: 'text-cyan-200',
+      badgeBg: 'bg-cyan-500/20',
+      badgeText: 'text-cyan-300',
+      chevronText: 'text-cyan-400',
+    },
+  },
+  {
+    id: 'electrical_lighting',
+    label: 'Electrical & Lighting',
+    order: 70,
+    accent: {
+      borderLeft: 'border-l-yellow-400',
+      headerBg: 'bg-yellow-950/35',
+      headerHoverBg: 'hover:bg-yellow-950/55',
+      titleText: 'text-yellow-200',
+      badgeBg: 'bg-yellow-500/20',
+      badgeText: 'text-yellow-300',
+      chevronText: 'text-yellow-400',
+    },
+  },
+  {
+    id: 'plumbing',
+    label: 'Plumbing',
+    order: 80,
+    accent: {
+      borderLeft: 'border-l-blue-400',
+      headerBg: 'bg-blue-950/35',
+      headerHoverBg: 'hover:bg-blue-950/55',
+      titleText: 'text-blue-200',
+      badgeBg: 'bg-blue-500/20',
+      badgeText: 'text-blue-300',
+      chevronText: 'text-blue-400',
+    },
+  },
 ] as const;
 
 export type FloorCategorySection =
@@ -60,7 +175,10 @@ export type FloorCategoryId =
   | 'door_schedule'
   | 'door_hardware'
   | 'stairs_railings'
+  | 'electrical_switches'
+  | 'electrical_outlets'
   | 'electrical_lighting'
+  | 'electrical_panels_safety'
   | 'plumbing_fixtures';
 
 export interface FloorCategoryDefinition {
@@ -148,7 +266,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     masterTradeId: 'framing_lumber',
     section: 'wall_framing',
     order: 90,
-    families: ['05_opening_headers'],
+    families: ['05_opening_headers', '05_structural_beams_columns'],
     codePrefixes: ['floor.structural.'],
   },
   {
@@ -157,7 +275,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     masterTradeId: 'framing_lumber',
     section: 'schedules',
     order: 95,
-    families: [],
+    families: ['20_stairs_railings'],
     codePrefixes: ['floor.stair.'],
   },
 
@@ -296,14 +414,42 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     families: ['18_doors_cased_openings'],
     codePrefixes: ['floor.opening.hardware.'],
   },
+  // Electrical & Lighting Schedules (FLR-07 — 4 unit-safe EA sub-categories)
+  {
+    id: 'electrical_switches',
+    label: 'Switches & Controls',
+    masterTradeId: 'electrical_lighting',
+    section: 'schedules',
+    order: 205,
+    families: ['21_electrical_lighting'],
+    codePrefixes: ['floor.mep.electrical.switch_'],
+  },
+  {
+    id: 'electrical_outlets',
+    label: 'Outlets & Power',
+    masterTradeId: 'electrical_lighting',
+    section: 'schedules',
+    order: 208,
+    families: ['21_electrical_lighting'],
+    codePrefixes: ['floor.mep.electrical.outlet_'],
+  },
   {
     id: 'electrical_lighting',
-    label: 'Electrical & Lighting',
+    label: 'Lighting & Ventilation',
     masterTradeId: 'electrical_lighting',
     section: 'schedules',
     order: 210,
-    families: [],
-    codePrefixes: ['floor.mep.electrical.'],
+    families: ['21_electrical_lighting'],
+    codePrefixes: ['floor.mep.electrical.light_', 'floor.mep.electrical.fan_'],
+  },
+  {
+    id: 'electrical_panels_safety',
+    label: 'Panels & Life Safety',
+    masterTradeId: 'electrical_lighting',
+    section: 'schedules',
+    order: 215,
+    families: ['21_electrical_lighting'],
+    codePrefixes: ['floor.mep.electrical.panel.', 'floor.mep.electrical.alarm_'],
   },
   {
     id: 'plumbing_fixtures',
@@ -311,7 +457,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     masterTradeId: 'plumbing',
     section: 'schedules',
     order: 220,
-    families: [],
+    families: ['22_plumbing_fixtures'],
     codePrefixes: ['floor.mep.plumbing.'],
   },
 ] as const;

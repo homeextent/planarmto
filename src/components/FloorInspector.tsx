@@ -26,10 +26,15 @@ import { FloorPlatformCard } from './floor/FloorPlatformCard';
 import { FloorWallCard } from './floor/FloorWallCard';
 import { FloorRoomCard } from './floor/FloorRoomCard';
 import { FloorOpeningCard } from './floor/FloorOpeningCard';
+import { FloorFixtureCard } from './floor/FloorFixtureCard';
 import {
   formatOpeningSizeInches,
   formatOpeningTypeLabel,
 } from '../engine/measurements/floor/openingMeasurements';
+import {
+  formatStampTypeLabel,
+  resolveStampLocation,
+} from '../engine/measurements/floor/fixtureMeasurements';
 import { Trash2, X } from 'lucide-react';
 
 type FloorInspectorTab = 'Construction' | 'Geometry' | 'Quantities';
@@ -98,7 +103,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
     selectedRooms,
     selectedNodeIds,
     selectedApertures,
-    selectedStamp,
+    selectedStamps,
     selectedDeck,
     selectedAnnotation,
     selectedElementIds,
@@ -141,10 +146,12 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
         : selection.type === 'multiple'
         ? state.apertures.filter((a) => ids.has(a.id))
         : [];
-    const stamp =
+    const stamps =
       selection.type === 'stamp'
-        ? state.stamps.find((s) => s.id === selection.id)
-        : undefined;
+        ? state.stamps.filter((s) => s.id === selection.id)
+        : selection.type === 'multiple'
+        ? state.stamps.filter((s) => ids.has(s.id))
+        : [];
     const deck =
       selection.type === 'deck'
         ? state.decks.find((d) => d.id === selection.id)
@@ -168,7 +175,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
       selectedRooms: rooms,
       selectedNodeIds: nodes,
       selectedApertures: apertures,
-      selectedStamp: stamp,
+      selectedStamps: stamps,
       selectedDeck: deck,
       selectedAnnotation: annotation,
       selectedElementIds: Array.from(ids),
@@ -261,12 +268,16 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
     const hostedApertureIds = state.apertures
       .filter((a) => wallIdSet.has(a.wallId))
       .map((a) => a.id);
+    const hostedStampIds = state.stamps
+      .filter((st) => resolveStampLocation(st, state, shells).shellId === target.id)
+      .map((st) => st.id);
     const ids = Array.from(
       new Set([
         ...target.roomIds,
         ...target.componentWallIds,
         ...target.componentNodeIds,
         ...hostedApertureIds,
+        ...hostedStampIds,
       ])
     );
     if (ids.length > 0) {
@@ -289,6 +300,8 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
       label = selectedRooms[0].name;
     } else if (selection.type === 'aperture' && selectedApertures.length === 1) {
       label = `${formatOpeningTypeLabel(selectedApertures[0])} ${formatOpeningSizeInches(selectedApertures[0])}`;
+    } else if (selection.type === 'stamp' && selectedStamps.length === 1) {
+      label = formatStampTypeLabel(selectedStamps[0]);
     } else if (selection.type === 'multiple') {
       if (owningShellsInSelection.length === 1 && selectedWalls.length >= 3) {
         label = owningShellsInSelection[0].label;
@@ -297,6 +310,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
         if (selectedWalls.length > 0) parts.push(`${selectedWalls.length}W`);
         if (selectedRooms.length > 0) parts.push(`${selectedRooms.length}R`);
         if (selectedApertures.length > 0) parts.push(`${selectedApertures.length}O`);
+        if (selectedStamps.length > 0) parts.push(`${selectedStamps.length}F`);
         label = parts.length > 0 ? parts.join(' + ') : `${selectedElementIds.length} items`;
       }
     }
@@ -317,6 +331,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
     selectedWalls,
     selectedRooms,
     selectedApertures,
+    selectedStamps,
     selectedNodeIds,
     owningShellsInSelection,
   ]);
@@ -358,80 +373,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
     [state.stamps]
   );
 
-  // Reserved extension slot for FLR-07 (FloorFixtureCard)
   const renderGenericSelectionCard = () => {
-    if (selectedStamp) {
-      return (
-        <details open className="rounded-xl border border-slate-700 border-l-4 border-l-violet-400 bg-slate-900/70">
-          <summary className="cursor-pointer p-2.5 flex items-start justify-between gap-2">
-            <div>
-              <div className="font-semibold text-slate-100">Fixture / Structural Element</div>
-              <div className="text-[11px] text-slate-400">{selectedStamp.type.replace(/_/g, ' ')}</div>
-            </div>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                onCloseSelection();
-              }}
-              aria-label="Clear selection"
-              className="p-1 text-slate-400 hover:text-white rounded cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </summary>
-          <div className="px-2.5 pb-3 space-y-2.5 border-t border-slate-800 pt-2.5">
-            {selectedStamp.type === 'beam_segment' && (
-              <div>
-                <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-                  Beam Length (ft)
-                </label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="1"
-                  value={selectedStamp.length ?? 12}
-                  onChange={(e) => {
-                    const length = parseFloat(e.target.value) || 12;
-                    onChange({
-                      ...state,
-                      stamps: state.stamps.map((s) => (s.id === selectedStamp.id ? { ...s, length } : s)),
-                    });
-                  }}
-                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
-                />
-              </div>
-            )}
-            <div>
-              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">Label</label>
-              <input
-                type="text"
-                value={selectedStamp.label ?? ''}
-                onChange={(e) => {
-                  const label = e.target.value;
-                  onChange({
-                    ...state,
-                    stamps: state.stamps.map((s) => (s.id === selectedStamp.id ? { ...s, label } : s)),
-                  });
-                }}
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
-              />
-            </div>
-            <div className="flex justify-end pt-1 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={onDelete}
-                className="px-2.5 py-1 bg-red-950/60 hover:bg-red-900 border border-red-500/30 text-red-300 rounded text-xs flex items-center gap-1 cursor-pointer"
-              >
-                <Trash2 className="w-3 h-3" />
-                Delete Element
-              </button>
-            </div>
-          </div>
-        </details>
-      );
-    }
-
     if (selectedDeck) {
       return (
         <details open className="rounded-xl border border-slate-700 border-l-4 border-l-amber-400 bg-slate-900/70">
@@ -635,6 +577,20 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
               <FloorOpeningCard
                 key={`openings-${selectionCardKey}`}
                 apertures={selectedApertures}
+                state={state}
+                metric={metric}
+                defaultOpen={false}
+                onChange={onChange}
+                onCloseSelection={onCloseSelection}
+                onDelete={onDelete}
+              />
+            )}
+
+            {/* Single or Bulk MEP & Structural Stamps Card (Collapsed by default) */}
+            {selectedStamps.length > 0 && (
+              <FloorFixtureCard
+                key={`fixtures-${selectionCardKey}`}
+                stamps={selectedStamps}
                 state={state}
                 metric={metric}
                 defaultOpen={false}

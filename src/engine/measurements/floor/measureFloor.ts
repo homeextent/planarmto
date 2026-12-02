@@ -15,6 +15,7 @@ import { measureFloorWalls } from './wallMeasurements';
 import { measureFloorPlatform } from './platformMeasurements';
 import { measureFloorRoomFinishes } from './roomFinishMeasurements';
 import { measureFloorOpenings } from './openingMeasurements';
+import { measureFloorFixtures } from './fixtureMeasurements';
 
 const FAMILY_ORDER: Record<FloorMaterialFamily, number> = {
   '01_floor_subfloor': 1,
@@ -22,6 +23,7 @@ const FAMILY_ORDER: Record<FloorMaterialFamily, number> = {
   '03_exterior_wall_framing': 3,
   '04_interior_wall_framing': 4,
   '05_opening_headers': 5,
+  '05_structural_beams_columns': 5.5,
   '06_exterior_sheathing': 6,
   '07_housewrap': 7,
   '08_exterior_cladding': 8,
@@ -36,6 +38,9 @@ const FAMILY_ORDER: Record<FloorMaterialFamily, number> = {
   '17_windows': 17,
   '18_doors_cased_openings': 18,
   '19_exterior_opening_trim': 19,
+  '20_stairs_railings': 20,
+  '21_electrical_lighting': 21,
+  '22_plumbing_fixtures': 22,
 };
 
 function codeRankWithinFamily(code: string): number {
@@ -165,6 +170,10 @@ export function filterFloorMeasurementResult(
     if (row.entityType === 'opening' && row.wallId && wallSet.has(row.wallId)) {
       return true;
     }
+    // Room-scoped fixtures: selecting a room surfaces all MEP & structural stamps inside it
+    if (row.entityType === 'fixture' && row.roomId && roomSet.has(row.roomId)) {
+      return true;
+    }
     // Room-scoped Family 12 wall drywall provenance: selecting a room surfaces its own interior drywall faces
     if (row.family === '12_interior_wall_drywall' && row.roomId && roomSet.has(row.roomId)) {
       return true;
@@ -206,11 +215,13 @@ export function measureFloor(workspaceId: string, state: FloorplanState): FloorM
   const wallRows = measureFloorWalls(workspaceId, state, shells);
   const roomFinishRows = measureFloorRoomFinishes(workspaceId, state, shells);
   const openingRows = measureFloorOpenings(workspaceId, state, shells);
+  const fixtureRows = measureFloorFixtures(workspaceId, state, shells);
   const rows: FloorQuantityContribution[] = [
     ...platformResult.rows,
     ...wallRows,
     ...roomFinishRows,
     ...openingRows,
+    ...fixtureRows,
   ];
   const { measuredGroups, informationalGroups, unquantifiedRows } = groupContributions(rows);
 

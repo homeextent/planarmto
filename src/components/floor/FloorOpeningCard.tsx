@@ -354,22 +354,39 @@ export const FloorOpeningCard: React.FC<FloorOpeningCardProps> = ({
           </div>
         )}
 
-        {/* Swing / Pocket Direction & Delete */}
-        <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800">
+        {/* Swing / Hinge / Pocket Direction & Delete */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-800">
           {canFlipSwing && singleAp ? (
-            <button
-              type="button"
-              onClick={() =>
-                updateApertures((a) => ({
-                  ...a,
-                  swingSide: a.swingSide === 'outward' ? 'inward' : 'outward',
-                }))
-              }
-              className="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded text-xs flex items-center gap-1 cursor-pointer"
-            >
-              <FlipHorizontal className="w-3 h-3" />
-              Flip Swing
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  updateApertures((a) => ({
+                    ...a,
+                    swingSide: a.swingSide === 'outward' ? 'inward' : 'outward',
+                  }))
+                }
+                className="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded text-xs flex items-center gap-1 cursor-pointer"
+              >
+                <FlipHorizontal className="w-3 h-3 text-sky-400" />
+                Flip Swing
+              </button>
+              {(singleAp.type === 'door_passage' || singleAp.type === 'door_exterior') && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    updateApertures((a) => ({
+                      ...a,
+                      hingeSide: a.hingeSide === 'right' ? 'left' : 'right',
+                    }))
+                  }
+                  className="px-2 py-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded text-xs flex items-center gap-1 cursor-pointer"
+                >
+                  <FlipHorizontal className="w-3 h-3 text-emerald-400" />
+                  Flip Hinge
+                </button>
+              )}
+            </div>
           ) : canFlipPocket && singleAp ? (
             <button
               type="button"

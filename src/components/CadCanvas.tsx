@@ -2736,12 +2736,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               ctx.lineTo(offEnd2.x, offEnd2.y);
               ctx.stroke();
 
-              // Dimension Badges
+              // Dimension Badges (align arrows vertically on vertical walls, horizontally on horizontal walls)
               const mid1 = { x: (offStart1.x + offSnap.x) / 2, y: (offStart1.y + offSnap.y) / 2 };
               const mid2 = { x: (offSnap.x + offEnd2.x) / 2, y: (offSnap.y + offEnd2.y) / 2 };
 
-              const text1 = `⟵ ${formatLength(d1)}`;
-              const text2 = `${formatLength(d2)} ⟶`;
+              const isVerticalWall = Math.abs(dy) > Math.abs(dx);
+              const text1 = isVerticalWall
+                ? dy >= 0
+                  ? `↑ ${formatLength(d1)}`
+                  : `↓ ${formatLength(d1)}`
+                : dx >= 0
+                ? `⟵ ${formatLength(d1)}`
+                : `${formatLength(d1)} ⟶`;
+              const text2 = isVerticalWall
+                ? dy >= 0
+                  ? `${formatLength(d2)} ↓`
+                  : `${formatLength(d2)} ↑`
+                : dx >= 0
+                ? `${formatLength(d2)} ⟶`
+                : `⟵ ${formatLength(d2)}`;
 
               ctx.font = '700 10px system-ui, sans-serif';
               ctx.textAlign = 'center';
@@ -2871,8 +2884,21 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               const mid1 = { x: (offStartNode.x + offApStart.x) / 2, y: (offStartNode.y + offApStart.y) / 2 };
               const mid2 = { x: (offApEnd.x + offEndNode.x) / 2, y: (offApEnd.y + offEndNode.y) / 2 };
 
-              const text1 = `⟵ ${formatLength(d1)}`;
-              const text2 = `${formatLength(d2)} ⟶`;
+              const isVerticalWall = Math.abs(dy) > Math.abs(dx);
+              const text1 = isVerticalWall
+                ? dy >= 0
+                  ? `↑ ${formatLength(d1)}`
+                  : `↓ ${formatLength(d1)}`
+                : dx >= 0
+                ? `⟵ ${formatLength(d1)}`
+                : `${formatLength(d1)} ⟶`;
+              const text2 = isVerticalWall
+                ? dy >= 0
+                  ? `${formatLength(d2)} ↓`
+                  : `${formatLength(d2)} ↑`
+                : dx >= 0
+                ? `${formatLength(d2)} ⟶`
+                : `⟵ ${formatLength(d2)}`;
 
               const padX = 5;
               const padY = 3;
@@ -4190,7 +4216,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (activeTool in stampTypeMap || activeTool.startsWith('stamp_') || activeTool === 'alarm_smoke_co') {
       const stampType = stampTypeMap[activeTool] || (activeTool.replace('stamp_', '') as CadStamp['type']);
       const newStamp: CadStamp = {
-        id: `st_${Date.now()}`,
+        id: `st_${uuidv4().slice(0, 8)}`,
         type: stampType,
         x: Math.round(worldPoint.x * 10) / 10,
         y: Math.round(worldPoint.y * 10) / 10,
@@ -5035,8 +5061,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         </div>
       </div>
 
-      {/* Floating Selected Element Quick Toolbar */}
-      {selection.type !== 'none' && (selection.id || (selection.ids && selection.ids.length > 0)) && (
+      {/* Floating Selected Element Quick Toolbar (Foundation R5.12 & Roof C.1S-B1 only — Floor uses Construction inspector) */}
+      {Boolean(foundationEntities || roofEntities) &&
+        selection.type !== 'none' &&
+        (selection.id || (selection.ids && selection.ids.length > 0)) && (
         <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-slate-900/95 border border-sky-500/30 backdrop-blur-md px-4 py-2 rounded-xl shadow-2xl flex items-center gap-3">
           <span className="text-xs font-semibold text-sky-400 uppercase tracking-wider">
             {(selection.type === 'multiple' || (selection.ids?.length ?? 0) > 1)

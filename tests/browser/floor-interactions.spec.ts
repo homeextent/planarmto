@@ -1059,3 +1059,87 @@ test('FLR-06: Passage Door (32") preset fix, context-aware FloorOpeningCard (int
   await expect(measured.locator('[data-quantity-code="floor.trim.casing.window.lf"]')).toContainText('14.00 LF');
   await page.screenshot({path:'/tmp/flr06-openings-ledger.png',fullPage:false});
 });
+
+test('FLR-07: MEP & Structural schedules, FloorFixtureCard beam ply math, color-coded Master Trades, Flip Hinge in FloorOpeningCard, and removal of Floor bottom bar & HeaderBar Templates',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+
+  // 1. Legacy Templates dropdown is completely removed from HeaderBar.
+  await expect(page.getByRole('button',{name:'Templates'})).toHaveCount(0);
+
+  // 2. Draw subdivided 10' x 10' box and place Passage Door (32") on vertical interior partition.
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,120,220);
+  await click(page,360,460);
+  await exact(page,'10,10');
+
+  await page.getByRole('button',{name:'Wall Pen (Continuous)',exact:true}).click();
+  await page.getByLabel('Wall type').selectOption('interior_2x4');
+  await click(page,240,220);
+  await click(page,240,460);
+  await page.keyboard.press('Escape');
+
+  await page.getByRole('button',{name:'Passage Door (32")',exact:true}).click();
+  await click(page,240,340);
+
+  // Bottom floating selection bar is absent in Floor workspace; Flip Swing & Flip Hinge live inside FloorOpeningCard.
+  await expect(page.getByText(/Selected: aperture/i)).toHaveCount(0);
+  await inspector.locator('summary').getByText('Passage Door', { exact: true }).click();
+  await inspector.getByRole('button',{name:'Flip Swing',exact:true}).click();
+  await inspector.getByRole('button',{name:'Flip Hinge',exact:true}).click();
+  const doorDoc=await snapshot(page);
+  expect(floor(doorDoc).apertures[0].swingSide).toBe('outward');
+  expect(floor(doorDoc).apertures[0].hingeSide).toBe('right');
+
+  // 3. Place Structural Beam, Support Column, Electrical devices (Switch, GFCI, Potlight), and Plumbing Toilet.
+  await page.getByRole('button',{name:'Structural Beam',exact:true}).click();
+  await click(page,180,290);
+  await expect(inspector.locator('summary').getByText('Structural Beam', { exact: true })).toBeVisible();
+  await expect(inspector.getByLabel('Beam length')).toBeHidden();
+  await inspector.locator('summary').getByText('Structural Beam', { exact: true }).click();
+  await inspector.getByLabel('Beam length').fill('14');
+  await inspector.getByLabel('Beam specification').selectOption('3ply_2x10');
+  await page.screenshot({path:'/tmp/flr07-fixture-card.png',fullPage:false});
+
+  await page.getByRole('button',{name:'Support Column (Post)',exact:true}).click();
+  await click(page,180,380);
+
+  await page.getByRole('button',{name:'ELECTRICAL & LIGHTING',exact:true}).click();
+  await page.getByRole('button',{name:'Standard Switch ($)',exact:true}).click();
+  await click(page,150,330);
+  await page.getByRole('button',{name:'GFCI Wet Outlet',exact:true}).click();
+  await click(page,310,330);
+  await page.getByRole('button',{name:'Potlight / Can Light',exact:true}).click();
+  await click(page,300,280);
+
+  await page.getByRole('button',{name:'PLUMBING',exact:true}).click();
+  await page.getByRole('button',{name:'Water Closet (Toilet)',exact:true}).click();
+  await click(page,300,400);
+
+  // 4. Open Quantities tab (Entire Level + Expand All) -> verify color-coded Master Trades & exact schedules.
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByLabel('Quantities scope').selectOption('level');
+  await inspector.getByRole('button',{name:'Expand All'}).click();
+  const measured=inspector.getByLabel('Measured material quantities');
+
+  await expect(inspector.locator('[data-master-trade="framing_lumber"]')).toHaveClass(/border-l-amber-400/);
+  await expect(inspector.locator('[data-master-trade="electrical_lighting"]')).toHaveClass(/border-l-yellow-400/);
+  await expect(inspector.locator('[data-master-trade="plumbing"]')).toHaveClass(/border-l-blue-400/);
+
+  // 3-Ply 2x10 SPF × 14' = 42.00 LF; 1 EA Telepost column
+  await expect(measured.locator('[data-quantity-code="floor.structural.beam.2x10.lf"]')).toContainText('42.00 LF');
+  await expect(measured.locator('[data-quantity-code="floor.structural.column.telepost_steel.count"]')).toContainText('1 EA');
+
+  // Electrical sub-categories & Plumbing fixtures
+  await expect(inspector.locator('[data-category-id="electrical_switches"]')).toContainText('1 EA');
+  await expect(inspector.locator('[data-category-id="electrical_outlets"]')).toContainText('1 EA');
+  await expect(inspector.locator('[data-category-id="electrical_lighting"]')).toContainText('1 EA');
+  await expect(inspector.locator('[data-category-id="plumbing_fixtures"]')).toContainText('1 EA');
+  await page.screenshot({path:'/tmp/flr07-color-trades.png',fullPage:false});
+
+  // 5. Verify deleting a fixture cleanly via FloorFixtureCard Delete Element button (no bottom floating bar).
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.locator('summary').getByText('Water Closet (Toilet)', { exact: true }).click();
+  await inspector.getByRole('button',{name:'Delete Element',exact:true}).click();
+  const postDelete=await snapshot(page);
+  expect(floor(postDelete).stamps.filter(s=>s.type==='plumbing_toilet')).toHaveLength(0);
+});

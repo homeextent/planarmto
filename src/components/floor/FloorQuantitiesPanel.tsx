@@ -264,27 +264,28 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
           <div className="space-y-2">
             {tradeBuckets.map(({ trade, categories }) => {
               const tradeOpen = !collapsedTrades.has(trade.id);
+              const { accent } = trade;
               return (
                 <div
                   key={trade.id}
                   data-master-trade={trade.id}
-                  className="rounded-lg border border-slate-800/90 bg-slate-950/50 overflow-hidden"
+                  className={`rounded-lg border border-slate-800/90 border-l-4 ${accent.borderLeft} bg-slate-950/50 overflow-hidden`}
                 >
                   <button
                     type="button"
                     aria-expanded={tradeOpen}
                     onClick={() => toggleTrade(trade.id)}
-                    className="w-full px-2.5 py-1.5 flex items-center justify-between gap-2 bg-slate-900/90 hover:bg-slate-800/80 transition-colors cursor-pointer"
+                    className={`w-full px-2.5 py-1.5 flex items-center justify-between gap-2 ${accent.headerBg} ${accent.headerHoverBg} transition-colors cursor-pointer`}
                   >
-                    <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-300">
+                    <span className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider ${accent.titleText}`}>
                       {tradeOpen ? (
-                        <ChevronDown className="w-3 h-3 text-sky-400 shrink-0" />
+                        <ChevronDown className={`w-3 h-3 ${accent.chevronText} shrink-0`} />
                       ) : (
-                        <ChevronRight className="w-3 h-3 text-slate-500 shrink-0" />
+                        <ChevronRight className={`w-3 h-3 ${accent.chevronText} opacity-75 shrink-0`} />
                       )}
                       <span>{trade.label}</span>
                     </span>
-                    <span className="text-[10px] font-mono text-slate-500">
+                    <span className={`text-[10px] font-mono font-semibold px-1.5 py-0.2 rounded ${accent.badgeBg} ${accent.badgeText}`}>
                       {categories.length}
                     </span>
                   </button>

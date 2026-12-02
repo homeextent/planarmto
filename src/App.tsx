@@ -23,7 +23,7 @@ import {
   ProjectSettings,
   ClipboardState,
 } from './types';
-import { createModernTwoBedroomRancher, createBlankProject } from './engine/samplePlans';
+import { createBlankProject } from './engine/samplePlans';
 import { calculateMTO, DEFAULT_UNIT_COST_RATES, safeMergeRates } from './engine/estimator';
 import { detectRoomFaces, healCollinearWallsAtNodes, isPointInPolygon } from './engine/cadMath';
 import {

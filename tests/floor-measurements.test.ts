@@ -1202,3 +1202,150 @@ test('FLR-06 Test C: Zero 6.0 SF window billing floor, Garage Bay 2-Ply/3-Ply LV
   assert.ok(lvl3);
   assert.ok(Math.abs(lvl3.quantity - 27.75) < 1e-6);
 });
+
+test('FLR-07 Test A: Carpentry & Structural beam ply math (3-Ply 2x10, 3-Ply 2x12, 2-Ply LVL), columns, and stair flights', () => {
+  const state = makeClosed20x15ExteriorShell();
+  state.stamps = [
+    { id: 'b1', type: 'beam_segment', x: 10, y: 7.5, parentType: 'canvas', length: 12, beamSpec: '3ply_2x10' },
+    { id: 'b2', type: 'beam_segment', x: 10, y: 5.0, parentType: 'canvas', length: 10, beamSpec: '3ply_2x12' },
+    { id: 'b3', type: 'beam_segment', x: 10, y: 10.0, parentType: 'canvas', length: 14, beamSpec: '2ply_lvl' },
+    { id: 'c1', type: 'column_post', x: 6, y: 7.5, parentType: 'canvas', columnSpec: 'telepost_steel' },
+    { id: 'c2', type: 'column_post', x: 14, y: 7.5, parentType: 'canvas', columnSpec: 'wood_6x6' },
+    { id: 's1', type: 'stair_run', x: 4, y: 4, parentType: 'canvas', stairRisers: 15, stairWidth: 3.5 },
+  ];
+
+  const res = measureFloor('floor-flr07-struct', state);
+  validateContributionSet(res.rows);
+
+  const b2x10 = res.measuredGroups.find((g) => g.code === 'floor.structural.beam.2x10.lf');
+  const b2x12 = res.measuredGroups.find((g) => g.code === 'floor.structural.beam.2x12.lf');
+  const blvl = res.measuredGroups.find((g) => g.code === 'floor.structural.beam.lvl.lf');
+  const colSteel = res.measuredGroups.find((g) => g.code === 'floor.structural.column.telepost_steel.count');
+  const colWood = res.measuredGroups.find((g) => g.code === 'floor.structural.column.wood_6x6.count');
+  const stair = res.measuredGroups.find((g) => g.code === 'floor.stair.flight.count');
+
+  assert.ok(b2x10 && b2x12 && blvl && colSteel && colWood && stair);
+  assert.ok(Math.abs(b2x10.quantity - 36.0) < 1e-6);
+  assert.ok(Math.abs(b2x12.quantity - 30.0) < 1e-6);
+  assert.ok(Math.abs(blvl.quantity - 28.0) < 1e-6);
+  assert.equal(b2x10.categoryId, 'structural_headers_beams');
+  assert.equal(colSteel.quantity, 1);
+  assert.equal(colWood.quantity, 1);
+  assert.equal(stair.quantity, 1);
+  assert.equal(stair.categoryId, 'stairs_railings');
+  assert.match(stair.specification, /15 Risers · 42" W/);
+});
+
+test('FLR-07 Test B: All 16 Electrical & Lighting devices across 4 sub-categories and all 5 Plumbing fixtures quantify cleanly', () => {
+  const state = makeClosed20x15ExteriorShell();
+  const elecTypes = [
+    'switch_std', 'switch_dimmer', 'switch_3way',
+    'outlet_std', 'outlet_gfci', 'outlet_240v', 'outlet_ev',
+    'light_fixture', 'light_coach', 'light_soffit', 'light_potlight',
+    'fan_ceiling', 'fan_exhaust', 'fan_rangehood',
+    'electrical_panel', 'alarm_smoke_co',
+  ] as const;
+  const plumbTypes = [
+    'plumbing_toilet', 'plumbing_sink', 'plumbing_shower', 'plumbing_tub', 'plumbing_water_heater',
+  ] as const;
+
+  state.stamps = [
+    ...elecTypes.map((type, idx) => ({
+      id: `el_${idx}`,
+      type,
+      x: 5 + (idx % 4),
+      y: 5 + Math.floor(idx / 4),
+      parentType: 'canvas' as const,
+      ...(type === 'electrical_panel' ? { panelType: 'main' as const, panelAmperage: '200A' as const } : {}),
+    })),
+    ...plumbTypes.map((type, idx) => ({
+      id: `pl_${idx}`,
+      type,
+      x: 14 + (idx % 2),
+      y: 5 + Math.floor(idx / 2),
+      parentType: 'canvas' as const,
+      ...(type === 'plumbing_water_heater' ? { heaterType: 'tankless' as const } : {}),
+    })),
+  ];
+
+  const res = measureFloor('floor-flr07-mep', state);
+  validateContributionSet(res.rows);
+
+  const byCat = (catId: string) =>
+    res.measuredGroups.filter((g) => g.categoryId === catId).reduce((sum, g) => sum + g.quantity, 0);
+
+  assert.equal(byCat('electrical_switches'), 3);
+  assert.equal(byCat('electrical_outlets'), 4);
+  assert.equal(byCat('electrical_lighting'), 7);
+  assert.equal(byCat('electrical_panels_safety'), 2);
+  assert.equal(byCat('plumbing_fixtures'), 5);
+
+  const panel = res.measuredGroups.find((g) => g.code === 'floor.mep.electrical.panel.count');
+  assert.ok(panel && panel.specification === '200A Main Panel');
+  const wh = res.measuredGroups.find((g) => g.code === 'floor.mep.plumbing.water_heater.count');
+  assert.ok(wh && /Tankless/.test(wh.specification));
+});
+
+test('FLR-07 Test C: Point-in-polygon room & shell attribution with exterior wall fallback scopes fixtures cleanly across fixture/room/assembly/level', () => {
+  const state = makeExterior10x10Baseline();
+  const n1 = state.nodes.find((n) => n.id === 'b10_1')!;
+  const n3 = state.nodes.find((n) => n.id === 'b10_3')!;
+  const t = 6.5 / 12;
+  state.nodes.push({ id: 'm1', x: 5, y: n1.y }, { id: 'm2', x: 5, y: n3.y });
+  state.walls = [
+    ...state.walls.filter((w) => w.id !== 'w10_1' && w.id !== 'w10_3'),
+    { id: 'w10_1a', startNodeId: 'b10_1', endNodeId: 'm1', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_1b', startNodeId: 'm1', endNodeId: 'b10_2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3a', startNodeId: 'b10_3', endNodeId: 'm2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w10_3b', startNodeId: 'm2', endNodeId: 'b10_4', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    { id: 'w_int', startNodeId: 'm1', endNodeId: 'm2', thickness: 4.5 / 12, height: 9, wallType: 'interior_2x4', customStudSpacing: 16, finishExterior: 'none', insulationType: 'none' },
+  ];
+  state.rooms = detectRoomFaces(state.nodes, state.walls, [], 9);
+  const leftRoom = state.rooms.find((r) => r.centroid.x < 5)!;
+  const rightRoom = state.rooms.find((r) => r.centroid.x > 5)!;
+
+  state.stamps = [
+    { id: 'st_left_toilet', type: 'plumbing_toilet', x: 2.5, y: 5.0, parentType: 'canvas' },
+    { id: 'st_right_switch', type: 'switch_std', x: 7.5, y: 5.0, parentType: 'canvas' },
+    // Exterior wall-mounted coach light slightly outside top exterior wall (within 1.0' shell fallback)
+    { id: 'st_ext_coach', type: 'light_coach', x: 2.5, y: -0.3, parentType: 'canvas' },
+  ];
+
+  const res = measureFloor('floor-flr07-scope', state);
+  validateContributionSet(res.rows);
+
+  // Room 1 selection surfaces toilet, excludes right room's switch
+  const room1Scope = filterFloorMeasurementResult(res, {
+    kind: 'selection',
+    label: leftRoom.name,
+    selectedWallIds: [],
+    selectedRoomIds: [leftRoom.id],
+    selectedNodeIds: [],
+    selectedElementIds: [leftRoom.id],
+    owningShellIds: [res.shell.id],
+    includeOwningShellPlatform: true,
+  });
+  assert.ok(room1Scope.measuredGroups.find((g) => g.code === 'floor.mep.plumbing.toilet.count'));
+  assert.equal(room1Scope.measuredGroups.find((g) => g.code === 'floor.mep.electrical.switch_std.count'), undefined);
+
+  // Single fixture selection isolates strictly that fixture
+  const singleFixture = filterFloorMeasurementResult(res, {
+    kind: 'selection',
+    label: 'Standard Switch',
+    selectedWallIds: [],
+    selectedRoomIds: [],
+    selectedNodeIds: [],
+    selectedElementIds: ['st_right_switch'],
+    owningShellIds: [],
+    includeOwningShellPlatform: false,
+  });
+  assert.equal(singleFixture.rows.length, 1);
+  assert.equal(singleFixture.rows[0].elementId, 'st_right_switch');
+
+  // Assembly scope includes all 3 stamps (including exterior coach light via 1.0' shell fallback)
+  const asmScope = filterFloorMeasurementResult(res, { kind: 'assembly', shellId: res.shell.id });
+  assert.ok(asmScope.measuredGroups.find((g) => g.code === 'floor.mep.plumbing.toilet.count'));
+  assert.ok(asmScope.measuredGroups.find((g) => g.code === 'floor.mep.electrical.switch_std.count'));
+  assert.ok(asmScope.measuredGroups.find((g) => g.code === 'floor.mep.electrical.light_coach.count'));
+  assert.ok(rightRoom.id !== leftRoom.id);
+});

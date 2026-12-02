@@ -8,6 +8,7 @@ export type FloorMaterialFamily =
   | '03_exterior_wall_framing'
   | '04_interior_wall_framing'
   | '05_opening_headers'
+  | '05_structural_beams_columns'
   | '06_exterior_sheathing'
   | '07_housewrap'
   | '08_exterior_cladding'
@@ -21,7 +22,10 @@ export type FloorMaterialFamily =
   | '16_interior_trim_baseboard'
   | '17_windows'
   | '18_doors_cased_openings'
-  | '19_exterior_opening_trim';
+  | '19_exterior_opening_trim'
+  | '20_stairs_railings'
+  | '21_electrical_lighting'
+  | '22_plumbing_fixtures';
 
 export type FloorEntityType = 'shell' | 'wall' | 'room' | 'node' | 'opening' | 'fixture';
 
