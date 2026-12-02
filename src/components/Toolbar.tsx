@@ -92,9 +92,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
   const utilityDrawingTools: ToolItem[] = [
     { id: 'select', label: 'Select & Move', shortcut: 'V', icon: <MousePointer className="w-4 h-4" /> },
-    { id: 'ruler_measure', label: 'Measure Ruler', shortcut: 'M', icon: <Ruler className="w-4 h-4 text-amber-400" /> },
+    { id: 'ruler_measure', label: 'Tape Measure', shortcut: 'M', icon: <Ruler className="w-4 h-4 text-amber-400" /> },
     { id: 'text_label', label: 'Text Label / Note', shortcut: 'T', icon: <Type className="w-4 h-4 text-violet-400" /> },
-    { id: 'calibrate_scale', label: 'Calibrate Underlay Scale', icon: <Maximize2 className="w-4 h-4 text-sky-400" /> },
   ];
 
   const toolGroups: ToolGroup[] = [

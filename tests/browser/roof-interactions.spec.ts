@@ -1445,10 +1445,14 @@ test('C1A traces, previews and applies an off-grid perimeter over a calibrated P
  expect((await underlay()).feetPerPixel).toBe(0.01);
  const fit=page.getByTitle('Zoom to Fit',{exact:true});
  await fit.click();
- await page.getByRole('button',{name:'Calibrate scale',exact:true}).click();
+ await page.getByRole('button',{name:'Tape Measure',exact:true}).click();
+ await page.getByRole('button',{name:'Underlay Reference (Unsnapped)',exact:true}).click();
  await clickCanvas(page,329,328);
- page.once('dialog',dialog=>dialog.accept('19'));
  await clickCanvas(page,614,328);
+ await page.getByRole('button',{name:'Calibrate Underlay…',exact:true}).click();
+ const review=page.getByRole('region',{name:'Underlay scale calibration review'});
+ await review.getByLabel('Known drawing distance').fill('19');
+ await review.getByRole('button',{name:'Apply Scale',exact:true}).click();
  const calibration=await underlay();
  expect(calibration.feetPerPixel).toBeCloseTo(0.009469871794871795,14);
  await fit.click();

@@ -814,10 +814,14 @@ test('calibrated graphical rectangle preserves the underlay and original trace t
  };
  const fit=page.getByTitle('Zoom to Fit',{exact:true});
  await fit.click();
- await page.getByRole('button',{name:'Calibrate scale',exact:true}).click();
+ await page.getByRole('button',{name:'Tape Measure',exact:true}).click();
+ await page.getByRole('button',{name:'Underlay Reference (Unsnapped)',exact:true}).click();
  await canvas.click({position:pixel(50,50,50/600)});
- page.once('dialog',dialog=>dialog.accept('40'));
  await canvas.click({position:pixel(450,50,50/600)});
+ await page.getByRole('button',{name:'Calibrate Underlay…',exact:true}).click();
+ const review=page.getByRole('region',{name:'Underlay scale calibration review'});
+ await review.getByLabel('Known drawing distance').fill('40');
+ await review.getByRole('button',{name:'Apply Scale',exact:true}).click();
  const foundation=(doc:ProjectDocument)=>doc.workspaces.find(w=>w.type==='foundation')!;
  const calibrated=foundation(await projectSnapshot(page)).geometry.underlay!;
  expect(calibrated.feetPerPixel).toBeCloseTo(.1,3);

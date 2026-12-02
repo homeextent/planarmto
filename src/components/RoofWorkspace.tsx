@@ -16,7 +16,7 @@ const roofViews = ['Construction', 'Geometry', 'Quantities'] as const;
 type RoofView = typeof roofViews[number];
 
 const tools:[ActiveTool,string][]=[['roof_edge','Classify edge'],['roof_opening','Roof opening'],['roof_soffit','Soffit area'],['roof_insulation','Insulation area']];
-const referenceTools:[ActiveTool,string][]=[['ruler_measure','Measure'],['calibrate_scale','Calibrate scale'],['text_label','Annotation']];
+const referenceTools:[ActiveTool,string][]=[['ruler_measure','Tape Measure'],['text_label','Annotation']];
 type PlaneMode = 'rectangle'|'polygon';
 
 export function RoofToolbar({activeTool,planeMode,onSelectTool,onPlaneMode}:{
@@ -24,7 +24,7 @@ export function RoofToolbar({activeTool,planeMode,onSelectTool,onPlaneMode}:{
 }){
  const toolButton=(tool:ActiveTool,label:string,mode?:PlaneMode)=>{
   const active=activeTool===tool&&(!mode||planeMode===mode);
-  return <button key={mode??tool} type="button" aria-pressed={active}
+  return <button key={mode??tool} type="button" aria-pressed={active} title={tool==='ruler_measure'?'Tape Measure [M]':undefined}
    onClick={()=>mode?onPlaneMode(mode):onSelectTool(tool)}
    className={'block w-full text-left text-xs rounded p-2 mb-1 '+(active?'bg-sky-700 text-white':'bg-slate-800 hover:bg-slate-700')}>{label}</button>;
  };
