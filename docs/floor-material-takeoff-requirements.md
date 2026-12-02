@@ -1,7 +1,7 @@
 # PlanarMTO — Floor Material Takeoff Requirements Register (`FMTO-R1`)
 
-**Standard:** `FMTO-R1` (Southern Ontario / Canadian Residential Above-Foundation Standard)  
-**Authority:** Owner-approved governing requirements for Floor `C.1E` Authoritative Measurement Ledger  
+**Standard:** `FMTO-R1` (Southern Ontario / Canadian Residential Above-Foundation Standard)
+**Authority:** Owner-approved governing requirements for Floor `C.1E` Authoritative Measurement Ledger
 **Related Authority:** `SYSTEM_BIBLE.md`, `ROADMAP.md`, `docs/universal-workspace-standard.md` (`UWS-R1`), `docs/floor-workspace-architecture.md`
 
 ---
