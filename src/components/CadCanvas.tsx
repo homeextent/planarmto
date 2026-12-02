@@ -65,7 +65,11 @@ import {
   deduplicateWalls,
   partitionCrossingWalls,
   computeDeckLedger,
+  classifyWalls,
+  getCollinearExteriorWallRun,
 } from '../engine/cadMath';
+import { detectFloorExteriorShells } from '../engine/measurements/floorShell';
+import { computePartitionEndpointSetbacks } from '../engine/measurements/floor/wallMeasurements';
 import { getRoomCategory } from '../engine/roomCategories';
 import { DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT } from '../constants/stamps';
 import {
@@ -190,7 +194,7 @@ function splitWallAtPoint(
 
   if (!wall || !n1 || !n2) {
     const fallbackNode: CadNode = {
-      id: `node_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      id: `n_${uuidv4()}`,
       x: splitPoint.x,
       y: splitPoint.y,
     };
@@ -203,21 +207,21 @@ function splitWallAtPoint(
   }
 
   const splitNode: CadNode = {
-    id: `node_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+    id: `n_${uuidv4()}`,
     x: Math.round(splitPoint.x * 100) / 100,
     y: Math.round(splitPoint.y * 100) / 100,
   };
 
   const w1: CadWall = {
     ...wall,
-    id: `wall_${Date.now()}_1`,
+    id: `w_${uuidv4()}`,
     startNodeId: wall.startNodeId,
     endNodeId: splitNode.id,
   };
 
   const w2: CadWall = {
     ...wall,
-    id: `wall_${Date.now()}_2`,
+    id: `w_${uuidv4()}`,
     startNodeId: splitNode.id,
     endNodeId: wall.endNodeId,
   };
@@ -474,9 +478,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [wallFlipSide, setWallFlipSide] = useState<1 | -1>(1);
   const wallPenChainRef = useRef<{ points: Point2D[]; baseState: FloorplanState; firstNodeId?: string; flip: 1 | -1 } | null>(null);
   const [floorPolygonDraft, setFloorPolygonDraft] = useState<Point2D[]>([]);
+  const [closePerimeterHovered, setClosePerimeterHovered] = useState(false);
   useEffect(()=>{
     if(activeTool!=='wall_pen'){setPendingWallStart(null);setActiveWallStartNodeId(null);pendingStartWall.current=undefined;pendingStartState.current=null;wallPenChainRef.current=null;}
-    if(activeTool!=='floor_polygon'){setFloorPolygonDraft([]);}
+    if(activeTool!=='floor_polygon'){setFloorPolygonDraft([]);setClosePerimeterHovered(false);}
     if(activeTool!=='select'&&activeTool!=='wall_pen'&&activeTool!=='floor_polygon')setCorrection(null);
   },[activeTool]);
   const [draftMousePos, setDraftMousePos] = useState<Point2D | null>(null);
@@ -1071,6 +1076,34 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       } else if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey && !e.altKey && activeTool === 'wall_pen' && !dimensionA && state.settings.wallJustification !== 'centerline') {
         e.preventDefault();
         setWallFlipSide((prev) => (prev === 1 ? -1 : 1));
+      } else if (!roofEntities && !foundationEntities && !e.ctrlKey && !e.metaKey && !e.altKey && !dimensionA) {
+        const lower = e.key.toLowerCase();
+        const floorShortcutMap: Record<string, ActiveTool> = {
+          w: 'wall_pen',
+          r: 'room_box',
+          p: 'floor_polygon',
+          v: 'select',
+          m: 'ruler_measure',
+          t: 'text_label',
+        };
+        if (lower in floorShortcutMap) {
+          e.preventDefault();
+          onToolChange(floorShortcutMap[lower]);
+          return;
+        }
+        if (e.key === 'Escape') {
+          if(polygonAssembly)reportPolygonRoofDraft?.(false);
+          setCorrection(null);setPendingWallStart(null);pendingStartWall.current=undefined;pendingStartState.current=null;wallPenChainRef.current=null;setFloorPolygonDraft([]);
+          clearFoundationDrag();clearRoofDrag();setRoofDraft([]); setRoofCursor(null); setRoofVertex(null);
+          setActiveWallStartNodeId(null);
+          setDraftMousePos(null);
+          setRoomBoxStart(null);
+          setRulerStart(null);
+          setRulerEnd(null);
+          lockedSnapNodeRef.current = null;
+          onSelect({ type: 'none' });
+          onToolChange('select');
+        }
       } else if (e.key === 'Escape') {
         if(polygonAssembly)reportPolygonRoofDraft?.(false);
         setCorrection(null);setPendingWallStart(null);pendingStartWall.current=undefined;pendingStartState.current=null;wallPenChainRef.current=null;setFloorPolygonDraft([]);
@@ -1088,7 +1121,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selection, onDeleteSelected, onSelect, onToolChange, roofEntities, foundationEntities, polygonAssembly, reportPolygonRoofDraft]);
+  }, [selection, onDeleteSelected, onSelect, onToolChange, roofEntities, foundationEntities, polygonAssembly, reportPolygonRoofDraft, dimensionA]);
 
   // Main rendering function
   const renderCanvas = useCallback(() => {
@@ -1379,58 +1412,50 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
     });
 
-    // 3. Draw Structural Beams & Utility Trenches
-    state.stamps.forEach((st) => {
-      if (!isStampVisibleInLayer(st.type, floorLayerVisibility)) return;
-      if (st.type === 'beam_segment') {
-        const sp = worldToScreen(st.x, st.y);
-        const lenPx = (st.length || 10) * scale;
-        ctx.save();
-        ctx.strokeStyle = '#e11d48';
-        ctx.lineWidth = 4;
-        ctx.setLineDash([8, 6]);
-        ctx.beginPath();
-        ctx.moveTo(sp.x, sp.y);
-        ctx.lineTo(sp.x + lenPx, sp.y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = '#f43f5e';
-        ctx.font = '700 10px system-ui, sans-serif';
-        ctx.fillText(`BEAM ${st.length || 10}'`, sp.x + 4, sp.y - 6);
-        ctx.restore();
-      } else if (st.type === 'utility_trench') {
-        const sp = worldToScreen(st.x, st.y);
-        const lenPx = (st.length || 20) * scale;
-        ctx.save();
-        ctx.strokeStyle = '#eab308';
-        ctx.lineWidth = 3;
-        ctx.setLineDash([5, 5]);
-        ctx.beginPath();
-        ctx.moveTo(sp.x, sp.y);
-        ctx.lineTo(sp.x + lenPx, sp.y);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        ctx.fillStyle = '#facc15';
-        ctx.font = '600 10px system-ui, sans-serif';
-        ctx.fillText(`UTILITY TRENCH ${st.length || 20} LF`, sp.x + 4, sp.y - 5);
-        ctx.restore();
-      }
+    // 4. Draw Walls (Framing + Finish outline + Centerline) with T-Junction Partition Clipping (Part B)
+    const wallClassifications = classifyWalls(state.walls, state.rooms);
+    const detectedShells = detectFloorExteriorShells(state.nodes, state.walls, state.rooms);
+    const closedShellWallIds = new Set<string>();
+    detectedShells.forEach((s) => {
+      if (s.status === 'closed') s.wallIds.forEach((wid) => closedShellWallIds.add(wid));
     });
+    const roomWallIds = new Set<string>();
+    state.rooms.forEach((r) => (r.wallIds || []).forEach((wid) => roomWallIds.add(wid)));
 
-    // 4. Draw Walls (Framing + Finish outline + Centerline)
     state.walls.forEach((wall) => {
       const geom = getWallGeometry(wall, nodeMap);
       if (!geom) return;
 
       const isSelected = isEntitySelected('wall', wall.id);
-      const s1 = worldToScreen(geom.start.x, geom.start.y);
-      const s2 = worldToScreen(geom.end.x, geom.end.y);
+      const isExtWall =
+        wall.wallType === 'exterior_2x6' ||
+        Boolean(wall.isExteriorManualOverride) ||
+        wallClassifications.get(wall.id)?.classification === 'exterior';
+
+      // Part B: Clip interior partition walls at perpendicular host wall interior faces
+      const { startSetback, endSetback } = computePartitionEndpointSetbacks(
+        wall,
+        state.walls,
+        nodeMap,
+        isExtWall
+      );
+      const isTrimmed = startSetback > 1e-6 || endSetback > 1e-6;
+      const renderStart = isTrimmed
+        ? { x: geom.start.x + geom.dir.x * startSetback, y: geom.start.y + geom.dir.y * startSetback }
+        : geom.start;
+      const renderEnd = isTrimmed
+        ? { x: geom.end.x - geom.dir.x * endSetback, y: geom.end.y - geom.dir.y * endSetback }
+        : geom.end;
+      if (distance(renderStart, renderEnd) <= 1e-4) return;
+
+      const s1 = worldToScreen(renderStart.x, renderStart.y);
+      const s2 = worldToScreen(renderEnd.x, renderEnd.y);
 
       const halfThickPx = (wall.thickness / 2) * scale;
 
-      // Draw Wall Body (thick stroke or mitered polygon)
+      // Draw Wall Body (thick stroke; flush butt cap when trimmed at T-junction)
       ctx.save();
-      ctx.lineCap = 'square';
+      ctx.lineCap = isTrimmed ? 'butt' : 'square';
       ctx.lineJoin = 'miter';
 
       // Outline fill
@@ -1465,51 +1490,150 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       ctx.lineTo(s2.x, s2.y);
       ctx.stroke();
 
-      // Wall Dimension Callout
-      if (state.settings.showDimensions && geom.length >= 2.0) {
+      // Freestanding / unclosed wall centerline callout only (closed shells & rooms use Part A architectural dimensions below)
+      if (
+        state.settings.showDimensions &&
+        geom.length >= 2.0 &&
+        !closedShellWallIds.has(wall.id) &&
+        !roomWallIds.has(wall.id)
+      ) {
         const midX = (s1.x + s2.x) / 2;
         const midY = (s1.y + s2.y) / 2;
-        const dimOffset = (halfThickPx + 14);
+        const dimOffset = halfThickPx + 14;
         const dimX = midX + geom.normal.x * dimOffset;
         const dimY = midY + geom.normal.y * dimOffset;
 
         ctx.save();
         ctx.translate(dimX, dimY);
-        // Align text angle along wall
         let angle = geom.angleRad;
         if (angle > Math.PI / 2 || angle < -Math.PI / 2) {
           angle += Math.PI;
         }
         ctx.rotate(angle);
-
         ctx.fillStyle = isSelected ? '#38bdf8' : '#94a3b8';
         ctx.font = '600 11px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-
-        // Calculate display length based on wall justification
-        let displayLength = geom.length;
-        const fullThickness = getWallThickness(wall);
-        if (state.settings.wallJustification === 'interior_face') {
-          const startWallCount = state.walls.filter(w => w.startNodeId === wall.startNodeId || w.endNodeId === wall.startNodeId).length;
-          const endWallCount = state.walls.filter(w => w.startNodeId === wall.endNodeId || w.endNodeId === wall.endNodeId).length;
-          const startDeduct = startWallCount >= 2 ? fullThickness / 2 : 0;
-          const endDeduct = endWallCount >= 2 ? fullThickness / 2 : 0;
-          displayLength = Math.max(0.5, geom.length - startDeduct - endDeduct);
-        } else if (state.settings.wallJustification === 'exterior_face') {
-          const startWallCount = state.walls.filter(w => w.startNodeId === wall.startNodeId || w.endNodeId === wall.startNodeId).length;
-          const endWallCount = state.walls.filter(w => w.startNodeId === wall.endNodeId || w.endNodeId === wall.endNodeId).length;
-          const startAdd = startWallCount >= 2 ? fullThickness / 2 : 0;
-          const endAdd = endWallCount >= 2 ? fullThickness / 2 : 0;
-          displayLength = geom.length + startAdd + endAdd;
-        }
-
-        ctx.fillText(formatLength(displayLength), 0, 0);
+        ctx.fillText(formatLength(geom.length), 0, 0);
         ctx.restore();
       }
 
       ctx.restore();
     });
+
+    // 4b. Architectural Canvas Dimensions (Part A: Outside Exterior Face Runs + Inside Clear Room Dimensions)
+    if (state.settings.showDimensions) {
+      const drawEdgeDimension = (
+        p1: Point2D,
+        p2: Point2D,
+        polygon: Point2D[],
+        placeOutside: boolean,
+        offsetPx: number,
+        color: string,
+        avoidScreenPoint?: { x: number; y: number }
+      ) => {
+        const edgeLen = distance(p1, p2);
+        if (edgeLen < 1.5) return;
+        const midWorld = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+        const dx = (p2.x - p1.x) / edgeLen;
+        const dy = (p2.y - p1.y) / edgeLen;
+        let nx = -dy;
+        let ny = dx;
+        const testPt = { x: midWorld.x + nx * 0.05, y: midWorld.y + ny * 0.05 };
+        const testInside = isPointInPolygon(testPt, polygon);
+        if ((placeOutside && testInside) || (!placeOutside && !testInside)) {
+          nx = -nx;
+          ny = -ny;
+        }
+        const sMid = worldToScreen(midWorld.x, midWorld.y);
+        const dimX = sMid.x + nx * offsetPx;
+        const dimY = sMid.y + ny * offsetPx;
+        if (avoidScreenPoint && Math.hypot(dimX - avoidScreenPoint.x, dimY - avoidScreenPoint.y) < 18) {
+          return;
+        }
+        let angle = Math.atan2(dy, dx);
+        if (angle > Math.PI / 2 || angle < -Math.PI / 2) {
+          angle += Math.PI;
+        }
+        ctx.save();
+        ctx.translate(dimX, dimY);
+        ctx.rotate(angle);
+        ctx.fillStyle = color;
+        ctx.font = '600 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(formatLength(edgeLen), 0, 0);
+        ctx.restore();
+      };
+
+      // A1. Closed Exterior Shell Dimensions — strictly OUTSIDE, merging collinear split edges
+      for (const sh of detectedShells) {
+        if (sh.status !== 'closed' || sh.exteriorFacePolygon.length < 3) continue;
+        const poly = sh.exteriorFacePolygon;
+        const n = poly.length;
+        // Merge consecutive collinear edges into continuous exterior facade runs
+        const mergedRuns: Array<{ start: Point2D; end: Point2D }> = [];
+        for (let i = 0; i < n; i++) {
+          const a = poly[i];
+          const b = poly[(i + 1) % n];
+          const len = distance(a, b);
+          if (len <= 1e-6) continue;
+          const dir = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
+          const prev = mergedRuns[mergedRuns.length - 1];
+          if (prev) {
+            const pLen = distance(prev.start, prev.end);
+            const pDir = { x: (prev.end.x - prev.start.x) / pLen, y: (prev.end.y - prev.start.y) / pLen };
+            const cross = Math.abs(pDir.x * dir.y - pDir.y * dir.x);
+            const dot = pDir.x * dir.x + pDir.y * dir.y;
+            if (cross < 1e-4 && dot > 0.99) {
+              prev.end = b;
+              continue;
+            }
+          }
+          mergedRuns.push({ start: a, end: b });
+        }
+        // Check wrap-around collinearity between last and first run
+        if (mergedRuns.length >= 2) {
+          const first = mergedRuns[0];
+          const last = mergedRuns[mergedRuns.length - 1];
+          const fLen = distance(first.start, first.end);
+          const lLen = distance(last.start, last.end);
+          const fDir = { x: (first.end.x - first.start.x) / fLen, y: (first.end.y - first.start.y) / fLen };
+          const lDir = { x: (last.end.x - last.start.x) / lLen, y: (last.end.y - last.start.y) / lLen };
+          if (Math.abs(fDir.x * lDir.y - fDir.y * lDir.x) < 1e-4 && fDir.x * lDir.x + fDir.y * lDir.y > 0.99) {
+            first.start = last.start;
+            mergedRuns.pop();
+          }
+        }
+
+        for (const run of mergedRuns) {
+          drawEdgeDimension(run.start, run.end, poly, true, 16, '#cbd5e1');
+        }
+      }
+
+      // A2. Clear Interior Room Dimensions — strictly INSIDE each room via getNetInteriorPolygon
+      for (const room of state.rooms) {
+        if (!room.points || room.points.length < 3) continue;
+        const thicknesses = (room.wallIds || []).map((wid) => {
+          const w = state.walls.find((wall) => wall.id === wid);
+          return w ? getWallThickness(w) : state.settings.defaultWallThickness || 0.375;
+        });
+        const netPoly = getNetInteriorPolygon(room.points, thicknesses);
+        if (netPoly.length < 3) continue;
+        const centroidScreen = worldToScreen(room.centroid.x, room.centroid.y);
+        for (let i = 0; i < netPoly.length; i++) {
+          drawEdgeDimension(
+            netPoly[i],
+            netPoly[(i + 1) % netPoly.length],
+            netPoly,
+            false,
+            13,
+            '#94a3b8',
+            centroidScreen
+          );
+        }
+      }
+    }
 
     // 5. Draw Apertures (Doors, Windows, Openings)
     state.apertures.forEach((ap) => {
@@ -1809,17 +1933,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ctx.strokeStyle = isSelected ? '#38bdf8' : '#e2e8f0';
           ctx.lineWidth = 2;
           ctx.strokeRect(-lenPx / 2, -wPx / 2, lenPx, wPx);
-          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = isSelected ? '#38bdf8' : '#f43f5e';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([6, 4]);
           ctx.beginPath();
           ctx.moveTo(-lenPx / 2, 0);
           ctx.lineTo(lenPx / 2, 0);
           ctx.stroke();
           ctx.setLineDash([]);
-          ctx.fillStyle = isSelected ? '#38bdf8' : '#e2e8f0';
+          ctx.fillStyle = isSelected ? '#38bdf8' : '#f43f5e';
           ctx.font = '700 10px system-ui, sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'bottom';
-          ctx.fillText(`BEAM ${st.length || 12}'`, 0, -wPx / 2 - 2);
+          ctx.fillText(`BEAM ${st.length || 12}'`, 0, -wPx / 2 - 3);
         } else if (st.type === 'utility_trench') {
           const lenPx = (st.length || 25) * scale;
           ctx.strokeStyle = isSelected ? '#38bdf8' : '#f59e0b';
@@ -1861,25 +1987,55 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ctx.lineTo(0, 11);
           ctx.stroke();
         } else if (st.type === 'stair_run') {
-          // Stair Tread run
-          const szW = 28;
-          const szH = 48;
-          ctx.fillStyle = isSelected ? 'rgba(56, 189, 248, 0.15)' : 'rgba(203, 213, 225, 0.1)';
+          // True-scale architectural stair footprint: widthFt × ((risers - 1) × treadRunIn / 12)
+          const risers = st.stairRisers && st.stairRisers > 0 ? Math.round(st.stairRisers) : 14;
+          const widthFt = st.stairWidth && st.stairWidth > 0 ? st.stairWidth : 3.0;
+          const treadRunIn =
+            st.stairTreadRunInches && st.stairTreadRunInches > 0 ? st.stairTreadRunInches : 10;
+          const treadCount = Math.max(1, risers - 1);
+          const runFt = treadCount * (treadRunIn / 12);
+          const szW = Math.max(18, widthFt * scale);
+          const szH = Math.max(28, runFt * scale);
+
+          ctx.fillStyle = isSelected ? 'rgba(56, 189, 248, 0.16)' : 'rgba(203, 213, 225, 0.09)';
           ctx.fillRect(-szW / 2, -szH / 2, szW, szH);
           ctx.strokeStyle = isSelected ? '#38bdf8' : '#cbd5e1';
           ctx.lineWidth = 2;
           ctx.strokeRect(-szW / 2, -szH / 2, szW, szH);
+
+          // Individual architectural tread lines
+          ctx.strokeStyle = isSelected ? 'rgba(125, 211, 252, 0.75)' : 'rgba(203, 213, 225, 0.55)';
+          ctx.lineWidth = 1;
           ctx.beginPath();
-          for (let sy = -szH / 2 + 6; sy < szH / 2; sy += 7) {
+          const treadStepPx = szH / treadCount;
+          for (let i = 1; i < treadCount; i++) {
+            const sy = -szH / 2 + i * treadStepPx;
             ctx.moveTo(-szW / 2, sy);
             ctx.lineTo(szW / 2, sy);
           }
           ctx.stroke();
-          // UP Arrow
-          ctx.fillStyle = '#38bdf8';
+
+          // Centerline directional arrow pointing UP
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(0, szH / 2 - 8);
+          ctx.lineTo(0, -szH / 2 + 8);
+          ctx.moveTo(-5, -szH / 2 + 14);
+          ctx.lineTo(0, -szH / 2 + 8);
+          ctx.lineTo(5, -szH / 2 + 14);
+          ctx.stroke();
+
+          // Crisp UP badge
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+          const stairLabel = `UP ${risers}R · ${Math.round(widthFt * 12)}"W`;
           ctx.font = '700 9px system-ui, sans-serif';
+          const tw = ctx.measureText(stairLabel).width;
+          ctx.fillRect(-tw / 2 - 3, -7, tw + 6, 14);
+          ctx.fillStyle = '#38bdf8';
           ctx.textAlign = 'center';
-          ctx.fillText(`UP ↑ (${st.stairRisers || 14}R)`, 0, 0);
+          ctx.textBaseline = 'middle';
+          ctx.fillText(stairLabel, 0, 0);
         } else if (st.type.startsWith('switch_')) {
           // Switch symbol
           ctx.fillStyle = isSelected ? '#38bdf8' : '#e2e8f0';
@@ -2104,6 +2260,33 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             ctx.arc(0, 0, 2.5, 0, Math.PI * 2);
             ctx.stroke();
           }
+        } else if (st.type.startsWith('hvac_')) {
+          // HVAC & Mechanical Equipment symbols (Orange accent)
+          ctx.strokeStyle = isSelected ? '#38bdf8' : '#fb923c';
+          ctx.fillStyle = isSelected ? 'rgba(56, 189, 248, 0.18)' : 'rgba(251, 146, 60, 0.14)';
+          ctx.lineWidth = 1.8;
+          const hvacCodes: Record<string, { w: number; d: number; tag: string }> = {
+            hvac_furnace: { w: 2.0, d: 2.2, tag: 'FURN' },
+            hvac_ac_condenser: { w: 2.5, d: 2.5, tag: 'A/C' },
+            hvac_heat_pump_outdoor: { w: 2.5, d: 2.5, tag: 'HP' },
+            hvac_heat_pump_head: { w: 2.8, d: 0.9, tag: 'HEAD' },
+            hvac_air_handler: { w: 2.0, d: 2.2, tag: 'AHU' },
+            hvac_hrv_erv: { w: 2.2, d: 1.6, tag: 'HRV' },
+            hvac_baseboard_heater: { w: 4.0, d: 0.5, tag: 'BBH' },
+            hvac_thermostat: { w: 0.8, d: 0.8, tag: 'T' },
+            hvac_gas_fireplace: { w: 3.5, d: 1.8, tag: 'FP' },
+            hvac_dryer_vent: { w: 0.9, d: 0.9, tag: 'DV' },
+          };
+          const spec = hvacCodes[st.type] ?? { w: 1.8, d: 1.8, tag: 'HVAC' };
+          const hw = Math.max(16, spec.w * scale);
+          const hd = Math.max(12, spec.d * scale);
+          ctx.fillRect(-hw / 2, -hd / 2, hw, hd);
+          ctx.strokeRect(-hw / 2, -hd / 2, hw, hd);
+          ctx.fillStyle = isSelected ? '#38bdf8' : '#fdba74';
+          ctx.font = '700 8px system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(spec.tag, 0, 0);
         }
 
         ctx.restore();
@@ -2147,9 +2330,26 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       ctx.restore();
     });
 
-    // 7. Draw Nodes (Junction Handles)
+    // 7. Draw Nodes (Junction Handles — suppress inline exterior T-junction circles during normal Select viewing)
     state.nodes.forEach((n) => {
       const isSelected = isEntitySelected('node', n.id);
+      if (activeTool === 'select' && !isSelected) {
+        const incident = state.walls.filter((w) => w.startNodeId === n.id || w.endNodeId === n.id);
+        const extWallsAtNode = incident.filter(
+          (w) =>
+            w.wallType === 'exterior_2x6' ||
+            Boolean(w.isExteriorManualOverride) ||
+            wallClassifications.get(w.id)?.classification === 'exterior'
+        );
+        if (extWallsAtNode.length === 2 && incident.length >= 3) {
+          const g1 = getWallGeometry(extWallsAtNode[0], nodeMap);
+          const g2 = getWallGeometry(extWallsAtNode[1], nodeMap);
+          if (g1 && g2 && Math.abs(g1.dir.x * g2.dir.x + g1.dir.y * g2.dir.y) > 0.99) {
+            return; // Hide inline T-node circle so exterior facade reads visually unbroken
+          }
+        }
+      }
+
       const sp = worldToScreen(n.x, n.y);
 
       ctx.save();
@@ -2255,43 +2455,67 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
     }
 
-    // A2. Active Floor Polygon Perimeter / Room drafting preview
+    // A2. Active Floor Polygon Perimeter / Room drafting preview (open wall chain + active rubber-band only)
     if (activeTool === 'floor_polygon' && floorPolygonDraft.length > 0) {
       ctx.save();
-      const presetProps = getWallPropertiesFromPreset(activeWallPreset);
-      const wallT = getWallThickness(presetProps);
-      const pts = draftMousePos ? [...floorPolygonDraft, draftMousePos] : floorPolygonDraft;
-
-      if (floorPolygonDraft.length >= 3) {
-        const previewCenterlines = convertPolygonToCenterlineNodes(
-          floorPolygonDraft,
-          wallT,
-          state.settings.wallJustification
+      const lastVertex = floorPolygonDraft[floorPolygonDraft.length - 1];
+      const isSnappingToStart =
+        floorPolygonDraft.length >= 3 &&
+        Boolean(
+          draftMousePos &&
+            distance(draftMousePos, floorPolygonDraft[0]) * transform.scale <= SNAP_CAPTURE_RADIUS_PX
         );
-        ctx.strokeStyle = 'rgba(34, 211, 238, 0.28)';
-        ctx.lineWidth = Math.max(4, wallT * transform.scale);
+
+      // 1. Placed open wall chain (solid cyan, never prematurely closed)
+      if (floorPolygonDraft.length >= 2) {
+        ctx.strokeStyle = '#22d3ee';
+        ctx.lineWidth = 2.5;
         ctx.beginPath();
-        previewCenterlines.forEach((p, idx) => {
+        floorPolygonDraft.forEach((p, idx) => {
           const sp = worldToScreen(p.x, p.y);
           if (idx === 0) ctx.moveTo(sp.x, sp.y);
           else ctx.lineTo(sp.x, sp.y);
         });
-        ctx.closePath();
         ctx.stroke();
       }
 
-      ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      pts.forEach((p, idx) => {
-        const sp = worldToScreen(p.x, p.y);
-        if (idx === 0) ctx.moveTo(sp.x, sp.y);
-        else ctx.lineTo(sp.x, sp.y);
-      });
-      ctx.stroke();
-      ctx.setLineDash([]);
+      // 2. Active rubber-band segment from last placed vertex to cursor (or closing chord when snapping/hovering Close Perimeter)
+      const activeTarget =
+        isSnappingToStart || (closePerimeterHovered && floorPolygonDraft.length >= 3)
+          ? floorPolygonDraft[0]
+          : draftMousePos;
+      if (activeTarget && distance(lastVertex, activeTarget) > 1e-4) {
+        const sPrev = worldToScreen(lastVertex.x, lastVertex.y);
+        const sCurr = worldToScreen(activeTarget.x, activeTarget.y);
+        ctx.strokeStyle = isSnappingToStart || closePerimeterHovered ? '#4ade80' : '#22d3ee';
+        ctx.lineWidth = 2.5;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.moveTo(sPrev.x, sPrev.y);
+        ctx.lineTo(sCurr.x, sCurr.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
 
+        const len = distance(lastVertex, activeTarget);
+        const midX = (sPrev.x + sCurr.x) / 2;
+        const midY = (sPrev.y + sCurr.y) / 2;
+        ctx.fillStyle = '#0f172a';
+        ctx.strokeStyle = isSnappingToStart || closePerimeterHovered ? '#4ade80' : '#22d3ee';
+        ctx.lineWidth = 1;
+        const label = formatLength(len);
+        ctx.font = '700 11px system-ui, sans-serif';
+        const w = Math.max(64, ctx.measureText(label).width + 14);
+        ctx.beginPath();
+        ctx.roundRect(midX - w / 2, midY - 22, w, 20, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#cffafe';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, midX, midY - 12);
+      }
+
+      // 3. Placed vertex markers + start-node close target indicator
       floorPolygonDraft.forEach((p, idx) => {
         const sp = worldToScreen(p.x, p.y);
         ctx.fillStyle = idx === 0 ? '#4ade80' : '#22d3ee';
@@ -2304,35 +2528,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         ctx.beginPath();
         ctx.arc(firstSp.x, firstSp.y, 10, 0, Math.PI * 2);
         ctx.stroke();
-        if (draftMousePos && distance(draftMousePos, floorPolygonDraft[0]) * transform.scale <= SNAP_CAPTURE_RADIUS_PX) {
+        if (isSnappingToStart) {
           ctx.fillStyle = '#4ade80';
           ctx.font = '700 10px system-ui, sans-serif';
           ctx.fillText('CLOSE POLYGON', firstSp.x + 12, firstSp.y - 10);
-        }
-      }
-
-      if (draftMousePos) {
-        const prev = floorPolygonDraft[floorPolygonDraft.length - 1];
-        const sPrev = worldToScreen(prev.x, prev.y);
-        const sCurr = worldToScreen(draftMousePos.x, draftMousePos.y);
-        const len = distance(prev, draftMousePos);
-        if (len > 1e-4) {
-          const midX = (sPrev.x + sCurr.x) / 2;
-          const midY = (sPrev.y + sCurr.y) / 2;
-          ctx.fillStyle = '#0f172a';
-          ctx.strokeStyle = '#22d3ee';
-          ctx.lineWidth = 1;
-          const label = formatLength(len);
-          ctx.font = '700 11px system-ui, sans-serif';
-          const w = Math.max(64, ctx.measureText(label).width + 14);
-          ctx.beginPath();
-          ctx.roundRect(midX - w / 2, midY - 22, w, 20, 4);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#cffafe';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(label, midX, midY - 12);
         }
       }
       ctx.restore();
@@ -2586,42 +2785,63 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               ctx.lineTo(offEnd2.x, offEnd2.y);
               ctx.stroke();
 
-              // Dimension Badges
+              // Dimension Badges (rotate -90° on vertical walls so text & arrows run cleanly north-south)
               const mid1 = { x: (offStart1.x + offSnap.x) / 2, y: (offStart1.y + offSnap.y) / 2 };
               const mid2 = { x: (offSnap.x + offEnd2.x) / 2, y: (offSnap.y + offEnd2.y) / 2 };
 
-              const text1 = `⟵ ${formatLength(d1)}`;
-              const text2 = `${formatLength(d2)} ⟶`;
+              const isVerticalWall = Math.abs(dy) > Math.abs(dx);
+              const text1 = isVerticalWall
+                ? dy >= 0
+                  ? `${formatLength(d1)} ⟶`
+                  : `⟵ ${formatLength(d1)}`
+                : dx >= 0
+                ? `⟵ ${formatLength(d1)}`
+                : `${formatLength(d1)} ⟶`;
+              const text2 = isVerticalWall
+                ? dy >= 0
+                  ? `⟵ ${formatLength(d2)}`
+                  : `${formatLength(d2)} ⟶`
+                : dx >= 0
+                ? `${formatLength(d2)} ⟶`
+                : `⟵ ${formatLength(d2)}`;
 
-              ctx.font = '700 10px system-ui, sans-serif';
+              ctx.font = '700 11px system-ui, sans-serif';
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
 
-              const padX = 5;
-              const padY = 3;
+              const padX = 7;
+              const padY = 4;
 
               if (d1 > 0.4) {
                 const m1 = ctx.measureText(text1);
+                ctx.save();
+                ctx.translate(mid1.x, mid1.y);
+                if (isVerticalWall) ctx.rotate(-Math.PI / 2);
                 ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
                 ctx.beginPath();
-                ctx.roundRect(mid1.x - m1.width / 2 - padX, mid1.y - 7 - padY, m1.width + padX * 2, 14 + padY * 2, 4);
+                ctx.roundRect(-m1.width / 2 - padX, -7 - padY, m1.width + padX * 2, 14 + padY * 2, 4);
                 ctx.fill();
                 ctx.strokeStyle = '#f59e0b';
                 ctx.stroke();
                 ctx.fillStyle = '#fbbf24';
-                ctx.fillText(text1, mid1.x, mid1.y);
+                ctx.fillText(text1, 0, 0);
+                ctx.restore();
               }
 
               if (d2 > 0.4) {
                 const m2 = ctx.measureText(text2);
+                ctx.save();
+                ctx.translate(mid2.x, mid2.y);
+                if (isVerticalWall) ctx.rotate(-Math.PI / 2);
                 ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
                 ctx.beginPath();
-                ctx.roundRect(mid2.x - m2.width / 2 - padX, mid2.y - 7 - padY, m2.width + padX * 2, 14 + padY * 2, 4);
+                ctx.roundRect(-m2.width / 2 - padX, -7 - padY, m2.width + padX * 2, 14 + padY * 2, 4);
                 ctx.fill();
                 ctx.strokeStyle = '#f59e0b';
                 ctx.stroke();
                 ctx.fillStyle = '#fbbf24';
-                ctx.fillText(text2, mid2.x, mid2.y);
+                ctx.fillText(text2, 0, 0);
+                ctx.restore();
               }
             }
           }
@@ -2714,41 +2934,62 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               ctx.stroke();
 
               // Labels
-              ctx.font = '700 10px system-ui, sans-serif';
+              ctx.font = '700 11px system-ui, sans-serif';
               ctx.textAlign = 'center';
               ctx.textBaseline = 'middle';
 
               const mid1 = { x: (offStartNode.x + offApStart.x) / 2, y: (offStartNode.y + offApStart.y) / 2 };
               const mid2 = { x: (offApEnd.x + offEndNode.x) / 2, y: (offApEnd.y + offEndNode.y) / 2 };
 
-              const text1 = `⟵ ${formatLength(d1)}`;
-              const text2 = `${formatLength(d2)} ⟶`;
+              const isVerticalWall = Math.abs(dy) > Math.abs(dx);
+              const text1 = isVerticalWall
+                ? dy >= 0
+                  ? `${formatLength(d1)} ⟶`
+                  : `⟵ ${formatLength(d1)}`
+                : dx >= 0
+                ? `⟵ ${formatLength(d1)}`
+                : `${formatLength(d1)} ⟶`;
+              const text2 = isVerticalWall
+                ? dy >= 0
+                  ? `⟵ ${formatLength(d2)}`
+                  : `${formatLength(d2)} ⟶`
+                : dx >= 0
+                ? `${formatLength(d2)} ⟶`
+                : `⟵ ${formatLength(d2)}`;
 
-              const padX = 5;
-              const padY = 3;
+              const padX = 7;
+              const padY = 4;
 
               if (d1 > 0.4) {
                 const m1 = ctx.measureText(text1);
-                ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+                ctx.save();
+                ctx.translate(mid1.x, mid1.y);
+                if (isVerticalWall) ctx.rotate(-Math.PI / 2);
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
                 ctx.beginPath();
-                ctx.roundRect(mid1.x - m1.width / 2 - padX, mid1.y - 7 - padY, m1.width + padX * 2, 14 + padY * 2, 4);
+                ctx.roundRect(-m1.width / 2 - padX, -8 - padY, m1.width + padX * 2, 16 + padY * 2, 4);
                 ctx.fill();
                 ctx.strokeStyle = '#38bdf8';
                 ctx.stroke();
-                ctx.fillStyle = '#7dd3fc';
-                ctx.fillText(text1, mid1.x, mid1.y);
+                ctx.fillStyle = '#e0f2fe';
+                ctx.fillText(text1, 0, 0);
+                ctx.restore();
               }
 
               if (d2 > 0.4) {
                 const m2 = ctx.measureText(text2);
-                ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+                ctx.save();
+                ctx.translate(mid2.x, mid2.y);
+                if (isVerticalWall) ctx.rotate(-Math.PI / 2);
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
                 ctx.beginPath();
-                ctx.roundRect(mid2.x - m2.width / 2 - padX, mid2.y - 7 - padY, m2.width + padX * 2, 14 + padY * 2, 4);
+                ctx.roundRect(-m2.width / 2 - padX, -8 - padY, m2.width + padX * 2, 16 + padY * 2, 4);
                 ctx.fill();
                 ctx.strokeStyle = '#38bdf8';
                 ctx.stroke();
-                ctx.fillStyle = '#7dd3fc';
-                ctx.fillText(text2, mid2.x, mid2.y);
+                ctx.fillStyle = '#e0f2fe';
+                ctx.fillText(text2, 0, 0);
+                ctx.restore();
               }
 
               ctx.restore();
@@ -3011,7 +3252,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     marqueeEnd,
     traceCorrection,correctionVertex,cornerCursor,foundationEntities,visibleFoundation,foundationPreview,primaryDraft,primaryTrace,assemblyDraftOutline,validPerimeterCandidate,perimeterOutline,foundationStart,foundationCursor,foundationGuide,foundationVertices,foundationMarquee,wallReference,wallReferenceWidth,
     roofEntities, identifiedRoofEdges, roofDraft, roofCursor, roofVertex, roofMode, roofTarget, roofAcquired, generationOutline, paintedRoofPreview, roofMarquee,
-    floorPlacementActive, floorAcquired, floorLayerVisibility, wallFlipSide, floorPolygonDraft, activeWallPreset,
+    floorPlacementActive, floorAcquired, floorLayerVisibility, wallFlipSide, floorPolygonDraft, closePerimeterHovered, activeWallPreset,
   ]);
 
   useEffect(() => {
@@ -3325,8 +3566,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
   };
 
-  const addFloorPolygonVertex = (point: Point2D) => {
-    const closeRadius = Math.max(1e-6, SNAP_CAPTURE_RADIUS_PX / transform.scale);
+  const addFloorPolygonVertex = (point: Point2D, fromKeyboard = false) => {
+    const closeRadius = fromKeyboard ? 1e-3 : Math.max(1e-6, SNAP_CAPTURE_RADIUS_PX / transform.scale);
     if (floorPolygonDraft.length >= 3 && distance(point, floorPolygonDraft[0]) <= closeRadius) {
       finishFloorPolygon(floorPolygonDraft);
       return;
@@ -3337,6 +3578,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
     setDimensionError('');
     setFloorPolygonDraft((prev) => [...prev, point]);
+    if (fromKeyboard) {
+      // Advance rubber-band anchor to the newly committed vertex so subsequent segments never spike backward
+      setDraftMousePos(point);
+    }
   };
 
   const commitFloorSegment=(draftResult:{point:Point2D;type:string;nodeId?:string;wallId?:string})=>{
@@ -3609,7 +3854,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       else if(foundationPolygon){if(!addFoundationVertex(end))return;}
       else if(foundationTool&&start){if(!placeFoundation(start,end))return;}
       else if(roofAreaTool)addRoofPoint(end);
-      else if(activeTool==='floor_polygon')addFloorPolygonVertex(end);
+      else if(activeTool==='floor_polygon'){
+        if(distance(start,toward)<=1e-6)throw Error('Move cursor in the desired direction before entering length.');
+        addFloorPolygonVertex(end,true);
+      }
       else if(rectangle){if(!commitFloorRectangle(start,end,true))return;setRoomBoxStart(null);onToolChange('select');}
       else commitFloorSegment({point:end,type:'none'});
       setDimensionA('');setDimensionError('');draftDirection.current=null;
@@ -3933,19 +4181,43 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         if (proj.distance < 1.2) { hitWall = w; hitOffset = proj.t * distance(n1, n2); }
       });
       if (hitWall) {
-        let apType: Aperture['type'] = 'door_passage', width = 3.0, height = 6.67;
-        if (activeTool === 'aperture_window') { 
-          apType = 'window_standard'; 
-          width = DEFAULT_WINDOW_WIDTH; 
-          height = DEFAULT_WINDOW_HEIGHT; 
+        let apType: Aperture['type'] = 'door_passage';
+        let width = 32 / 12; // Passage Door (32")
+        let height = 80 / 12; // Standard 80" door height
+        let sillHeight = 0;
+        let windowStyle: Aperture['windowStyle'] | undefined;
+        let pocketDirection: Aperture['pocketDirection'] | undefined;
+
+        if (activeTool === 'aperture_window') {
+          apType = 'window_standard';
+          width = DEFAULT_WINDOW_WIDTH;
+          height = DEFAULT_WINDOW_HEIGHT;
+          sillHeight = 3.0;
+          windowStyle = 'slider';
+        } else if (activeTool === 'aperture_pocket_door') {
+          apType = 'door_pocket';
+          width = 32 / 12;
+          pocketDirection = 'left';
+        } else if (activeTool === 'aperture_exterior_door') {
+          apType = 'door_exterior';
+          width = 3.0;
+        } else if (activeTool === 'aperture_garage') {
+          apType = 'door_garage';
+          width = 9.0;
+          height = 8.0;
+        } else if (activeTool === 'aperture_patio_slider') {
+          apType = 'door_sliding_patio';
+          width = 6.0;
+        } else if (activeTool === 'aperture_bifold_single') {
+          apType = 'door_bifold_single';
+          width = 2.5;
+        } else if (activeTool === 'aperture_bifold_double') {
+          apType = 'door_bifold_double';
+          width = 5.0;
+        } else if (activeTool === 'aperture_cased_opening') {
+          apType = 'cased_opening';
+          width = 3.0;
         }
-        else if (activeTool === 'aperture_pocket_door') { apType = 'door_pocket'; width = 2.67; }
-        else if (activeTool === 'aperture_exterior_door') { apType = 'door_exterior'; width = 3.0; }
-        else if (activeTool === 'aperture_garage') { apType = 'door_garage'; width = 9.0; height = 8.0; }
-        else if (activeTool === 'aperture_patio_slider') { apType = 'door_sliding_patio'; width = 6.0; }
-        else if (activeTool === 'aperture_bifold_single') { apType = 'door_bifold_single'; width = 2.5; }
-        else if (activeTool === 'aperture_bifold_double') { apType = 'door_bifold_double'; width = 5.0; }
-        else if (activeTool === 'aperture_cased_opening') { apType = 'cased_opening'; width = 3.0; }
 
         // Boundary clamp: keep aperture fully within wall (min 1" jamb from each end)
         const wallGeom = getWallGeometry(hitWall, nodeMap);
@@ -3975,7 +4247,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         // Final clamp after overlap resolution
         clampedOffset = Math.max(minJamb, Math.min(wallLen - width - minJamb, clampedOffset));
 
-        const newAperture: Aperture = { id: `ap_${Date.now()}`, wallId: (hitWall as CadWall).id, offset: Math.round(clampedOffset * 100) / 100, width, height, type: apType, swingSide: 'inward' };
+        const newAperture: Aperture = {
+          id: `ap_${uuidv4().slice(0, 8)}`,
+          wallId: (hitWall as CadWall).id,
+          offset: Math.round(clampedOffset * 100) / 100,
+          width,
+          height,
+          sillHeight,
+          type: apType,
+          swingSide: 'inward',
+          ...(windowStyle ? { windowStyle } : {}),
+          ...(pocketDirection ? { pocketDirection } : {}),
+        };
         onChange({ ...state, apertures: [...state.apertures, newAperture] });
         onSelect({ type: 'aperture', id: newAperture.id });
         if (!isStickyMode) { onToolChange('select'); }
@@ -3992,19 +4275,29 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       stamp_fan_ceiling: 'fan_ceiling', stamp_fan_exhaust: 'fan_exhaust', stamp_rangehood: 'fan_rangehood',
       alarm_smoke_co: 'alarm_smoke_co', stamp_plumbing_toilet: 'plumbing_toilet', stamp_plumbing_sink: 'plumbing_sink',
       stamp_plumbing_shower: 'plumbing_shower', stamp_plumbing_tub: 'plumbing_tub', stamp_plumbing_hose_bib: 'plumbing_hose_bib',
-      stamp_plumbing_water_heater: 'plumbing_water_heater', stamp_plumbing_fixture: 'plumbing_fixture', stamp_utility_trench: 'utility_trench',
+      stamp_plumbing_water_heater: 'plumbing_water_heater', stamp_plumbing_fixture: 'plumbing_fixture',
+      stamp_hvac_furnace: 'hvac_furnace', stamp_hvac_ac_condenser: 'hvac_ac_condenser',
+      stamp_hvac_heat_pump_outdoor: 'hvac_heat_pump_outdoor', stamp_hvac_heat_pump_head: 'hvac_heat_pump_head',
+      stamp_hvac_air_handler: 'hvac_air_handler', stamp_hvac_hrv_erv: 'hvac_hrv_erv',
+      stamp_hvac_baseboard_heater: 'hvac_baseboard_heater', stamp_hvac_thermostat: 'hvac_thermostat',
+      stamp_hvac_gas_fireplace: 'hvac_gas_fireplace', stamp_hvac_dryer_vent: 'hvac_dryer_vent',
+      stamp_utility_trench: 'utility_trench',
     };
 
     if (activeTool in stampTypeMap || activeTool.startsWith('stamp_') || activeTool === 'alarm_smoke_co') {
       const stampType = stampTypeMap[activeTool] || (activeTool.replace('stamp_', '') as CadStamp['type']);
       const newStamp: CadStamp = {
-        id: `st_${Date.now()}`,
+        id: `st_${uuidv4().slice(0, 8)}`,
         type: stampType,
         x: Math.round(worldPoint.x * 10) / 10,
         y: Math.round(worldPoint.y * 10) / 10,
         parentType: 'canvas',
         rotation: 0,
         length: stampType === 'beam_segment' ? 12.0 : stampType === 'utility_trench' ? 25.0 : undefined,
+        columnHeight: stampType === 'column_post' ? 9.0 : undefined,
+        stairRisers: stampType === 'stair_run' ? 14 : undefined,
+        stairWidth: stampType === 'stair_run' ? 3.0 : undefined,
+        stairTreadRunInches: stampType === 'stair_run' ? 10 : undefined,
         panelType: (stampType === 'electrical_panel' || (stampType as string) === 'stamp_electrical_panel') ? 'main' : undefined,
         panelAmperage: (stampType === 'electrical_panel' || (stampType as string) === 'stamp_electrical_panel') ? '200A' : undefined
       };
@@ -4036,7 +4329,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const rad = -((st.rotation || 0) * Math.PI) / 180, dx = rawWorld.x - st.x, dy = rawWorld.y - st.y;
         const localX = Math.abs(dx * Math.cos(rad) - dy * Math.sin(rad)), localY = Math.abs(dx * Math.sin(rad) + dy * Math.cos(rad));
         let halfW = 1.0, halfH = 1.0;
-        if (st.type === 'plumbing_tub') { halfW = 2.7; halfH = 1.6; } else if (st.type === 'plumbing_shower') { halfW = 1.8; halfH = 1.8; } else if (st.type === 'stair_run') { halfW = 2.2; halfH = 3.5; } else if (st.type === 'plumbing_toilet') { halfW = 1.2; halfH = 1.6; } else if (st.type === 'plumbing_sink' || st.type === 'plumbing_water_heater') { halfW = 1.4; halfH = 1.4; } else if (st.type === 'fan_exhaust' || st.type === 'fan_rangehood') { halfW = 1.6; halfH = 1.4; } else if (st.type === 'column_post' || st.type === 'helical_pier') { halfW = 1.2; halfH = 1.2; } else if (st.type === 'fan_ceiling') { halfW = 1.8; halfH = 1.8; }
+        if (st.type === 'stair_run') {
+          const risers = st.stairRisers && st.stairRisers > 0 ? Math.round(st.stairRisers) : 14;
+          const widthFt = st.stairWidth && st.stairWidth > 0 ? st.stairWidth : 3.0;
+          const treadRunIn = st.stairTreadRunInches && st.stairTreadRunInches > 0 ? st.stairTreadRunInches : 10;
+          halfW = widthFt / 2;
+          halfH = (Math.max(1, risers - 1) * (treadRunIn / 12)) / 2;
+        } else if (st.type === 'plumbing_tub') { halfW = 2.7; halfH = 1.6; } else if (st.type === 'plumbing_shower') { halfW = 1.8; halfH = 1.8; } else if (st.type === 'plumbing_toilet') { halfW = 1.2; halfH = 1.6; } else if (st.type === 'plumbing_sink' || st.type === 'plumbing_water_heater') { halfW = 1.4; halfH = 1.4; } else if (st.type === 'fan_exhaust' || st.type === 'fan_rangehood') { halfW = 1.6; halfH = 1.4; } else if (st.type === 'column_post' || st.type === 'helical_pier') { halfW = 1.2; halfH = 1.2; } else if (st.type === 'fan_ceiling') { halfW = 1.8; halfH = 1.8; } else if (st.type === 'hvac_baseboard_heater') { halfW = 2.0; halfH = 0.6; } else if (st.type === 'hvac_gas_fireplace') { halfW = 1.8; halfH = 1.1; } else if (st.type.startsWith('hvac_')) { halfW = 1.3; halfH = 1.3; }
         return localX <= halfW + 0.4 && localY <= halfH + 0.4;
       });
       if (hitStamp) { toggleSelection('stamp', hitStamp.id, e); setIsDraggingElement(true); setDragStartPoint(worldPoint); setHasMovedDuringDrag(false); return; }
@@ -4044,7 +4343,31 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const n1 = nodeMap.get(w.startNodeId), n2 = nodeMap.get(w.endNodeId); if (!n1 || !n2) return false;
         return projectPointOntoSegment(rawWorld, n1, n2).distance < (w.thickness / 2) + 0.5;
       });
-      if (hitWall) { toggleSelection('wall', hitWall.id, e); setIsDraggingElement(true); setDragStartPoint(worldPoint); setHasMovedDuringDrag(false); return; }
+      if (hitWall) {
+        const isolateSingle = (e.ctrlKey || e.metaKey || e.altKey) && !e.shiftKey;
+        if (isolateSingle) {
+          onSelect({ type: 'wall', id: hitWall.id, ids: [hitWall.id] });
+          setIsDraggingElement(true);
+          setDragStartPoint(worldPoint);
+          setHasMovedDuringDrag(false);
+          return;
+        }
+        if (!e.shiftKey) {
+          const runIds = getCollinearExteriorWallRun(hitWall.id, state.walls, state.nodes, state.rooms);
+          if (runIds.length >= 2) {
+            onSelect({ type: 'multiple', ids: runIds });
+            setIsDraggingElement(true);
+            setDragStartPoint(worldPoint);
+            setHasMovedDuringDrag(false);
+            return;
+          }
+        }
+        toggleSelection('wall', hitWall.id, e);
+        setIsDraggingElement(true);
+        setDragStartPoint(worldPoint);
+        setHasMovedDuringDrag(false);
+        return;
+      }
       const hitRoom = state.rooms.find((room) => isPointInPolygon(rawWorld, room.points) || distance(rawWorld, room.centroid) < 4.0);
       if (hitRoom) {
         toggleSelection('room', hitRoom.id, e); setIsDraggingElement(true); setDragStartPoint(worldPoint); setHasMovedDuringDrag(false);
@@ -4610,9 +4933,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       </div>}
       {/* Floating Canvas Overlays & Controls */}
       {/* Top Center Tool Info Banner */}
-      <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-slate-900/90 border border-slate-800 backdrop-blur-md px-4 py-1.5 rounded-full text-xs text-slate-300 shadow-xl flex items-center gap-3">
-        <span className={`flex items-center gap-1.5 font-medium ${activeTool === 'wall_pen' || activeTool === 'wall_rect' || activeTool === 'room_box' ? 'text-amber-200' : 'text-sky-400'}`}>
-          <Compass className="w-3.5 h-3.5" />
+      <div className="absolute top-4 left-1/2 -translate-x-1/2 max-w-[calc(100%-2rem)] bg-slate-900/90 border border-slate-800 backdrop-blur-md px-3 py-1 rounded-full text-xs text-slate-300 shadow-xl flex items-center gap-2 whitespace-nowrap">
+        <span className={`flex items-center gap-1.5 font-medium shrink-0 ${activeTool === 'wall_pen' || activeTool === 'wall_rect' || activeTool === 'room_box' ? 'text-amber-200' : 'text-sky-400'}`}>
+          <Compass className="w-3.5 h-3.5 shrink-0" />
           {foundationTool?(rectanglePerimeterTool?(perimeterOutline?'Configure rectangle or enter exact width,depth':foundationStart?'Click opposite corner or enter width,depth':'Click first rectangle corner'):foundationPolygon?'Click vertices; close at first or Finish polygon':foundationStart?'Click endpoint or enter exact dimensions':'Click first foundation point'):activeTool.startsWith('roof_') ? (activeTool==='roof_generate'?(generationOutline?'Configure roof skeleton':polygonAssembly?'Trace orthogonal eave perimeter':selection.type==='roof'?'Selected roof outline':'Draw rectangular roof outline'):activeTool==='roof_edge'?'Click a roof boundary or existing edge':activeTool==='roof_vertex'?'Select vertex, then click new position':`${activeTool==='roof_soffit'?'Draw soffit surface':activeTool==='roof_insulation'?'Draw insulation surface':activeTool==='roof_opening'?'Draw opening in selected plane':'Draw roof plane'} · ${roofMode==='rectangle'?(roofDraft.length?'Click opposite corner or type width,depth':'Click first corner'):'Click vertices; close at first or Finish polygon'}`) : activeTool === 'wall_pen'
             ? activeWallStartNodeId
               ? 'Click to place next wall node (Double-click / ESC to finish)'
@@ -4659,6 +4982,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {activeTool==='floor_polygon'&&floorPolygonDraft.length>=3&&(
           <button
             type="button"
+            onMouseEnter={()=>setClosePerimeterHovered(true)}
+            onMouseLeave={()=>setClosePerimeterHovered(false)}
             onClick={()=>finishFloorPolygon()}
             className="bg-sky-700 hover:bg-sky-600 px-2 py-0.5 rounded text-[10px] font-semibold text-white cursor-pointer"
           >
@@ -4691,7 +5016,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         )}
         {roofAreaTool&&activeTool!=='roof_generate'&&activeTool!=='roof_plane'&&<select aria-label="Roof drawing mode" value={roofMode} onChange={e=>setRoofMode(e.target.value as 'rectangle'|'polygon')} className="bg-slate-800 rounded px-2 py-1"><option value="rectangle">Rectangle</option><option value="polygon">Polygon</option></select>}
         {/* Precision Grid Snapping Selector */}
-        <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg px-1.5 py-0.5">
+        <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg px-1.5 py-0.5 shrink-0">
           <button
             onClick={() => {
               onChange({
@@ -4745,10 +5070,31 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             );
           })}
         </div>
-        <div className="w-[1px] h-3.5 bg-slate-700 mx-1" />
+        <div className="w-[1px] h-3.5 bg-slate-700 mx-0.5 shrink-0" />
+        <button
+          onClick={() =>
+            onChange({
+              ...state,
+              settings: {
+                ...state.settings,
+                orthoMode: !state.settings.orthoMode,
+              },
+            })
+          }
+          className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
+            state.settings.orthoMode
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+              : 'bg-slate-800 hover:bg-slate-700 text-slate-400'
+          }`}
+          title="Ortho Mode (Lock 90° angles)"
+        >
+          <Compass className="w-3 h-3 shrink-0" />
+          Ortho 90°
+        </button>
+        <div className="w-[1px] h-3.5 bg-slate-700 mx-0.5 shrink-0" />
         <button
           onClick={() => setIsStickyMode(!isStickyMode)}
-          className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+          className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
             isStickyMode
               ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
               : 'bg-slate-800 hover:bg-slate-700 text-slate-400'
@@ -4817,8 +5163,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         </div>
       </div>
 
-      {/* Floating Selected Element Quick Toolbar */}
-      {selection.type !== 'none' && (selection.id || (selection.ids && selection.ids.length > 0)) && (
+      {/* Floating Selected Element Quick Toolbar (Foundation R5.12 & Roof C.1S-B1 only — Floor uses Construction inspector) */}
+      {Boolean(foundationEntities || roofEntities) &&
+        selection.type !== 'none' &&
+        (selection.id || (selection.ids && selection.ids.length > 0)) && (
         <div className="absolute bottom-4 left-1/2 -translate-x-1/2 bg-slate-900/95 border border-sky-500/30 backdrop-blur-md px-4 py-2 rounded-xl shadow-2xl flex items-center gap-3">
           <span className="text-xs font-semibold text-sky-400 uppercase tracking-wider">
             {(selection.type === 'multiple' || (selection.ids?.length ?? 0) > 1)

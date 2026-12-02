@@ -138,6 +138,65 @@ export function convertPolygonToCenterlineNodes(
  * PHASE 2: Inset Interior Polygon Derivation
  * Generates an inward parallel offset polygon (shrunken by t/2) from centerline cycle.
  */
+function computeSafeMiterOffset(
+  prevPt: Point2D,
+  currPt: Point2D,
+  nextPt: Point2D,
+  offset1: number,
+  offset2: number
+): Point2D {
+  const v1 = { x: currPt.x - prevPt.x, y: currPt.y - prevPt.y };
+  const v2 = { x: nextPt.x - currPt.x, y: nextPt.y - currPt.y };
+
+  const l1 = Math.hypot(v1.x, v1.y);
+  const l2 = Math.hypot(v2.x, v2.y);
+
+  if (l1 < 1e-9 && l2 < 1e-9) {
+    return { x: currPt.x, y: currPt.y };
+  }
+  if (l1 < 1e-9) {
+    const n2 = { x: -v2.y / l2, y: v2.x / l2 };
+    return { x: currPt.x + n2.x * offset2, y: currPt.y + n2.y * offset2 };
+  }
+  if (l2 < 1e-9) {
+    const n1 = { x: -v1.y / l1, y: v1.x / l1 };
+    return { x: currPt.x + n1.x * offset1, y: currPt.y + n1.y * offset1 };
+  }
+
+  // Inward normals (for CCW polygon)
+  const n1 = { x: -v1.y / l1, y: v1.x / l1 };
+  const n2 = { x: -v2.y / l2, y: v2.x / l2 };
+
+  const det = n1.x * n2.y - n1.y * n2.x;
+  const avgOffset = (offset1 + offset2) / 2;
+
+  const bisectorFallback = (): Point2D => {
+    const bx = n1.x + n2.x;
+    const by = n1.y + n2.y;
+    const bl = Math.hypot(bx, by);
+    if (bl > 1e-6) {
+      return { x: currPt.x + (bx / bl) * avgOffset, y: currPt.y + (by / bl) * avgOffset };
+    }
+    return { x: currPt.x + n1.x * avgOffset, y: currPt.y + n1.y * avgOffset };
+  };
+
+  // Near-collinear threshold (~1.15 deg): prevents runaway miter spikes on slightly rounded split nodes
+  if (Math.abs(det) < 0.02) {
+    return bisectorFallback();
+  }
+
+  const dx = (offset1 * n2.y - offset2 * n1.y) / det;
+  const dy = (n1.x * offset2 - n2.x * offset1) / det;
+  const miterLen = Math.hypot(dx, dy);
+  const maxMiter = Math.max(Math.abs(offset1), Math.abs(offset2)) * 4.0;
+
+  if (!Number.isFinite(miterLen) || (maxMiter > 1e-9 && miterLen > maxMiter)) {
+    return bisectorFallback();
+  }
+
+  return { x: currPt.x + dx, y: currPt.y + dy };
+}
+
 export function getNetInteriorPolygon(
   cyclePoints: Point2D[],
   wallThicknesses: number | number[]
@@ -151,40 +210,18 @@ export function getNetInteriorPolygon(
     const prevIdx = (i - 1 + n) % n;
     const currIdx = i;
 
-    const prevPt = cyclePoints[prevIdx];
-    const currPt = cyclePoints[currIdx];
-    const nextPt = cyclePoints[(i + 1) % n];
-
-    // Edge vectors
-    const v1 = { x: currPt.x - prevPt.x, y: currPt.y - prevPt.y };
-    const v2 = { x: nextPt.x - currPt.x, y: nextPt.y - currPt.y };
-
-    const l1 = Math.hypot(v1.x, v1.y);
-    const l2 = Math.hypot(v2.x, v2.y);
-
-    // Normals (pointing inward for CCW)
-    const n1 = { x: -v1.y / l1, y: v1.x / l1 };
-    const n2 = { x: -v2.y / l2, y: v2.x / l2 };
-
     const t1 = Array.isArray(wallThicknesses) ? wallThicknesses[prevIdx] : wallThicknesses;
     const t2 = Array.isArray(wallThicknesses) ? wallThicknesses[currIdx] : wallThicknesses;
 
-    const offset1 = t1 / 2;
-    const offset2 = t2 / 2;
-
-    const det = n1.x * n2.y - n1.y * n2.x;
-
-    if (Math.abs(det) < 0.0001) {
-      // Parallel edges
-      const d = (offset1 + offset2) / 2;
-      result.push({ x: currPt.x + n1.x * d, y: currPt.y + n1.y * d });
-    } else {
-      // Intersection of two offset lines
-      const dx = (offset1 * n2.y - offset2 * n1.y) / det;
-      const dy = (n1.x * offset2 - n2.x * offset1) / det;
-      
-      result.push({ x: currPt.x + dx, y: currPt.y + dy });
-    }
+    result.push(
+      computeSafeMiterOffset(
+        cyclePoints[prevIdx],
+        cyclePoints[currIdx],
+        cyclePoints[(i + 1) % n],
+        t1 / 2,
+        t2 / 2
+      )
+    );
   }
 
   return result;
@@ -208,34 +245,15 @@ export function getVariableOffsetPolygon(
     const prevIdx = (i - 1 + n) % n;
     const currIdx = i;
 
-    const prevPt = cyclePoints[prevIdx];
-    const currPt = cyclePoints[currIdx];
-    const nextPt = cyclePoints[(i + 1) % n];
-
-    // Edge vectors
-    const v1 = { x: currPt.x - prevPt.x, y: currPt.y - prevPt.y };
-    const v2 = { x: nextPt.x - currPt.x, y: nextPt.y - currPt.y };
-
-    const l1 = Math.hypot(v1.x, v1.y);
-    const l2 = Math.hypot(v2.x, v2.y);
-
-    // Inward normals
-    const n1 = { x: -v1.y / l1, y: v1.x / l1 };
-    const n2 = { x: -v2.y / l2, y: v2.x / l2 };
-
-    const d1 = edgeOffsets[prevIdx];
-    const d2 = edgeOffsets[currIdx];
-
-    const det = n1.x * n2.y - n1.y * n2.x;
-
-    if (Math.abs(det) < 0.0001) {
-      const d = (d1 + d2) / 2;
-      result.push({ x: currPt.x + n1.x * d, y: currPt.y + n1.y * d });
-    } else {
-      const dx = (d1 * n2.y - d2 * n1.y) / det;
-      const dy = (n1.x * d2 - n2.x * d1) / det;
-      result.push({ x: currPt.x + dx, y: currPt.y + dy });
-    }
+    result.push(
+      computeSafeMiterOffset(
+        cyclePoints[prevIdx],
+        cyclePoints[currIdx],
+        cyclePoints[(i + 1) % n],
+        edgeOffsets[prevIdx],
+        edgeOffsets[currIdx]
+      )
+    );
   }
 
   return result;
@@ -588,62 +606,68 @@ export function detectRoomFaces(
     }
   });
 
-  // Map existing room metadata (name, floorFinish, ceilingHeight) if available, or assign default smart room names
-  const defaultRoomNames = [
-    'Living Room',
-    'Kitchen & Dining',
-    'Primary Bedroom',
-    'Bedroom 2',
-    'Bathroom',
-    'Home Office',
-    'Hallway / Foyer',
-    'Garage / Workshop',
-    'Laundry & Utility',
-    'Patio / Sunroom',
-  ];
+  const isNeutralAutoName = (n?: string) =>
+    !n || /^Space \d+$|^Room \d+$|^Unassigned Space$/.test(n.trim());
 
+  const claimedExistingIds = new Set<string>();
   const resultRooms: RoomPolygon[] = detectedCycles.map((cycle, idx) => {
     const area = Math.abs(cycle.signedArea);
     const perimeter = calculatePolygonPerimeter(cycle.points);
     const centroid = calculatePolygonCentroid(cycle.points);
 
-    // Check if an existing room matches closely (by centroid distance < 3 ft)
-    const existing = existingRooms.find(
-      (r) => distance(r.centroid, centroid) < 3.0
+    // Check if an unclaimed existing room matches closely (by centroid distance < 3 ft)
+    let existing = existingRooms.find(
+      (r) => !claimedExistingIds.has(r.id) && distance(r.centroid, centroid) < 3.0
     );
 
-    // If no existing room found via centroid (maybe a merge), look for overlapping parents
+    // If no centroid match, look for overlapping parents (e.g., after interior partition split)
     let inheritedCeilingHeight = defaultWallHeight;
+    let overlappingParents: RoomPolygon[] = [];
     if (existing) {
+      claimedExistingIds.add(existing.id);
       inheritedCeilingHeight = existing.ceilingHeight;
     } else {
-      // Find all parents that overlap with this new room
-      const overlappingParents = existingRooms.filter(parent => 
-        isPointInPolygon(parent.centroid, cycle.points) || 
-        cycle.points.some(pt => isPointInPolygon(pt, parent.points))
+      overlappingParents = existingRooms.filter(parent =>
+        isPointInPolygon(parent.centroid, cycle.points) ||
+        cycle.points.some(pt => isPointInPolygon(pt, parent.points)) ||
+        isPointInPolygon(centroid, parent.points)
       );
-      
+
       if (overlappingParents.length > 0) {
         inheritedCeilingHeight = Math.max(...overlappingParents.map(p => p.ceilingHeight), defaultWallHeight);
+        // Preserve a user-customized name on the first unclaimed overlapping child polygon
+        const customParent = overlappingParents.find(
+          (p) => !claimedExistingIds.has(p.id) && !isNeutralAutoName(p.name)
+        );
+        if (customParent) {
+          existing = customParent;
+          claimedExistingIds.add(customParent.id);
+        }
       }
     }
 
-    // Check if it's a foundation room (bounded by foundation walls)
+    // Check if it's a foundation room or bounded by any interior partition wall
     let isFoundationRoom = false;
+    let hasInteriorBoundary = false;
     cycle.wallIds.forEach(wid => {
-      if (walls.find(w => w.id === wid)?.wallType === 'foundation_wall') isFoundationRoom = true;
+      const w = walls.find(wall => wall.id === wid);
+      if (w?.wallType === 'foundation_wall') isFoundationRoom = true;
+      if (w && w.wallType !== 'exterior_2x6' && w.wallType !== 'foundation_wall') {
+        hasInteriorBoundary = true;
+      }
     });
 
     let name = existing?.name;
     let floorFinish = existing?.floorFinish;
 
-    if (!existing) {
+    if (!existing || isNeutralAutoName(existing.name)) {
       if (isFoundationRoom) {
         name = 'Basement / Foundation Space';
-        floorFinish = 'polished_concrete';
+        floorFinish = floorFinish ?? 'polished_concrete';
       } else {
-        name = defaultRoomNames[idx % defaultRoomNames.length];
-        floorFinish = (idx === 1 ? 'porcelain_tile' : idx === 4 ? 'porcelain_tile' : 'hardwood');
+        // Neutral space naming: undivided exterior shells default to Space N; subdivided interiors default to Room N
+        name = hasInteriorBoundary ? `Room ${idx + 1}` : `Space ${idx + 1}`;
+        floorFinish = floorFinish ?? 'hardwood';
       }
     }
 
@@ -661,7 +685,7 @@ export function detectRoomFaces(
       floorFinish: floorFinish!,
       ceilingHeight,
       includeCeilingDrywall: existing?.includeCeilingDrywall ?? !isFoundationRoom,
-      includeResilientChannel: existing?.includeResilientChannel ?? true,
+      includeResilientChannel: existing?.includeResilientChannel ?? false,
     };
   });
 
@@ -1138,4 +1162,149 @@ export function computeDeckLedger(
   }
 
   return Math.round(ledgerLf * 100) / 100;
+}
+
+/**
+ * Walks contiguous collinear exterior wall segments across interior T-junction nodes
+ * so clicking any segment of a split exterior facade selects the full continuous run.
+ */
+export function getCollinearExteriorWallRun(
+  seedWallId: string,
+  walls: CadWall[],
+  nodes: CadNode[],
+  rooms: RoomPolygon[]
+): string[] {
+  const seed = walls.find((w) => w.id === seedWallId);
+  if (!seed) return [seedWallId];
+
+  const classifications = classifyWalls(walls, rooms);
+  const isExt = (w: CadWall) =>
+    w.wallType === 'exterior_2x6' ||
+    Boolean(w.isExteriorManualOverride) ||
+    classifications.get(w.id)?.classification === 'exterior';
+
+  if (!isExt(seed)) return [seedWallId];
+
+  const nodeMap = new Map<string, CadNode>();
+  nodes.forEach((n) => nodeMap.set(n.id, n));
+  const seedGeom = getWallGeometry(seed, nodeMap);
+  if (!seedGeom || seedGeom.length <= 1e-9) return [seedWallId];
+
+  const visited = new Set<string>([seed.id]);
+  const queue: CadWall[] = [seed];
+
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    const currGeom = getWallGeometry(curr, nodeMap);
+    if (!currGeom) continue;
+
+    for (const nodeId of [curr.startNodeId, curr.endNodeId]) {
+      const incident = walls.filter(
+        (w) => w.id !== curr.id && (w.startNodeId === nodeId || w.endNodeId === nodeId)
+      );
+      const extIncident = incident.filter(isExt);
+      // Only traverse across a shared T-junction where there is exactly 1 other exterior wall
+      // and all remaining incident walls at this node are interior partitions.
+      if (extIncident.length !== 1) continue;
+      const nextWall = extIncident[0];
+      if (visited.has(nextWall.id)) continue;
+      const nextGeom = getWallGeometry(nextWall, nodeMap);
+      if (!nextGeom || nextGeom.length <= 1e-9) continue;
+      const dot = Math.abs(currGeom.dir.x * nextGeom.dir.x + currGeom.dir.y * nextGeom.dir.y);
+      if (dot > 0.99) {
+        visited.add(nextWall.id);
+        queue.push(nextWall);
+      }
+    }
+  }
+
+  return Array.from(visited);
+}
+
+function wallsShareConstructionSpec(a: CadWall, b: CadWall): boolean {
+  return (
+    a.wallType === b.wallType &&
+    Math.abs(a.height - b.height) < 1e-6 &&
+    Math.abs(a.thickness - b.thickness) < 1e-6 &&
+    (a.finishExterior || 'none') === (b.finishExterior || 'none') &&
+    (a.insulationType || 'none') === (b.insulationType || 'none') &&
+    (a.studLengthOverride || '') === (b.studLengthOverride || '') &&
+    Boolean(a.soundInsulated) === Boolean(b.soundInsulated) &&
+    (a.customStudSpacing ?? 16) === (b.customStudSpacing ?? 16)
+  );
+}
+
+/**
+ * Auto-heals collinear split wall segments when an interior partition is deleted,
+ * removing degree-2 inline nodes and remapping all hosted apertures to their exact
+ * world positions along the healed wall.
+ */
+export function healCollinearWallsAtNodes(
+  nodes: CadNode[],
+  walls: CadWall[],
+  apertures: Aperture[],
+  candidateNodeIds: string[]
+): { nodes: CadNode[]; walls: CadWall[]; apertures: Aperture[] } {
+  let nextNodes = [...nodes];
+  let nextWalls = [...walls];
+  let nextApertures = [...apertures];
+
+  for (const midNodeId of candidateNodeIds) {
+    const incident = nextWalls.filter(
+      (w) => w.startNodeId === midNodeId || w.endNodeId === midNodeId
+    );
+    if (incident.length !== 2) continue;
+
+    const [w1, w2] = incident;
+    if (!wallsShareConstructionSpec(w1, w2)) continue;
+
+    const nodeMap = new Map<string, CadNode>();
+    nextNodes.forEach((n) => nodeMap.set(n.id, n));
+    const g1 = getWallGeometry(w1, nodeMap);
+    const g2 = getWallGeometry(w2, nodeMap);
+    if (!g1 || !g2 || g1.length <= 1e-9 || g2.length <= 1e-9) continue;
+
+    const dot = Math.abs(g1.dir.x * g2.dir.x + g1.dir.y * g2.dir.y);
+    if (dot <= 0.99) continue;
+
+    const outerAId = w1.startNodeId === midNodeId ? w1.endNodeId : w1.startNodeId;
+    const outerBId = w2.startNodeId === midNodeId ? w2.endNodeId : w2.startNodeId;
+    if (outerAId === outerBId) continue;
+
+    const len1 = g1.length;
+    const len2 = g2.length;
+    const w1Reversed = w1.startNodeId === midNodeId; // true if w1 goes mid -> outerA
+    const w2Reversed = w2.endNodeId === midNodeId;   // true if w2 goes outerB -> mid
+
+    // Merge into w1 spanning outerA -> outerB
+    const healedWall: CadWall = {
+      ...w1,
+      startNodeId: outerAId,
+      endNodeId: outerBId,
+    };
+
+    // Remap apertures on w1 and w2 so every opening center stays locked at its exact world coordinates
+    nextApertures = nextApertures.map((ap) => {
+      if (ap.wallId === w1.id) {
+        const halfW = ap.width / 2;
+        const clamped = Math.max(halfW, Math.min(len1 - halfW, ap.offset));
+        const newOffset = w1Reversed ? len1 - clamped : clamped;
+        return { ...ap, wallId: healedWall.id, offset: newOffset };
+      }
+      if (ap.wallId === w2.id) {
+        const halfW = ap.width / 2;
+        const clamped = Math.max(halfW, Math.min(len2 - halfW, ap.offset));
+        const distFromMid = w2Reversed ? len2 - clamped : clamped;
+        return { ...ap, wallId: healedWall.id, offset: len1 + distFromMid };
+      }
+      return ap;
+    });
+
+    nextWalls = nextWalls
+      .filter((w) => w.id !== w2.id)
+      .map((w) => (w.id === w1.id ? healedWall : w));
+    nextNodes = nextNodes.filter((n) => n.id !== midNodeId);
+  }
+
+  return { nodes: nextNodes, walls: nextWalls, apertures: nextApertures };
 }

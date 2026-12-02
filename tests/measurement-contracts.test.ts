@@ -53,3 +53,5 @@ test('bounded explicit v2 preview migration does not certify measurements or dis
  v2.workspaces[1].geometry.nodes.push({id:'n',x:1,y:1});
  assert.throws(()=>readProjectDocument(v2),/manual recreation/);
 });
+
+import './floor-measurements.test';

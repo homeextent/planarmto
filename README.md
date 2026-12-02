@@ -14,7 +14,7 @@ The owner accepted Roof-first Universal Object Snap Tracking (OST-A-R1, Amendmen
 
 The owner accepted Roof interface R1–R3 and R3-F01 locally. These refinements align assembly pitch entry, organize quantities by selection, and streamline perimeter, opening, soffit and insulation specifications. Bulk edge assignments reconcile affected derived soffit while preserving confirmed insulation. DER-B and DER-B-F01 are technically accepted locally. The Roof workspace can derive horizontal soffit from supported generated orthogonal assemblies and retain physical overhang depths when finished soffit is excluded. DER-C and DER-C-F01 are technically accepted locally. Automatic thermal derivation supports rectangular and eligible irregular orthogonal Roof assemblies, with independent insets, deliberate rectangular exclusions and horizontal or sloped measurement basis. The technically accepted local DER-D inspector adds contractor-scaled construction dimensions, an eligible editable 16-inch soffit draft, and graphical Roof perimeter, Soffit and Thermal insulation cards. DER-D is closed. The owner accepted DER-E principal construction functionality across four workflows with recorded usability qualifications. DER-F-R1 and R2 passed all seven practical workflows locally. The accepted inspector adds contextual construction, coordinated perimeter and soffit review, reliable assembly reselection and eligible residential drafts. The staging baseline also includes UX-HIST-01, which retains valid Roof and Floor selections through Undo and Redo. [DER-F acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v10-der-f-final-acceptance) · [DER-E practical acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v9-der-e-practical-acceptance) · [Roof acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v7-acceptance) · [DER-B checkpoint](docs/c1s-b1-roof-interface-evidence.md#development-v8-der-b-technical-acceptance) · [DER-C checkpoint](docs/c1s-b1-roof-interface-evidence.md#development-v8-der-c-technical-acceptance) · [DER-D checkpoint](docs/c1s-b1-roof-interface-evidence.md#development-v9-der-d-technical-acceptance) · [Roadmap](ROADMAP.md#subsequent-roof-and-tracking-work)
 
-The [Universal Workspace Design & Interaction Standard (UWS-R1)](docs/universal-workspace-standard.md) guides future workspace specifications. Floor B2, OST-B, OST-C and the shared Issue #14 drawing import enhancement remain separately gated.
+The [Universal Workspace Design & Interaction Standard (UWS-R1)](docs/universal-workspace-standard.md) guides future workspace specifications. `OST-B` and `C.1S-B2` (PR #18 & PR #19) integrated the coordinated Floor interface on `staging`, and **C.1E (`FLR-01`–`FLR-07C`)** completes the authoritative full-precision Floor measurement ledger across all 22 FMTO-R1 material families plus `HVAC & Mechanical` (bounded short-span platform framing, multi-shell assemblies, wall-face geometry separation, T-junction partition clipping/deduction & collinear run auto-heal, room finishes, openings/ply-multiplied headers/North American `LH`/`RH` door handing, MEP/structural schedules with true-scale stairs & column height, collapsed-by-default modular Construction cards, color-coded left palette & two-level Master Trade `Quantities` ledger, and canvas HUD `Ortho 90°`). Purchasing conversions, waste factors, and pricing remain deferred to `C.2`. `OST-C` and the shared Issue #14 drawing import enhancement remain separately gated.
 
 ## C.1C foundation owner acceptance
 
@@ -141,27 +141,26 @@ For standalone web hosting or local development:
 
 ---
 
-## Keyboard Shortcuts
+## Keyboard Shortcuts (Floor Workspace)
 
 | Shortcut | Action |
 | :--- | :--- |
-| `V` / `Escape` | Switch to Pointer / Select Tool |
-| `W` | Activate Wall Drafting Tool |
-| `D` | Activate Door Placement Tool |
-| `N` | Activate Window Placement Tool |
-| `S` | Activate Fixture / Stamp Tool |
-| `K` | Activate Deck Drawing Tool |
-| `H` | Activate Hardscape Drawing Tool |
-| `M` | Activate Dimension Tool |
-| `A` | Activate Text Annotation Tool |
+| `W` | Activate Wall Pen (Continuous) |
+| `R` | Activate 4-Wall Room Box |
+| `P` | Activate Polygon Perimeter / Room |
+| `V` / `Escape` | Switch to Select & Move / Cancel Active Draft |
+| `M` | Activate Measure Ruler |
+| `T` | Activate Text Label / Note |
+| `F` | Flip Wall Justification Side (during Wall Pen tracing) |
+| `S` (Hold) | Temporarily Bypass Object Snap Tracking (OST-B) |
+| `Ctrl+Click` / `Cmd+Click` / `Alt+Click` | Isolate Single Sub-Segment on Split Exterior Walls |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / Redo (retaining valid selection context) |
 | `Ctrl+X` / `Cmd+X` | Cut selected entities to clipboard |
 | `Ctrl+C` / `Cmd+C` | Copy selected entities to clipboard |
 | `Ctrl+V` / `Cmd+V` | Paste entities from clipboard (with offset and new UUIDs) |
 | `Ctrl+D` / `Cmd+D` | Duplicate selection instantly |
-| `Delete` / `Backspace` | Delete selection |
+| `Delete` / `Backspace` | Delete selected entities |
 | `Shift` (Hold) | Toggle Selection / Ortho Lock (Drafting) |
-| `Ctrl` / `Cmd` (Hold) | Add to Selection |
-| `Ctrl+Shift` / `Cmd+Shift` | Subtract from Selection |
 
 ---
 

@@ -25,13 +25,22 @@ export type WallJustification = 'interior_face' | 'centerline' | 'exterior_face'
 
 export type WallType = 'exterior_2x6' | 'interior_2x4' | 'partition_2x4' | 'plumbing_2x6' | 'bearing_2x6' | 'garage_separation' | 'foundation_wall';
 
-export type FloorPlatformSystem = '2x10_spf' | 'i_joist' | 'floor_truss' | 'slab_on_grade';
+export type FloorPlatformSystem = '2x10_spf' | '2x12_spf' | 'i_joist' | 'floor_truss' | 'slab_on_grade';
+export type FloorSubfloorMaterial = 'osb_34_tg' | 'osb_58_tg' | 'plywood_34_tg' | 'plywood_58_tg';
+export type FloorJoistSpacing = 12 | 16 | 19.2 | 24;
 
 export interface FloorPlatformSpec {
   system: FloorPlatformSystem;
-  subfloor?: 'osb_34_tg';
-  joistSpacingInches?: 16 | 24;
+  subfloor?: FloorSubfloorMaterial;
+  joistSpacingInches?: FloorJoistSpacing;
   rimBoard?: boolean;
+}
+
+export interface FloorPlatformAssemblyOverride {
+  id: string;
+  name?: string;
+  anchorNodeIds: string[];
+  platform: FloorPlatformSpec;
 }
 
 export const DEFAULT_FLOOR_PLATFORM: FloorPlatformSpec = {
@@ -64,6 +73,15 @@ export type ApertureType =
   | 'door_bifold_double'
   | 'cased_opening';
 
+export type FloorOpeningHeaderSpec =
+  | '2ply_2x6'
+  | '2ply_2x8'
+  | '2ply_2x10'
+  | '2ply_2x12'
+  | '2ply_lvl'
+  | '3ply_lvl'
+  | 'span_only';
+
 export interface Aperture {
   id: string;
   wallId: string;
@@ -81,6 +99,7 @@ export interface Aperture {
   casingSides?: 1 | 2; // 2 for interior passage doors, 1 for exterior doors
   rotation?: number;
   exteriorTrim?: 'fin' | 'brickmold' | 'capping' | 'brickmold_subsill';
+  headerSpec?: FloorOpeningHeaderSpec;
 }
 
 export type StampCategory =
@@ -128,11 +147,32 @@ export type StampType =
   | 'plumbing_tub'
   | 'plumbing_hose_bib'
   | 'plumbing_water_heater'
+  // HVAC & Mechanical
+  | 'hvac_furnace'
+  | 'hvac_ac_condenser'
+  | 'hvac_heat_pump_outdoor'
+  | 'hvac_heat_pump_head'
+  | 'hvac_air_handler'
+  | 'hvac_hrv_erv'
+  | 'hvac_baseboard_heater'
+  | 'hvac_thermostat'
+  | 'hvac_gas_fireplace'
+  | 'hvac_dryer_vent'
   // Civil / Trenching
   | 'utility_trench'
   // Site
   | 'deck_point'
   | 'hardscape_point';
+
+export type FloorColumnSpec = 'telepost_steel' | 'wood_4x4' | 'wood_6x6';
+export type FloorBeamSpec =
+  | 'unspecified'
+  | '3ply_2x10'
+  | '3ply_2x12'
+  | '2ply_lvl'
+  | '3ply_lvl'
+  | 'steel_w8'
+  | 'glulam';
 
 export interface CadStamp {
   id: string;
@@ -145,9 +185,13 @@ export interface CadStamp {
   label?: string;
   // Specific attributes:
   length?: number; // For beam or trench (in feet)
+  columnSpec?: FloorColumnSpec;
+  columnHeight?: number; // Post height in feet (default 9.0)
+  beamSpec?: FloorBeamSpec;
   points?: Array<{ x: number; y: number }>; // For multi-point paths like trenching or stair run
   stairRisers?: number; // Calculated or custom stair risers
-  stairWidth?: number;
+  stairWidth?: number; // Stair width in feet (default 3.0 = 36")
+  stairTreadRunInches?: number; // Tread run in inches (default 10" per 2024 OBC)
   panelType?: 'main' | 'subpanel';
   panelAmperage?: '60A' | '100A' | '125A' | '200A' | '400A';
   heaterType?: 'tank_40' | 'tank_50' | 'tankless' | 'hybrid';
@@ -162,6 +206,7 @@ export interface CadWall {
   wallType: WallType;
   isExteriorManualOverride?: boolean; // optional override
   customStudSpacing?: 16 | 24; // inches on center (default 16)
+  studLengthOverride?: string; // optional override (e.g., '92-5/8" Precut', "12' Stock", custom); omitted = Auto
   finishExterior?: 'vinyl_siding' | 'brick_veneer' | 'fiber_cement' | 'stucco' | 'none';
   soundInsulated?: boolean;
   insulationType?: string;
@@ -206,6 +251,7 @@ export interface RoomPolygon {
   centroid: { x: number; y: number };
   floorFinish: FloorFinish;
   ceilingHeight: number; // in feet (defaults to project default)
+  ceilingHeightMode?: 'match_walls' | 'custom';
   includeCeilingDrywall?: boolean;
   includeResilientChannel?: boolean;
   ceilingType?: CeilingType;
@@ -564,6 +610,16 @@ export type ActiveTool =
   | 'stamp_plumbing_hose_bib'
   | 'stamp_plumbing_water_heater'
   | 'stamp_plumbing_fixture'
+  | 'stamp_hvac_furnace'
+  | 'stamp_hvac_ac_condenser'
+  | 'stamp_hvac_heat_pump_outdoor'
+  | 'stamp_hvac_heat_pump_head'
+  | 'stamp_hvac_air_handler'
+  | 'stamp_hvac_hrv_erv'
+  | 'stamp_hvac_baseboard_heater'
+  | 'stamp_hvac_thermostat'
+  | 'stamp_hvac_gas_fireplace'
+  | 'stamp_hvac_dryer_vent'
   | 'stamp_utility_trench'
   | 'polygon_deck'
   | 'polygon_hardscape'
@@ -756,6 +812,7 @@ export interface FloorplanState {
   decks: DeckArea[];
   hardscapes: HardscapeArea[];
   floorPlatform?: FloorPlatformSpec;
+  floorPlatformAssemblies?: FloorPlatformAssemblyOverride[];
   settings: ProjectSettings;
   underlay?: UnderlayImage;
 }

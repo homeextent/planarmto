@@ -5,7 +5,7 @@ export const DEFAULT_SETTINGS: ProjectSettings = {
   unitSystem: 'imperial',
   theme: 'blueprint',
   calculationMode: 'interior_finish',
-  wallJustification: 'interior_face',
+  wallJustification: 'exterior_face',
   defaultWallHeight: 9.0, // 9ft standard
   defaultCeilingHeight: 9.0,
   defaultWallThickness: 0.375, // 4.5"

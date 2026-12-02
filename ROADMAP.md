@@ -34,13 +34,13 @@ The owner technically accepted C2A-P-R1 and F01 at application checkpoint `8e3a5
 | C.1D | Site drafting and measurement | Deferred |
 | C.1S | Cross-workspace standardization | C.1S-A assessment complete. C2A-P-R1 and its F01 technically accepted locally. [R1 specification](docs/c1s-b-cross-workspace-interface-alignment.md) |
 | C.1S-B1 | Coordinated Roof interface, construction and interaction | Accepted, integrated, qualified and protected. [Protected Roof staging baseline](docs/c1s-b1-roof-interface-evidence.md#development-v12-coordinated-c1s-b1-final-acceptance-and-protected-staging-baseline) |
-| C.1S-B2 | Coordinated Floor interface | Reconcile applicable UWS-R1, OST-B and C.1E requirements. Implementation requires separate authorization. |
+| C.1S-B2 | Coordinated Floor interface | Integrated on `staging` via PR #18 & PR #19 (`OST-B`, docked FloorInspector, closed exterior shells, layer visibility). |
 | DER-B | Orthogonal Roof soffit and independent physical overhangs | Technically accepted locally with DER-B-F01 and preserved under DER-B-E01 |
 | DER-C | Irregular orthogonal Roof thermal insulation and independent thermal specifications | Technically accepted locally with DER-C-F01 and preserved under DER-C-E01 |
 | DER-D | Coordinated Roof contractor construction inspector | Closed. ROOF-UI-03 and ROOF-UI-12 through ROOF-UI-14 technically accepted locally. |
 | OST-A | Universal Object Snap Tracking, Roof-first | Owner accepted and integrated into staging with PR #16 |
-| C.1E | Integrated material measurement coordination | Cross-workspace ownership, completeness, duplicate prevention and compatible material identities, specifications and units |
-| C.2 | Dedicated material takeoff reporting and optional material pricing | Future workspace and consolidated Reporting, purchasing adjustments, CSV/PDF, Material Catalogue & Pricing and safe supplier synchronization adaptation |
+| C.1E | Authoritative Floor measurement ledger, modular inspector & workspace consolidation (`FLR-01`–`FLR-07C`) | Implemented and owner-verified locally on `feature/c1e-floor-measurement-ledger`; ready for `staging` PR qualification (all 22 FMTO-R1 families + `HVAC & Mechanical`, zero waste/pricing). |
+| C.2 | Dedicated material takeoff reporting and optional material pricing | Planned next gate: consolidated Reporting, purchasing conversions (including 16' plate stock snapping), waste factors, CSV/PDF, Material Catalogue & Pricing and safe supplier synchronization adaptation. |
 | v2.16.0 | Standalone material takeoff production release, with C.1D deferred | Separately authorized following integrated acceptance |
 | D | Drawing library and revisions | Planned future |
 | E | Drawing overlays | Planned future |
@@ -96,4 +96,8 @@ Use feature branches and PRs for application integration, with exact-head CI, te
 
 C.1C is complete and frozen at R5.12 on staging `3be2cf482179a2a60bb232f7fbf07a26134b3145`. [CI #208](https://github.com/homeextent/planarmto/actions/runs/45930203888) passed.
 
-The next coordinated Floor specification must reconcile C.1S-B2, OST-B and applicable C.1E requirements against [UWS-R1](docs/universal-workspace-standard.md). Floor implementation requires explicit owner authorization. OST-C and C.2 retain separate gates. Production promotion remains separately authorized. [Development V12 handoff](docs/coding-agent-transition.md#development-v12-handoff)
+C.1E (`FLR-01`–`FLR-07C`) is implemented and locally owner-confirmed on `feature/c1e-floor-measurement-ledger` for `staging` PR qualification. Post-`C.1E` bounded polish candidates logged for separate PR authorization:
+- **Rim Joist Exterior Envelope Band:** Optional exterior band sheathing/WRB/cladding continuity over floor rim joists.
+- **Unified SketchUp-Style Tape Measure:** Consolidated distance measurement & underlay scale calibration tool across workspaces.
+
+`C.2` (consolidated Reporting, purchasing conversions, 16' plate stock snapping, waste factors, and optional pricing), `OST-C` (Foundation tracker adoption), and `main` production promotion (`v2.16.0`) each retain their separate authorization gates. [Development V12 handoff](docs/coding-agent-transition.md#development-v12-handoff)

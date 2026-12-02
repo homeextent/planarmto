@@ -23,9 +23,9 @@ import {
   ProjectSettings,
   ClipboardState,
 } from './types';
-import { createModernTwoBedroomRancher, createBlankProject } from './engine/samplePlans';
+import { createBlankProject } from './engine/samplePlans';
 import { calculateMTO, DEFAULT_UNIT_COST_RATES, safeMergeRates } from './engine/estimator';
-import { detectRoomFaces, isPointInPolygon } from './engine/cadMath';
+import { detectRoomFaces, healCollinearWallsAtNodes, isPointInPolygon } from './engine/cadMath';
 import {
   hydrateSettingsWithBranding,
   saveAutoSaveState,
@@ -371,6 +371,15 @@ function AppContent() {
     let nextDecks = [...state.decks];
     let nextHardscapes = [...state.hardscapes];
 
+    // Capture endpoints of deleted walls so collinear split host walls auto-heal cleanly (Part D2)
+    const deletedWallEndpoints: string[] = Array.from(
+      new Set<string>(
+        state.walls
+          .filter((w) => idSet.has(w.id) || idSet.has(w.startNodeId) || idSet.has(w.endNodeId))
+          .flatMap((w) => [w.startNodeId, w.endNodeId])
+      )
+    );
+
     // Bulk deletion logic
     nextNodes = nextNodes.filter((n) => !idSet.has(n.id));
     
@@ -380,6 +389,14 @@ function AppContent() {
     // For apertures, check if they or their walls were deleted
     const remainingWallIds = new Set(nextWalls.map(w => w.id));
     nextApertures = nextApertures.filter((ap) => !idSet.has(ap.id) && remainingWallIds.has(ap.wallId));
+
+    // Auto-heal inline degree-2 collinear walls left behind by deleted partitions (preserving apertures)
+    if (deletedWallEndpoints.length > 0) {
+      const healed = healCollinearWallsAtNodes(nextNodes, nextWalls, nextApertures, deletedWallEndpoints);
+      nextNodes = healed.nodes;
+      nextWalls = healed.walls;
+      nextApertures = healed.apertures;
+    }
     
     nextStamps = nextStamps.filter((st) => !idSet.has(st.id));
     nextAnnotations = nextAnnotations.filter((ann) => !idSet.has(ann.id));
@@ -907,7 +924,31 @@ function AppContent() {
           activeTool={activeTool}
           onSelectTool={handleToolChange}
           activeWallPreset={activeWallPreset}
-          onSelectWallPreset={setActiveWallPreset}
+          onSelectWallPreset={(preset) => {
+            setActiveWallPreset(preset);
+            const autoJustification = preset === 'interior_2x4' ? 'centerline' : 'exterior_face';
+            if (state.settings.wallJustification !== autoJustification) {
+              setState((prev) => ({
+                ...prev,
+                settings: {
+                  ...prev.settings,
+                  wallJustification: autoJustification,
+                },
+              }));
+            }
+          }}
+          wallJustification={state.settings.wallJustification}
+          onSelectWallJustification={(wallJustification) => {
+            if (state.settings.wallJustification !== wallJustification) {
+              setState((prev) => ({
+                ...prev,
+                settings: {
+                  ...prev.settings,
+                  wallJustification,
+                },
+              }));
+            }
+          }}
         />}
 
         {/* Center Interactive 2D CAD Canvas */}
@@ -997,9 +1038,11 @@ function AppContent() {
         {/* Docked Floor Workspace Inspector (C.1S-B2) */}
         {activeWorkspace.type === 'floor' && (
           <FloorInspector
+            workspaceId={activeWorkspace.id}
             state={state}
             onChange={handleStateChange}
             selection={selection}
+            onSelect={setSelection}
             onCloseSelection={() => setSelection({ type: 'none' })}
             onDelete={handleDeleteSelected}
             onToolChange={handleToolChange}
