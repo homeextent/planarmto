@@ -3,10 +3,10 @@ import type { FoundationAssemblyRecord, FoundationPreset } from './measurements/
 import type { FoundationEntity, SpecialistEntity } from './measurements/measurementTypes';
 import { PROJECT_CHARACTER_BUDGET, UNDERLAY_CHARACTER_BUDGET } from './projectBudget';
 export { PROJECT_CHARACTER_BUDGET, UNDERLAY_CHARACTER_BUDGET } from './projectBudget';
-import type { FloorplanState } from '../types';
+import type { FloorplanState, UnderlayImage } from '../types';
 import { createBlankProject } from './samplePlans';
 import { commitWorkspaceRenderView, readProjectDocument, replaceWorkspaceGeometry, serializeProjectDocument } from './projectDocument';
-import type { ProjectDocument, WorkspaceType } from './projectDocument';
+import type { EstimatingWorkspace, ProjectDocument, WorkspaceType } from './projectDocument';
 
 /** C.2 is the only future authoritative pricing path. */
 export const canReportProjectEstimate = (_doc: ProjectDocument) => false;
@@ -88,4 +88,180 @@ export function restoreWorkspaceSnapshot(doc:ProjectDocument,id:string,snapshot:
    const {foundationAssemblies:_previous,...workspace}=w;
    return {...workspace,measurements:snapshot.measurements,...(snapshot.foundationAssemblies===undefined?{}:{foundationAssemblies:snapshot.foundationAssemblies})};
  })});
+}
+
+export function workspaceHasCommittedGeometry(w: EstimatingWorkspace): boolean {
+  const g = w.geometry;
+  return (
+    g.nodes.length > 0 ||
+    g.walls.length > 0 ||
+    g.apertures.length > 0 ||
+    g.stamps.length > 0 ||
+    g.rooms.length > 0 ||
+    g.decks.length > 0 ||
+    g.hardscapes.length > 0 ||
+    (g.annotations?.length ?? 0) > 0 ||
+    w.measurements.length > 0 ||
+    (w.foundationAssemblies?.length ?? 0) > 0
+  );
+}
+
+export type ProjectDrawingTarget =
+  | {
+      mode: 'existing';
+      workspaceId: string;
+      expectedExistingUnderlaySrc?: string;
+      expectedExistingFeetPerPixel?: number;
+      replacementApproved: boolean;
+      underlay: UnderlayImage;
+    }
+  | {
+      mode: 'create';
+      workspaceId: string;
+      name: string;
+      type: WorkspaceType;
+      underlay: UnderlayImage;
+    };
+
+export interface ProjectDrawingBatchResult {
+  document: ProjectDocument;
+  assignedWorkspaceIds: string[];
+  createdWorkspaceIds: string[];
+  replacedWorkspaceIds: string[];
+  serializedChars: number;
+}
+
+/**
+ * Atomically creates staged typed workspaces and assigns independent underlays
+ * across a ProjectDocument (PDF-D05 / PDF-D07). Preserves all existing geometry,
+ * measurements, and explicit project scope. Validates full Schema v3 integrity
+ * and PROJECT_CHARACTER_BUDGET before returning.
+ */
+export function applyProjectDrawingAssignments(
+  doc: ProjectDocument,
+  targets: readonly ProjectDrawingTarget[]
+): ProjectDrawingBatchResult {
+  if (!targets.length) {
+    throw new Error('At least one workspace assignment is required.');
+  }
+
+  const existingById = new Map(doc.workspaces.map((w) => [w.id, w]));
+  const seenTargetIds = new Set<string>();
+  const existingTypeNames = new Set(
+    doc.workspaces.map((w) => `${w.type}::${w.name.trim().toLowerCase()}`)
+  );
+
+  const updatesByExistingId = new Map<string, UnderlayImage>();
+  const newWorkspaces: EstimatingWorkspace[] = [];
+  const assignedWorkspaceIds: string[] = [];
+  const createdWorkspaceIds: string[] = [];
+  const replacedWorkspaceIds: string[] = [];
+
+  for (const target of targets) {
+    if (!target.workspaceId.trim()) {
+      throw new Error('Target workspace ID is required.');
+    }
+    if (seenTargetIds.has(target.workspaceId)) {
+      throw new Error('Duplicate target workspace assignment in batch.');
+    }
+    seenTargetIds.add(target.workspaceId);
+
+    if ((target.underlay.src?.length ?? 0) > UNDERLAY_CHARACTER_BUDGET) {
+      throw new Error(
+        `Blueprint exceeds the ${UNDERLAY_CHARACTER_BUDGET.toLocaleString()} character budget. Use a smaller image.`
+      );
+    }
+
+    const clonedUnderlay = structuredClone(target.underlay);
+
+    if (target.mode === 'existing') {
+      const existing = existingById.get(target.workspaceId);
+      if (!existing) {
+        throw new Error('Import review is stale because a target workspace no longer exists.');
+      }
+      const liveSrc = existing.geometry.underlay?.src;
+      const liveFpp = existing.geometry.underlay?.feetPerPixel;
+      if (liveSrc !== target.expectedExistingUnderlaySrc || liveFpp !== target.expectedExistingFeetPerPixel) {
+        throw new Error(
+          `Import review is stale because "${existing.name}" underlay or calibration changed during review.`
+        );
+      }
+      if (existing.geometry.underlay && !target.replacementApproved) {
+        throw new Error(
+          `Replacing the existing underlay on "${existing.name}" requires explicit confirmation.`
+        );
+      }
+      if (existing.geometry.underlay) {
+        replacedWorkspaceIds.push(existing.id);
+      }
+      updatesByExistingId.set(existing.id, clonedUnderlay);
+      assignedWorkspaceIds.push(existing.id);
+    } else {
+      if (existingById.has(target.workspaceId)) {
+        throw new Error('Duplicate workspace ID in batch creation.');
+      }
+      const trimmedName = target.name.trim();
+      if (!trimmedName) {
+        throw new Error('New workspace name cannot be blank.');
+      }
+      const typeNameKey = `${target.type}::${trimmedName.toLowerCase()}`;
+      if (existingTypeNames.has(typeNameKey)) {
+        throw new Error(
+          `A ${target.type} workspace named "${trimmedName}" already exists. Assign to it or choose a distinct label.`
+        );
+      }
+      existingTypeNames.add(typeNameKey);
+
+      const { activeProjectId: _pid, activeProjectName: _pname, settings: _s, ...blankGeometry } = createBlankProject();
+      newWorkspaces.push({
+        id: target.workspaceId,
+        name: trimmedName,
+        type: target.type,
+        geometry: {
+          ...blankGeometry,
+          underlay: clonedUnderlay,
+        },
+        measurements: [],
+      });
+      createdWorkspaceIds.push(target.workspaceId);
+      assignedWorkspaceIds.push(target.workspaceId);
+    }
+  }
+
+  const nextWorkspaces: EstimatingWorkspace[] = [
+    ...doc.workspaces.map((w) => {
+      const nextUnderlay = updatesByExistingId.get(w.id);
+      if (!nextUnderlay) return w;
+      return {
+        ...w,
+        geometry: {
+          ...w.geometry,
+          underlay: nextUnderlay,
+        },
+      };
+    }),
+    ...newWorkspaces,
+  ];
+
+  // Keep active workspace if it was among assigned targets; otherwise focus the first assigned workspace.
+  const nextActiveWorkspaceId = assignedWorkspaceIds.includes(doc.activeWorkspaceId)
+    ? doc.activeWorkspaceId
+    : assignedWorkspaceIds[0];
+
+  const candidate: ProjectDocument = {
+    ...doc,
+    activeWorkspaceId: nextActiveWorkspaceId,
+    workspaces: nextWorkspaces,
+  };
+
+  const validated = readProjectDocument(candidate);
+  const encoded = validateProjectBudget(validated);
+
+  return {
+    document: validated,
+    assignedWorkspaceIds,
+    createdWorkspaceIds,
+    replacedWorkspaceIds,
+    serializedChars: encoded.length,
+  };
 }

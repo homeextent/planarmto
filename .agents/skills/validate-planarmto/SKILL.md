@@ -27,6 +27,9 @@ npx --no-install tsx --test tests/workspace-controller.test.ts
 npx --no-install tsx --test tests/measurement-contracts.test.ts
 npx --no-install tsx --test tests/roof-measurements.test.ts
 npx --no-install tsx --test tests/foundation-measurements.test.ts
+npx --no-install tsx --test tests/floor-measurements.test.ts
+npx --no-install tsx --test tests/tape-measure.test.ts
+npx --no-install tsx --test tests/pdf-scale-calibration.test.ts
 ```
 
 ### Stage 2 — Build & Audit

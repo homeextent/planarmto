@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { getUnderlayCalibrationDisplay } from '../engine/pdfScaleCalibration';
 import {
   ActiveTool,
   DEFAULT_FLOOR_PLATFORM,
@@ -691,23 +692,61 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
               )}
             </div>
 
-            {state.underlay && (
-              <div className="rounded-xl border border-slate-700 bg-slate-950/60 p-3 space-y-2">
-                <div className="font-semibold text-slate-100">Blueprint Underlay</div>
-                <button
-                  type="button"
-                  onClick={() => onToolChange?.('calibrate_scale')}
-                  className="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-semibold cursor-pointer"
-                >
-                  Re-Calibrate Scale
-                </button>
-              </div>
-            )}
+            {state.underlay && (() => {
+              const calInfo = getUnderlayCalibrationDisplay(state.underlay);
+              return (
+                <div className="rounded-xl border border-slate-700 bg-slate-950/60 p-3 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-semibold text-slate-100">Blueprint Underlay</div>
+                    {calInfo && (
+                      <span
+                        className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                          calInfo.needsVerification
+                            ? 'bg-amber-950/70 text-amber-200 border border-amber-600/50'
+                            : 'bg-emerald-950/60 text-emerald-200 border border-emerald-600/40'
+                        }`}
+                      >
+                        {calInfo.shortLabel}
+                      </span>
+                    )}
+                  </div>
+                  {state.underlay.pdfSource && (
+                    <div className="text-[11px] text-slate-400 truncate">
+                      {state.underlay.pdfSource.filename} · Page {state.underlay.pdfSource.page}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onToolChange?.('calibrate_scale')}
+                    className="w-full py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 text-xs font-semibold cursor-pointer"
+                  >
+                    {calInfo?.needsVerification ? 'Verify / Calibrate Scale' : 'Re-Calibrate Scale'}
+                  </button>
+                </div>
+              );
+            })()}
           </>
         )}
 
         {tab === 'Quantities' && (
-          <FloorQuantitiesPanel
+          <>
+            {(() => {
+              const calInfo = getUnderlayCalibrationDisplay(state.underlay);
+              if (!calInfo || !calInfo.needsVerification) return null;
+              return (
+                <div role="note" className="rounded-lg border border-amber-600/50 bg-amber-950/35 px-2.5 py-2 text-[11px] text-amber-200 flex items-center justify-between gap-2">
+                  <span>{calInfo.shortLabel} — verify drawing scale with Tape Measure.</span>
+                  <button
+                    type="button"
+                    onClick={() => onToolChange?.('calibrate_scale')}
+                    className="shrink-0 px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/50 text-amber-100 font-semibold cursor-pointer"
+                  >
+                    Verify
+                  </button>
+                </div>
+              );
+            })()}
+            <FloorQuantitiesPanel
             result={measurementResult}
             selectionScope={selectionScope}
             metric={metric}
@@ -730,6 +769,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
             electricalCount={electricalCount}
             plumbingCount={plumbingCount}
           />
+          </>
         )}
       </div>
     </aside>
