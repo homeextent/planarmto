@@ -4933,9 +4933,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       </div>}
       {/* Floating Canvas Overlays & Controls */}
       {/* Top Center Tool Info Banner */}
-      <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-slate-900/90 border border-slate-800 backdrop-blur-md px-4 py-1.5 rounded-full text-xs text-slate-300 shadow-xl flex items-center gap-3">
-        <span className={`flex items-center gap-1.5 font-medium ${activeTool === 'wall_pen' || activeTool === 'wall_rect' || activeTool === 'room_box' ? 'text-amber-200' : 'text-sky-400'}`}>
-          <Compass className="w-3.5 h-3.5" />
+      <div className="absolute top-4 left-1/2 -translate-x-1/2 max-w-[calc(100%-2rem)] bg-slate-900/90 border border-slate-800 backdrop-blur-md px-3 py-1 rounded-full text-xs text-slate-300 shadow-xl flex items-center gap-2 whitespace-nowrap">
+        <span className={`flex items-center gap-1.5 font-medium shrink-0 ${activeTool === 'wall_pen' || activeTool === 'wall_rect' || activeTool === 'room_box' ? 'text-amber-200' : 'text-sky-400'}`}>
+          <Compass className="w-3.5 h-3.5 shrink-0" />
           {foundationTool?(rectanglePerimeterTool?(perimeterOutline?'Configure rectangle or enter exact width,depth':foundationStart?'Click opposite corner or enter width,depth':'Click first rectangle corner'):foundationPolygon?'Click vertices; close at first or Finish polygon':foundationStart?'Click endpoint or enter exact dimensions':'Click first foundation point'):activeTool.startsWith('roof_') ? (activeTool==='roof_generate'?(generationOutline?'Configure roof skeleton':polygonAssembly?'Trace orthogonal eave perimeter':selection.type==='roof'?'Selected roof outline':'Draw rectangular roof outline'):activeTool==='roof_edge'?'Click a roof boundary or existing edge':activeTool==='roof_vertex'?'Select vertex, then click new position':`${activeTool==='roof_soffit'?'Draw soffit surface':activeTool==='roof_insulation'?'Draw insulation surface':activeTool==='roof_opening'?'Draw opening in selected plane':'Draw roof plane'} · ${roofMode==='rectangle'?(roofDraft.length?'Click opposite corner or type width,depth':'Click first corner'):'Click vertices; close at first or Finish polygon'}`) : activeTool === 'wall_pen'
             ? activeWallStartNodeId
               ? 'Click to place next wall node (Double-click / ESC to finish)'
@@ -5016,7 +5016,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         )}
         {roofAreaTool&&activeTool!=='roof_generate'&&activeTool!=='roof_plane'&&<select aria-label="Roof drawing mode" value={roofMode} onChange={e=>setRoofMode(e.target.value as 'rectangle'|'polygon')} className="bg-slate-800 rounded px-2 py-1"><option value="rectangle">Rectangle</option><option value="polygon">Polygon</option></select>}
         {/* Precision Grid Snapping Selector */}
-        <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg px-1.5 py-0.5">
+        <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg px-1.5 py-0.5 shrink-0">
           <button
             onClick={() => {
               onChange({
@@ -5070,7 +5070,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             );
           })}
         </div>
-        <div className="w-[1px] h-3.5 bg-slate-700 mx-1" />
+        <div className="w-[1px] h-3.5 bg-slate-700 mx-0.5 shrink-0" />
         <button
           onClick={() =>
             onChange({
@@ -5081,20 +5081,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               },
             })
           }
-          className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+          className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
             state.settings.orthoMode
               ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
               : 'bg-slate-800 hover:bg-slate-700 text-slate-400'
           }`}
           title="Ortho Mode (Lock 90° angles)"
         >
-          <Compass className="w-3 h-3" />
+          <Compass className="w-3 h-3 shrink-0" />
           Ortho 90°
         </button>
-        <div className="w-[1px] h-3.5 bg-slate-700 mx-1" />
+        <div className="w-[1px] h-3.5 bg-slate-700 mx-0.5 shrink-0" />
         <button
           onClick={() => setIsStickyMode(!isStickyMode)}
-          className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+          className={`flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors cursor-pointer shrink-0 ${
             isStickyMode
               ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40'
               : 'bg-slate-800 hover:bg-slate-700 text-slate-400'
