@@ -328,15 +328,57 @@ export function evaluateCalibrationProposal(
   };
 }
 
+export interface CalibrationVerificationUpdate {
+  method: 'two_point' | 'preset_confirmed';
+  verifiedAt?: number;
+  referenceDistanceFeet?: number;
+  measuredDistanceFeet?: number;
+  discrepancyRatio?: number;
+}
+
 export function applyUnderlayCalibration(
   underlay: UnderlayImage,
-  newFeetPerPixel: number
+  newFeetPerPixel: number,
+  verification?: CalibrationVerificationUpdate
 ): UnderlayImage {
   if (!Number.isFinite(newFeetPerPixel) || newFeetPerPixel <= 0) {
     throw new Error('Cannot apply non-positive or non-finite underlay scale.');
   }
+  if (!verification) {
+    return {
+      ...underlay,
+      feetPerPixel: newFeetPerPixel,
+    };
+  }
+  const prev = underlay.calibration;
+  const nextCalibration: NonNullable<UnderlayImage['calibration']> = {
+    status: 'verified',
+    method: verification.method,
+    ...(prev?.presetId ? { presetId: prev.presetId } : {}),
+    ...(prev?.scaleLabel ? { scaleLabel: prev.scaleLabel } : {}),
+    ...(prev?.worldFeetPerPaperInch !== undefined ? { worldFeetPerPaperInch: prev.worldFeetPerPaperInch } : {}),
+    ...(prev?.mixedScaleAdvisory !== undefined ? { mixedScaleAdvisory: prev.mixedScaleAdvisory } : {}),
+    verifiedAt: verification.verifiedAt ?? Date.now(),
+    ...(verification.referenceDistanceFeet !== undefined ? { referenceDistanceFeet: verification.referenceDistanceFeet } : {}),
+    ...(verification.measuredDistanceFeet !== undefined ? { measuredDistanceFeet: verification.measuredDistanceFeet } : {}),
+    ...(verification.discrepancyRatio !== undefined ? { discrepancyRatio: verification.discrepancyRatio } : {}),
+  };
   return {
     ...underlay,
     feetPerPixel: newFeetPerPixel,
+    calibration: nextCalibration,
   };
+}
+
+export function confirmPresetUnderlayCalibration(
+  underlay: UnderlayImage,
+  verification: Omit<CalibrationVerificationUpdate, 'method'>
+): UnderlayImage {
+  if (underlay.calibration?.status !== 'preset_unverified' || !underlay.calibration.worldFeetPerPaperInch) {
+    throw new Error('Only an unverified proposed scale preset can be confirmed unchanged.');
+  }
+  return applyUnderlayCalibration(underlay, underlay.feetPerPixel, {
+    ...verification,
+    method: 'preset_confirmed',
+  });
 }

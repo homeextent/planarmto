@@ -317,9 +317,33 @@ export async function saveProjectToDirectory(
   };
 
   // 1. Save the full payload, retaining the previous value for rollback if the index write fails.
+  // If browser localStorage (~5 MB) is tight because an active v3 autosave copy is holding
+  // redundant draft space, temporarily reclaim AUTOSAVE_STORAGE_KEY and retry (with rollback on failure).
   const payloadKey = `${PROJECT_PREFIX}${entryId}`;
   const previousPayload = localStorage.getItem(payloadKey);
-  await saveProjectPayload(entryId, newEntry);
+  let reclaimedAutosave: string | null = null;
+  try {
+    await saveProjectPayload(entryId, newEntry);
+  } catch (initialErr) {
+    const existingAutosave = localStorage.getItem(AUTOSAVE_STORAGE_KEY);
+    if (existingAutosave === null) {
+      throw initialErr;
+    }
+    localStorage.removeItem(AUTOSAVE_STORAGE_KEY);
+    try {
+      await saveProjectPayload(entryId, newEntry);
+      reclaimedAutosave = existingAutosave;
+    } catch {
+      try {
+        localStorage.setItem(AUTOSAVE_STORAGE_KEY, existingAutosave);
+      } catch {
+        // Best-effort autosave restoration when storage is completely exhausted.
+      }
+      throw new Error(
+        'Unable to save project to browser storage. Browser local storage (~5 MB) is full—delete older local projects in Project Directory or export a JSON backup before leaving.'
+      );
+    }
+  }
 
   // 2. Update the master index (strip state for the index list to keep it light)
   const indexEntry = { ...newEntry };
@@ -331,12 +355,43 @@ export async function saveProjectToDirectory(
     projects.unshift(indexEntry as any);
   }
 
+  const nextDirectoryJson = JSON.stringify(
+    projects.map((p) =>
+      String(p.id) === String(entryId)
+        ? indexEntry
+        : originalIndex.find((old) => String(old.id) === String(p.id)) ?? p
+    )
+  );
+
   try {
-    localStorage.setItem(PROJECTS_DIRECTORY_KEY, JSON.stringify(projects.map(p => String(p.id) === String(entryId) ? indexEntry : originalIndex.find(old => String(old.id) === String(p.id)) ?? p)));
-  } catch (err) {
-    if (previousPayload === null) localStorage.removeItem(payloadKey);
-    else localStorage.setItem(payloadKey, previousPayload);
-    throw new Error('Unable to update the project directory. Browser storage may be full. Export a JSON backup.');
+    localStorage.setItem(PROJECTS_DIRECTORY_KEY, nextDirectoryJson);
+  } catch {
+    let indexSaved = false;
+    if (reclaimedAutosave === null) {
+      const existingAutosave = localStorage.getItem(AUTOSAVE_STORAGE_KEY);
+      if (existingAutosave !== null) {
+        localStorage.removeItem(AUTOSAVE_STORAGE_KEY);
+        try {
+          localStorage.setItem(PROJECTS_DIRECTORY_KEY, nextDirectoryJson);
+          reclaimedAutosave = existingAutosave;
+          indexSaved = true;
+        } catch {
+          reclaimedAutosave = existingAutosave;
+        }
+      }
+    }
+    if (!indexSaved) {
+      if (previousPayload === null) localStorage.removeItem(payloadKey);
+      else localStorage.setItem(payloadKey, previousPayload);
+      if (reclaimedAutosave !== null) {
+        try {
+          localStorage.setItem(AUTOSAVE_STORAGE_KEY, reclaimedAutosave);
+        } catch {
+          // Best-effort autosave restoration.
+        }
+      }
+      throw new Error('Unable to update the project directory. Browser storage may be full. Export a JSON backup.');
+    }
   }
 
   return newEntry;

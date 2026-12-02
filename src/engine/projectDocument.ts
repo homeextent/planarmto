@@ -106,6 +106,45 @@ function validateGeometry(value: unknown): asserts value is WorkspaceGeometry {
       const p = u.pdfSource;
       requireValue(record(p) && nonempty(p.filename) && finite(p.page) && Number.isInteger(p.page) && p.page > 0
         && finite(p.width) && p.width > 0 && finite(p.height) && p.height > 0, 'invalid PDF source');
+      if (p.sourceDocumentId !== undefined) requireValue(nonempty(p.sourceDocumentId), 'invalid PDF source document ID');
+      if (p.pageWidthPoints !== undefined || p.pageHeightPoints !== undefined) {
+        requireValue(finite(p.pageWidthPoints) && p.pageWidthPoints > 0 && finite(p.pageHeightPoints) && p.pageHeightPoints > 0, 'invalid PDF page dimensions');
+      }
+      if (p.rotation !== undefined) {
+        requireValue(p.rotation === 0 || p.rotation === 90 || p.rotation === 180 || p.rotation === 270, 'invalid PDF page rotation');
+      }
+      if (p.userUnit !== undefined) requireValue(finite(p.userUnit) && p.userUnit > 0, 'invalid PDF user unit');
+      if (p.renderScale !== undefined) requireValue(finite(p.renderScale) && p.renderScale > 0, 'invalid PDF render scale');
+      if (p.downsampleRatio !== undefined) requireValue(finite(p.downsampleRatio) && p.downsampleRatio > 0 && p.downsampleRatio <= 1, 'invalid PDF downsample ratio');
+      if (p.pdfTransform !== undefined) {
+        requireValue(Array.isArray(p.pdfTransform) && p.pdfTransform.length === 6 && p.pdfTransform.every(finite), 'invalid PDF transform');
+      }
+    }
+    if (u.calibration !== undefined) {
+      const c = u.calibration;
+      requireValue(record(c), 'invalid underlay calibration');
+      const validStatuses = ['uncalibrated', 'preset_unverified', 'verified'];
+      const validMethods = ['none', 'preset', 'custom_scale', 'preset_confirmed', 'two_point'];
+      requireValue(validStatuses.includes(c.status as string), 'invalid calibration status');
+      requireValue(validMethods.includes(c.method as string), 'invalid calibration method');
+      if (c.status === 'uncalibrated') requireValue(c.method === 'none', 'uncalibrated status requires none method');
+      if (c.status === 'preset_unverified') {
+        requireValue((c.method === 'preset' || c.method === 'custom_scale') && finite(c.worldFeetPerPaperInch) && c.worldFeetPerPaperInch > 0, 'proposed calibration requires scale factor');
+      }
+      if (c.status === 'verified') {
+        requireValue(c.method === 'two_point' || c.method === 'preset_confirmed', 'verified calibration requires two_point or preset_confirmed method');
+        if (c.method === 'preset_confirmed') {
+          requireValue(finite(c.worldFeetPerPaperInch) && c.worldFeetPerPaperInch > 0, 'confirmed preset requires scale factor');
+        }
+      }
+      if (c.presetId !== undefined) requireValue(nonempty(c.presetId), 'invalid calibration preset ID');
+      if (c.scaleLabel !== undefined) requireValue(nonempty(c.scaleLabel), 'invalid calibration scale label');
+      if (c.worldFeetPerPaperInch !== undefined) requireValue(finite(c.worldFeetPerPaperInch) && c.worldFeetPerPaperInch > 0, 'invalid calibration scale factor');
+      if (c.verifiedAt !== undefined) requireValue(finite(c.verifiedAt) && c.verifiedAt > 0, 'invalid calibration verification timestamp');
+      if (c.referenceDistanceFeet !== undefined) requireValue(finite(c.referenceDistanceFeet) && c.referenceDistanceFeet > 0, 'invalid calibration reference distance');
+      if (c.measuredDistanceFeet !== undefined) requireValue(finite(c.measuredDistanceFeet) && c.measuredDistanceFeet > 0, 'invalid calibration measured distance');
+      if (c.discrepancyRatio !== undefined) requireValue(finite(c.discrepancyRatio) && c.discrepancyRatio >= 0, 'invalid calibration discrepancy ratio');
+      if (c.mixedScaleAdvisory !== undefined) requireValue(typeof c.mixedScaleAdvisory === 'boolean', 'invalid mixed scale advisory');
     }
   }
 }

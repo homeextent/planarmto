@@ -250,3 +250,54 @@ test('saving and deleting other projects preserves raw historical index even wit
  await deleteProjectFromDirectory('test-pdf');
  assert.deepEqual(JSON.parse(values.get(directoryKey)!),[old]);
 });
+
+test('guest localStorage save reclaims duplicate v3 autosave slot when quota is tight and rolls back cleanly on hard overflow', async () => {
+  const doc = fixture();
+  saveAutoSaveState(doc);
+  const autoRaw = values.get(autoKey)!;
+  assert.ok(autoRaw.length > 0);
+
+  // Enforce a simulated quota that fits 1 full copy + directory index, but NOT 2 full copies simultaneously.
+  const quotaChars = autoRaw.length + 1200;
+  const origLocalStorage = globalThis.localStorage;
+  const currentTotalChars = () =>
+    Array.from(values.entries()).reduce((sum, [k, v]) => sum + k.length + v.length, 0);
+
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => values.get(k) ?? null,
+      removeItem: (k: string) => { values.delete(k); },
+      setItem: (k: string, v: string) => {
+        const existingLen = values.has(k) ? k.length + values.get(k)!.length : 0;
+        const nextTotal = currentTotalChars() - existingLen + k.length + v.length;
+        if (nextTotal > quotaChars) {
+          throw new Error('QuotaExceededError');
+        }
+        values.set(k, v);
+      },
+    },
+  });
+
+  try {
+    // 1. Reclaim succeeds: autosave copy is freed, saved project persists cleanly.
+    const saved = await saveProjectToDirectory('Multi-sheet Save', doc);
+    assert.equal(saved.id, 'test-pdf');
+    assert.ok(values.has(payloadKey));
+    assert.equal(values.has(autoKey), false);
+
+    // 2. Hard overflow (when another large key occupies storage): restores autosave and rejects cleanly.
+    values.delete(payloadKey);
+    values.delete(directoryKey);
+    values.set(autoKey, autoRaw);
+    values.set('OTHER_LARGE_KEY', 'X'.repeat(1100));
+    await assert.rejects(
+      saveProjectToDirectory('Overflow Save', doc),
+      /Browser local storage .* is full/i
+    );
+    assert.equal(values.has(payloadKey), false);
+    assert.equal(values.get(autoKey), autoRaw);
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: origLocalStorage });
+  }
+});

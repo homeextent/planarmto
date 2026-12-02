@@ -779,8 +779,48 @@ export interface MTOReport {
   }>;
 }
 
+export type PdfPageRotation = 0 | 90 | 180 | 270;
+
+export interface PdfSourceMetadata {
+  filename: string;
+  page: number;
+  width: number;
+  height: number;
+  sourceDocumentId?: string;
+  pageWidthPoints?: number;
+  pageHeightPoints?: number;
+  rotation?: PdfPageRotation;
+  userUnit?: number;
+  renderScale?: number;
+  downsampleRatio?: number;
+  pdfTransform?: [number, number, number, number, number, number];
+}
+
+export type UnderlayCalibrationStatus = 'uncalibrated' | 'preset_unverified' | 'verified';
+
+export type UnderlayCalibrationMethod =
+  | 'none'
+  | 'preset'
+  | 'custom_scale'
+  | 'preset_confirmed'
+  | 'two_point';
+
+export interface UnderlayCalibrationMetadata {
+  status: UnderlayCalibrationStatus;
+  method: UnderlayCalibrationMethod;
+  presetId?: string;
+  scaleLabel?: string;
+  worldFeetPerPaperInch?: number;
+  verifiedAt?: number;
+  referenceDistanceFeet?: number;
+  measuredDistanceFeet?: number;
+  discrepancyRatio?: number;
+  mixedScaleAdvisory?: boolean;
+}
+
 export interface UnderlayImage {
-  pdfSource?: { filename: string; page: number; width: number; height: number };
+  pdfSource?: PdfSourceMetadata;
+  calibration?: UnderlayCalibrationMetadata;
   src: string;
   url?: string;
   worldX: number; // Top-left corner X in World Feet relative to CAD (0,0)
@@ -789,6 +829,7 @@ export interface UnderlayImage {
   opacity: number;
   isVisible: boolean;
   isLocked: boolean;
+  lastCenteredAt?: number;
 }
 
 export interface ClipboardState {

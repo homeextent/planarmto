@@ -25,6 +25,7 @@ import {projectedArea, validateRoofTopology, polygonDraftError } from '../engine
 import { parseDimension, exactEndpoint, exactRectangleCorner, rectanglePoints, orthoPoint, resizeRectangle } from '../engine/precisionDrafting';
 import {
   applyUnderlayCalibration,
+  confirmPresetUnderlayCalibration,
   buildCalibrationProposal,
   clickTapeMeasure,
   COMMITTED_GEOMETRY_CALIBRATION_WARNING,
@@ -40,6 +41,10 @@ import {
   type TapeMeasureEndpoint,
   type TapeMeasureState,
 } from '../engine/tapeMeasure';
+import {
+  evaluatePresetVerificationDiscrepancy,
+  getUnderlayCalibrationDisplay,
+} from '../engine/pdfScaleCalibration';
 import { roofPoints, roofSnap, type RoofSnap, boundaryAt, moveRoofVertex, segmentDistance } from '../engine/measurements/roofEditing';
 import { ENDPOINT_CAPTURE_PX, ENDPOINT_RELEASE_PX, ObjectSnapTracking, type TrackingAxis, type TrackingReference } from '../engine/objectSnapTracking';
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
@@ -5194,16 +5199,29 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             Underlay Reference (Unsnapped)
           </button>
         )}
+        {activeTool!=='ruler_measure'&&state.underlay&&(()=>{
+          const calInfo=getUnderlayCalibrationDisplay(state.underlay);
+          if(!calInfo||!calInfo.needsVerification)return null;
+          return <button
+            type="button"
+            onClick={()=>onToolChange('calibrate_scale')}
+            title={calInfo.detailLabel}
+            className="px-2 py-0.5 rounded bg-amber-950/80 hover:bg-amber-900/90 border border-amber-500/60 text-amber-200 text-[11px] font-semibold whitespace-nowrap cursor-pointer"
+          >
+            {calInfo.shortLabel} · Verify
+          </button>;
+        })()}
         {activeTool==='ruler_measure'&&tapeMeasure.phase==='measured'&&state.underlay&&(
           <button
             type="button"
             onClick={()=>{
               const unsnapped=tapeMeasure.start.snapKind==='free'&&tapeMeasure.end.snapKind==='free';
-              const built=buildCalibrationProposal(liveCalibrationContext,tapeMeasure.start.point,tapeMeasure.end.point,unsnapped,'manual_measurement');
+              const proposalSource=state.underlay?.calibration?.status==='preset_unverified'?'preset_verification':'manual_measurement';
+              const built=buildCalibrationProposal(liveCalibrationContext,tapeMeasure.start.point,tapeMeasure.end.point,unsnapped,proposalSource);
               if(built.ok===false){
                 setCalibrationReview({
                   proposal:{
-                    source:'manual_measurement',
+                    source:proposalSource,
                     context:liveCalibrationContext??{
                       workspaceId,
                       underlaySrc:state.underlay?.src||state.underlay?.url||'',
@@ -5391,7 +5409,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const evaluation = !error && proposalCurrent && proposal.unsnappedReference && input.trim()
           ? evaluateCalibrationProposal(proposal, input, state.settings.unitSystem)
           : null;
+        const discrepancy = evaluation?.ok
+          ? evaluatePresetVerificationDiscrepancy(proposal.measuredWorldFt, evaluation.knownFeet)
+          : null;
         const canApply = !error && proposalCurrent && proposal.unsnappedReference && !!evaluation?.ok && !!state.underlay;
+        const canConfirmPreset =
+          canApply &&
+          proposal.source === 'preset_verification' &&
+          state.underlay?.calibration?.status === 'preset_unverified' &&
+          !!discrepancy?.withinTolerance;
 
         const handleApplyScale = (e: React.FormEvent) => {
           e.preventDefault();
@@ -5408,8 +5434,27 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             setCalibrationReview((prev) => prev ? { ...prev, error: result.error } : null);
             return;
           }
-          const updatedUnderlay = applyUnderlayCalibration(state.underlay, result.newFeetPerPixel);
+          const disc = evaluatePresetVerificationDiscrepancy(proposal.measuredWorldFt, result.knownFeet);
+          const updatedUnderlay = applyUnderlayCalibration(state.underlay, result.newFeetPerPixel, {
+            method: 'two_point',
+            referenceDistanceFeet: result.knownFeet,
+            measuredDistanceFeet: proposal.measuredWorldFt,
+            discrepancyRatio: disc?.discrepancyRatio,
+          });
           onChange({ ...state, underlay: updatedUnderlay });
+          setCalibrationReview(null);
+          setTapeMeasure(createIdleTapeMeasure());
+          setTapeUnderlayRefMode(false);
+        };
+
+        const handleConfirmPresetScale = () => {
+          if (!state.underlay || !canConfirmPreset || !evaluation?.ok || !discrepancy) return;
+          const confirmedUnderlay = confirmPresetUnderlayCalibration(state.underlay, {
+            referenceDistanceFeet: evaluation.knownFeet,
+            measuredDistanceFeet: proposal.measuredWorldFt,
+            discrepancyRatio: discrepancy.discrepancyRatio,
+          });
+          onChange({ ...state, underlay: confirmedUnderlay });
           setCalibrationReview(null);
           setTapeMeasure(createIdleTapeMeasure());
           setTapeUnderlayRefMode(false);
@@ -5446,6 +5491,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   {proposal.unsnappedReference ? 'Unsnapped underlay reference' : 'Snapped to geometry/grid'}
                 </span>
               </div>
+              {proposal.source === 'preset_verification' && state.underlay?.calibration?.scaleLabel && (
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Proposed preset:</span>
+                  <span className="font-semibold text-amber-200">
+                    {state.underlay.calibration.scaleLabel} (Unverified)
+                  </span>
+                </div>
+              )}
               {evaluation?.ok && (
                 <div className="flex justify-between">
                   <span className="text-slate-400">Proposed scale change:</span>
@@ -5454,7 +5507,21 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   </span>
                 </div>
               )}
+              {discrepancy && (
+                <div className="flex justify-between">
+                  <span className="text-slate-400">Reference discrepancy:</span>
+                  <span className={discrepancy.withinTolerance ? 'text-emerald-300 font-semibold' : 'text-amber-300 font-semibold'}>
+                    {discrepancy.discrepancyPercent.toFixed(2)}% ({discrepancy.withinTolerance ? '≤ 0.5% review threshold' : '> 0.5% — apply measured calibration'})
+                  </span>
+                </div>
+              )}
             </div>
+
+            {state.underlay?.calibration?.mixedScaleAdvisory && (
+              <div role="note" className="rounded-lg bg-slate-800/80 border border-slate-600 p-2 text-[11px] text-slate-300">
+                Mixed-scale sheet advisory: verification applies only to the selected scale and reference region.
+              </div>
+            )}
 
             {!proposalCurrent && (
               <div role="alert" className="rounded-lg bg-red-950/60 border border-red-500/50 p-2.5 text-red-200">
@@ -5523,7 +5590,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 </div>
               )}
 
-              <div className="flex items-center justify-end gap-2 pt-1">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setCalibrationReview(null)}
@@ -5531,6 +5598,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 >
                   Cancel
                 </button>
+                {canConfirmPreset && (
+                  <button
+                    type="button"
+                    onClick={handleConfirmPresetScale}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white font-semibold cursor-pointer"
+                  >
+                    Confirm Proposed Scale
+                  </button>
+                )}
                 <button
                   type="submit"
                   disabled={!canApply}

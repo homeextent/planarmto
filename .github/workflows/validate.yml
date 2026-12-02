@@ -44,6 +44,8 @@ jobs:
         run: npx --no-install tsx --test tests/floor-measurements.test.ts
       - name: Tape Measure and calibration regression tests
         run: npx --no-install tsx --test tests/tape-measure.test.ts
+      - name: PDF scale and project drawing assignment tests
+        run: npx --no-install tsx --test tests/pdf-scale-calibration.test.ts
       - name: Production build
         run: npm run build
       - name: Dependency audit

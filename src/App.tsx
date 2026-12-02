@@ -7,7 +7,7 @@ import type { AssemblyPreview, AssemblyTrace, FoundationPreset } from './engine/
 import {planFoundationDeletion} from './engine/measurements/foundationDerivation';
 import {planRoofDeletion} from './engine/measurements/roofSelection';
 import { reconcileHistorySelection } from './engine/historySelection';
-import React, { useState, useCallback, useMemo, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useMemo, useEffect, useRef, lazy, Suspense } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import {
   FloorplanState,
@@ -53,10 +53,17 @@ import type { RoofEntity, FoundationEntity, SpecialistEntity } from './engine/me
 import { validateRoofTopology } from './engine/measurements/roofMeasurements';
 import { replaceFoundationPresets, replaceSpecialistEntities, restoreWorkspaceSnapshot } from './engine/workspaceController';
 import { WorkspaceBar } from './components/WorkspaceBar';
-import { createProjectDocument, workspaceRenderView, commitWorkspaceRenderView, serializeProjectDocument } from './engine/projectDocument';
+import { createProjectDocument, workspaceFloorplan, workspaceRenderView, commitWorkspaceRenderView, serializeProjectDocument } from './engine/projectDocument';
 import type { ProjectDocument, WorkspaceType } from './engine/projectDocument';
-import { normalizeProjectInput, selectWorkspace, addWorkspace, renameWorkspace, moveWorkspace, removeWorkspace, canReportProjectEstimate, validateBlueprintBudget } from './engine/workspaceController';
+import { normalizeProjectInput, selectWorkspace, addWorkspace, renameWorkspace, moveWorkspace, removeWorkspace, canReportProjectEstimate, validateBlueprintBudget, applyProjectDrawingAssignments, workspaceHasCommittedGeometry, type ProjectDrawingTarget } from './engine/workspaceController';
+import type { ProjectImportCommitSummary } from './components/ProjectDrawingImportModal';
 import { ProjectProvider, useProject } from './context/ProjectContext';
+
+const ProjectDrawingImportModal = lazy(() =>
+  import('./components/ProjectDrawingImportModal').then((m) => ({
+    default: m.ProjectDrawingImportModal,
+  }))
+);
 
 export default function App() {
   return (
@@ -183,6 +190,167 @@ function AppContent() {
   const [isRateModalOpen, setIsRateModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isProjectDirectoryOpen, setIsProjectDirectoryOpen] = useState(false);
+  const [pdfImportSession, setPdfImportSession] = useState<{
+    files: File[];
+    origin: ProjectDocument;
+  } | null>(null);
+  const [importBanner, setImportBanner] = useState('');
+
+  const handleOpenPdfImport = useCallback((files: File[]) => {
+    if (!files.length) return;
+    setImportBanner('');
+    const origin = currentDocument.current;
+    const activeWs = origin.workspaces.find((w) => w.id === origin.activeWorkspaceId);
+
+    // Preserve accepted v2.15.1 / Roof C.1S-B1 single-page fast path when uploading
+    // one 1-page PDF onto a blank workspace (no existing underlay or geometry).
+    if (files.length === 1 && activeWs && !activeWs.geometry.underlay && !workspaceHasCommittedGeometry(activeWs)) {
+      const file = files[0];
+      void (async () => {
+        try {
+          const { openBlueprintPdf, renderBlueprintPage } = await import('./utils/pdfUnderlayImporter');
+          const pdf = await openBlueprintPdf(file);
+          if (pdf.numPages > 1) {
+            await pdf.destroy();
+            if (currentDocument.current === origin) {
+              setPdfImportSession({ files, origin });
+            }
+            return;
+          }
+          try {
+            const rendered = await renderBlueprintPage(pdf, 1, 5000, 850_000, () => currentDocument.current === origin);
+            if (currentDocument.current !== origin) return;
+            const underlay = {
+              src: rendered.src,
+              worldX: 0,
+              worldY: 0,
+              feetPerPixel: 50 / rendered.width,
+              opacity: 0.5,
+              isLocked: false,
+              isVisible: true,
+              pdfSource: {
+                filename: file.name,
+                sourceDocumentId: uuidv4(),
+                page: 1,
+                width: rendered.width,
+                height: rendered.height,
+                pageWidthPoints: rendered.pageWidthPoints,
+                pageHeightPoints: rendered.pageHeightPoints,
+                rotation: rendered.rotation,
+                userUnit: rendered.userUnit,
+                renderScale: rendered.renderScale,
+                downsampleRatio: rendered.downsampleRatio,
+                pdfTransform: rendered.pdfTransform,
+              },
+              calibration: {
+                status: 'uncalibrated' as const,
+                method: 'none' as const,
+              },
+            };
+            const result = applyProjectDrawingAssignments(origin, [
+              {
+                mode: 'existing',
+                workspaceId: activeWs.id,
+                expectedExistingUnderlaySrc: undefined,
+                expectedExistingFeetPerPixel: undefined,
+                replacementApproved: false,
+                underlay,
+              },
+            ]);
+            installDocument(result.document, true, false);
+            setImportBanner(
+              `Imported ${file.name} · Page 1 (${rendered.width} × ${rendered.height} px) into ${activeWs.name}. Calibrate with Tape Measure. Changes are in memory — click Save to persist.`
+            );
+          } finally {
+            await pdf.destroy();
+          }
+        } catch {
+          // Open full project import modal so corrupt/unreadable PDFs surface explicit error + recovery UI
+          setPdfImportSession({ files, origin: currentDocument.current });
+        }
+      })();
+      return;
+    }
+
+    setPdfImportSession({ files, origin });
+  }, []);
+
+  const handleCommitPdfBatch = useCallback(
+    (targets: ProjectDrawingTarget[], originDocument: ProjectDocument) => {
+      const before = currentDocument.current;
+      if (before !== originDocument) {
+        throw new Error(
+          'Project changed while reviewing assignments. Close and re-open the import modal to avoid overwriting newer edits.'
+        );
+      }
+      const result = applyProjectDrawingAssignments(before, targets);
+
+      // Preserve per-workspace Undo history for any workspace whose underlay was replaced (PDF-D05).
+      let nextActiveHistory = history;
+      let nextActiveRedo = redoStack;
+
+      for (const wsId of result.replacedWorkspaceIds) {
+        const prevWs = before.workspaces.find((w) => w.id === wsId);
+        if (!prevWs) continue;
+        const snap: WorkspaceSnapshot = {
+          view: workspaceFloorplan(before, wsId),
+          measurements: prevWs.measurements,
+          foundationAssemblies: prevWs.foundationAssemblies,
+        };
+        if (wsId === before.activeWorkspaceId) {
+          nextActiveHistory = [...nextActiveHistory.slice(-30), snap];
+          nextActiveRedo = [];
+        } else {
+          const existingHist = histories.current.get(wsId) ?? { history: [], redo: [] };
+          histories.current.set(wsId, {
+            history: [...existingHist.history.slice(-30), snap],
+            redo: [],
+          });
+        }
+      }
+
+      if (result.document.activeWorkspaceId !== before.activeWorkspaceId) {
+        histories.current.set(before.activeWorkspaceId, {
+          history: nextActiveHistory,
+          redo: nextActiveRedo,
+        });
+        const targetHist = histories.current.get(result.document.activeWorkspaceId);
+        setHistory(targetHist?.history || []);
+        setRedoStack(targetHist?.redo || []);
+        resetWorkspaceInteraction();
+      } else {
+        setHistory(nextActiveHistory);
+        setRedoStack(nextActiveRedo);
+      }
+
+      installDocument(result.document, true, false);
+      return { serializedChars: result.serializedChars };
+    },
+    [history, redoStack]
+  );
+
+  const handlePdfImportComplete = useCallback((summary: ProjectImportCommitSummary) => {
+    setPdfImportSession(null);
+    const parts: string[] = [
+      `Imported ${summary.assignedCount} sheet${summary.assignedCount === 1 ? '' : 's'}`,
+    ];
+    if (summary.createdCount > 0) {
+      parts.push(`created ${summary.createdCount} workspace${summary.createdCount === 1 ? '' : 's'}`);
+    }
+    if (summary.replacedCount > 0) {
+      parts.push(`replaced ${summary.replacedCount} underlay${summary.replacedCount === 1 ? '' : 's'}`);
+    }
+    if (summary.downsampledCount > 0) {
+      parts.push(`${summary.downsampledCount} optimized for budget`);
+    }
+    const verifyNote =
+      summary.unverifiedPresetCount > 0
+        ? ' Verify proposed architectural scale(s) with Tape Measure before relying on measurements.'
+        : '';
+    setImportBanner(
+      `${parts.join(' · ')} (${(summary.serializedChars / 1_000_000).toFixed(2)}M / 4.00M chars).${verifyNote} Changes are in memory — click Save to persist.`
+    );
+  }, []);
 
   // Auto-save project state to localStorage on state changes
   useEffect(() => {
@@ -878,6 +1046,25 @@ function AppContent() {
       {/* 1. TOP HEADER BAR */}
       {recovery && <div role="dialog" aria-modal="true" aria-label="Recover previous session" className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/75 p-4"><div className="max-w-md w-full bg-slate-900 border border-slate-600 rounded-xl p-5 space-y-4"><h2 className="text-lg font-semibold">Recover previous session?</h2><p className="text-sm text-slate-300">An automatically saved project was found from your previous session.</p><div className="bg-slate-800 rounded p-3"><strong>{recovery.state?.activeProjectName || 'Recovered project'}</strong><div className="text-xs text-slate-400">{new Date(recovery.timestamp).toLocaleString()}</div></div><div className="flex flex-wrap gap-2"><button className="bg-sky-700 rounded px-3 py-2 text-sm" onClick={() => { try { const restored = normalizeProjectInput(recovery.state); installDocument(restored, true); setRecovery(null); } catch (err) { alert('Recovery failed: ' + (err instanceof Error ? err.message : String(err))); } }}>Recover project</button><button className="bg-slate-700 rounded px-3 py-2 text-sm" onClick={() => { setRecovery(null); }}>Continue with blank project</button></div><p className="text-xs text-slate-400">Continuing leaves the previous recovery record available in the Project Directory until another draft is autosaved.</p></div></div>}
       {storageWarning && <div role="alert" className="bg-amber-950 text-amber-100 px-3 py-2 text-sm">{storageWarning}</div>}
+      {importBanner && (
+        <div role="status" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-3xl rounded-lg border border-sky-600 bg-slate-900/95 text-sky-100 px-4 py-3 text-xs shadow-xl flex items-center gap-4">
+          <span>{importBanner}</span>
+          <button type="button" onClick={() => setImportBanner('')} className="shrink-0 text-sky-300 hover:text-white font-semibold cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
+      {pdfImportSession && (
+        <Suspense fallback={<div role="status" className="fixed inset-0 z-[100] bg-black/60 flex items-center justify-center text-sm text-sky-200">Loading PDF drawing importer…</div>}>
+          <ProjectDrawingImportModal
+            initialFiles={pdfImportSession.files}
+            originDocument={pdfImportSession.origin}
+            onCommitBatch={handleCommitPdfBatch}
+            onComplete={handlePdfImportComplete}
+            onCancel={() => setPdfImportSession(null)}
+          />
+        </Suspense>
+      )}
       <div className="contents" inert={!!recovery}>
       <HeaderBar
         key={workspaceEpoch}
@@ -887,6 +1074,8 @@ function AppContent() {
         validateBlueprint={next => validateBlueprintBudget(document, document.activeWorkspaceId, next)}
         onChange={handleStateChange}
         onRoofUnitChange={activeWorkspace.type==='roof'?next=>handleStateChange(next,false):undefined}
+        onOpenPdfImport={handleOpenPdfImport}
+        pdfImportOpen={!!pdfImportSession}
         canUndo={history.length > 0}
         canRedo={redoStack.length > 0}
         isDirty={isDirty}
@@ -1053,8 +1242,8 @@ function AppContent() {
           />
         )}
 
-        {/* Legacy Floating Context Inspector for non-floor/roof/foundation workspaces */}
-        {activeWorkspace.type !== 'floor' && selection.type !== 'roof' && selection.type !== 'foundation' && <InspectorPanel
+        {/* Blueprint Underlay Options & Legacy Floating Context Inspector */}
+        {(selection.type === 'underlay' || (activeWorkspace.type !== 'floor' && selection.type !== 'roof' && selection.type !== 'foundation')) && <InspectorPanel
           state={state}
           onChange={handleStateChange}
           selection={selection}

@@ -2,6 +2,10 @@ import React from 'react';
 import {parseDimension} from '../engine/precisionDrafting';
 import {resizeWallSegment} from '../engine/floorPrecision';
 import {
+  formatPdfSheetDimensions,
+  getUnderlayCalibrationDisplay,
+} from '../engine/pdfScaleCalibration';
+import {
   FloorplanState,
   SelectionState,
   WallType,
@@ -1815,6 +1819,46 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         <div className="space-y-4">
+          {(() => {
+            const calDisplay = getUnderlayCalibrationDisplay(underlay);
+            const src = underlay.pdfSource;
+            return (
+              <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-2.5 space-y-1.5 text-[11px]">
+                {src && (
+                  <div className="text-slate-300">
+                    <div className="font-semibold text-white truncate" title={src.filename}>
+                      {src.filename} · Page {src.page}
+                    </div>
+                    <div className="text-slate-400">
+                      {src.width} × {src.height} px
+                      {src.pageWidthPoints && src.pageHeightPoints
+                        ? ` · ${formatPdfSheetDimensions(src.pageWidthPoints, src.pageHeightPoints, state.settings.unitSystem)}`
+                        : ''}
+                      {src.rotation ? ` · ${src.rotation}°` : ''}
+                    </div>
+                  </div>
+                )}
+                {calDisplay && (
+                  <div
+                    className={`rounded px-2 py-1 border ${
+                      calDisplay.needsVerification
+                        ? 'bg-amber-950/50 border-amber-600/50 text-amber-200'
+                        : 'bg-emerald-950/40 border-emerald-600/40 text-emerald-200'
+                    }`}
+                  >
+                    <div className="font-semibold">{calDisplay.shortLabel}</div>
+                    <div className="text-[10px] opacity-90">{calDisplay.detailLabel}</div>
+                  </div>
+                )}
+                {underlay.calibration?.mixedScaleAdvisory && (
+                  <div className="text-[10px] text-amber-300">
+                    Mixed-scale/scanned sheet: verify against the chosen reference region.
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="text-[10px] uppercase font-bold text-slate-400">
