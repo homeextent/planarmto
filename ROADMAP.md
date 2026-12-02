@@ -6,7 +6,11 @@ Owner-approved development direction. Deliver accurate drawing-driven material t
 
 ## Current baseline and evidence
 
-Roof C.1S-B1 is locally accepted, published, integrated, qualified and protected at staging application baseline `5649520401ab4c7d6c7a57aafaffc70ec38768bd`. PR #16 and exact CI #213 and #214 passed, including isolated WordPress integration. Foundation R5.12 remains frozen alongside the protected Roof baseline. [Protected Roof staging baseline](docs/c1s-b1-roof-interface-evidence.md#development-v12-coordinated-c1s-b1-final-acceptance-and-protected-staging-baseline)
+**Floor `C.1E`**, **Roof `C.1S-B1`**, and **Foundation `R5.12`** are the three protected accepted staging workspace baselines:
+
+- **Floor `C.1E` (protected):** Integrated on `staging` through PR #18 (`OST-B`), PR #19 (`C.1S-B2`), and [PR #20](https://github.com/homeextent/planarmto/pull/20) (`C.1E` `FLR-01`–`FLR-07C`, merged December 1, 2026 at 21:54:38 EST at `3c7dda9110e1e1f2fb93f689d26fee57cc6dfe8e`; identical content tree `b5acd63dbbfb41db9c8653f23b45bfa6fe3267ec`). Pre-merge [CI #226](https://github.com/homeextent/planarmto/actions/runs/46797669242) (job `143175673418`, merge-test `7ae6e58822dbcf65946d7250d2b4e2c88fc9f4ef`) and post-merge [CI #227](https://github.com/homeextent/planarmto/actions/runs/46798601671) (job `143178899674`) each passed 532 Node + 170 Chromium (702/702) plus isolated WordPress integration. Separate broader local qualification passed 571 Node + 170 Chromium at `2fcad3221a0af4f818458636509223050ba99819` (kept distinct from six-suite CI totals). [Development V13 handoff](docs/coding-agent-transition.md#development-v13-handoff-c1e-floor-closeout)
+- **Roof `C.1S-B1` (protected):** Locally accepted, published, integrated, qualified and protected at staging application baseline `5649520401ab4c7d6c7a57aafaffc70ec38768bd`. PR #16 and exact CI #213 and #214 passed, including isolated WordPress integration. [Protected Roof staging baseline](docs/c1s-b1-roof-interface-evidence.md#development-v12-coordinated-c1s-b1-final-acceptance-and-protected-staging-baseline)
+- **Foundation `R5.12` (frozen):** Owner accepted and integrated through PR #12 (`b4457da23c1e1aa9b899218d7b375b2af8520180`, CI #206).
 
 C.1S-B1 Roof interface R1–R3 and R3-F01 are owner accepted locally at application checkpoint `c58da0b1864064f7db4c9e92c2f5fadd102ddafa`. R3-OBS-01 is closed. The Development V7 documentation closeout supplied the starting baseline for Development V8. DER-B and DER-B-F01 are technically accepted at `b24e82c62f803f303c417c03840b3ffbd470ecb2`. The owner closed DER-B-OBS-01 and authorized DER-B-E01 local preservation. [DER-B evidence](docs/c1s-b1-roof-interface-evidence.md#development-v8-der-b-technical-acceptance) · [V7 acceptance record](docs/c1s-b1-roof-interface-evidence.md#development-v7-acceptance) · [Development V8 handoff](docs/coding-agent-transition.md#development-v8-handoff)
 
@@ -39,8 +43,8 @@ The owner technically accepted C2A-P-R1 and F01 at application checkpoint `8e3a5
 | DER-C | Irregular orthogonal Roof thermal insulation and independent thermal specifications | Technically accepted locally with DER-C-F01 and preserved under DER-C-E01 |
 | DER-D | Coordinated Roof contractor construction inspector | Closed. ROOF-UI-03 and ROOF-UI-12 through ROOF-UI-14 technically accepted locally. |
 | OST-A | Universal Object Snap Tracking, Roof-first | Owner accepted and integrated into staging with PR #16 |
-| C.1E | Authoritative Floor measurement ledger, modular inspector & workspace consolidation (`FLR-01`–`FLR-07C`) | Implemented and owner-verified locally on `feature/c1e-floor-measurement-ledger`; ready for `staging` PR qualification (all 22 FMTO-R1 families + `HVAC & Mechanical`, zero waste/pricing). |
-| C.2 | Dedicated material takeoff reporting and optional material pricing | Planned next gate: consolidated Reporting, purchasing conversions (including 16' plate stock snapping), waste factors, CSV/PDF, Material Catalogue & Pricing and safe supplier synchronization adaptation. |
+| C.1E | Authoritative Floor measurement ledger, modular inspector & workspace consolidation (`FLR-01`–`FLR-07C`) | **Accepted, integrated, qualified and protected** on `staging` via [PR #20](https://github.com/homeextent/planarmto/pull/20) (`3c7dda9110e1e1f2fb93f689d26fee57cc6dfe8e`; CI #226 & #227 702/702 + isolated WP integration; 23 implemented numbered `FMTO-R1` families, zero waste/pricing). [Development V13 handoff](docs/coding-agent-transition.md#development-v13-handoff-c1e-floor-closeout) |
+| C.2 | Dedicated material takeoff reporting and optional material pricing | Planned: consolidated material reporting, purchasing conversions (including 16' plate stock snapping), stock requirements, waste factors, CSV/PDF, Material Catalogue & Pricing, and safe supplier synchronization adaptation. |
 | v2.16.0 | Standalone material takeoff production release, with C.1D deferred | Separately authorized following integrated acceptance |
 | D | Drawing library and revisions | Planned future |
 | E | Drawing overlays | Planned future |
@@ -54,11 +58,21 @@ C.1D remains deferred beyond v2.16.0. Retain optional site schema and existing r
 
 The System Bible governs [material takeoff, reporting and pricing](SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries). C.2 supersedes the earlier comprehensive estimating scope. Labour, equipment, subcontractor quotations, financial allowances, overhead, profit and budgeting remain deferred. The existing supplier sync and historical rate data are preserved. Potential TIG Estimating exchange is separately gated and carries no release dependency.
 
-Multi-page PDF workspace assignment and architectural scale presets remain deferred under shared project-level Issue #14. They are candidates for Increment D or a separately authorized bounded import usability increment. C.1E and C.2 can proceed independently of Issue #14. [Issue #14](https://github.com/homeextent/planarmto/issues/14) · [UWS-PRJ](docs/universal-workspace-standard.md#3-uws-prj--universal-project-setup-drawing-import-and-calibration)
+Multi-page PDF import, multiple document assignment, workspace creation as needed, and verified architectural scale presets under shared project-level [Issue #14](https://github.com/homeextent/planarmto/issues/14) are elevated as a higher-priority shared project setup enhancement ahead of substantive `C.2` implementation. This prioritization does not introduce a mathematical or architectural dependency between PDF import and `C.2`; `C.2` planning may proceed independently. [UWS-PRJ](docs/universal-workspace-standard.md#3-uws-prj--universal-project-setup-drawing-import-and-calibration)
 
 ## Deferred scope
 
 General irregular automatic roof skeleton generation, complex thermal boundaries and unsupported soffit geometry remain manual; no new runtime dependency or approximate fallback. General site grading, cut/fill, hardscape and landscaping drafting are future C.1D work. Preserve source data and optional workspace contracts; no destructive migration or automatic deletion. No structural engineering design, automatic topographic model, procurement claims or new hosting commitments implied.
+
+### Deferred future Floor material integration opportunities
+
+Documented as future integration opportunities in [FMTO-R1 Section 3](docs/floor-material-takeoff-requirements.md#3-deferred-future-floor-material-integration-opportunities) (not currently authorized application development; no engineering design, automatically inferred service routing, or unsupported structural assumptions):
+
+- **Mechanical, electrical and plumbing distribution:** explicit electrical cable/conduit routing; water supply, sanitary, vent and gas piping; HVAC ductwork and distribution components; refrigerant and condensate routes; route-dependent fittings, supports and accessories; hydronic and electric radiant heating assemblies.
+- **Cabinetry and architectural millwork:** cabinet module schedules; countertops and finished edges; cabinet panels, fillers, shelving and hardware; built-in storage and architectural millwork; advanced cabinetry manufacturing quantities if subsequently justified.
+- **Advanced structural framing:** explicit joist direction and framing layout; irregular framing spans; multiple bearing lines; framed openings and associated trimmers; blocking, bridging and connectors; detailed framing member schedules; advanced lumber cutting and purchasing optimization *(retaining the currently accepted bounded short-span platform convention without describing it as a complete engineered framing layout)*.
+- **Fasteners and installation materials:** framing and connector fasteners; sheathing and drywall fastening schedules; adhesives, tapes and sealants; membrane overlaps and seams; tile mortars and grout; product-specific application coverage.
+- **Specialty construction systems:** expanded stairs and deck construction; detailed wet-area waterproofing assemblies; additional wall systems and specialty finishes; additional supported material quantities arising from contractor requirements.
 
 ## Subsequent Roof and tracking work
 
@@ -85,7 +99,7 @@ The owner prioritized ROOF-DER-01 and ROOF-DER-02 ahead of expanded Roof generat
 | UX-HIST-01 | Shared Undo/Redo working-context retention in Roof and Floor. Technically and practically accepted locally with HP01 and HP02 passed. [Acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v11-ux-hist-01-final-acceptance) |
 | ROOF-GEN-01 | Specify automatic intersecting gable generation as a future capability. |
 | ROOF-GEN-02 | Specify automatic mixed hip/gable generation as a separate future capability. |
-| OST-B | Adopt the shared tracker during coordinated Floor development. |
+| OST-B | Integrated on `staging` via PR #18 — shared Object Snap Tracking and hold-`S` override in Floor drafting. |
 | OST-C | Adopt the shared tracker in Foundation under separate authorization. Foundation R5.12 remains frozen. |
 
 ## Release and closure protocol
@@ -94,10 +108,17 @@ Use feature branches and PRs for application integration, with exact-head CI, te
 
 ## Next authorization gates
 
-C.1C is complete and frozen at R5.12 on staging `3be2cf482179a2a60bb232f7fbf07a26134b3145`. [CI #208](https://github.com/homeextent/planarmto/actions/runs/45930203888) passed.
+All three active measurement workspaces are now protected staging baselines: **Foundation `R5.12` (frozen)**, **Roof `C.1S-B1` (protected)**, and **Floor `C.1E` (protected)** (`staging` `3c7dda9110e1e1f2fb93f689d26fee57cc6dfe8e`, PR #20, CI #226 & #227 702/702 + isolated WordPress integration).
 
-C.1E (`FLR-01`–`FLR-07C`) is implemented and locally owner-confirmed on `feature/c1e-floor-measurement-ledger` for `staging` PR qualification. Post-`C.1E` bounded polish candidates logged for separate PR authorization:
-- **Rim Joist Exterior Envelope Band:** Optional exterior band sheathing/WRB/cladding continuity over floor rim joists.
-- **Unified SketchUp-Style Tape Measure:** Consolidated distance measurement & underlay scale calibration tool across workspaces.
+The owner has clarified that the existing tape measure does not function correctly in practical use; **Unified SketchUp-Style Tape Measure** is therefore reclassified as an **owner-reported functional defect and proposed shared drafting correction** rather than optional cosmetic polish.
 
-`C.2` (consolidated Reporting, purchasing conversions, 16' plate stock snapping, waste factors, and optional pricing), `OST-C` (Foundation tracker adoption), and `main` production promotion (`v2.16.0`) each retain their separate authorization gates. [Development V12 handoff](docs/coding-agent-transition.md#development-v12-handoff)
+### Revised development priority sequence
+1. **`C.1E` documentation closeout (`C.1E-CLO-01`)** — complete administrative closeout and protected Floor baseline preservation.
+2. **Unified Tape Measure functional restoration and calibration workflow reconciliation** — owner-reported functional defect and shared drafting correction across workspaces.
+3. **Issue #14** — multi-page PDF import, multiple document assignment, workspace creation as needed, and verified architectural scale presets (elevated ahead of substantive `C.2` implementation without creating a mathematical or architectural dependency on `C.2`; `C.2` planning may proceed independently).
+4. **Rim Joist Exterior Envelope Band** — optional exterior band sheathing/WRB/cladding continuity over floor rim joists.
+5. **`C.2` consolidated material reporting**.
+6. **`C.2` purchasing conversions, stock requirements, material catalogue, and optional pricing** (including 16' plate stock snapping, waste factors, and safe supplier synchronization adaptation).
+7. **Integrated acceptance and separately authorized production promotion (`v2.16.0`)**.
+
+Additionally, a future bounded review is logged to reconcile local versus six-suite CI Node test inclusion (`571` broader local Node tests vs. `532` six-suite CI Node tests) without duplicated execution or omitted regression coverage (`.github/workflows/validate.yml` remains unchanged during documentation closeout). Separately gated `OST-C` (Foundation tracker adoption), `ROOF-DER-03`, Site `C.1D`, and other deferred requirements retain their independent gates. [Development V13 handoff](docs/coding-agent-transition.md#development-v13-handoff-c1e-floor-closeout)

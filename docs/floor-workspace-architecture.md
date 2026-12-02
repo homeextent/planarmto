@@ -1,8 +1,11 @@
 # PlanarMTO — Floor Workspace Architecture & Finalized Product Rules (C.1S-B2 / C.1E)
 
-**Authority:** Owner-finalized product direction (Southern Ontario / Canadian Residential Standard)  
-**Status:** Governing specification input for the upcoming Floor Workspace Master Plan (`C.1S-B2` / `C.1E`)  
-**Implementation Gate:** Documentation record only. No Floor workspace UI or engine code is authorized until a single, complete Floor Workspace Master Plan is reviewed and explicitly approved by the owner.
+**Authority:** Owner-finalized product direction (Southern Ontario / Canadian Residential Standard)
+**Current Status:** **Implemented, integrated on `staging`, and designated Protected Accepted Baseline (`Floor C.1E`)** alongside frozen Foundation `R5.12` and protected Roof `C.1S-B1`.
+- **PR #18 (`OST-B`):** Floor Object Snap Tracking integrated on `staging`.
+- **PR #19 (`C.1S-B2`):** Floor interface alignment integrated on `staging`.
+- **PR #20 (`C.1E`, `FLR-01`–`FLR-07C`):** Authoritative Floor measurement ledger, modular inspector, and workspace consolidation merged into `staging` on December 1, 2026 at 21:54:38 EST (`3c7dda9110e1e1f2fb93f689d26fee57cc6dfe8e`; tree `b5acd63dbbfb41db9c8653f23b45bfa6fe3267ec`; CI #226 `46797669242` & CI #227 `46798601671`, 532 Node + 170 Chromium = 702/702 + isolated WordPress integration).
+**Historical Gate Record:** Originally authored as pre-implementation governing specification input prior to Floor Workspace Master Plan approval (`FLR-01`–`FLR-07C`). Future changes to accepted Floor functionality require separate owner authorization.
 
 ---
 
@@ -64,8 +67,8 @@ Remove the following non-Floor tools and legacy inputs cleanly from the Floor wo
 
 ---
 
-## 4. Sequencing & Authorization Gates
+## 4. Historical Sequencing & Current Protected Baseline
 
-1. **`OST-B` (Active):** Shared Object Snap Tracking and hold-`S` override for Floor drafting (`wall_pen`, `room_box`, `wall_rect`, `ruler_measure`).
-2. **Floor Workspace Master Plan (`C.1S-B2` / `C.1E`):** Single, complete architectural plan reconciling these finalized product rules against `UWS-R1`, `SYSTEM_BIBLE.md`, `ROADMAP.md`, and Schema `v3` — requires explicit owner review and approval before any Floor UI or engine code is written.
-3. **Protected Baselines:** Foundation `R5.12` remains frozen; Roof `C.1S-B1` remains protected; Production `v2.15.1` remains unchanged until separately authorized.
+1. **`OST-B` (Integrated — PR #18):** Shared Object Snap Tracking and hold-`S` override for Floor drafting (`wall_pen`, `room_box`, `wall_rect`, `ruler_measure`).
+2. **`C.1S-B2` & `C.1E` (Integrated — PR #19 & PR #20):** Floor interface alignment, modular inspector, and authoritative Floor measurement ledger (`FLR-01`–`FLR-07C`, `23` implemented numbered `FMTO-R1` families including `23_hvac_mechanical`) integrated on `staging` at `3c7dda9110e1e1f2fb93f689d26fee57cc6dfe8e`.
+3. **Protected Staging Baselines:** Foundation `R5.12` remains **frozen**; Roof `C.1S-B1` remains **protected**; Floor `C.1E` is now **protected**; Production `main` (`v2.15.1`) and Schema `v3` remain unchanged until separately authorized. Future changes to accepted Floor functionality require separate owner authorization.

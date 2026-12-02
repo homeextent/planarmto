@@ -2,6 +2,34 @@
 
 The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) govern current scope and milestone sequencing. Earlier transition and validation records follow the current handoff.
 
+## Development V13 handoff (C.1E Floor closeout)
+
+The owner accepted and merged the coordinated Floor programme into `staging` across PR #18 (`OST-B` Floor Object Snap Tracking), PR #19 (`C.1S-B2` Floor interface alignment), and [PR #20](https://github.com/homeextent/planarmto/pull/20) (`C.1E` authoritative Floor measurement ledger, modular inspector, and workspace consolidation, `FLR-01` through `FLR-07C`, merged December 1, 2026 at 21:54:38 EST). **Floor `C.1E`** is now designated a **protected accepted staging baseline** alongside **Foundation `R5.12` (frozen)** and **Roof `C.1S-B1` (protected)**.
+
+| Reference | Identity |
+| --- | --- |
+| Integrated staging application baseline (PR #20 merge) | `3c7dda9110e1e1f2fb93f689d26fee57cc6dfe8e` |
+| First parent — previous staging | `b17649ca1f8cc5b34c71700ba6ef22bc8744041b` |
+| Second parent — accepted C.1E feature (`feature/c1e-floor-measurement-ledger`) | `6b893a5ce9f65f7314dc575984cf9084acf7bf55` |
+| Identical integrated content tree (feature, merge-test, staging) | `b5acd63dbbfb41db9c8653f23b45bfa6fe3267ec` |
+| Pre-merge CI (`Validate PlanarMTO #226`) | Run [`46797669242`](https://github.com/homeextent/planarmto/actions/runs/46797669242) · Job `143175673418` · merge-test `7ae6e58822dbcf65946d7250d2b4e2c88fc9f4ef` · 532 Node + 170 Chromium = 702/702 + isolated WP integration |
+| Post-merge CI (`Validate PlanarMTO #227`) | Run [`46798601671`](https://github.com/homeextent/planarmto/actions/runs/46798601671) · Job `143178899674` · checkout `3c7dda9110e1e1f2fb93f689d26fee57cc6dfe8e` · 532 Node + 170 Chromium = 702/702 + isolated WP integration |
+| Broader local qualification (distinct from CI 6-suite count) | 571 Node + 170 Chromium at application checkpoint `2fcad3221a0af4f818458636509223050ba99819` |
+| Protected production `main` | `0423cb605d99d32b6a537f01e7115157388b9ccd` (`v2.15.1`, schema `v3`) |
+
+Preserve existing Floor drafting, measurement authority (`23` implemented numbered FMTO-R1 families), construction specifications, modular interface, exterior shells, fixture schedules, history, and persistence, alongside Foundation `R5.12` (frozen), Roof `C.1S-B1` (protected), `src/engine/estimator.ts`, project schema `v3`, supplier synchronization, rate profiles, and production infrastructure. Future changes to accepted functionality require separate authorization.
+
+### Revised priority sequence & validation reconciliation
+1. `C.1E` documentation closeout (`C.1E-CLO-01`).
+2. **Unified Tape Measure functional restoration and calibration workflow reconciliation** (reclassified as an owner-reported functional defect and proposed shared drafting correction).
+3. **Issue #14** — multi-page PDF import, multiple document assignment, workspace creation as needed, and verified architectural scale presets (elevated ahead of substantive `C.2` implementation without introducing a mathematical or architectural dependency between PDF import and `C.2`).
+4. **Rim Joist Exterior Envelope Band**.
+5. **`C.2` consolidated material reporting**.
+6. **`C.2` purchasing conversions, stock requirements, material catalogue, and optional pricing**.
+7. **Integrated acceptance and separately authorized production promotion**.
+
+Also preserve a future bounded review of local versus CI Node test inclusion (`571` local vs. `532` six-suite CI) without modifying `.github/workflows/validate.yml` during documentation closeout. Separately gated `OST-C`, `ROOF-DER-03`, Site `C.1D`, and other deferred requirements remain preserved.
+
 ## Development V12 handoff
 
 The owner accepted closure of CLO-E01 and CLO-E02 and designated the coordinated C.1S-B1 Roof programme a protected staging baseline alongside frozen Foundation R5.12. CLO-E01 published and qualified the accepted feature. CLO-E02 merged PR #16 and qualified the exact staging application, including isolated WordPress integration. V12-OBS-01 is closed. CLO-E03 preserves the final acceptance and documentation policy without changing the application. [Final Roof acceptance and qualification](c1s-b1-roof-interface-evidence.md#development-v12-coordinated-c1s-b1-final-acceptance-and-protected-staging-baseline)

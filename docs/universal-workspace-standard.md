@@ -429,28 +429,28 @@ Legend:
 | Requirement or group | Foundation | Roof | Floor | Site | Governing evidence or gate |
 |---|---|---|---|---|---|
 | Existing PDF import and manual calibration | S | S | S | F | Existing shared project infrastructure; protected |
-| UWS-PRJ batch assignment and architectural presets | D | D | D | F | GitHub Issue #14; shared deferred enhancement |
-| GUI-02, 03, 05 — Graphical cards, accents and summaries | A | A | D | F | Foundation R5.12; ROOF-UI-14; Floor B2 |
-| GUI-01, 06 — Organization and visual consistency | P | A | D | F | C.1S interface alignment |
-| GUI-04, 07, 08 — Applicability and contextual controls | A | A | P | F | Foundation R5.12; DER-D/F |
+| UWS-PRJ batch assignment and architectural presets | D | D | D | F | GitHub Issue #14; elevated shared project setup enhancement |
+| GUI-02, 03, 05 — Graphical cards, accents and summaries | A | A | A | F | Foundation R5.12; ROOF-UI-14; Floor C.1S-B2 (PR #19) & C.1E (PR #20) |
+| GUI-01, 06 — Organization and visual consistency | P | A | A | F | C.1S interface alignment; Floor C.1S-B2 (PR #19) & C.1E (PR #20) |
+| GUI-04, 07, 08 — Applicability and contextual controls | A | A | A | F | Foundation R5.12; DER-D/F; Floor C.1S-B2 & C.1E modular inspector |
 | GUI-09 — Graphical geometry identification | P | A | P | F | DER-F; applicable workspace reconciliation |
 | GUI-10, 11, 12 — Drafts, navigation and feedback | P | A | P | F | DER-D/F; applicable workspace reconciliation |
 | GUI-13 — Creation and editing consistency | A | A | P | F | System Bible; accepted construction workflows |
-| DRF-01 — Exact dimensional drafting | P | A | P | F | C1A; C1B-R1/D09; C2A-P-R1/F01 |
-| DRF-02 — Dimension presentation | P | A | P | F | ROOF-UI-03; common conventions |
-| DRF-03 — Object Snap Tracking | D | A | D | F | OST-A accepted; OST-B planned; OST-C gated |
-| DRF-04 — Temporary hold-S override | P | A | P | F | Accepted optional snapping/tracking contract |
-| DRF-05 — Selection and editing | A | A | P | F | Accepted workspace behavior; Floor B2 reconciliation |
+| DRF-01 — Exact dimensional drafting | P | A | P | F | C1A; C1B-R1/D09; C2A-P-R1/F01; Floor tape measure defect open |
+| DRF-02 — Dimension presentation | P | A | A | F | ROOF-UI-03; Floor C.1E exact dimensional presentation |
+| DRF-03 — Object Snap Tracking | D | A | A | F | OST-A accepted; OST-B accepted (PR #18); OST-C gated |
+| DRF-04 — Temporary hold-S override | P | A | A | F | Accepted optional snapping/tracking contract (OST-A & OST-B) |
+| DRF-05 — Selection and editing | A | A | A | F | Accepted workspace behavior; Floor C.1S-B2 & C.1E |
 | DRF-06 — History selection retention | D | A | A | F | UX-HIST-01; Foundation exclusion preserved |
-| CON-01, 02 — Geometry reuse and supported relationships | A | A | P | F | Foundation R5.12; DER-B through DER-F |
-| CON-03, 04, 05 — Defaults, independence and exceptions | A | A | P | F | Foundation R5.12; Roof construction acceptance |
+| CON-01, 02 — Geometry reuse and supported relationships | A | A | A | F | Foundation R5.12; DER-B through DER-F; Floor C.1E shell & rooms |
+| CON-03, 04, 05 — Defaults, independence and exceptions | A | A | A | F | Foundation R5.12; Roof acceptance; Floor C.1E defaults & overrides |
 | CON-06, 07, 08 — Reviewed changes and lifecycle | A | A | P | F | Existing specialist transaction and measurement authority |
-| MEA-01 — Authoritative material measurement | A | A | D | F | Foundation and Roof ledgers; Floor C.1E |
-| MEA-02, 03 — Precision and provenance | A | A | P | F | Existing engine authority; C.1E reconciliation |
-| MEA-04, 05, 06 — Applicability, ownership and grouping | A | A | D | F | Specialist measurement contracts; C.1E and C.2 boundaries |
-| MEA-07 — Informational equivalents | A | A | P | F | Accepted quantity reporting conventions |
-| MEA-08 — Financial separation | P | A | D | F | Original C.1S product decisions; Floor B2 |
-| MEA-09 — Floor material measurement boundary | Not applicable | Not applicable | D | Not applicable | C.1E |
+| MEA-01 — Authoritative material measurement | A | A | A | F | Foundation R5.12; Roof C.1S-B1; Floor C.1E (PR #20) |
+| MEA-02, 03 — Precision and provenance | A | A | A | F | Existing engine authority; Floor C.1E (PR #20) |
+| MEA-04, 05, 06 — Applicability, ownership and grouping | A | A | A | F | Specialist measurement contracts; Floor C.1E; C.2 boundary preserved |
+| MEA-07 — Informational equivalents | A | A | A | F | Accepted quantity reporting conventions; Floor C.1E spray foam BF |
+| MEA-08 — Financial separation | P | A | A | F | Original C.1S product decisions; Floor C.1E zero-pricing ledger |
+| MEA-09 — Floor material measurement boundary | Not applicable | Not applicable | A | Not applicable | Floor C.1E (PR #20) — 23 implemented numbered FMTO-R1 families |
 | INT-01, 07, 08 — Isolation, persistence and architecture | A | A | A | F | Schema v3 and existing project architecture |
 | INT-02, 03, 04 — Reviewed transactions and validity | A | A | P | F | Existing workspace transaction contracts |
 | INT-05, 06 — Direct editing and unrelated scope protection | A | A | P | F | Existing workspace-specific transaction contracts |
@@ -479,11 +479,13 @@ The accepted application and staging integration identities are preserved in the
 
 Future Roof enhancements or corrective changes require separate authorization.
 
-### Floor
+### Floor — C.1E
 
-Preserve existing Floor functionality.
+Floor `C.1E` is the accepted, qualified and protected staging baseline (integrated via PR #18 `OST-B`, PR #19 `C.1S-B2`, and [PR #20](https://github.com/homeextent/planarmto/pull/20) `C.1E` at `3c7dda9110e1e1f2fb93f689d26fee57cc6dfe8e`; CI #226 `46797669242` & CI #227 `46798601671`, 532 Node + 170 Chromium = 702/702 + isolated WordPress integration).
 
-Coordinated Floor development shall reconcile applicable UWS-R1 requirements with C.1S-B2, OST-B and separately governed C.1E measurement scope.
+Preserve accepted Floor drafting, authoritative material measurement (`23` implemented numbered `FMTO-R1` families), construction specifications, modular inspector interface, closed exterior shells, fixture schedules, history and persistence.
+
+Future Floor enhancements or corrective changes require separate authorization.
 
 ### Site
 
