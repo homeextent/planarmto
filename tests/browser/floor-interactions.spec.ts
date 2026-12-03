@@ -391,7 +391,9 @@ test('C.1S-B2: Consistent wallJustification across wall_pen & room_box, Closed E
   const presetSelect=inspector.getByLabel('Wall assembly preset');
   await expect(presetSelect).toBeVisible();
   await expect(presetSelect.locator('option[value="foundation_wall"]')).toHaveCount(0);
-  await expect(presetSelect.locator('option[value="garage_separation"]')).toHaveCount(1);
+  await expect(presetSelect.locator('option[value="partition_2x4"]')).toHaveCount(0);
+  await expect(presetSelect.locator('option[value="garage_separation"]')).toHaveCount(0);
+  await expect(presetSelect.locator('option[value="bearing_2x6"]')).toHaveCount(1);
 
   // Draw a 4-Wall Room Box and confirm Closed Exterior Shell detects closed status.
   await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
@@ -953,7 +955,8 @@ test('FLR-05C: Master Trade accordions with inline spray foam BF, explicit depth
   await inspector.getByLabel('Floor assemblies overview').getByRole('button').first().click();
   await expect(inspector.getByText('Exterior Walls (6 selected)')).toBeVisible();
   await expect(inspector.getByText('Interior Partition', {exact:true})).toBeVisible();
-  await expect(inspector.getByLabel('Wall insulation')).toBeHidden();
+  await expect(inspector.getByLabel('Wall insulation').nth(0)).toBeHidden();
+  await expect(inspector.getByLabel('Wall insulation').nth(1)).toBeHidden();
   await expect(inspector.getByLabel('Target room')).toBeHidden();
 
   // Expand Room Finishes -> Multi-Room Target Switcher lists All Selected Rooms (2), Room 1, Room 2; pick Room 1 and rename via Room Name Preset to Bathroom.
@@ -966,12 +969,21 @@ test('FLR-05C: Master Trade accordions with inline spray foam BF, explicit depth
   await expect(inspector.getByText('Room Finishes · Bathroom')).toBeVisible();
 
   // Expand Exterior Walls -> switch insulation to Closed-Cell Spray Foam R-22 -> Spray Depth pre-fills 3.5", override to 4".
+  const extWallsCard=inspector.locator('details').filter({hasText:'Exterior Walls (6 selected)'});
   await inspector.getByText('Exterior Walls (6 selected)').click();
-  await inspector.getByLabel('Wall insulation').selectOption('closed_cell_foam_wall_r22');
-  const depthInput=inspector.getByLabel('Wall spray foam depth');
+  await extWallsCard.getByLabel('Wall insulation').selectOption('closed_cell_foam_wall_r22');
+  const depthInput=extWallsCard.getByLabel('Wall spray foam depth');
   await expect(depthInput).toHaveValue('3.5');
   await depthInput.fill('4');
   await depthInput.dispatchEvent('change');
+
+  // Interior Partition uses uniform Cavity Insulation dropdown defaulting to Uninsulated ('none') with no Partition 2x4 duplicate
+  const intWallCard=inspector.locator('details').filter({hasText:'Interior Partition'});
+  await inspector.getByText('Interior Partition',{exact:true}).click();
+  await expect(intWallCard.getByLabel('Wall insulation')).toHaveValue('none');
+  await expect(intWallCard.getByRole('checkbox',{name:/Acoustic Sound Batt/})).toHaveCount(0);
+  await expect(intWallCard.locator('option[value="partition_2x4"]')).toHaveCount(0);
+  await expect(intWallCard.locator('option[value="garage_separation"]')).toHaveCount(0);
   await page.screenshot({path:'/tmp/flr05c-split-inspector.png',fullPage:false});
 
   // Quantities tab shows two-level Master Trade accordions with inline Spray Foam BF under Insulation (no separate bottom box).

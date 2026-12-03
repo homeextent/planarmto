@@ -132,8 +132,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
             >
               <option value="exterior_2x6">Exterior 2x6 (Insulated + Sheathing)</option>
-              <option value="interior_2x4">Interior 2x4 (Double Drywall)</option>
-              <option value="partition_2x4">Partition 2x4</option>
+              <option value="interior_2x4">Interior 2x4 Partition</option>
               <option value="plumbing_2x6">Plumbing Wet Wall 2x6</option>
               <option value="bearing_2x6">Load Bearing 2x6</option>
               <option value="foundation_wall">Foundation Wall</option>
