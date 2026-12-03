@@ -83,7 +83,7 @@ Do not repeat full local application regression suites solely for documentation 
 
 Respect any automatically triggered GitHub workflows and applicable mandatory repository checks.
 
-Do not modify CI triggers, workflows or branch governance merely to avoid documentation validation.
+`.github/workflows/validate.yml` includes an owner-approved documentation-only fast-path inside the `validate` job: when every changed path in a pull request or push diff is a Markdown (`.md`) file, CI verifies Git whitespace (`git diff --check`) and reports the required `validate` check green while skipping Node, Playwright Chromium, build, PHP, and WordPress stages. Any non-Markdown change (including workflow, configuration, dependency, test, or source changes) and all manual `workflow_dispatch` runs execute the full qualification suite. Do not otherwise modify CI triggers, workflows, or branch governance without explicit owner authorization.
 
 Mandatory GitHub check failures shall be reported and appropriately dispositioned; they shall not automatically reopen accepted application development.
 
