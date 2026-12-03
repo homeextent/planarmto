@@ -10,6 +10,7 @@ import {
 import type { FloorExteriorShell } from '../floorShell';
 import {
   getWallExteriorEnvelopeSpec,
+  isExteriorEnvelopeWall,
   resolveExteriorEnvelope,
 } from './exteriorEnvelope';
 import { resolveCategoryId } from './floorCategoryRegistry';
@@ -289,11 +290,7 @@ export function measureFloorWalls(
     const wallApertures = aperturesByWall.get(wall.id) ?? [];
     const openingArea = wallApertures.reduce((sum, ap) => sum + ap.width * ap.height, 0);
 
-    const classification = wallClassification.get(wall.id)?.classification ?? 'partition';
-    const isExterior =
-      wall.wallType === 'exterior_2x6' ||
-      Boolean(wall.isExteriorManualOverride) ||
-      classification === 'exterior';
+    const isExterior = isExteriorEnvelopeWall(wall);
 
     const exteriorFaceLength = exteriorFaceLengthByWall.get(wall.id) ?? wallLength;
     const netExteriorFaceArea = Math.max(0, exteriorFaceLength * wallHeight - openingArea);

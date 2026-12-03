@@ -1404,10 +1404,13 @@ test('GABLE-ENV-R1: Floor-derived gable creation, opening deductions, material o
   await inspector.locator('summary').getByText('Exterior Wall', { exact: true }).click();
 
   // Attach Gable End (default 6:12 pitch on 20' span -> 5' rise -> 50.00 SF)
+  await expect(inspector.getByRole('checkbox', { name: /Acoustic Sound Batt/ })).toHaveCount(0);
   const gableSection=inspector.getByTestId('floor-gable-section');
   await gableSection.getByRole('button',{name:/Add Gable End/}).click();
   await expect(gableSection).toContainText("5.00'");
   await expect(gableSection).toContainText('50.00 SF');
+  await expect(gableSection).toContainText('North Exterior Wall');
+  await expect(gableSection.getByRole('button',{name:/Select supporting walls/})).toBeVisible();
 
   // Add a 2' x 3' gable opening (6.00 SF) -> 44.00 SF net
   await gableSection.locator('summary').getByText(/Gable Openings/).click();

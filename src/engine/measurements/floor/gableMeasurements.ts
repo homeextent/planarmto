@@ -8,6 +8,7 @@ import type {
 import { distance, type Point2D } from '../../cadMath';
 import type { FloorExteriorShell } from '../floorShell';
 import {
+  isExteriorEnvelopeWall,
   isIntegratedWrbSheathing,
   resolveConsensusExteriorEnvelope,
   resolveExteriorEnvelope,
@@ -141,21 +142,33 @@ export function buildShellCollinearExteriorRuns(
     }
     if (!validShell || rawEdges.length === 0) continue;
 
-    // Group adjacent collinear edges along the cyclic exterior face polygon
+    // Group adjacent collinear exterior-envelope edges along the cyclic exterior face polygon
     const groups: Array<typeof rawEdges> = [];
     for (let i = 0; i < rawEdges.length; i++) {
       const edge = rawEdges[i];
+      if (!isExteriorEnvelopeWall(edge.wall)) continue;
+      const prevEdge = i > 0 ? rawEdges[i - 1] : null;
       const current = groups[groups.length - 1];
-      if (current && areCollinearSameDirection(current[current.length - 1].unitDir, edge.unitDir)) {
+      if (
+        current &&
+        prevEdge &&
+        isExteriorEnvelopeWall(prevEdge.wall) &&
+        current[current.length - 1] === prevEdge &&
+        areCollinearSameDirection(current[current.length - 1].unitDir, edge.unitDir)
+      ) {
         current.push(edge);
       } else {
         groups.push([edge]);
       }
     }
 
-    // Merge wrap-around group if last edge is collinear with first edge
+    // Merge wrap-around group only if first and last raw edges are both exterior-envelope and collinear
     if (
       groups.length > 1 &&
+      isExteriorEnvelopeWall(rawEdges[0].wall) &&
+      isExteriorEnvelopeWall(rawEdges[rawEdges.length - 1].wall) &&
+      groups[0][0] === rawEdges[0] &&
+      groups[groups.length - 1][groups[groups.length - 1].length - 1] === rawEdges[rawEdges.length - 1] &&
       areCollinearSameDirection(
         groups[groups.length - 1][groups[groups.length - 1].length - 1].unitDir,
         groups[0][0].unitDir
@@ -1213,4 +1226,117 @@ export function reconcileFloorGablesAfterWallTopology(
 
   if (!changed) return gables;
   return reconciled.length > 0 ? reconciled : undefined;
+}
+
+export interface FloorGableCanvasOverlay {
+  gableId: string;
+  label: string;
+  pitchRise: number;
+  status: 'measured' | 'excluded' | 'unquantified';
+  isPartialSpan: boolean;
+  spanFt: number;
+  startOffsetFt: number;
+  /** Exact exterior-face world start point of the gable coverage interval. */
+  startPt: Point2D;
+  /** Exact exterior-face world end point of the gable coverage interval. */
+  endPt: Point2D;
+  /** Unit outward normal pointing away from the building interior. */
+  outwardNormal: Point2D;
+  /** Compass label derived from outwardNormal (e.g. "North", "East", "SE"). */
+  orientationLabel: string;
+  wallIds: string[];
+}
+
+function compassLabelFromNormal(n: Point2D): string {
+  // Canvas Y increases downward: -Y is North, +Y is South, +X is East, -X is West
+  const deg = (Math.atan2(-n.y, n.x) * 180) / Math.PI;
+  const norm = ((deg % 360) + 360) % 360;
+  if (norm >= 337.5 || norm < 22.5) return 'East';
+  if (norm < 67.5) return 'NE';
+  if (norm < 112.5) return 'North';
+  if (norm < 157.5) return 'NW';
+  if (norm < 202.5) return 'West';
+  if (norm < 247.5) return 'SW';
+  if (norm < 292.5) return 'South';
+  return 'SE';
+}
+
+function pointInPolygon2D(pt: Point2D, poly: Point2D[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x, yi = poly[i].y;
+    const xj = poly[j].x, yj = poly[j].y;
+    const intersect =
+      yi > pt.y !== yj > pt.y &&
+      pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Computes exact exterior-face canvas indicator geometry and compass orientation for every
+ * non-excluded FloorGableSpec anchored to a closed exterior shell.
+ */
+export function computeFloorGableCanvasOverlays(
+  state: FloorplanState,
+  shells: FloorExteriorShell[]
+): FloorGableCanvasOverlay[] {
+  const gables = state.floorGables ?? [];
+  if (gables.length === 0) return [];
+
+  const wallMap = new Map<string, CadWall>();
+  state.walls.forEach((w) => wallMap.set(w.id, w));
+
+  const shellById = new Map<string, FloorExteriorShell>(shells.map((s) => [s.id, s]));
+  const runs = buildShellCollinearExteriorRuns(shells, wallMap);
+  const runByKey = new Map<string, CollinearExteriorWallRun>(runs.map((r) => [r.runKey, r]));
+  const evaluations = evaluateFloorGables(state, shells);
+
+  const overlays: FloorGableCanvasOverlay[] = [];
+  for (let i = 0; i < gables.length; i++) {
+    const gable = gables[i];
+    const evalRes = evaluations[i];
+    if (gable.excluded || !evalRes || !evalRes.runKey || !evalRes.shellId) continue;
+    const run = runByKey.get(evalRes.runKey);
+    const shell = shellById.get(evalRes.shellId);
+    if (!run || !shell || shell.exteriorFacePolygon.length < 3) continue;
+
+    const covStart = evalRes.coverageStartT ?? 0;
+    const covEnd = evalRes.coverageEndT ?? run.totalSpanFt;
+    if (covEnd - covStart <= LENGTH_EPS) continue;
+
+    const startPt: Point2D = {
+      x: run.startPt.x + run.dir.x * covStart,
+      y: run.startPt.y + run.dir.y * covStart,
+    };
+    const endPt: Point2D = {
+      x: run.startPt.x + run.dir.x * covEnd,
+      y: run.startPt.y + run.dir.y * covEnd,
+    };
+
+    // Determine outward normal by probing a small offset from midpoint against exteriorFacePolygon
+    const mid: Point2D = { x: (startPt.x + endPt.x) / 2, y: (startPt.y + endPt.y) / 2 };
+    const candA: Point2D = { x: -run.dir.y, y: run.dir.x };
+    const candB: Point2D = { x: run.dir.y, y: -run.dir.x };
+    const probeA: Point2D = { x: mid.x + candA.x * 0.25, y: mid.y + candA.y * 0.25 };
+    const outwardNormal = pointInPolygon2D(probeA, shell.exteriorFacePolygon) ? candB : candA;
+
+    overlays.push({
+      gableId: gable.id,
+      label: evalRes.label,
+      pitchRise: gable.pitchRise,
+      status: evalRes.status,
+      isPartialSpan: evalRes.isPartialSpan,
+      spanFt: evalRes.spanFt ?? covEnd - covStart,
+      startOffsetFt: evalRes.startOffsetFt ?? 0,
+      startPt,
+      endPt,
+      outwardNormal,
+      orientationLabel: compassLabelFromNormal(outwardNormal),
+      wallIds: [...gable.wallIds],
+    });
+  }
+
+  return overlays;
 }

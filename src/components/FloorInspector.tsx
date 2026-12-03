@@ -16,6 +16,7 @@ import {
   getWallThickness,
 } from '../engine/cadMath';
 import { measureFloor } from '../engine/measurements/floor/measureFloor';
+import { isExteriorEnvelopeWall } from '../engine/measurements/floor/exteriorEnvelope';
 import {
   resolveShellPlatformSpec,
   type FloorExteriorShell,
@@ -46,6 +47,7 @@ interface FloorInspectorProps {
   onChange: (newState: FloorplanState) => void;
   selection: SelectionState;
   onSelect?: (selection: SelectionState) => void;
+  onHoverGable?: (gableId: string | null) => void;
   onCloseSelection: () => void;
   onDelete: () => void;
   onToolChange?: (tool: ActiveTool) => void;
@@ -74,6 +76,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
   onChange,
   selection,
   onSelect,
+  onHoverGable,
   onCloseSelection,
   onDelete,
   onToolChange,
@@ -519,13 +522,8 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
             {/* Split Exterior Walls & Interior Partitions Cards (Collapsed by default) */}
             {(() => {
               if (selectedWalls.length === 0) return null;
-              const classes = classifyWalls(state.walls, state.rooms);
-              const isExt = (w: (typeof selectedWalls)[number]) =>
-                w.wallType === 'exterior_2x6' ||
-                Boolean(w.isExteriorManualOverride) ||
-                classes.get(w.id)?.classification === 'exterior';
-              const extWalls = selectedWalls.filter(isExt);
-              const intWalls = selectedWalls.filter((w) => !isExt(w));
+              const extWalls = selectedWalls.filter((w) => isExteriorEnvelopeWall(w));
+              const intWalls = selectedWalls.filter((w) => !isExteriorEnvelopeWall(w));
               return (
                 <>
                   {extWalls.length > 0 && (
@@ -539,6 +537,8 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
                       nodeMap={nodeMap}
                       metric={metric}
                       onChange={onChange}
+                      onSelect={onSelect}
+                      onHoverGable={onHoverGable}
                       onCloseSelection={onCloseSelection}
                       onDelete={onDelete}
                     />

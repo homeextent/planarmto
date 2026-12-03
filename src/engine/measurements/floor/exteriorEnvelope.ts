@@ -57,6 +57,18 @@ export function isIntegratedWrbSheathing(sheathing?: ExteriorSheathingMaterial):
   );
 }
 
+/**
+ * Single source of truth for exterior-envelope wall classification.
+ * Walls explicitly drawn as interior/partition/separation types remain interior walls
+ * even when closing a single-room addition perimeter (preserving closed Floor Platform
+ * footprints without emitting exterior sheathing, WRB, cladding, rim-band envelope, or gables).
+ */
+export function isExteriorEnvelopeWall(
+  wall: Pick<CadWall, 'wallType' | 'isExteriorManualOverride'>
+): boolean {
+  return wall.wallType === 'exterior_2x6' || Boolean(wall.isExteriorManualOverride);
+}
+
 export function formatDepthInchesLabel(inches: number): string {
   const known: Array<[number, string]> = [
     [9.25, '9-1/4"'],

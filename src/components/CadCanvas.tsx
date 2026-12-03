@@ -92,8 +92,10 @@ import {
   getCollinearExteriorWallRun,
 } from '../engine/cadMath';
 import { detectFloorExteriorShells } from '../engine/measurements/floorShell';
+import { isExteriorEnvelopeWall } from '../engine/measurements/floor/exteriorEnvelope';
 import { computePartitionEndpointSetbacks } from '../engine/measurements/floor/wallMeasurements';
 import {
+  computeFloorGableCanvasOverlays,
   reconcileFloorGablesAfterWallSplit,
   reconcileFloorGablesAfterWallTopology,
 } from '../engine/measurements/floor/gableMeasurements';
@@ -153,6 +155,7 @@ interface CadCanvasProps {
   activeWallPreset: WallPreset;
   floorLayerVisibility?: FloorLayerVisibility;
   onFloorLayerVisibilityChange?: (layer: FloorLayerVisibility) => void;
+  highlightedGableId?: string | null;
   onContextMenu?: (e: React.MouseEvent, worldPos: Point2D) => void;
 }
 
@@ -308,6 +311,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   activeWallPreset,
   floorLayerVisibility = 'all' as FloorLayerVisibility,
   onFloorLayerVisibilityChange,
+  highlightedGableId = null,
   onContextMenu,
   foundationEntities,
   foundationPreview,
@@ -1522,10 +1526,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (!geom) return;
 
       const isSelected = isEntitySelected('wall', wall.id);
-      const isExtWall =
-        wall.wallType === 'exterior_2x6' ||
-        Boolean(wall.isExteriorManualOverride) ||
-        wallClassifications.get(wall.id)?.classification === 'exterior';
+      const isExtWall = isExteriorEnvelopeWall(wall);
 
       // Part B: Clip interior partition walls at perpendicular host wall interior faces
       const { startSetback, endSetback } = computePartitionEndpointSetbacks(
@@ -1703,6 +1704,96 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
         for (const run of mergedRuns) {
           drawEdgeDimension(run.start, run.end, poly, true, 16, '#cbd5e1');
+        }
+      }
+
+      // A1b. Floor Gable Exterior Envelope Canvas Indicators (exterior-face accent bar + end-ticks + pill badge)
+      if (!roofEntities && !foundationEntities && (state.floorGables?.length ?? 0) > 0) {
+        const gableOverlays = computeFloorGableCanvasOverlays(state, detectedShells);
+        const isLightTheme = state.settings.theme === 'light';
+        for (const ov of gableOverlays) {
+          const isSpotlighted = highlightedGableId === ov.gableId;
+          const isUnresolved = ov.status === 'unquantified';
+          const sStart = worldToScreen(ov.startPt.x, ov.startPt.y);
+          const sEnd = worldToScreen(ov.endPt.x, ov.endPt.y);
+          const barLenPx = Math.hypot(sEnd.x - sStart.x, sEnd.y - sStart.y);
+          if (barLenPx < 8) continue;
+
+          const nx = ov.outwardNormal.x;
+          const ny = ov.outwardNormal.y;
+          const barOffsetPx = 10;
+          const bx1 = sStart.x + nx * barOffsetPx;
+          const by1 = sStart.y + ny * barOffsetPx;
+          const bx2 = sEnd.x + nx * barOffsetPx;
+          const by2 = sEnd.y + ny * barOffsetPx;
+
+          const accentColor = isUnresolved
+            ? isLightTheme
+              ? '#d97706'
+              : '#f59e0b'
+            : isSpotlighted
+            ? isLightTheme
+              ? '#d97706'
+              : '#fbbf24'
+            : isLightTheme
+            ? '#0284c7'
+            : '#38bdf8';
+
+          ctx.save();
+          // Dashed exterior-face accent bar
+          ctx.strokeStyle = accentColor;
+          ctx.lineWidth = isSpotlighted || isUnresolved ? 3.5 : 2.5;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(bx1, by1);
+          ctx.lineTo(bx2, by2);
+          ctx.stroke();
+
+          // Crisp perpendicular end-ticks
+          ctx.setLineDash([]);
+          ctx.lineWidth = 2;
+          const tickHalf = 5;
+          ctx.beginPath();
+          ctx.moveTo(bx1 - nx * tickHalf, by1 - ny * tickHalf);
+          ctx.lineTo(bx1 + nx * tickHalf, by1 + ny * tickHalf);
+          ctx.moveTo(bx2 - nx * tickHalf, by2 - ny * tickHalf);
+          ctx.lineTo(bx2 + nx * tickHalf, by2 + ny * tickHalf);
+          ctx.stroke();
+
+          // Compact pill badge outside the dimension line, aligned with the wall orientation
+          const midX = (sStart.x + sEnd.x) / 2 + nx * 34;
+          const midY = (sStart.y + sEnd.y) / 2 + ny * 34;
+          let badgeAngle = Math.atan2(sEnd.y - sStart.y, sEnd.x - sStart.x);
+          if (badgeAngle > Math.PI / 2) badgeAngle -= Math.PI;
+          else if (badgeAngle < -Math.PI / 2) badgeAngle += Math.PI;
+          const badgeText = isUnresolved
+            ? `⚠ ${ov.label} · Unresolved`
+            : `▲ ${ov.label} · ${ov.pitchRise}:12${ov.isPartialSpan ? ` · ${ov.spanFt.toFixed(0)}'` : ''}`;
+          ctx.font = '600 11px Inter, system-ui, sans-serif';
+          const textW = ctx.measureText(badgeText).width;
+          const pillW = textW + 14;
+          const pillH = 20;
+          const radius = pillH / 2;
+
+          ctx.translate(midX, midY);
+          ctx.rotate(badgeAngle);
+          ctx.fillStyle = isLightTheme
+            ? 'rgba(255, 255, 255, 0.94)'
+            : state.settings.theme === 'blueprint'
+            ? 'rgba(12, 35, 64, 0.92)'
+            : 'rgba(15, 23, 42, 0.92)';
+          ctx.strokeStyle = accentColor;
+          ctx.lineWidth = isSpotlighted ? 2 : 1.25;
+          ctx.beginPath();
+          ctx.roundRect(-pillW / 2, -pillH / 2, pillW, pillH, radius);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = isSpotlighted || isUnresolved ? accentColor : isLightTheme ? '#0f172a' : '#e0f2fe';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(badgeText, 0, 0.5);
+          ctx.restore();
         }
       }
 
@@ -3363,7 +3454,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     marqueeStart,
     marqueeEnd,
     traceCorrection,correctionVertex,cornerCursor,foundationEntities,visibleFoundation,foundationPreview,primaryDraft,primaryTrace,assemblyDraftOutline,validPerimeterCandidate,perimeterOutline,foundationStart,foundationCursor,foundationGuide,foundationVertices,foundationMarquee,wallReference,wallReferenceWidth,
-    roofEntities, identifiedRoofEdges, roofDraft, roofCursor, roofVertex, roofMode, roofTarget, roofAcquired, generationOutline, paintedRoofPreview, roofMarquee,
+    roofEntities, identifiedRoofEdges, highlightedGableId, roofDraft, roofCursor, roofVertex, roofMode, roofTarget, roofAcquired, generationOutline, paintedRoofPreview, roofMarquee,
     floorPlacementActive, floorAcquired, floorLayerVisibility, wallFlipSide, floorPolygonDraft, closePerimeterHovered, activeWallPreset,
   ]);
 

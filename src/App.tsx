@@ -91,6 +91,7 @@ function AppContent() {
   const [foundationFilter,setFoundationFilter]=useState<{workspaceId:string;kind:string}>({workspaceId:'',kind:'all'});
   const visibleFoundationKind=foundationFilter.workspaceId===activeWorkspace.id?foundationFilter.kind:'all';
   const roofEntities = activeWorkspace.type === 'roof' ? activeWorkspace.measurements as RoofEntity[] : undefined;
+  const [highlightedGableId, setHighlightedGableId] = useState<string | null>(null);
   const reportable = canReportProjectEstimate(document);
   // Internal CAD views use immutable shared references; persisted documents remain canonical.
   const setState = useCallback((change: FloorplanState | ((prev: FloorplanState) => FloorplanState)) => {
@@ -1157,6 +1158,7 @@ function AppContent() {
           workspaceId={activeWorkspace.id}
           workspaceHistoryRevision={historyRevision}
           tapeReferenceRequest={tapeReferenceRequest}
+          highlightedGableId={highlightedGableId}
           historyRevision={activeWorkspace.type==='floor'||activeWorkspace.type==='roof'?historyRevision:0}
           foundationEntities={foundationEntities}
           foundationPreview={foundationGhost?.workspaceId===activeWorkspace.id&&foundationGhost.source===foundationEntities?foundationGhost.members:undefined}
@@ -1246,6 +1248,7 @@ function AppContent() {
             onChange={handleStateChange}
             selection={selection}
             onSelect={setSelection}
+            onHoverGable={setHighlightedGableId}
             onCloseSelection={() => setSelection({ type: 'none' })}
             onDelete={handleDeleteSelected}
             onToolChange={handleToolChange}
