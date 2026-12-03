@@ -1,4 +1,6 @@
 import {
+  DEFAULT_EXTERIOR_ENVELOPE,
+  type CadWall,
   type FloorPlatformSystem,
   type FloorSubfloorMaterial,
   type FloorplanState,
@@ -13,6 +15,12 @@ import {
   resolveShellPlatformSpec,
   type FloorExteriorShell,
 } from '../floorShell';
+import {
+  getWallExteriorEnvelopeSpec,
+  resolveExteriorEnvelope,
+  resolvePlatformFramingDepth,
+  resolveRimBandHeight,
+} from './exteriorEnvelope';
 import { resolveCategoryId } from './floorCategoryRegistry';
 import type {
   FloorExcludedItem,
@@ -58,6 +66,10 @@ export function measureFloorPlatform(
   const rows: FloorQuantityContribution[] = [];
   const excludedItems: FloorExcludedItem[] = [];
   const multiShell = shells.length > 1;
+  const wallById = new Map<string, CadWall>();
+  for (const w of state.walls) {
+    wallById.set(w.id, w);
+  }
   const shellByRoomId = new Map<string, string>();
   for (const s of shells) {
     for (const rid of s.roomIds) {
@@ -73,7 +85,7 @@ export function measureFloorPlatform(
     const subfloorSpec = SUBFLOOR_SPEC_LABELS[subfloorKey] ?? SUBFLOOR_SPEC_LABELS.osb_34_tg;
     const shellTag = multiShell ? ` (${assemblyName})` : '';
 
-    // Families 01 & 02: Subfloor Sheathing + Joists (EA & LF) + Rim Board
+    // Families 01, 02 & Rim-Band Envelope: Subfloor Sheathing + Joists + Rim Board + Rim-Band Exterior Envelope
     if (platform.system === 'slab_on_grade') {
       const reason = `Excluded (Foundation R5.12 owns structural slab-on-grade)${shellTag}`;
       excludedItems.push(
@@ -89,6 +101,13 @@ export function measureFloorPlatform(
           code: 'floor.platform.joists.count',
           label: `Floor Joists & Rim Board${shellTag}`,
           reason,
+          shellId: shell.id,
+        },
+        {
+          family: '06_exterior_sheathing',
+          code: 'floor.platform.rim_envelope.sheathing.sf',
+          label: `Rim-Band Exterior Envelope${shellTag}`,
+          reason: `Excluded (Slab-on-Grade has no wood-framed floor platform rim band)${shellTag}`,
           shellId: shell.id,
         }
       );
@@ -115,6 +134,28 @@ export function measureFloorPlatform(
         label: `Floor Platform${shellTag}`,
         specification: subfloorSpec,
       });
+
+      if (!platform.rimEnvelope?.excluded) {
+        const rimEnvCode = 'floor.platform.rim_envelope.sheathing.sf';
+        rows.push({
+          workspaceId,
+          elementId: shell.id,
+          entityType: 'shell',
+          shellId: shell.id,
+          physicalId: `rim_band:${shell.id}:unclosed`,
+          assemblyId: `rim_envelope:unclosed:${shell.id}`,
+          code: rimEnvCode,
+          categoryId: resolveCategoryId('06_exterior_sheathing', rimEnvCode),
+          unit: 'SF',
+          basis: 'closed exterior shell required for rim-band exterior envelope takeoff',
+          source: { reference: `floor:${shell.id}`, note: 'open exterior boundary' },
+          status: 'unquantified',
+          reason: `Rim-band exterior envelope unquantified${shellTag}: exterior wall boundary is not fully closed`,
+          family: '06_exterior_sheathing',
+          label: `Rim-Band Exterior Envelope${shellTag}`,
+          specification: 'Rim-Band Exterior Envelope',
+        });
+      }
       continue;
     }
 
@@ -158,7 +199,18 @@ export function measureFloorPlatform(
       const stockLengthFt = snapStockLengthFt(shortSpan);
       const totalJoistLf = joistCount * shortSpan;
       const systemLabel = FRAMING_SYSTEM_LABELS[platform.system];
-      const joistSpec = `${systemLabel} · ${stockLengthFt}' Stock @ ${spacingIn}" O.C.`;
+      const framingDepth = resolvePlatformFramingDepth(platform);
+      const isEngineered = platform.system === 'i_joist' || platform.system === 'floor_truss';
+      const depthAssemblyToken =
+        framingDepth.status === 'confirmed'
+          ? String(framingDepth.depthInches)
+          : 'depth_unspecified';
+      const joistMemberLabel = isEngineered
+        ? framingDepth.status === 'confirmed'
+          ? `${framingDepth.depthLabel} ${systemLabel}`
+          : `${systemLabel} (Depth Unspecified)`
+        : systemLabel;
+      const joistSpec = `${joistMemberLabel} · ${stockLengthFt}' Stock @ ${spacingIn}" O.C.`;
 
       const joistCountCode = 'floor.platform.joists.count';
       rows.push({
@@ -167,7 +219,7 @@ export function measureFloorPlatform(
         entityType: 'shell',
         shellId: shell.id,
         physicalId: `platform:${shell.id}`,
-        assemblyId: `platform:joists_count:${platform.system}:${stockLengthFt}:${spacingIn}`,
+        assemblyId: `platform:joists_count:${platform.system}:${depthAssemblyToken}:${stockLengthFt}:${spacingIn}`,
         code: joistCountCode,
         categoryId: resolveCategoryId('02_floor_framing', joistCountCode),
         unit: 'EA',
@@ -187,7 +239,7 @@ export function measureFloorPlatform(
         entityType: 'shell',
         shellId: shell.id,
         physicalId: `platform:${shell.id}`,
-        assemblyId: `platform:joists_lf:${platform.system}:${stockLengthFt}:${spacingIn}`,
+        assemblyId: `platform:joists_lf:${platform.system}:${depthAssemblyToken}:${stockLengthFt}:${spacingIn}`,
         code: joistLfCode,
         categoryId: resolveCategoryId('02_floor_framing', joistLfCode),
         unit: 'LF',
@@ -203,13 +255,17 @@ export function measureFloorPlatform(
       // Family 02: Rim Board / Band Joist
       if (platform.rimBoard !== false && shell.exteriorPerimeterLf > 0) {
         const rimCode = 'floor.platform.rim_board.lf';
+        const rimBoardSpec =
+          framingDepth.status === 'confirmed'
+            ? `1-1/8" × ${framingDepth.depthLabel} Rim Board`
+            : '1-1/8" Rim Board (Depth Unspecified)';
         rows.push({
           workspaceId,
           elementId: shell.id,
           entityType: 'shell',
           shellId: shell.id,
           physicalId: `platform:${shell.id}`,
-          assemblyId: `platform:rim_board:${platform.system}`,
+          assemblyId: `platform:rim_board:${platform.system}:${depthAssemblyToken}`,
           code: rimCode,
           categoryId: resolveCategoryId('02_floor_framing', rimCode),
           unit: 'LF',
@@ -219,8 +275,188 @@ export function measureFloorPlatform(
           quantity: shell.exteriorPerimeterLf,
           family: '02_floor_framing',
           label: 'Rim Board / Band Joist',
-          specification: '1-1/8" Rim Board (Matched to Joist Depth)',
+          specification: rimBoardSpec,
         });
+      }
+
+      // Families 06, 07, 08: Automatic Rim-Band Exterior Envelope (Platform-owned, adjoining-wall inherited)
+      const rimBandHeight = resolveRimBandHeight(platform);
+      if (rimBandHeight.status === 'excluded') {
+        excludedItems.push({
+          family: '06_exterior_sheathing',
+          code: 'floor.platform.rim_envelope.sheathing.sf',
+          label: `Rim-Band Exterior Envelope${shellTag}`,
+          reason: `${rimBandHeight.reason}${shellTag}`,
+          shellId: shell.id,
+        });
+      } else if (rimBandHeight.status === 'unresolved') {
+        const rimEnvCode = 'floor.platform.rim_envelope.sheathing.sf';
+        rows.push({
+          workspaceId,
+          elementId: shell.id,
+          entityType: 'shell',
+          shellId: shell.id,
+          physicalId: `rim_band:${shell.id}:unresolved_depth`,
+          assemblyId: `rim_envelope:unresolved_depth:${platform.system}`,
+          code: rimEnvCode,
+          categoryId: resolveCategoryId('06_exterior_sheathing', rimEnvCode),
+          unit: 'SF',
+          basis: 'confirmed floor framing depth required for rim-band exterior envelope',
+          source,
+          status: 'unquantified',
+          reason: `${rimBandHeight.reason}${shellTag}`,
+          family: '06_exterior_sheathing',
+          label: `Rim-Band Exterior Envelope${shellTag}`,
+          specification: `${systemLabel} (Depth Unspecified)`,
+        });
+      } else if (rimBandHeight.status === 'confirmed' && shell.exteriorPerimeterLf > 0) {
+        const visitedWallIds = new Set<string>();
+        for (const wallId of shell.wallIds) {
+          if (visitedWallIds.has(wallId)) continue;
+          visitedWallIds.add(wallId);
+          const segLen = shell.wallExteriorFaceLengths[wallId] ?? 0;
+          if (segLen <= 1e-9) continue;
+
+          const segAreaSf = segLen * rimBandHeight.heightFt;
+          const wall = wallById.get(wallId);
+          const baseEnv = wall ? getWallExteriorEnvelopeSpec(wall) : DEFAULT_EXTERIOR_ENVELOPE;
+          const resolvedEnv = resolveExteriorEnvelope(baseEnv, platform.rimEnvelope);
+          const rimSource = {
+            reference: `floor:${shell.id}:wall:${wallId}`,
+            note: `${assemblyName} · rim band (${rimBandHeight.heightLabel} H)`,
+          };
+          const rimBasis = `exterior face length (${segLen.toFixed(4)}') × rim-band height (${rimBandHeight.heightLabel})`;
+
+          const rimSheathingCode = 'floor.platform.rim_envelope.sheathing.sf';
+          if (resolvedEnv.sheathing.status === 'measured') {
+            rows.push({
+              workspaceId,
+              elementId: shell.id,
+              entityType: 'shell',
+              shellId: shell.id,
+              wallId,
+              physicalId: `rim_band:${shell.id}:${wallId}:sheathing`,
+              assemblyId: `rim_envelope:sheathing:${resolvedEnv.sheathing.key}`,
+              code: rimSheathingCode,
+              categoryId: resolveCategoryId('06_exterior_sheathing', rimSheathingCode),
+              unit: 'SF',
+              basis: rimBasis,
+              source: rimSource,
+              status: 'measured',
+              quantity: segAreaSf,
+              family: '06_exterior_sheathing',
+              label: 'Rim-Band Exterior Sheathing',
+              specification: resolvedEnv.sheathing.specification,
+            });
+          } else if (resolvedEnv.sheathing.status === 'unresolved') {
+            rows.push({
+              workspaceId,
+              elementId: shell.id,
+              entityType: 'shell',
+              shellId: shell.id,
+              wallId,
+              physicalId: `rim_band:${shell.id}:${wallId}:sheathing`,
+              assemblyId: 'rim_envelope:sheathing:unresolved',
+              code: rimSheathingCode,
+              categoryId: resolveCategoryId('06_exterior_sheathing', rimSheathingCode),
+              unit: 'SF',
+              basis: rimBasis,
+              source: rimSource,
+              status: 'unquantified',
+              reason: resolvedEnv.sheathing.reason,
+              family: '06_exterior_sheathing',
+              label: 'Rim-Band Exterior Sheathing',
+              specification: 'Unspecified Exterior Sheathing',
+            });
+          }
+
+          const rimWrbCode = 'floor.platform.rim_envelope.housewrap.sf';
+          if (resolvedEnv.wrb.status === 'measured') {
+            rows.push({
+              workspaceId,
+              elementId: shell.id,
+              entityType: 'shell',
+              shellId: shell.id,
+              wallId,
+              physicalId: `rim_band:${shell.id}:${wallId}:wrb`,
+              assemblyId: 'rim_envelope:housewrap:wrb',
+              code: rimWrbCode,
+              categoryId: resolveCategoryId('07_housewrap', rimWrbCode),
+              unit: 'SF',
+              basis: rimBasis,
+              source: rimSource,
+              status: 'measured',
+              quantity: segAreaSf,
+              family: '07_housewrap',
+              label: 'Rim-Band Housewrap (WRB)',
+              specification: resolvedEnv.wrb.specification,
+            });
+          } else if (resolvedEnv.wrb.status === 'unresolved') {
+            rows.push({
+              workspaceId,
+              elementId: shell.id,
+              entityType: 'shell',
+              shellId: shell.id,
+              wallId,
+              physicalId: `rim_band:${shell.id}:${wallId}:wrb`,
+              assemblyId: 'rim_envelope:housewrap:unresolved',
+              code: rimWrbCode,
+              categoryId: resolveCategoryId('07_housewrap', rimWrbCode),
+              unit: 'SF',
+              basis: rimBasis,
+              source: rimSource,
+              status: 'unquantified',
+              reason: resolvedEnv.wrb.reason,
+              family: '07_housewrap',
+              label: 'Rim-Band Housewrap (WRB)',
+              specification: 'Unspecified Weather-Resistive Barrier',
+            });
+          }
+
+          if (resolvedEnv.cladding.status === 'measured') {
+            const rimCladdingCode = `floor.platform.rim_envelope.cladding.${resolvedEnv.cladding.key}.sf`;
+            rows.push({
+              workspaceId,
+              elementId: shell.id,
+              entityType: 'shell',
+              shellId: shell.id,
+              wallId,
+              physicalId: `rim_band:${shell.id}:${wallId}:cladding`,
+              assemblyId: `rim_envelope:cladding:${resolvedEnv.cladding.key}`,
+              code: rimCladdingCode,
+              categoryId: resolveCategoryId('08_exterior_cladding', rimCladdingCode),
+              unit: 'SF',
+              basis: rimBasis,
+              source: rimSource,
+              status: 'measured',
+              quantity: segAreaSf,
+              family: '08_exterior_cladding',
+              label: 'Rim-Band Exterior Cladding',
+              specification: resolvedEnv.cladding.specification,
+            });
+          } else if (resolvedEnv.cladding.status === 'unresolved') {
+            const rimCladdingCode = 'floor.platform.rim_envelope.cladding.unresolved.sf';
+            rows.push({
+              workspaceId,
+              elementId: shell.id,
+              entityType: 'shell',
+              shellId: shell.id,
+              wallId,
+              physicalId: `rim_band:${shell.id}:${wallId}:cladding`,
+              assemblyId: 'rim_envelope:cladding:unresolved',
+              code: rimCladdingCode,
+              categoryId: resolveCategoryId('08_exterior_cladding', rimCladdingCode),
+              unit: 'SF',
+              basis: rimBasis,
+              source: rimSource,
+              status: 'unquantified',
+              reason: resolvedEnv.cladding.reason,
+              family: '08_exterior_cladding',
+              label: 'Rim-Band Exterior Cladding',
+              specification: 'Unspecified Exterior Cladding',
+            });
+          }
+        }
       }
     }
   }

@@ -387,8 +387,9 @@ test('FLR-04 Test B: Closed 20x15 shell with slab_on_grade emits zero framed pla
   validateContributionSet(result.rows);
 
   assert.equal(result.measuredGroups.some((g) => g.code.startsWith('floor.platform.')), false);
-  assert.equal(result.excludedItems.length, 2);
+  assert.equal(result.excludedItems.length, 3);
   assert.match(result.excludedItems[0].reason, /Foundation R5\.12/);
+  assert.ok(result.excludedItems.some((e) => e.code === 'floor.platform.rim_envelope.sheathing.sf'));
 });
 
 test('FLR-04 Test C: Open unclosed wall chain emits unquantified floor platform diagnostic and Family 11 elevated room foam BF', () => {
@@ -397,8 +398,9 @@ test('FLR-04 Test C: Open unclosed wall chain emits unquantified floor platform 
   validateContributionSet(openResult.rows);
 
   assert.equal(openResult.shell.status, 'open');
-  assert.equal(openResult.unquantifiedRows.length, 1);
+  assert.equal(openResult.unquantifiedRows.length, 2);
   assert.match(openResult.unquantifiedRows[0].reason, /not fully closed/i);
+  assert.ok(openResult.unquantifiedRows.some((r) => r.code === 'floor.platform.rim_envelope.sheathing.sf'));
 
   // Family 11: Room floor cavity spray foam emits measured SF + informational BF
   const insulated = makeClosed20x15ExteriorShell('2x10_spf');
@@ -468,13 +470,18 @@ test('FLR-04B Test A: Two independent shells (20x15 as 2x12_spf, 14x12 as 2x10_s
   assert.equal(result.excludedItems.length, 0);
 
   const subfloor = result.measuredGroups.find((g) => g.code === 'floor.platform.subfloor.sf');
-  const rim = result.measuredGroups.find((g) => g.code === 'floor.platform.rim_board.lf');
+  const rimGroups = result.measuredGroups.filter((g) => g.code === 'floor.platform.rim_board.lf');
   const joistCounts = result.measuredGroups.filter((g) => g.code === 'floor.platform.joists.count');
   const joistLfs = result.measuredGroups.filter((g) => g.code === 'floor.platform.joists.lf');
 
-  assert.ok(subfloor && rim);
+  assert.ok(subfloor && rimGroups.length === 2);
   assert.ok(Math.abs(subfloor.quantity - 468) < 1e-6); // 300 + 168
-  assert.ok(Math.abs(rim.quantity - 122) < 1e-6); // 70 + 52
+  const rim2x12 = rimGroups.find((g) => g.specification === '1-1/8" × 11-1/4" Rim Board');
+  const rim2x10 = rimGroups.find((g) => g.specification === '1-1/8" × 9-1/4" Rim Board');
+  assert.ok(rim2x12 && rim2x10);
+  assert.ok(Math.abs(rim2x12.quantity - 70) < 1e-6);
+  assert.ok(Math.abs(rim2x10.quantity - 52) < 1e-6);
+  assert.ok(Math.abs(rimGroups.reduce((s, g) => s + g.quantity, 0) - 122) < 1e-6); // 70 + 52
   assert.equal(joistCounts.length, 2);
   assert.equal(joistLfs.length, 2);
 
@@ -545,8 +552,9 @@ test('FLR-04B Test C: Mixed slab_on_grade (Shell 1) + framed 2x10_spf (Shell 2) 
   validateContributionSet(result.rows);
 
   assert.equal(result.shells.length, 2);
-  assert.equal(result.excludedItems.length, 2);
+  assert.equal(result.excludedItems.length, 3);
   assert.match(result.excludedItems[0].reason, /Foundation R5\.12/);
+  assert.ok(result.excludedItems.some((e) => e.code === 'floor.platform.rim_envelope.sheathing.sf'));
 
   const subfloor = result.measuredGroups.find((g) => g.code === 'floor.platform.subfloor.sf');
   const joistCount = result.measuredGroups.find((g) => g.code === 'floor.platform.joists.count');
@@ -1432,4 +1440,204 @@ test('FLR-07B Test B: Support column height spec (10\'-0" H EA), stair tread met
     .filter((g) => g.categoryId === 'hvac_mechanical')
     .reduce((sum, g) => sum + g.quantity, 0);
   assert.equal(hvacTotal, 10);
+});
+
+test('RIM-ENV-R1 Test A: Conventional 2x10 (9-1/4") and 2x12 (11-1/4") automatically derive rim-band exterior envelope and combined category subtotals', () => {
+  const state = makeClosed20x15ExteriorShell(); // 70 LF exterior perimeter, 9' walls -> 630 SF wall face
+  const res2x10 = measureFloor('floor-rim-2x10', state);
+  validateContributionSet(res2x10.rows);
+
+  const expected2x10RimSf = 70 * (9.25 / 12);
+  const wallSheathing = res2x10.measuredGroups.find((g) => g.code === 'floor.wall.exterior.sheathing.sf');
+  const rimSheathing = res2x10.measuredGroups.find((g) => g.code === 'floor.platform.rim_envelope.sheathing.sf');
+  const rimWrb = res2x10.measuredGroups.find((g) => g.code === 'floor.platform.rim_envelope.housewrap.sf');
+  const rimCladding = res2x10.measuredGroups.find((g) => g.code === 'floor.platform.rim_envelope.cladding.vinyl_siding.sf');
+  const rimBoard = res2x10.measuredGroups.find((g) => g.code === 'floor.platform.rim_board.lf');
+
+  assert.ok(wallSheathing && rimSheathing && rimWrb && rimCladding && rimBoard);
+  assert.equal(rimBoard.specification, '1-1/8" × 9-1/4" Rim Board');
+  assert.ok(Math.abs(wallSheathing.quantity - 630) < 1e-6);
+  assert.ok(Math.abs(rimSheathing.quantity - expected2x10RimSf) < 1e-6);
+  assert.ok(Math.abs(rimWrb.quantity - expected2x10RimSf) < 1e-6);
+  assert.ok(Math.abs(rimCladding.quantity - expected2x10RimSf) < 1e-6);
+
+  // Combined category subtotal in exterior_wall_sheathing = wall (630) + rim band (53.9583...)
+  const sheathingCatTotal = res2x10.measuredGroups
+    .filter((g) => g.categoryId === 'exterior_wall_sheathing')
+    .reduce((sum, g) => sum + g.quantity, 0);
+  assert.ok(Math.abs(sheathingCatTotal - (630 + expected2x10RimSf)) < 1e-6);
+
+  // Switch to 2x12_spf -> 11-1/4" rim band and 1-1/8" × 11-1/4" rim board
+  state.floorPlatform = { system: '2x12_spf', subfloor: 'osb_34_tg', joistSpacingInches: 16, rimBoard: true };
+  const res2x12 = measureFloor('floor-rim-2x12', state);
+  validateContributionSet(res2x12.rows);
+  const expected2x12RimSf = 70 * (11.25 / 12);
+  assert.equal(
+    res2x12.measuredGroups.find((g) => g.code === 'floor.platform.rim_board.lf')?.specification,
+    '1-1/8" × 11-1/4" Rim Board'
+  );
+  assert.ok(
+    Math.abs(
+      (res2x12.measuredGroups.find((g) => g.code === 'floor.platform.rim_envelope.sheathing.sf')?.quantity ?? 0) -
+        expected2x12RimSf
+    ) < 1e-6
+  );
+
+  // Single-wall selection retains wall-only scope (no shell rim-band mixed in)
+  const singleWall = filterFloorMeasurementResult(res2x10, {
+    kind: 'selection',
+    label: '1 Wall',
+    selectedWallIds: ['pw1'],
+    selectedRoomIds: [],
+    selectedNodeIds: [],
+    selectedElementIds: ['pw1'],
+    owningShellIds: [],
+    includeOwningShellPlatform: false,
+  });
+  assert.equal(
+    singleWall.measuredGroups.find((g) => g.code === 'floor.platform.rim_envelope.sheathing.sf'),
+    undefined
+  );
+  assert.ok(singleWall.measuredGroups.find((g) => g.code === 'floor.wall.exterior.sheathing.sf'));
+});
+
+test('RIM-ENV-R1 Test B: Engineered I-Joist and Floor Truss preserve structural counts with Depth Unspecified until confirmed, then resolve structural specs & rim-band SF', () => {
+  const state = makeClosed20x15ExteriorShell();
+  state.floorPlatform = { system: 'i_joist', subfloor: 'osb_34_tg', joistSpacingInches: 16, rimBoard: true };
+
+  // Unconfirmed depth: structural joists/rim board still measure with Depth Unspecified; rim-band envelope is unquantified
+  const unconfirmed = measureFloor('floor-rim-ijoist-unconfirmed', state);
+  validateContributionSet(unconfirmed.rows);
+  const unconfJoists = unconfirmed.measuredGroups.find((g) => g.code === 'floor.platform.joists.count');
+  const unconfRim = unconfirmed.measuredGroups.find((g) => g.code === 'floor.platform.rim_board.lf');
+  assert.ok(unconfJoists && unconfRim);
+  assert.equal(unconfJoists.quantity, 16);
+  assert.match(unconfJoists.specification, /Engineered I-Joist \(Depth Unspecified\)/);
+  assert.equal(unconfRim.specification, '1-1/8" Rim Board (Depth Unspecified)');
+  assert.equal(
+    unconfirmed.measuredGroups.find((g) => g.code === 'floor.platform.rim_envelope.sheathing.sf'),
+    undefined
+  );
+  assert.ok(
+    unconfirmed.unquantifiedRows.some(
+      (r) => r.code === 'floor.platform.rim_envelope.sheathing.sf' && /Confirmed framing depth required/i.test(r.reason)
+    )
+  );
+
+  // Confirm 11-7/8" depth -> resolves structural specs and rim-band SF
+  state.floorPlatform.framingDepthInches = 11.875;
+  const confirmed = measureFloor('floor-rim-ijoist-confirmed', state);
+  validateContributionSet(confirmed.rows);
+  assert.equal(
+    confirmed.measuredGroups.find((g) => g.code === 'floor.platform.joists.count')?.specification,
+    '11-7/8" Engineered I-Joist · 16\' Stock @ 16" O.C.'
+  );
+  assert.equal(
+    confirmed.measuredGroups.find((g) => g.code === 'floor.platform.rim_board.lf')?.specification,
+    '1-1/8" × 11-7/8" Rim Board'
+  );
+  const expectedSf = 70 * (11.875 / 12);
+  assert.ok(
+    Math.abs(
+      (confirmed.measuredGroups.find((g) => g.code === 'floor.platform.rim_envelope.sheathing.sf')?.quantity ?? 0) -
+        expectedSf
+    ) < 1e-6
+  );
+
+  // Floor truss 16" + exceptional 18" band height override
+  state.floorPlatform = {
+    system: 'floor_truss',
+    subfloor: 'osb_34_tg',
+    joistSpacingInches: 16,
+    rimBoard: true,
+    framingDepthInches: 16,
+    rimEnvelope: { bandHeightInches: 18 },
+  };
+  const trussRes = measureFloor('floor-rim-truss', state);
+  validateContributionSet(trussRes.rows);
+  assert.match(
+    trussRes.measuredGroups.find((g) => g.code === 'floor.platform.joists.count')?.specification ?? '',
+    /^16" Floor Truss/
+  );
+  assert.ok(
+    Math.abs(
+      (trussRes.measuredGroups.find((g) => g.code === 'floor.platform.rim_envelope.sheathing.sf')?.quantity ?? 0) -
+        70 * (18 / 12)
+    ) < 1e-6
+  );
+});
+
+test('RIM-ENV-R1 Test C: Mixed wall cladding, integrated WRB duplicate suppression, explicit none cladding exclusion, and rim-band overrides', () => {
+  const state = makeClosed20x15ExteriorShell(); // pw1 (20'), pw2 (15'), pw3 (20'), pw4 (15')
+  // Front wall (pw1, 20'): Brick Veneer + Integrated WRB Sheathing (ZIP System) -> NO standalone housewrap!
+  state.walls[0].finishExterior = 'brick_veneer';
+  state.walls[0].exteriorEnvelope = {
+    sheathing: 'integrated_wrb_sheathing',
+    sheathingProduct: 'ZIP System',
+    wrb: 'separate_housewrap', // Engine MUST suppress duplicate standalone housewrap even if passed!
+    cladding: 'brick_veneer',
+  };
+  // Right wall (pw2, 15'): Fiber Cement + 5/8" Plywood + Separate WRB
+  state.walls[1].finishExterior = 'fiber_cement';
+  state.walls[1].exteriorEnvelope = {
+    sheathing: 'plywood_5_8',
+    wrb: 'separate_housewrap',
+    cladding: 'fiber_cement',
+  };
+  // Rear wall (pw3, 20'): Explicit cladding 'none' -> excluded, NEVER silent vinyl_siding!
+  state.walls[2].finishExterior = 'none';
+  state.walls[2].exteriorEnvelope = {
+    sheathing: 'osb_1_2',
+    wrb: 'none',
+    cladding: 'none',
+  };
+  // Left wall (pw4, 15'): Standard defaults (7/16" OSB + Housewrap + Vinyl Siding)
+
+  const res = measureFloor('floor-rim-mixed', state);
+  validateContributionSet(res.rows);
+
+  const bandFt = 9.25 / 12;
+  // Integrated WRB wall (pw1) + excluded WRB wall (pw3) emit ZERO housewrap; only pw2 (15') + pw4 (15') = 30 LF emit WRB
+  const wallWrb = res.measuredGroups.find((g) => g.code === 'floor.wall.exterior.housewrap.sf');
+  const rimWrb = res.measuredGroups.find((g) => g.code === 'floor.platform.rim_envelope.housewrap.sf');
+  assert.ok(wallWrb && rimWrb);
+  assert.ok(Math.abs(wallWrb.quantity - 30 * 9) < 1e-6);
+  assert.ok(Math.abs(rimWrb.quantity - 30 * bandFt) < 1e-6);
+
+  // Mixed rim-band cladding follows adjoining walls exactly: 20' brick, 15' fiber cement, 15' vinyl, 0' for pw3 ('none')
+  const rimBrick = res.measuredGroups.find((g) => g.code === 'floor.platform.rim_envelope.cladding.brick_veneer.sf');
+  const rimFiber = res.measuredGroups.find((g) => g.code === 'floor.platform.rim_envelope.cladding.fiber_cement.sf');
+  const rimVinyl = res.measuredGroups.find((g) => g.code === 'floor.platform.rim_envelope.cladding.vinyl_siding.sf');
+  assert.ok(rimBrick && rimFiber && rimVinyl);
+  assert.ok(Math.abs(rimBrick.quantity - 20 * bandFt) < 1e-6);
+  assert.ok(Math.abs(rimFiber.quantity - 15 * bandFt) < 1e-6);
+  assert.ok(Math.abs(rimVinyl.quantity - 15 * bandFt) < 1e-6);
+
+  // Wall pw3 explicit 'none' cladding does NOT fall back to vinyl_siding (only pw4 = 15' × 9' = 135 SF)
+  const wallVinyl = res.measuredGroups.find((g) => g.code === 'floor.wall.cladding.vinyl_siding.sf');
+  assert.ok(wallVinyl);
+  assert.ok(Math.abs(wallVinyl.quantity - 15 * 9) < 1e-6);
+
+  // Product name preserved on integrated WRB sheathing specification
+  const rimZip = res.measuredGroups.find(
+    (g) => g.code === 'floor.platform.rim_envelope.sheathing.sf' && g.specification === 'Integrated WRB Sheathing — ZIP System'
+  );
+  assert.ok(rimZip);
+  assert.ok(Math.abs(rimZip.quantity - 20 * bandFt) < 1e-6);
+
+  // Explicit platform-level rim-band exclusion removes all rim-band envelope rows & records exclusion
+  state.floorPlatform = {
+    system: '2x10_spf',
+    subfloor: 'osb_34_tg',
+    joistSpacingInches: 16,
+    rimBoard: true,
+    rimEnvelope: { excluded: true },
+  };
+  const excludedRes = measureFloor('floor-rim-excluded', state);
+  validateContributionSet(excludedRes.rows);
+  assert.equal(
+    excludedRes.measuredGroups.filter((g) => g.code.startsWith('floor.platform.rim_envelope.')).length,
+    0
+  );
+  assert.ok(excludedRes.excludedItems.some((e) => e.code === 'floor.platform.rim_envelope.sheathing.sf'));
 });

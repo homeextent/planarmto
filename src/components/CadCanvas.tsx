@@ -54,6 +54,7 @@ import {
   SelectionState,
   CadNode,
   CadWall,
+  DEFAULT_EXTERIOR_ENVELOPE,
   Aperture,
   CadStamp,
   StampType,
@@ -185,7 +186,8 @@ const getWallPropertiesFromPreset = (preset: WallPreset) => {
       return {
         thickness: 6.5 / 12,
         wallType: 'exterior_2x6' as const,
-        finishExterior: 'vinyl_siding' as const,
+        finishExterior: DEFAULT_EXTERIOR_ENVELOPE.cladding,
+        exteriorEnvelope: { ...DEFAULT_EXTERIOR_ENVELOPE },
         customStudSpacing: 16 as const,
         insulationType: 'mineral_wool_batt_r22',
       };

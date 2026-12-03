@@ -725,7 +725,8 @@ test('FLR-04B: Contextual Tool Options drawer auto-switches defaults and indepen
   await expect(measured).toContainText('12 EA');
   await expect(measured).toContainText('144.00 LF');
   await expect(measured.locator('[data-quantity-code="floor.platform.subfloor.sf"]')).toContainText('468.00 SF');
-  await expect(measured.locator('[data-quantity-code="floor.platform.rim_board.lf"]')).toContainText('122.00 LF');
+  await expect(inspector.locator('[data-category-id="floor_rim_board"]')).toContainText('122.00 LF');
+  await expect(measured.locator('[data-quantity-code="floor.platform.rim_board.lf"]')).toHaveCount(2);
   await page.screenshot({path:'/tmp/flr04b-multi-shell-quantities.png',fullPage:false});
 });
 
@@ -783,8 +784,8 @@ test('FLR-04C: Collapsed accordion Quantities with unit-safe subtotals, selectio
   await expect(joistsCat).toContainText('9 EA · 90.00 LF');
   // Exterior wall studs for the marquee-selected 10x10 assembly include all 4 corner nodes -> 40 EA!
   await expect(inspector.locator('[data-category-id="exterior_wall_studs"]')).toContainText('40 EA');
-  // Exterior sheathing at 10ft height = 40 LF * 10ft = 400.00 SF (exact exterior face)
-  await expect(inspector.locator('[data-category-id="exterior_wall_sheathing"]')).toContainText('400.00 SF');
+  // Exterior sheathing at 10ft height = 400.00 SF wall + 30.83 SF rim band (40 LF * 9.25/12) = 430.83 SF
+  await expect(inspector.locator('[data-category-id="exterior_wall_sheathing"]')).toContainText('430.83 SF');
   await page.screenshot({path:'/tmp/flr04c-accordions-scope.png',fullPage:false});
 
   // Switch Scope to Entire Level: joists subtotal becomes 21 EA · 234.00 LF (9+12 EA, 90+144 LF).
@@ -828,7 +829,8 @@ test('FLR-04C Part D: Polygon Perimeter / Room traces 6-vertex concave L-shape v
   await expect(inspector).toContainText('70.00 LF');
 
   await inspector.getByRole('tab',{name:'Quantities'}).click();
-  await expect(inspector.locator('[data-category-id="exterior_wall_sheathing"]')).toContainText('630.00 SF');
+  // 630.00 SF wall sheathing + 53.96 SF rim-band sheathing (70 LF * 9.25/12) = 683.96 SF
+  await expect(inspector.locator('[data-category-id="exterior_wall_sheathing"]')).toContainText('683.96 SF');
 });
 
 test('FLR-05: Single-source Wall Height preset syncs Match Walls ceiling, Resilient Channel defaults off with board-tied 16"/24" spacing, and Room Finishes flow into Quantities',async ({page})=>{
@@ -1289,4 +1291,98 @@ test('FLR-07C: Color-coded left palette headers, verified keyboard shortcut badg
   // Capture verification screenshot showing both color-coded left palette + shortcut badges and rotated north-south vertical aperture callouts.
   await page.screenshot({path:'/tmp/flr07c-palette-and-callouts.png',fullPage:false});
   expect(pageErrors).toHaveLength(0);
+});
+
+test('RIM-ENV-R1: Automatic 2x10 rim-band envelope, Engineered I-Joist depth confirmation, Integrated WRB housewrap suppression, Slab-on-Grade exclusion, Undo/Redo & persistence',async ({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+
+  // 1. Draw 20' x 15' closed exterior room box (70 LF exterior perimeter, default 2x10 SPF -> 9-1/4" rim band = 53.96 SF).
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,120,180);
+  await click(page,600,540);
+  await exact(page,'20,15');
+
+  // Select Floor Assembly 1 so Floor Platform card is active, then verify Rim-Band summary (9-1/4" and 53.96 SF).
+  await inspector.getByText('Floor Assembly 1').click();
+  await inspector.locator('summary').getByText('Floor Platform', { exact: true }).click();
+  const rimSummary=inspector.getByTestId('rim-band-summary');
+  await expect(rimSummary).toContainText('Included · 9-1/4"');
+  await expect(rimSummary).toContainText('53.96 SF');
+
+  // Switch to Quantities tab -> verify combined material totals with inline Wall + Rim Band breakdowns.
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByLabel('Quantities scope').selectOption('level');
+  await inspector.getByRole('button',{name:'Expand All'}).click();
+  const measured=inspector.getByLabel('Measured material quantities');
+  // 20x15 @ 9' H = 630.00 SF wall + 53.96 SF rim band = 683.96 SF combined per layer
+  await expect(measured.locator('[data-rim-band-code="floor.platform.rim_envelope.sheathing.sf"]')).toContainText('683.96 SF');
+  await expect(measured.locator('[data-rim-band-code="floor.platform.rim_envelope.sheathing.sf"]')).toContainText('Wall 630.00 SF + Rim Band 53.96 SF');
+  await expect(measured.locator('[data-rim-band-code="floor.platform.rim_envelope.housewrap.sf"]')).toContainText('683.96 SF');
+  await expect(measured.locator('[data-rim-band-code="floor.platform.rim_envelope.cladding.vinyl_siding.sf"]')).toContainText('683.96 SF');
+  await expect(measured.locator('[data-quantity-code="floor.platform.rim_board.lf"]')).toContainText('1-1/8" × 9-1/4" Rim Board');
+
+  // 2. Switch Framing System to Engineered I-Joist (unconfirmed depth) -> rim-band unquantified, structural shows Depth Unspecified.
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.locator('summary').getByText('Floor Platform', { exact: true }).click();
+  await inspector.getByLabel('Framing system').selectOption('i_joist');
+  await expect(inspector.getByTestId('rim-band-summary')).toContainText('Depth Required');
+
+  // Confirm 11-7/8" depth -> 70 * (11.875 / 12) = 69.27 SF rim band -> 699.27 SF combined.
+  await inspector.getByLabel('Framing depth').selectOption('11.875');
+  await expect(inspector.getByTestId('rim-band-summary')).toContainText('Included · 11-7/8"');
+  await expect(inspector.getByTestId('rim-band-summary')).toContainText('69.27 SF');
+
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByRole('button',{name:'Expand All'}).click();
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('11-7/8" Engineered I-Joist');
+  await expect(measured.locator('[data-quantity-code="floor.platform.rim_board.lf"]')).toContainText('1-1/8" × 11-7/8" Rim Board');
+  await expect(measured.locator('[data-rim-band-code="floor.platform.rim_envelope.sheathing.sf"]')).toContainText('699.27 SF');
+  await expect(measured.locator('[data-rim-band-code="floor.platform.rim_envelope.sheathing.sf"]')).toContainText('Rim Band 69.27 SF');
+
+  // 3. Edit top exterior wall (20' face) to Integrated WRB Sheathing + Brick Veneer -> updates combined totals & breakdowns live.
+  await page.getByRole('button',{name:'Select & Move',exact:true}).click();
+  await click(page,360,180);
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.locator('summary').getByText('Exterior Wall', { exact: true }).click();
+  await inspector.getByLabel('Exterior sheathing').selectOption('integrated_wrb_sheathing');
+  await expect(inspector).toContainText('Integrated with sheathing (no separate housewrap)');
+  await inspector.getByLabel('Exterior cladding').selectOption('brick_veneer');
+
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByLabel('Quantities scope').selectOption('level');
+  await inspector.getByRole('button',{name:'Expand All'}).click();
+  // Brick = 180.00 SF wall + 19.79 SF rim band = 199.79 SF; Housewrap = 450.00 SF wall + 49.48 SF rim band = 499.48 SF.
+  await expect(measured.locator('[data-rim-band-code="floor.platform.rim_envelope.cladding.brick_veneer.sf"]')).toContainText('199.79 SF');
+  await expect(measured.locator('[data-rim-band-code="floor.platform.rim_envelope.cladding.brick_veneer.sf"]')).toContainText('Wall 180.00 SF + Rim Band 19.79 SF');
+  await expect(measured.locator('[data-rim-band-code="floor.platform.rim_envelope.housewrap.sf"]')).toContainText('499.48 SF');
+  await expect(measured.locator('[data-rim-band-code="floor.platform.rim_envelope.housewrap.sf"]')).toContainText('Rim Band 49.48 SF');
+
+  // 4. Reload persistence check: export JSON, reload fresh session, re-import, and verify 11-7/8" depth and mixed rim-band cladding survive reopen.
+  const savedDoc=await snapshot(page);
+  await page.reload();
+  await expect(page.locator('canvas').first()).toBeVisible();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('[title="Import JSON Project"] input[type=file]').setInputFiles({
+    name:'rim-env-r1-persistence.json',
+    mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify(savedDoc)),
+  });
+  const reloadedInspector=page.getByLabel('Floor workspace inspector');
+  await reloadedInspector.getByRole('tab',{name:'Quantities'}).click();
+  await reloadedInspector.getByRole('button',{name:'Expand All'}).click();
+  await expect(reloadedInspector.getByLabel('Measured material quantities').locator('[data-rim-band-code="floor.platform.rim_envelope.cladding.brick_veneer.sf"]')).toContainText('199.79 SF');
+  await expect(reloadedInspector.getByLabel('Measured material quantities').locator('[data-quantity-code="floor.platform.rim_board.lf"]')).toContainText('1-1/8" × 11-7/8" Rim Board');
+
+  // 5. Switch to Slab-on-Grade -> rim-band exterior envelope automatically removed; Undo restores it.
+  await reloadedInspector.getByRole('tab',{name:'Construction'}).click();
+  await reloadedInspector.getByText('Floor Assembly 1').click();
+  await reloadedInspector.locator('summary').getByText('Floor Platform', { exact: true }).click();
+  await reloadedInspector.getByLabel('Framing system').selectOption('slab_on_grade');
+  await expect(reloadedInspector).toContainText('rim-band exterior envelope are automatically excluded for Slab-on-Grade');
+  await reloadedInspector.getByRole('tab',{name:'Quantities'}).click();
+  await expect(reloadedInspector.locator('[data-rim-band-code="floor.platform.rim_envelope.sheathing.sf"]')).toHaveCount(0);
+
+  await page.keyboard.press('Control+z');
+  await reloadedInspector.getByRole('button',{name:'Expand All'}).click();
+  await expect(reloadedInspector.getByLabel('Measured material quantities').locator('[data-rim-band-code="floor.platform.rim_envelope.cladding.brick_veneer.sf"]')).toContainText('199.79 SF');
 });

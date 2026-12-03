@@ -1222,11 +1222,23 @@ export function getCollinearExteriorWallRun(
 }
 
 function wallsShareConstructionSpec(a: CadWall, b: CadWall): boolean {
+  const envStr = (w: CadWall) => {
+    const e = w.exteriorEnvelope;
+    return [
+      e?.sheathing ?? '',
+      (e?.sheathingProduct ?? '').trim(),
+      e?.wrb ?? '',
+      (e?.wrbProduct ?? '').trim(),
+      e?.cladding ?? '',
+      (e?.claddingProduct ?? '').trim(),
+    ].join('|');
+  };
   return (
     a.wallType === b.wallType &&
     Math.abs(a.height - b.height) < 1e-6 &&
     Math.abs(a.thickness - b.thickness) < 1e-6 &&
     (a.finishExterior || 'none') === (b.finishExterior || 'none') &&
+    envStr(a) === envStr(b) &&
     (a.insulationType || 'none') === (b.insulationType || 'none') &&
     (a.studLengthOverride || '') === (b.studLengthOverride || '') &&
     Boolean(a.soundInsulated) === Boolean(b.soundInsulated) &&
