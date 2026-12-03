@@ -8,15 +8,12 @@ import {
   type Point2D,
 } from '../../cadMath';
 import type { FloorExteriorShell } from '../floorShell';
+import {
+  getWallExteriorEnvelopeSpec,
+  resolveExteriorEnvelope,
+} from './exteriorEnvelope';
 import { resolveCategoryId } from './floorCategoryRegistry';
 import type { FloorQuantityContribution } from './floorMeasurementTypes';
-
-const CLADDING_SPEC_LABELS: Record<string, string> = {
-  vinyl_siding: 'Vinyl / Lap Siding',
-  brick_veneer: 'Brick / Stone Veneer',
-  fiber_cement: 'Fiber Cement Siding',
-  stucco: 'Cement Stucco',
-};
 
 const INSULATION_SPEC_LABELS: Record<string, string> = {
   mineral_wool_batt_r22: 'R-22 Cavity Batt (Mineral Wool)',
@@ -396,67 +393,132 @@ export function measureFloorWalls(
 
     // 3. Exterior Envelope Layers (Families 06, 07, 08) — Exterior Face Length
     if (isExterior) {
+      const resolvedEnv = resolveExteriorEnvelope(getWallExteriorEnvelopeSpec(wall));
+      const envelopeBasis = `exterior face length (${exteriorFaceLength.toFixed(4)}') × height minus openings`;
+
       const sheathingCode = 'floor.wall.exterior.sheathing.sf';
-      rows.push({
-        workspaceId,
-        elementId: wall.id,
-        entityType: 'wall',
-        shellId,
-        physicalId: `wall:${wall.id}`,
-        assemblyId: 'sheathing:osb_7_16',
-        code: sheathingCode,
-        categoryId: resolveCategoryId('06_exterior_sheathing', sheathingCode),
-        unit: 'SF',
-        basis: `exterior face length (${exteriorFaceLength.toFixed(4)}') × height minus openings`,
-        source,
-        status: 'measured',
-        quantity: netExteriorFaceArea,
-        family: '06_exterior_sheathing',
-        label: 'Exterior Wall Sheathing',
-        specification: '7/16" OSB',
-      });
+      if (resolvedEnv.sheathing.status === 'measured') {
+        rows.push({
+          workspaceId,
+          elementId: wall.id,
+          entityType: 'wall',
+          shellId,
+          physicalId: `wall:${wall.id}:sheathing`,
+          assemblyId: `sheathing:${resolvedEnv.sheathing.key}`,
+          code: sheathingCode,
+          categoryId: resolveCategoryId('06_exterior_sheathing', sheathingCode),
+          unit: 'SF',
+          basis: envelopeBasis,
+          source,
+          status: 'measured',
+          quantity: netExteriorFaceArea,
+          family: '06_exterior_sheathing',
+          label: 'Exterior Wall Sheathing',
+          specification: resolvedEnv.sheathing.specification,
+        });
+      } else if (resolvedEnv.sheathing.status === 'unresolved') {
+        rows.push({
+          workspaceId,
+          elementId: wall.id,
+          entityType: 'wall',
+          shellId,
+          physicalId: `wall:${wall.id}:sheathing`,
+          assemblyId: 'sheathing:unresolved',
+          code: sheathingCode,
+          categoryId: resolveCategoryId('06_exterior_sheathing', sheathingCode),
+          unit: 'SF',
+          basis: envelopeBasis,
+          source,
+          status: 'unquantified',
+          reason: resolvedEnv.sheathing.reason,
+          family: '06_exterior_sheathing',
+          label: 'Exterior Wall Sheathing',
+          specification: 'Unspecified Exterior Sheathing',
+        });
+      }
 
       const wrbCode = 'floor.wall.exterior.housewrap.sf';
-      rows.push({
-        workspaceId,
-        elementId: wall.id,
-        entityType: 'wall',
-        shellId,
-        physicalId: `wall:${wall.id}`,
-        assemblyId: 'housewrap:wrb',
-        code: wrbCode,
-        categoryId: resolveCategoryId('07_housewrap', wrbCode),
-        unit: 'SF',
-        basis: `exterior face length (${exteriorFaceLength.toFixed(4)}') × height minus openings`,
-        source,
-        status: 'measured',
-        quantity: netExteriorFaceArea,
-        family: '07_housewrap',
-        label: 'Exterior Housewrap (WRB)',
-        specification: 'Weather-Resistive Barrier',
-      });
+      if (resolvedEnv.wrb.status === 'measured') {
+        rows.push({
+          workspaceId,
+          elementId: wall.id,
+          entityType: 'wall',
+          shellId,
+          physicalId: `wall:${wall.id}:wrb`,
+          assemblyId: 'housewrap:wrb',
+          code: wrbCode,
+          categoryId: resolveCategoryId('07_housewrap', wrbCode),
+          unit: 'SF',
+          basis: envelopeBasis,
+          source,
+          status: 'measured',
+          quantity: netExteriorFaceArea,
+          family: '07_housewrap',
+          label: 'Exterior Housewrap (WRB)',
+          specification: resolvedEnv.wrb.specification,
+        });
+      } else if (resolvedEnv.wrb.status === 'unresolved') {
+        rows.push({
+          workspaceId,
+          elementId: wall.id,
+          entityType: 'wall',
+          shellId,
+          physicalId: `wall:${wall.id}:wrb`,
+          assemblyId: 'housewrap:unresolved',
+          code: wrbCode,
+          categoryId: resolveCategoryId('07_housewrap', wrbCode),
+          unit: 'SF',
+          basis: envelopeBasis,
+          source,
+          status: 'unquantified',
+          reason: resolvedEnv.wrb.reason,
+          family: '07_housewrap',
+          label: 'Exterior Housewrap (WRB)',
+          specification: 'Unspecified Weather-Resistive Barrier',
+        });
+      }
 
-      const claddingKey = wall.finishExterior && wall.finishExterior !== 'none' ? wall.finishExterior : 'vinyl_siding';
-      const claddingSpec = CLADDING_SPEC_LABELS[claddingKey] ?? claddingKey;
-      const claddingCode = `floor.wall.cladding.${claddingKey}.sf`;
-      rows.push({
-        workspaceId,
-        elementId: wall.id,
-        entityType: 'wall',
-        shellId,
-        physicalId: `wall:${wall.id}`,
-        assemblyId: `cladding:${claddingKey}`,
-        code: claddingCode,
-        categoryId: resolveCategoryId('08_exterior_cladding', claddingCode),
-        unit: 'SF',
-        basis: `exterior face length (${exteriorFaceLength.toFixed(4)}') × height minus openings`,
-        source,
-        status: 'measured',
-        quantity: netExteriorFaceArea,
-        family: '08_exterior_cladding',
-        label: 'Exterior Cladding',
-        specification: claddingSpec,
-      });
+      if (resolvedEnv.cladding.status === 'measured') {
+        const claddingCode = `floor.wall.cladding.${resolvedEnv.cladding.key}.sf`;
+        rows.push({
+          workspaceId,
+          elementId: wall.id,
+          entityType: 'wall',
+          shellId,
+          physicalId: `wall:${wall.id}:cladding`,
+          assemblyId: `cladding:${resolvedEnv.cladding.key}`,
+          code: claddingCode,
+          categoryId: resolveCategoryId('08_exterior_cladding', claddingCode),
+          unit: 'SF',
+          basis: envelopeBasis,
+          source,
+          status: 'measured',
+          quantity: netExteriorFaceArea,
+          family: '08_exterior_cladding',
+          label: 'Exterior Cladding',
+          specification: resolvedEnv.cladding.specification,
+        });
+      } else if (resolvedEnv.cladding.status === 'unresolved') {
+        const claddingCode = 'floor.wall.cladding.unresolved.sf';
+        rows.push({
+          workspaceId,
+          elementId: wall.id,
+          entityType: 'wall',
+          shellId,
+          physicalId: `wall:${wall.id}:cladding`,
+          assemblyId: 'cladding:unresolved',
+          code: claddingCode,
+          categoryId: resolveCategoryId('08_exterior_cladding', claddingCode),
+          unit: 'SF',
+          basis: envelopeBasis,
+          source,
+          status: 'unquantified',
+          reason: resolvedEnv.cladding.reason,
+          family: '08_exterior_cladding',
+          label: 'Exterior Cladding',
+          specification: 'Unspecified Exterior Cladding',
+        });
+      }
     }
 
     // 4. Wall Cavity Thermal Insulation & Acoustic Sound Batt (Families 09, 10) — Centerline Length

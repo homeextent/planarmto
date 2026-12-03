@@ -34,6 +34,88 @@ const INLINE_INFO_CATEGORIES: ReadonlySet<FloorCategoryId> = new Set([
   'floor_cavity_insulation',
 ]);
 
+const COMBINED_ENVELOPE_CATEGORIES: ReadonlySet<FloorCategoryId> = new Set([
+  'exterior_wall_sheathing',
+  'exterior_housewrap',
+  'exterior_cladding',
+]);
+
+interface DisplayQuantityRow {
+  key: string;
+  code: string;
+  rimBandCode?: string;
+  label: string;
+  specification?: string;
+  unit: QuantityUnit;
+  quantity: number;
+  envelopeBreakdown?: {
+    wallQuantity: number;
+    rimBandQuantity: number;
+  };
+}
+
+function buildDisplayRows(
+  categoryId: FloorCategoryId,
+  groups: FloorQuantityGroup[]
+): DisplayQuantityRow[] {
+  if (!COMBINED_ENVELOPE_CATEGORIES.has(categoryId)) {
+    return groups.map((g) => ({
+      key: g.key,
+      code: g.code,
+      label: g.label,
+      specification: g.specification,
+      unit: g.unit,
+      quantity: g.quantity,
+    }));
+  }
+
+  const bySpec = new Map<
+    string,
+    {
+      specification: string;
+      unit: QuantityUnit;
+      wallCode?: string;
+      rimBandCode?: string;
+      wallQuantity: number;
+      rimBandQuantity: number;
+    }
+  >();
+
+  for (const g of groups) {
+    const isRim = g.code.startsWith('floor.platform.rim_envelope.');
+    const specKey = `${g.specification}::${g.unit}`;
+    const entry = bySpec.get(specKey) ?? {
+      specification: g.specification,
+      unit: g.unit,
+      wallQuantity: 0,
+      rimBandQuantity: 0,
+    };
+    if (isRim) {
+      entry.rimBandCode = g.code;
+      entry.rimBandQuantity += g.quantity;
+    } else {
+      entry.wallCode = g.code;
+      entry.wallQuantity += g.quantity;
+    }
+    bySpec.set(specKey, entry);
+  }
+
+  return Array.from(bySpec.values())
+    .sort((a, b) => a.specification.localeCompare(b.specification, undefined, { numeric: true }))
+    .map((entry) => ({
+      key: `${categoryId}::${entry.specification}::${entry.unit}`,
+      code: entry.wallCode ?? entry.rimBandCode ?? categoryId,
+      rimBandCode: entry.rimBandCode,
+      label: entry.specification,
+      unit: entry.unit,
+      quantity: entry.wallQuantity + entry.rimBandQuantity,
+      envelopeBreakdown: {
+        wallQuantity: entry.wallQuantity,
+        rimBandQuantity: entry.rimBandQuantity,
+      },
+    }));
+}
+
 function formatUnitValue(quantity: number, unit: QuantityUnit, metric: boolean): string {
   if (unit === 'EA') {
     return `${Math.round(quantity)} EA`;
@@ -326,23 +408,37 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
 
                             {isOpen && (
                               <div className="px-2 pb-1.5 pt-1 border-t border-slate-800/80 divide-y divide-slate-800/60 bg-slate-950/40">
-                                {groups.map((group) => (
-                                  <div
-                                    key={group.key}
-                                    data-quantity-code={group.code}
-                                    className="py-1 flex items-start justify-between gap-2 text-[11px]"
-                                  >
-                                    <div className="min-w-0">
-                                      <div className="font-medium text-slate-200">{group.label}</div>
-                                      <div className="text-[10px] text-slate-400 break-words">
-                                        {group.specification}
+                                {buildDisplayRows(def.id, groups).map((row) => {
+                                  const breakdown = row.envelopeBreakdown;
+                                  const breakdownText =
+                                    breakdown && breakdown.rimBandQuantity > 1e-6 && breakdown.wallQuantity > 1e-6
+                                      ? `Wall ${formatUnitValue(breakdown.wallQuantity, row.unit, metric)} + Rim Band ${formatUnitValue(breakdown.rimBandQuantity, row.unit, metric)}`
+                                      : breakdown && breakdown.rimBandQuantity > 1e-6
+                                      ? `Rim Band ${formatUnitValue(breakdown.rimBandQuantity, row.unit, metric)}`
+                                      : breakdown && breakdown.wallQuantity > 1e-6
+                                      ? 'Walls only'
+                                      : row.specification;
+                                  return (
+                                    <div
+                                      key={row.key}
+                                      data-quantity-code={row.code}
+                                      {...(row.rimBandCode ? { 'data-rim-band-code': row.rimBandCode } : {})}
+                                      className="py-1 flex items-start justify-between gap-2 text-[11px]"
+                                    >
+                                      <div className="min-w-0">
+                                        <div className="font-medium text-slate-200">{row.label}</div>
+                                        {breakdownText && (
+                                          <div className="text-[10px] text-slate-400 break-words">
+                                            {breakdownText}
+                                          </div>
+                                        )}
                                       </div>
+                                      <span className="font-mono font-semibold text-sky-300 shrink-0">
+                                        {formatUnitValue(row.quantity, row.unit, metric)}
+                                      </span>
                                     </div>
-                                    <span className="font-mono font-semibold text-sky-300 shrink-0">
-                                      {formatGroupValue(group, metric)}
-                                    </span>
-                                  </div>
-                                ))}
+                                  );
+                                })}
                                 {inlineInfo.map((info) => (
                                   <div
                                     key={info.key}

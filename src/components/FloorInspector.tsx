@@ -507,6 +507,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
                 selectableShells={owningShellsInSelection}
                 multiShellSelectionCount={owningShellsInSelection.length}
                 platform={platform}
+                walls={state.walls}
                 metric={metric}
                 defaultOpen={false}
                 onSelectTargetShell={setSelectedShellId}

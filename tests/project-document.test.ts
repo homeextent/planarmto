@@ -842,3 +842,44 @@ test('polygon assembly deletion blocks independent dependencies and preserves un
  assert.deepEqual(deleted.workspaces[1].measurements,[unrelated]);
  assert.deepEqual(deserializeProjectDocument(serializeProjectDocument(deleted)),deleted);
 });
+
+test('RIM-ENV-R1 floor platform framingDepthInches, rimEnvelope overrides, and wall exteriorEnvelope survive schema v3 roundtrip',()=>{
+ const base=createBlankProject();
+ base.floorPlatform={
+  system:'i_joist',
+  subfloor:'osb_34_tg',
+  joistSpacingInches:16,
+  rimBoard:true,
+  framingDepthInches:11.875,
+  rimEnvelope:{bandHeightInches:12.625,cladding:'brick_veneer'},
+ };
+ base.nodes=[
+  {id:'n1',x:0,y:0},
+  {id:'n2',x:20,y:0},
+ ];
+ base.walls=[{
+  id:'w-rim-1',
+  startNodeId:'n1',
+  endNodeId:'n2',
+  thickness:6.5/12,
+  height:9,
+  wallType:'exterior_2x6',
+  finishExterior:'fiber_cement',
+  exteriorEnvelope:{
+   sheathing:'integrated_wrb_insulated_sheathing',
+   sheathingProduct:'ZIP System R-Sheathing',
+   wrb:'integrated',
+   cladding:'fiber_cement',
+   claddingProduct:'HardiePlank',
+  },
+ }];
+ const blankDoc=createProjectDocument(createBlankProject(),'floor-rim');
+ const doc=replaceWorkspaceGeometry(blankDoc,'floor-rim',base);
+ const restored=deserializeProjectDocument(serializeProjectDocument(doc));
+ assert.deepEqual(restored,doc);
+ const restoredFloor=workspaceFloorplan(restored,'floor-rim');
+ assert.equal(restoredFloor.floorPlatform?.framingDepthInches,11.875);
+ assert.equal(restoredFloor.floorPlatform?.rimEnvelope?.bandHeightInches,12.625);
+ assert.equal(restoredFloor.walls[0].exteriorEnvelope?.sheathing,'integrated_wrb_insulated_sheathing');
+ assert.equal(restoredFloor.walls[0].exteriorEnvelope?.sheathingProduct,'ZIP System R-Sheathing');
+});

@@ -298,12 +298,12 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
   // Exterior Envelope & Siding
   {
     id: 'exterior_wall_sheathing',
-    label: 'Exterior Wall Sheathing',
+    label: 'Exterior Sheathing',
     masterTradeId: 'exterior_envelope',
     section: 'exterior_envelope',
     order: 100,
     families: ['06_exterior_sheathing'],
-    codePrefixes: ['floor.wall.exterior.sheathing.'],
+    codePrefixes: ['floor.wall.exterior.sheathing.', 'floor.platform.rim_envelope.sheathing.'],
   },
   {
     id: 'exterior_housewrap',
@@ -312,7 +312,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     section: 'exterior_envelope',
     order: 110,
     families: ['07_housewrap'],
-    codePrefixes: ['floor.wall.exterior.housewrap.'],
+    codePrefixes: ['floor.wall.exterior.housewrap.', 'floor.platform.rim_envelope.housewrap.'],
   },
   {
     id: 'exterior_cladding',
@@ -321,7 +321,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     section: 'exterior_envelope',
     order: 120,
     families: ['08_exterior_cladding'],
-    codePrefixes: ['floor.wall.cladding.'],
+    codePrefixes: ['floor.wall.cladding.', 'floor.platform.rim_envelope.cladding.'],
   },
   {
     id: 'exterior_opening_trim',

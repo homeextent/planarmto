@@ -29,11 +29,67 @@ export type FloorPlatformSystem = '2x10_spf' | '2x12_spf' | 'i_joist' | 'floor_t
 export type FloorSubfloorMaterial = 'osb_34_tg' | 'osb_58_tg' | 'plywood_34_tg' | 'plywood_58_tg';
 export type FloorJoistSpacing = 12 | 16 | 19.2 | 24;
 
+export type ExteriorSheathingMaterial =
+  | 'osb_7_16'
+  | 'osb_1_2'
+  | 'plywood_1_2'
+  | 'plywood_5_8'
+  | 'integrated_wrb_sheathing'
+  | 'integrated_wrb_insulated_sheathing'
+  | 'none';
+
+export type ExteriorWrbMode =
+  | 'separate_housewrap'
+  | 'integrated'
+  | 'none';
+
+export type ExteriorCladdingMaterial =
+  | 'vinyl_siding'
+  | 'brick_veneer'
+  | 'fiber_cement'
+  | 'stucco'
+  | 'none';
+
+export interface ExteriorEnvelopeSpec {
+  sheathing?: ExteriorSheathingMaterial;
+  sheathingProduct?: string;
+  wrb?: ExteriorWrbMode;
+  wrbProduct?: string;
+  cladding?: ExteriorCladdingMaterial;
+  claddingProduct?: string;
+}
+
+export interface FloorRimEnvelopeOverride {
+  /** Explicitly exclude the rim-band exterior envelope for this platform assembly. */
+  excluded?: boolean;
+  /** Optional exceptional rim-band height override in inches (omitted = confirmed framing depth). */
+  bandHeightInches?: number;
+  /** Optional layer overrides; omitted layers inherit from each adjoining exterior wall. */
+  sheathing?: ExteriorSheathingMaterial;
+  sheathingProduct?: string;
+  wrb?: ExteriorWrbMode;
+  wrbProduct?: string;
+  cladding?: ExteriorCladdingMaterial;
+  claddingProduct?: string;
+}
+
+export const DEFAULT_EXTERIOR_ENVELOPE: Required<
+  Pick<ExteriorEnvelopeSpec, 'sheathing' | 'wrb' | 'cladding'>
+> = {
+  sheathing: 'osb_7_16',
+  wrb: 'separate_housewrap',
+  cladding: 'vinyl_siding',
+};
+
 export interface FloorPlatformSpec {
   system: FloorPlatformSystem;
   subfloor?: FloorSubfloorMaterial;
   joistSpacingInches?: FloorJoistSpacing;
   rimBoard?: boolean;
+  /** Contractor-confirmed framing depth in inches (required for i_joist and floor_truss). */
+  framingDepthInches?: number;
+  /** Optional advanced rim-band exterior envelope exceptions and overrides. */
+  rimEnvelope?: FloorRimEnvelopeOverride;
 }
 
 export interface FloorPlatformAssemblyOverride {
@@ -207,7 +263,8 @@ export interface CadWall {
   isExteriorManualOverride?: boolean; // optional override
   customStudSpacing?: 16 | 24; // inches on center (default 16)
   studLengthOverride?: string; // optional override (e.g., '92-5/8" Precut', "12' Stock", custom); omitted = Auto
-  finishExterior?: 'vinyl_siding' | 'brick_veneer' | 'fiber_cement' | 'stucco' | 'none';
+  finishExterior?: ExteriorCladdingMaterial;
+  exteriorEnvelope?: ExteriorEnvelopeSpec;
   soundInsulated?: boolean;
   insulationType?: string;
   insulationDepthInches?: number;

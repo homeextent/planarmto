@@ -1,13 +1,28 @@
 import React, { useState } from 'react';
-import type { CadNode, CadWall, FloorplanState, WallType } from '../../types';
-import { getWallGeometry, getWallThickness } from '../../engine/cadMath';
+import {
+  DEFAULT_EXTERIOR_ENVELOPE,
+  type CadNode,
+  type CadWall,
+  type ExteriorCladdingMaterial,
+  type ExteriorSheathingMaterial,
+  type ExteriorWrbMode,
+  type FloorplanState,
+  type WallType,
+} from '../../types';
+import { getWallGeometry } from '../../engine/cadMath';
 import { parseDimension } from '../../engine/precisionDrafting';
 import { resizeWallSegment } from '../../engine/floorPrecision';
 import { resolveStudLengthSpec } from '../../engine/measurements/floor/wallMeasurements';
+import {
+  EXTERIOR_CLADDING_LABELS,
+  EXTERIOR_SHEATHING_LABELS,
+  getWallExteriorEnvelopeSpec,
+  isIntegratedWrbSheathing,
+} from '../../engine/measurements/floor/exteriorEnvelope';
 import { Trash2, X } from 'lucide-react';
 
 const WALL_TYPE_LABELS: Record<Exclude<WallType, 'foundation_wall'>, string> = {
-  exterior_2x6: 'Exterior 2x6 Envelope (R-22 + 7/16" OSB + Housewrap)',
+  exterior_2x6: 'Exterior 2x6 Envelope (R-22 + Sheathing + WRB)',
   interior_2x4: 'Interior 2x4 Partition (Double 1/2" Drywall)',
   partition_2x4: 'Partition 2x4',
   plumbing_2x6: '2x6 Plumbing Wet Wall',
@@ -15,13 +30,7 @@ const WALL_TYPE_LABELS: Record<Exclude<WallType, 'foundation_wall'>, string> = {
   garage_separation: 'Garage Separation (5/8" Type X)',
 };
 
-const CLADDING_LABELS: Record<string, string> = {
-  vinyl_siding: 'Vinyl / Lap Siding',
-  brick_veneer: 'Brick / Stone Veneer',
-  fiber_cement: 'Fiber Cement Siding',
-  stucco: 'Cement Stucco',
-  none: 'None (Interior)',
-};
+const CLADDING_LABELS: Record<ExteriorCladdingMaterial, string> = EXTERIOR_CLADDING_LABELS;
 
 const INSULATION_LABELS: Record<string, string> = {
   mineral_wool_batt_r22: 'R-22 Cavity Batt (Standard)',
@@ -63,12 +72,28 @@ function uniformOrMixed<T>(values: T[]): T | '__mixed__' {
 
 function applyWallPreset(wall: CadWall, wallType: Exclude<WallType, 'foundation_wall'>): CadWall {
   if (wallType === 'exterior_2x6') {
+    const cladding: ExteriorCladdingMaterial =
+      wall.exteriorEnvelope?.cladding && wall.exteriorEnvelope.cladding !== 'none'
+        ? wall.exteriorEnvelope.cladding
+        : wall.finishExterior && wall.finishExterior !== 'none'
+        ? wall.finishExterior
+        : DEFAULT_EXTERIOR_ENVELOPE.cladding;
+    const sheathing = wall.exteriorEnvelope?.sheathing ?? DEFAULT_EXTERIOR_ENVELOPE.sheathing;
+    const wrb =
+      wall.exteriorEnvelope?.wrb ??
+      (isIntegratedWrbSheathing(sheathing) ? 'integrated' : DEFAULT_EXTERIOR_ENVELOPE.wrb);
     return {
       ...wall,
       wallType,
       thickness: 6.5 / 12,
       customStudSpacing: 16 as const,
-      finishExterior: wall.finishExterior && wall.finishExterior !== 'none' ? wall.finishExterior : ('vinyl_siding' as const),
+      finishExterior: cladding,
+      exteriorEnvelope: {
+        ...wall.exteriorEnvelope,
+        sheathing,
+        wrb,
+        cladding,
+      },
       insulationType: 'mineral_wool_batt_r22',
     };
   }
@@ -78,6 +103,7 @@ function applyWallPreset(wall: CadWall, wallType: Exclude<WallType, 'foundation_
       wallType,
       thickness: 6.5 / 12,
       finishExterior: 'none' as const,
+      exteriorEnvelope: undefined,
     };
   }
   if (wallType === 'garage_separation') {
@@ -86,6 +112,7 @@ function applyWallPreset(wall: CadWall, wallType: Exclude<WallType, 'foundation_
       wallType,
       thickness: 6.5 / 12,
       finishExterior: 'none' as const,
+      exteriorEnvelope: undefined,
       insulationType: 'mineral_wool_batt_r22',
     };
   }
@@ -94,6 +121,7 @@ function applyWallPreset(wall: CadWall, wallType: Exclude<WallType, 'foundation_
     wallType,
     thickness: 4.5 / 12,
     finishExterior: 'none' as const,
+    exteriorEnvelope: undefined,
     insulationType: wall.insulationType === 'sound_batt' ? 'sound_batt' : 'none',
   };
 }
@@ -148,7 +176,27 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
       ? '__custom__'
       : String(heightVal);
 
-  const claddingVal = uniformOrMixed(walls.map((w) => w.finishExterior || 'none'));
+  const resolvedEnvelopes = walls.map((w) => getWallExteriorEnvelopeSpec(w));
+  const sheathingVal = uniformOrMixed<ExteriorSheathingMaterial>(
+    resolvedEnvelopes.map((e) => e.sheathing ?? DEFAULT_EXTERIOR_ENVELOPE.sheathing)
+  );
+  const sheathingProductVal = uniformOrMixed<string>(
+    resolvedEnvelopes.map((e) => e.sheathingProduct ?? '')
+  );
+  const wrbVal = uniformOrMixed<ExteriorWrbMode>(
+    resolvedEnvelopes.map((e) => e.wrb ?? DEFAULT_EXTERIOR_ENVELOPE.wrb)
+  );
+  const wrbProductVal = uniformOrMixed<string>(
+    resolvedEnvelopes.map((e) => e.wrbProduct ?? '')
+  );
+  const claddingVal = uniformOrMixed<ExteriorCladdingMaterial>(
+    resolvedEnvelopes.map((e) => e.cladding ?? DEFAULT_EXTERIOR_ENVELOPE.cladding)
+  );
+  const claddingProductVal = uniformOrMixed<string>(
+    resolvedEnvelopes.map((e) => e.claddingProduct ?? '')
+  );
+  const sheathingIsIntegratedWrb =
+    sheathingVal !== '__mixed__' && isIntegratedWrbSheathing(sheathingVal);
   const insulationVal = uniformOrMixed(walls.map((w) => w.insulationType || 'none'));
   const isSprayFoam =
     typeof insulationVal === 'string' &&
@@ -392,8 +440,130 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
 
         {!isInteriorOnly && (
           <>
-            <div>
-              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+            <div className="space-y-1.5">
+              <label className="text-[10px] uppercase font-bold text-slate-400 block">
+                Exterior Sheathing
+              </label>
+              <select
+                aria-label="Exterior sheathing"
+                value={sheathingVal}
+                onChange={(e) => {
+                  if (e.target.value === '__mixed__') return;
+                  const sheathing = e.target.value as ExteriorSheathingMaterial;
+                  updateSelectedWalls((w) => {
+                    const prev = getWallExteriorEnvelopeSpec(w);
+                    const nextWrb: ExteriorWrbMode = isIntegratedWrbSheathing(sheathing)
+                      ? 'integrated'
+                      : prev.wrb === 'integrated'
+                      ? 'separate_housewrap'
+                      : prev.wrb ?? 'separate_housewrap';
+                    return {
+                      ...w,
+                      exteriorEnvelope: {
+                        ...prev,
+                        sheathing,
+                        wrb: nextWrb,
+                        ...(sheathing === 'none' ? { sheathingProduct: undefined } : {}),
+                      },
+                    };
+                  });
+                }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+              >
+                {sheathingVal === '__mixed__' && <option value="__mixed__">Mixed sheathing</option>}
+                {(Object.keys(EXTERIOR_SHEATHING_LABELS) as ExteriorSheathingMaterial[]).map((key) => (
+                  <option key={key} value={key}>
+                    {EXTERIOR_SHEATHING_LABELS[key]}
+                  </option>
+                ))}
+              </select>
+              {sheathingVal !== 'none' && sheathingVal !== '__mixed__' && (
+                <input
+                  type="text"
+                  aria-label="Sheathing product name"
+                  value={sheathingProductVal === '__mixed__' ? '' : sheathingProductVal}
+                  placeholder={
+                    sheathingProductVal === '__mixed__'
+                      ? 'Mixed product names'
+                      : 'Optional product name (e.g. ZIP System)'
+                  }
+                  onChange={(e) => {
+                    const sheathingProduct = e.target.value;
+                    updateSelectedWalls((w) => ({
+                      ...w,
+                      exteriorEnvelope: {
+                        ...getWallExteriorEnvelopeSpec(w),
+                        sheathingProduct: sheathingProduct || undefined,
+                      },
+                    }));
+                  }}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+                />
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[10px] uppercase font-bold text-slate-400 block">
+                Weather Barrier (WRB)
+              </label>
+              {sheathingIsIntegratedWrb ? (
+                <div className="text-[11px] text-sky-300/90 bg-sky-950/30 border border-sky-500/30 rounded-lg px-2 py-1.5">
+                  Integrated with sheathing (no separate housewrap)
+                </div>
+              ) : (
+                <>
+                  <select
+                    aria-label="Weather barrier"
+                    value={wrbVal === 'integrated' ? '__mixed__' : wrbVal}
+                    onChange={(e) => {
+                      if (e.target.value === '__mixed__') return;
+                      const wrb = e.target.value as ExteriorWrbMode;
+                      updateSelectedWalls((w) => ({
+                        ...w,
+                        exteriorEnvelope: {
+                          ...getWallExteriorEnvelopeSpec(w),
+                          wrb,
+                          ...(wrb === 'none' ? { wrbProduct: undefined } : {}),
+                        },
+                      }));
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    {(wrbVal === '__mixed__' || wrbVal === 'integrated') && (
+                      <option value="__mixed__">Mixed WRB</option>
+                    )}
+                    <option value="separate_housewrap">Separate Housewrap (WRB)</option>
+                    <option value="none">None (Excluded)</option>
+                  </select>
+                  {wrbVal === 'separate_housewrap' && (
+                    <input
+                      type="text"
+                      aria-label="WRB product name"
+                      value={wrbProductVal === '__mixed__' ? '' : wrbProductVal}
+                      placeholder={
+                        wrbProductVal === '__mixed__'
+                          ? 'Mixed WRB products'
+                          : 'Optional WRB product (e.g. Tyvek)'
+                      }
+                      onChange={(e) => {
+                        const wrbProduct = e.target.value;
+                        updateSelectedWalls((w) => ({
+                          ...w,
+                          exteriorEnvelope: {
+                            ...getWallExteriorEnvelopeSpec(w),
+                            wrbProduct: wrbProduct || undefined,
+                          },
+                        }));
+                      }}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+                    />
+                  )}
+                </>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[10px] uppercase font-bold text-slate-400 block">
                 Exterior Cladding
               </label>
               <select
@@ -401,18 +571,49 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
                 value={claddingVal}
                 onChange={(e) => {
                   if (e.target.value === '__mixed__') return;
-                  const finishExterior = e.target.value as CadWall['finishExterior'];
-                  updateSelectedWalls((w) => ({ ...w, finishExterior }));
+                  const cladding = e.target.value as ExteriorCladdingMaterial;
+                  updateSelectedWalls((w) => ({
+                    ...w,
+                    finishExterior: cladding,
+                    exteriorEnvelope: {
+                      ...getWallExteriorEnvelopeSpec(w),
+                      cladding,
+                      ...(cladding === 'none' ? { claddingProduct: undefined } : {}),
+                    },
+                  }));
                 }}
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
               >
                 {claddingVal === '__mixed__' && <option value="__mixed__">Mixed cladding</option>}
-                {Object.entries(CLADDING_LABELS).map(([k, label]) => (
+                {(Object.keys(CLADDING_LABELS) as ExteriorCladdingMaterial[]).map((k) => (
                   <option key={k} value={k}>
-                    {label}
+                    {CLADDING_LABELS[k]}
                   </option>
                 ))}
               </select>
+              {claddingVal !== 'none' && claddingVal !== '__mixed__' && (
+                <input
+                  type="text"
+                  aria-label="Cladding product name"
+                  value={claddingProductVal === '__mixed__' ? '' : claddingProductVal}
+                  placeholder={
+                    claddingProductVal === '__mixed__'
+                      ? 'Mixed cladding products'
+                      : 'Optional cladding product'
+                  }
+                  onChange={(e) => {
+                    const claddingProduct = e.target.value;
+                    updateSelectedWalls((w) => ({
+                      ...w,
+                      exteriorEnvelope: {
+                        ...getWallExteriorEnvelopeSpec(w),
+                        claddingProduct: claddingProduct || undefined,
+                      },
+                    }));
+                  }}
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+                />
+              )}
             </div>
 
             <div className="space-y-2">
