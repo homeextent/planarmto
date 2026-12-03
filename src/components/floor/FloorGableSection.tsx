@@ -9,6 +9,7 @@ import type {
   FloorGableOpening,
   FloorGableSpec,
   FloorplanState,
+  SelectionState,
 } from '../../types';
 import type { FloorExteriorShell } from '../../engine/measurements/floorShell';
 import {
@@ -18,11 +19,12 @@ import {
   resolveConsensusExteriorEnvelope,
 } from '../../engine/measurements/floor/exteriorEnvelope';
 import {
+  computeFloorGableCanvasOverlays,
   computeGableOpeningAreaSf,
   evaluateFloorGables,
   findCollinearExteriorWallRun,
 } from '../../engine/measurements/floor/gableMeasurements';
-import { Plus, Trash2, AlertTriangle } from 'lucide-react';
+import { Plus, Trash2, AlertTriangle, Crosshair, ChevronRight, ChevronDown } from 'lucide-react';
 
 const PITCH_PRESETS = [4, 5, 6, 7, 8, 9, 10, 12] as const;
 
@@ -38,6 +40,8 @@ interface FloorGableSectionProps {
   shells: FloorExteriorShell[];
   metric: boolean;
   onChange: (newState: FloorplanState) => void;
+  onSelect?: (selection: SelectionState) => void;
+  onHoverGable?: (gableId: string | null) => void;
 }
 
 export const FloorGableSection: React.FC<FloorGableSectionProps> = ({
@@ -46,6 +50,8 @@ export const FloorGableSection: React.FC<FloorGableSectionProps> = ({
   shells,
   metric,
   onChange,
+  onSelect,
+  onHoverGable,
 }) => {
   const [openingDraftByGable, setOpeningDraftByGable] = useState<
     Record<
@@ -53,6 +59,7 @@ export const FloorGableSection: React.FC<FloorGableSectionProps> = ({
       { mode: 'rect' | 'custom'; label: string; width: string; height: string; customArea: string; error?: string }
     >
   >({});
+  const [expandedGableIds, setExpandedGableIds] = useState<Record<string, boolean>>({});
 
   const primaryWall = walls[0];
   const run = useMemo(
@@ -65,9 +72,21 @@ export const FloorGableSection: React.FC<FloorGableSectionProps> = ({
     () => new Map(evaluations.map((e) => [e.gableId, e])),
     [evaluations]
   );
+  const overlays = useMemo(() => computeFloorGableCanvasOverlays(state, shells), [state, shells]);
+  const overlayById = useMemo(
+    () => new Map(overlays.map((o) => [o.gableId, o])),
+    [overlays]
+  );
 
   const selectedWallIdSet = useMemo(() => new Set(walls.map((w) => w.id)), [walls]);
-  const runWallIdSet = useMemo(() => new Set(run?.wallIds ?? []), [run]);
+  const allSelectedOnSingleRun = useMemo(
+    () => Boolean(run && walls.every((w) => run.wallIds.includes(w.id))),
+    [run, walls]
+  );
+  const runWallIdSet = useMemo(
+    () => new Set(allSelectedOnSingleRun && run ? run.wallIds : []),
+    [allSelectedOnSingleRun, run]
+  );
 
   const relatedGables = useMemo(() => {
     const all = state.floorGables ?? [];
@@ -201,20 +220,22 @@ export const FloorGableSection: React.FC<FloorGableSectionProps> = ({
         <span className="text-[10px] uppercase font-bold text-sky-300 tracking-wide">
           Gable End Exterior Envelope
         </span>
-        {run && (
+        {allSelectedOnSingleRun && run && (
           <span className="text-[10px] text-slate-400 font-mono">
             {run.wallIds.length} {run.wallIds.length === 1 ? 'wall' : 'walls'} · {fmtLen(run.totalSpanFt, metric)}
           </span>
         )}
       </div>
 
-      {!run && relatedGables.length === 0 && (
+      {!allSelectedOnSingleRun && relatedGables.length === 0 && (
         <p className="text-[11px] text-slate-400">
-          Close the exterior wall perimeter to attach a Floor-derived gable exterior envelope.
+          {!run
+            ? 'Close the exterior wall perimeter to attach a Floor-derived gable exterior envelope.'
+            : 'Select a single exterior wall (or collinear wall run) to attach a new gable end.'}
         </p>
       )}
 
-      {run && relatedGables.length === 0 && (
+      {allSelectedOnSingleRun && run && relatedGables.length === 0 && (
         <button
           type="button"
           onClick={() => handleAddGable(false)}
@@ -227,6 +248,10 @@ export const FloorGableSection: React.FC<FloorGableSectionProps> = ({
 
       {relatedGables.map((gable) => {
         const evalRes = evalById.get(gable.id);
+        const overlay = overlayById.get(gable.id);
+        const gableRun = gable.wallIds[0]
+          ? findCollinearExteriorWallRun(gable.wallIds[0], state, shells)
+          : null;
         const draft = getDraft(gable.id);
         const isPresetPitch = PITCH_PRESETS.includes(gable.pitchRise as (typeof PITCH_PRESETS)[number]);
         const coveredWalls = (evalRes?.coveredWallIds ?? [])
@@ -238,39 +263,144 @@ export const FloorGableSection: React.FC<FloorGableSectionProps> = ({
           (consensus.conflicts.sheathing ? undefined : consensus.baseSpec.sheathing);
         const wrbIntegrated = isIntegratedWrbSheathing(effectiveSheathing);
 
+        const isGableOpen =
+          expandedGableIds[gable.id] !== undefined
+            ? expandedGableIds[gable.id]
+            : relatedGables.length === 1;
+        const summaryMeta = [
+          overlay ? overlay.orientationLabel : null,
+          `${gable.pitchRise}:12`,
+          evalRes?.status === 'unquantified'
+            ? 'Unresolved'
+            : evalRes?.status === 'excluded'
+            ? 'Excluded'
+            : evalRes?.netAreaSf !== undefined
+            ? fmtArea(evalRes.netAreaSf, metric)
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' · ');
+
         return (
           <div
             key={gable.id}
             data-gable-id={gable.id}
-            className="rounded-lg border border-slate-700/80 bg-slate-950/70 p-2.5 space-y-2.5"
+            onMouseEnter={() => onHoverGable?.(gable.id)}
+            onMouseLeave={() => onHoverGable?.(null)}
+            className="rounded-lg border border-slate-700/80 bg-slate-950/70 overflow-hidden"
           >
-            <div className="flex items-center justify-between gap-2">
-              <input
-                type="text"
-                aria-label="Gable label"
-                value={gable.label ?? ''}
-                placeholder="Gable End"
-                onChange={(e) => patchGable(gable.id, { label: e.target.value })}
-                className="flex-1 min-w-0 bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 font-medium"
-              />
+            {/* Compact collapsible gable header */}
+            <div className="flex items-center justify-between gap-1.5 px-2 py-1.5 bg-slate-900/70">
+              <button
+                type="button"
+                aria-expanded={isGableOpen}
+                onClick={() =>
+                  setExpandedGableIds((prev) => ({
+                    ...prev,
+                    [gable.id]: !isGableOpen,
+                  }))
+                }
+                className="flex-1 min-w-0 flex items-center gap-1.5 text-left cursor-pointer"
+              >
+                {isGableOpen ? (
+                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-slate-100 truncate">
+                    {gable.label?.trim() || 'Gable End'}
+                  </div>
+                  <div
+                    className={`text-[10px] font-mono truncate ${
+                      evalRes?.status === 'unquantified' ? 'text-amber-300' : 'text-sky-300/90'
+                    }`}
+                  >
+                    {summaryMeta}
+                  </div>
+                </div>
+              </button>
+              {onSelect && gable.wallIds.length > 0 && (
+                <button
+                  type="button"
+                  aria-label={`Select supporting walls for ${gable.label || 'Gable End'}`}
+                  title="Select supporting exterior wall(s) on canvas"
+                  onClick={() => {
+                    const existingIds = gable.wallIds.filter((wid) =>
+                      state.walls.some((w) => w.id === wid)
+                    );
+                    if (existingIds.length === 1) {
+                      onSelect({ type: 'wall', id: existingIds[0] });
+                    } else if (existingIds.length > 1) {
+                      onSelect({ type: 'multiple', ids: existingIds });
+                    }
+                  }}
+                  className="px-1.5 py-1 rounded border border-sky-500/40 bg-sky-950/60 hover:bg-sky-900/70 text-[10px] text-sky-200 flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Crosshair className="w-3 h-3" />
+                  Locate
+                </button>
+              )}
               <button
                 type="button"
                 aria-label="Remove gable"
-                onClick={() => handleRemoveGable(gable.id)}
-                className="p-1 text-red-400 hover:text-red-300 cursor-pointer"
+                onClick={() => {
+                  onHoverGable?.(null);
+                  handleRemoveGable(gable.id);
+                }}
+                className="p-1 text-red-400 hover:text-red-300 cursor-pointer shrink-0"
                 title="Remove gable"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
             </div>
 
+            {isGableOpen && (
+            <div className="p-2.5 space-y-2.5 border-t border-slate-800/80">
+              <input
+                type="text"
+                aria-label="Gable label"
+                value={gable.label ?? ''}
+                placeholder="Gable End"
+                onChange={(e) => patchGable(gable.id, { label: e.target.value })}
+                className="w-full bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100 font-medium"
+              />
+
+            {overlay && (
+              <div className="text-[10px] text-sky-300/90 font-mono flex items-center justify-between">
+                <span>
+                  {overlay.orientationLabel} Exterior Wall ({gable.wallIds.length}{' '}
+                  {gable.wallIds.length === 1 ? 'wall' : 'walls'})
+                </span>
+                <span>{fmtLen(overlay.spanFt, metric)}</span>
+              </div>
+            )}
+
             {evalRes?.status === 'unquantified' && (
               <div
                 role="alert"
-                className="rounded border border-amber-500/40 bg-amber-950/40 px-2 py-1.5 text-[11px] text-amber-200 flex items-start gap-1.5"
+                className="rounded border border-amber-500/40 bg-amber-950/40 px-2 py-1.5 text-[11px] text-amber-200 space-y-1.5"
               >
-                <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
-                <span>{evalRes.reason}</span>
+                <div className="flex items-start gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
+                  <span>{evalRes.reason}</span>
+                </div>
+                {gableRun &&
+                  gable.spanOverrideFt !== undefined &&
+                  (evalRes.reason?.includes('moved') || evalRes.reason?.includes('orientation changed')) && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        patchGable(gable.id, {
+                          anchorStart: { ...gableRun.startPt },
+                          anchorDirection: { ...gableRun.dir },
+                        })
+                      }
+                      className="px-2 py-1 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-[10px] font-medium text-amber-100 cursor-pointer"
+                    >
+                      Re-confirm Location on Current Wall
+                    </button>
+                  )}
               </div>
             )}
 
@@ -326,16 +456,16 @@ export const FloorGableSection: React.FC<FloorGableSectionProps> = ({
                         anchorStart: undefined,
                         anchorDirection: undefined,
                       });
-                    } else if (run) {
+                    } else if (gableRun) {
                       const defaultSpan = Math.min(
-                        run.totalSpanFt,
-                        Math.max(4, Number((run.totalSpanFt / 2).toFixed(2)))
+                        gableRun.totalSpanFt,
+                        Math.max(4, Number((gableRun.totalSpanFt / 2).toFixed(2)))
                       );
                       patchGable(gable.id, {
                         spanOverrideFt: defaultSpan,
                         startOffsetFt: 0,
-                        anchorStart: { ...run.startPt },
-                        anchorDirection: { ...run.dir },
+                        anchorStart: { ...gableRun.startPt },
+                        anchorDirection: { ...gableRun.dir },
                       });
                     }
                   }}
@@ -364,7 +494,9 @@ export const FloorGableSection: React.FC<FloorGableSectionProps> = ({
                       if (Number.isFinite(v) && v >= 0) {
                         patchGable(gable.id, {
                           startOffsetFt: v,
-                          ...(run ? { anchorStart: { ...run.startPt }, anchorDirection: { ...run.dir } } : {}),
+                          ...(gableRun
+                            ? { anchorStart: { ...gableRun.startPt }, anchorDirection: { ...gableRun.dir } }
+                            : {}),
                         });
                       }
                     }}
@@ -386,7 +518,9 @@ export const FloorGableSection: React.FC<FloorGableSectionProps> = ({
                       if (Number.isFinite(v) && v > 0) {
                         patchGable(gable.id, {
                           spanOverrideFt: v,
-                          ...(run ? { anchorStart: { ...run.startPt }, anchorDirection: { ...run.dir } } : {}),
+                          ...(gableRun
+                            ? { anchorStart: { ...gableRun.startPt }, anchorDirection: { ...gableRun.dir } }
+                            : {}),
                         });
                       }
                     }}
@@ -671,6 +805,8 @@ export const FloorGableSection: React.FC<FloorGableSectionProps> = ({
               />
               <span>Exclude gable exterior envelope</span>
             </label>
+            </div>
+            )}
           </div>
         );
       })}

@@ -137,6 +137,8 @@ interface FloorWallCardProps {
   nodeMap: Map<string, CadNode>;
   metric: boolean;
   onChange: (newState: FloorplanState) => void;
+  onSelect?: (selection: import('../../types').SelectionState) => void;
+  onHoverGable?: (gableId: string | null) => void;
   onCloseSelection: () => void;
   onDelete: () => void;
 }
@@ -150,6 +152,8 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
   nodeMap,
   metric,
   onChange,
+  onSelect,
+  onHoverGable,
   onCloseSelection,
   onDelete,
 }) => {
@@ -304,7 +308,11 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
         </div>
 
         <div className={singleWall ? 'grid grid-cols-2 gap-2' : ''}>
-          {singleWall && singleGeom && (
+          {singleWall && singleGeom && (() => {
+            const displayedLengthStr = String(
+              Number((metric ? singleGeom.length * 0.3048 : singleGeom.length).toFixed(2))
+            );
+            return (
             <div>
               <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
                 Length (centerline)
@@ -312,27 +320,27 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
               <input
                 key={singleWall.id + '-' + singleGeom.length}
                 aria-label="Wall centerline length"
-                defaultValue={String(Number((metric ? singleGeom.length * 0.3048 : singleGeom.length).toFixed(6)))}
+                defaultValue={displayedLengthStr}
                 className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') e.currentTarget.blur();
                 }}
                 onBlur={(e) => {
+                  if (e.target.value.trim() === displayedLengthStr) return;
                   const n = parseDimension(e.target.value, metric);
                   if (n !== null && Math.abs(n - singleGeom.length) < 1e-6) return;
                   try {
                     if (n === null) throw Error('Enter a positive dimension.');
                     onChange(resizeWallSegment(state, singleWall.id, n));
                   } catch (err) {
-                    e.target.value = String(
-                      Number((metric ? singleGeom.length * 0.3048 : singleGeom.length).toFixed(6))
-                    );
+                    e.target.value = displayedLengthStr;
                     alert(err instanceof Error ? err.message : String(err));
                   }
                 }}
               />
             </div>
-          )}
+            );
+          })()}
           <div>
             <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
               Wall Height
@@ -679,23 +687,27 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
                 shells={shells}
                 metric={metric}
                 onChange={onChange}
+                onSelect={onSelect}
+                onHoverGable={onHoverGable}
               />
             )}
           </>
         )}
 
-        <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={soundVal === true}
-            onChange={(e) => {
-              const soundInsulated = e.target.checked;
-              updateSelectedWalls((w) => ({ ...w, soundInsulated }));
-            }}
-            className="rounded bg-slate-950 border-slate-700 text-sky-500"
-          />
-          <span>Acoustic Sound Batt {soundVal === '__mixed__' ? '(Mixed)' : ''}</span>
-        </label>
+        {mode !== 'exterior' && (
+          <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={soundVal === true}
+              onChange={(e) => {
+                const soundInsulated = e.target.checked;
+                updateSelectedWalls((w) => ({ ...w, soundInsulated }));
+              }}
+              className="rounded bg-slate-950 border-slate-700 text-sky-500"
+            />
+            <span>Acoustic Sound Batt {soundVal === '__mixed__' ? '(Mixed)' : ''}</span>
+          </label>
+        )}
 
         <div className="flex justify-end pt-1 border-t border-slate-800">
           <button

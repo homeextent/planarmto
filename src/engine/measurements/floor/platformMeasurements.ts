@@ -17,6 +17,7 @@ import {
 } from '../floorShell';
 import {
   getWallExteriorEnvelopeSpec,
+  isExteriorEnvelopeWall,
   resolveExteriorEnvelope,
   resolvePlatformFramingDepth,
   resolveRimBandHeight,
@@ -319,6 +320,7 @@ export function measureFloorPlatform(
 
           const segAreaSf = segLen * rimBandHeight.heightFt;
           const wall = wallById.get(wallId);
+          if (wall && !isExteriorEnvelopeWall(wall)) continue;
           const baseEnv = wall ? getWallExteriorEnvelopeSpec(wall) : DEFAULT_EXTERIOR_ENVELOPE;
           const resolvedEnv = resolveExteriorEnvelope(baseEnv, platform.rimEnvelope);
           const rimSource = {

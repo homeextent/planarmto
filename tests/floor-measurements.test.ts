@@ -21,6 +21,7 @@ import {
   resolveStudLengthSpec,
 } from '../src/engine/measurements/floor/wallMeasurements';
 import {
+  computeFloorGableCanvasOverlays,
   findCollinearExteriorWallRun,
   reconcileFloorGablesAfterWallMerge,
   reconcileFloorGablesAfterWallSplit,
@@ -2028,4 +2029,70 @@ test('GABLE-C02: reconcileFloorGablesAfterWallTopology handles partition split, 
     { removeCompletelyDeleted: true }
   );
   assert.equal(afterCompleteDel, undefined);
+});
+
+test('Addition tie-in workflow: interior_2x4 perimeter walls keep closed Floor Platform footprint while excluding exterior envelope, rim-band & gables', () => {
+  // 20' x 15' addition: North/East/South are exterior_2x6, West tie-in wall is interior_2x4
+  const state = makeClosedGableBoxState(false);
+  state.walls = state.walls.map((w) =>
+    w.id === 'gw_left'
+      ? {
+          ...w,
+          wallType: 'interior_2x4',
+          thickness: 4.5 / 12,
+          finishExterior: 'none',
+          exteriorEnvelope: undefined,
+          insulationType: 'none',
+        }
+      : w
+  );
+  state.rooms = detectRoomFaces(state.nodes, state.walls, [], 9);
+
+  // Attach gable on the North exterior wall (gw_top) and attempt one on the West interior tie-in wall (gw_left)
+  state.floorGables = [
+    { id: 'g-north', label: 'North Gable', wallIds: ['gw_top'], pitchRise: 6 },
+    { id: 'g-west-int', label: 'Invalid Tie-In Gable', wallIds: ['gw_left'], pitchRise: 6 },
+  ];
+
+  const res = measureFloor('floor-addition-tie-in', state);
+  validateContributionSet(res.rows);
+
+  // 1. Closed shell footprint preserved -> subfloor & joists still measured
+  assert.equal(res.shell.status, 'closed');
+  assert.ok(res.measuredGroups.some((g) => g.code === 'floor.platform.subfloor.sf' && g.quantity > 300));
+
+  // 2. Interior tie-in wall (gw_left) emits ZERO exterior sheathing, WRB, cladding, or rim-band envelope
+  assert.equal(
+    res.rows.filter(
+      (r) =>
+        (r.elementId === 'gw_left' || r.wallId === 'gw_left') &&
+        (r.family === '06_exterior_sheathing' ||
+          r.family === '07_housewrap' ||
+          r.family === '08_exterior_cladding')
+    ).length,
+    0
+  );
+  // Interior tie-in wall emits interior 2x4 framing instead of exterior 2x6 framing
+  assert.ok(
+    res.rows.some(
+      (r) =>
+        r.elementId === 'gw_left' &&
+        r.family === '04_interior_wall_framing' &&
+        r.code === 'floor.wall.plates.lf'
+    )
+  );
+
+  // 3. North exterior gable measures cleanly (exact mitered exterior span) and produces a North compass canvas overlay,
+  //    while the tie-in interior wall cannot host a gable (flagged unquantified)
+  const northSpan = res.shell.wallExteriorFaceLengths['gw_top'];
+  const expectedNorthArea = (northSpan * northSpan * 6) / 48;
+  const northGable = res.measuredGroups.find((g) => g.code === 'floor.gable.envelope.sheathing.sf');
+  assert.ok(northGable && Math.abs(northGable.quantity - expectedNorthArea) < 1e-6);
+  assert.ok(res.unquantifiedRows.some((r) => r.elementId === 'g-west-int'));
+
+  const overlays = computeFloorGableCanvasOverlays(state, res.shells);
+  const northOv = overlays.find((o) => o.gableId === 'g-north');
+  assert.ok(northOv);
+  assert.equal(northOv.orientationLabel, 'North');
+  assert.equal(overlays.some((o) => o.gableId === 'g-west-int'), false);
 });
