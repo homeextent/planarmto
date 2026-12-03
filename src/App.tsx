@@ -26,6 +26,7 @@ import {
 import { createBlankProject } from './engine/samplePlans';
 import { calculateMTO, DEFAULT_UNIT_COST_RATES, safeMergeRates } from './engine/estimator';
 import { detectRoomFaces, healCollinearWallsAtNodes, isPointInPolygon } from './engine/cadMath';
+import { reconcileFloorGablesAfterWallTopology } from './engine/measurements/floor/gableMeasurements';
 import {
   hydrateSettingsWithBranding,
   saveAutoSaveState,
@@ -600,6 +601,14 @@ function AppContent() {
     nextNodes = nextNodes.filter((n) => remainingWallNodeIds.has(n.id));
 
     const detectedRooms = detectRoomFaces(nextNodes, nextWalls, state.rooms);
+    const nextFloorGables = reconcileFloorGablesAfterWallTopology(
+      state.floorGables,
+      state.nodes,
+      state.walls,
+      nextNodes,
+      nextWalls,
+      { removeCompletelyDeleted: true }
+    );
 
     handleStateChange({
       ...state,
@@ -611,6 +620,7 @@ function AppContent() {
       rooms: detectedRooms,
       decks: nextDecks,
       hardscapes: nextHardscapes,
+      floorGables: nextFloorGables,
     });
 
     setSelection({ type: 'none' });

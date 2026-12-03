@@ -535,6 +535,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
                       mode="exterior"
                       defaultOpen={false}
                       state={state}
+                      shells={shells}
                       nodeMap={nodeMap}
                       metric={metric}
                       onChange={onChange}

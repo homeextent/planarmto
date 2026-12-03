@@ -883,3 +883,55 @@ test('RIM-ENV-R1 floor platform framingDepthInches, rimEnvelope overrides, and w
  assert.equal(restoredFloor.walls[0].exteriorEnvelope?.sheathing,'integrated_wrb_insulated_sheathing');
  assert.equal(restoredFloor.walls[0].exteriorEnvelope?.sheathingProduct,'ZIP System R-Sheathing');
 });
+
+test('GABLE-ENV-R1: persists floorGables round-trip, enforces XOR openings, and stays save-safe when a supporting wall is deleted',()=>{
+ const base=createBlankProject();
+ base.nodes=[
+  {id:'n1',x:0,y:0},
+  {id:'n2',x:24,y:0},
+ ];
+ base.walls=[{
+  id:'w-g-1',
+  startNodeId:'n1',
+  endNodeId:'n2',
+  thickness:6.5/12,
+  height:9,
+  wallType:'exterior_2x6',
+  finishExterior:'vinyl_siding',
+ }];
+ base.floorGables=[{
+  id:'gable-1',
+  label:'Front Gable',
+  wallIds:['w-g-1'],
+  pitchRise:6,
+  spanOverrideFt:16,
+  startOffsetFt:4,
+  anchorStart:{x:0,y:0},
+  anchorDirection:{x:1,y:0},
+  openings:[
+   {id:'op-rect',label:'Louver',widthFt:2,heightFt:3},
+   {id:'op-custom',label:'Vent',customAreaSf:3.5},
+  ],
+  envelopeOverride:{cladding:'fiber_cement',claddingProduct:'HardieShingle'},
+ }];
+ const blankDoc=createProjectDocument(createBlankProject(),'floor-gable');
+ const doc=replaceWorkspaceGeometry(blankDoc,'floor-gable',base);
+ const restored=deserializeProjectDocument(serializeProjectDocument(doc));
+ assert.deepEqual(restored,doc);
+
+ // Save-safe after wall deletion: gable referencing deleted wall ID remains serializable so user can fix/remove it
+ const afterDelete={...base,walls:[],floorGables:base.floorGables};
+ const delDoc=replaceWorkspaceGeometry(blankDoc,'floor-gable',afterDelete);
+ const restoredDel=deserializeProjectDocument(serializeProjectDocument(delDoc));
+ assert.equal(workspaceFloorplan(restoredDel,'floor-gable').floorGables?.[0].id,'gable-1');
+
+ // Reject ambiguous opening specifying both rectangular dims and customAreaSf (GABLE-C01)
+ const ambiguous=structuredClone(base) as any;
+ ambiguous.floorGables[0].openings=[{id:'op-bad',widthFt:2,heightFt:3,customAreaSf:6}];
+ assert.throws(()=>replaceWorkspaceGeometry(blankDoc,'floor-gable',ambiguous),/rectangular dimensions or custom area/);
+
+ // Reject non-positive pitch
+ const badPitch=structuredClone(base);
+ badPitch.floorGables![0].pitchRise=0;
+ assert.throws(()=>replaceWorkspaceGeometry(blankDoc,'floor-gable',badPitch),/invalid floor gable pitch/);
+});

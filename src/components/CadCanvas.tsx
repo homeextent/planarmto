@@ -93,6 +93,10 @@ import {
 } from '../engine/cadMath';
 import { detectFloorExteriorShells } from '../engine/measurements/floorShell';
 import { computePartitionEndpointSetbacks } from '../engine/measurements/floor/wallMeasurements';
+import {
+  reconcileFloorGablesAfterWallSplit,
+  reconcileFloorGablesAfterWallTopology,
+} from '../engine/measurements/floor/gableMeasurements';
 import { getRoomCategory } from '../engine/roomCategories';
 import { DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT } from '../constants/stamps';
 import {
@@ -214,6 +218,7 @@ function splitWallAtPoint(
   walls: CadWall[];
   apertures: Aperture[];
   splitNodeId: string;
+  splitWallIds?: [string, string];
 } {
   const wall = currentWalls.find((w) => w.id === targetWallId);
   const n1 = wall ? currentNodes.find((n) => n.id === wall.startNodeId) : null;
@@ -272,6 +277,7 @@ function splitWallAtPoint(
     walls: updatedWalls,
     apertures: updatedApertures,
     splitNodeId: splitNode.id,
+    splitWallIds: [w1.id, w2.id],
   };
 }
 
@@ -3579,7 +3585,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           const partitioned = partitionCrossingWalls(mergedNodes, dedupWalls, dedupApertures);
           const detectedRooms = detectRoomFaces(partitioned.nodes, partitioned.walls, dedupRooms, state.settings.defaultWallHeight);
           if(exact&&(partitioned.walls.length!==state.walls.length+4||partitioned.nodes.length!==state.nodes.length+4||partitioned.apertures.length!==state.apertures.length))throw Error('Exact rectangle conflicts with existing connected geometry.');
-          return { ...state, nodes: partitioned.nodes, walls: partitioned.walls, rooms: detectedRooms, apertures: partitioned.apertures };
+          const floorGables = reconcileFloorGablesAfterWallTopology(state.floorGables, state.nodes, state.walls, partitioned.nodes, partitioned.walls);
+          return { ...state, nodes: partitioned.nodes, walls: partitioned.walls, rooms: detectedRooms, apertures: partitioned.apertures, floorGables };
         }
     };
     try{
@@ -3633,6 +3640,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     const partitioned = partitionCrossingWalls(mergedNodes, dedupWalls, dedupApertures);
     const rooms = detectRoomFaces(partitioned.nodes, partitioned.walls, dedupRooms, baseState.settings.defaultWallHeight);
     const map = new Map(partitioned.nodes.map((n) => [n.id, n]));
+    const floorGables = reconcileFloorGablesAfterWallTopology(baseState.floorGables, baseState.nodes, baseState.walls, partitioned.nodes, partitioned.walls);
     return {
       firstNodeId: newNodes[0].id,
       endId: newNodes[newNodes.length - 1].id,
@@ -3642,6 +3650,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         walls: partitioned.walls,
         apertures: partitioned.apertures,
         rooms,
+        floorGables,
         decks: baseState.decks.map((d) => ({ ...d, ledgerLengthLf: computeDeckLedger(d.points, partitioned.walls, map) })),
       },
     };
@@ -3798,15 +3807,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
 
     const build=(result:typeof draftResult,correction=false)=>{
-      let nodes=[...state.nodes],walls=[...state.walls],apertures=[...state.apertures];
+      let nodes=[...state.nodes],walls=[...state.walls],apertures=[...state.apertures],floorGables=state.floorGables;
       const presetProps=getWallPropertiesFromPreset(activeWallPreset);
       let startId=anchor.id;
       if(pendingWallStart){
-        if(startWallId){const split=splitWallAtPoint(startWallId,anchor,nodes,walls,apertures);nodes=split.nodes;walls=split.walls;apertures=split.apertures;startId=split.splitNodeId;}
+        if(startWallId){const split=splitWallAtPoint(startWallId,anchor,nodes,walls,apertures);nodes=split.nodes;walls=split.walls;apertures=split.apertures;startId=split.splitNodeId;if(split.splitWallIds)floorGables=reconcileFloorGablesAfterWallSplit(floorGables,startWallId,split.splitWallIds);}
         else nodes.push(anchor);
       }
       let endId=result.nodeId;
-      if(result.type==='wall'&&result.wallId){const split=splitWallAtPoint(result.wallId,result.point,nodes,walls,apertures);nodes=split.nodes;walls=split.walls;apertures=split.apertures;endId=split.splitNodeId;}
+      if(result.type==='wall'&&result.wallId){const split=splitWallAtPoint(result.wallId,result.point,nodes,walls,apertures);nodes=split.nodes;walls=split.walls;apertures=split.apertures;endId=split.splitNodeId;if(split.splitWallIds)floorGables=reconcileFloorGablesAfterWallSplit(floorGables,result.wallId,split.splitWallIds);}
       else if(!endId){endId=freeEndId;nodes.push({id:endId,...result.point});}
       if(endId===startId||distance(anchor,result.point)<=1e-6)throw Error('Wall requires a nonzero length.');
       walls.push({id:wallId,startNodeId:startId,endNodeId:endId,...presetProps,height:state.settings.defaultWallHeight});
@@ -3814,7 +3823,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if(correction&&(partitioned.nodes.length!==nodes.length||partitioned.walls.length!==walls.length||partitioned.apertures.length!==apertures.length))throw Error('Exact length intersects existing geometry.');
       const rooms=detectRoomFaces(partitioned.nodes,partitioned.walls,state.rooms,state.settings.defaultWallHeight);
       const map=new Map(partitioned.nodes.map(n=>[n.id,n]));
-      return {endId,next:{...state,nodes:partitioned.nodes,walls:partitioned.walls,apertures:partitioned.apertures,rooms,decks:state.decks.map(d=>({...d,ledgerLengthLf:computeDeckLedger(d.points,partitioned.walls,map)}))}};
+      floorGables=reconcileFloorGablesAfterWallTopology(floorGables,nodes,walls,partitioned.nodes,partitioned.walls);
+      return {endId,next:{...state,nodes:partitioned.nodes,walls:partitioned.walls,apertures:partitioned.apertures,rooms,floorGables,decks:state.decks.map(d=>({...d,ledgerLengthLf:computeDeckLedger(d.points,partitioned.walls,map)}))}};
     };
     try{
       const placed=build(draftResult);
@@ -4894,6 +4904,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         walls: partitioned.walls,
         rooms: reDetectedRooms,
         apertures: partitioned.apertures,
+        floorGables: reconcileFloorGablesAfterWallTopology(state.floorGables, state.nodes, state.walls, partitioned.nodes, partitioned.walls),
         decks: nextDecks,
       };
 
@@ -4914,7 +4925,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       ledgerLengthLf: computeDeckLedger(deck.points, partitioned.walls, nodeMap),
     }));
     if (finalWalls.length !== state.walls.length || mergedNodes.length !== state.nodes.length || finalApertures.length !== state.apertures.length || reDetectedRooms.length !== state.rooms.length) {
-      onChange({ ...state, nodes: partitioned.nodes, walls: partitioned.walls, rooms: reDetectedRooms, apertures: partitioned.apertures, decks: nextDecks });
+      onChange({ ...state, nodes: partitioned.nodes, walls: partitioned.walls, rooms: reDetectedRooms, apertures: partitioned.apertures, floorGables: reconcileFloorGablesAfterWallTopology(state.floorGables, state.nodes, state.walls, partitioned.nodes, partitioned.walls), decks: nextDecks });
     }
     dragInitialStateRef.current = null;
     setHasMovedDuringDrag(false);

@@ -44,6 +44,7 @@ interface DisplayQuantityRow {
   key: string;
   code: string;
   rimBandCode?: string;
+  gableCode?: string;
   label: string;
   specification?: string;
   unit: QuantityUnit;
@@ -51,6 +52,10 @@ interface DisplayQuantityRow {
   envelopeBreakdown?: {
     wallQuantity: number;
     rimBandQuantity: number;
+    gableQuantity: number;
+    hasWall: boolean;
+    hasRimBand: boolean;
+    hasGable: boolean;
   };
 }
 
@@ -76,26 +81,42 @@ function buildDisplayRows(
       unit: QuantityUnit;
       wallCode?: string;
       rimBandCode?: string;
+      gableCode?: string;
       wallQuantity: number;
       rimBandQuantity: number;
+      gableQuantity: number;
+      hasWall: boolean;
+      hasRimBand: boolean;
+      hasGable: boolean;
     }
   >();
 
   for (const g of groups) {
     const isRim = g.code.startsWith('floor.platform.rim_envelope.');
+    const isGable = g.code.startsWith('floor.gable.envelope.');
     const specKey = `${g.specification}::${g.unit}`;
     const entry = bySpec.get(specKey) ?? {
       specification: g.specification,
       unit: g.unit,
       wallQuantity: 0,
       rimBandQuantity: 0,
+      gableQuantity: 0,
+      hasWall: false,
+      hasRimBand: false,
+      hasGable: false,
     };
     if (isRim) {
       entry.rimBandCode = g.code;
       entry.rimBandQuantity += g.quantity;
+      entry.hasRimBand = true;
+    } else if (isGable) {
+      entry.gableCode = g.code;
+      entry.gableQuantity += g.quantity;
+      entry.hasGable = true;
     } else {
       entry.wallCode = g.code;
       entry.wallQuantity += g.quantity;
+      entry.hasWall = true;
     }
     bySpec.set(specKey, entry);
   }
@@ -104,14 +125,19 @@ function buildDisplayRows(
     .sort((a, b) => a.specification.localeCompare(b.specification, undefined, { numeric: true }))
     .map((entry) => ({
       key: `${categoryId}::${entry.specification}::${entry.unit}`,
-      code: entry.wallCode ?? entry.rimBandCode ?? categoryId,
+      code: entry.wallCode ?? entry.rimBandCode ?? entry.gableCode ?? categoryId,
       rimBandCode: entry.rimBandCode,
+      gableCode: entry.gableCode,
       label: entry.specification,
       unit: entry.unit,
-      quantity: entry.wallQuantity + entry.rimBandQuantity,
+      quantity: entry.wallQuantity + entry.rimBandQuantity + entry.gableQuantity,
       envelopeBreakdown: {
         wallQuantity: entry.wallQuantity,
         rimBandQuantity: entry.rimBandQuantity,
+        gableQuantity: entry.gableQuantity,
+        hasWall: entry.hasWall,
+        hasRimBand: entry.hasRimBand,
+        hasGable: entry.hasGable,
       },
     }));
 }
@@ -410,12 +436,26 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
                               <div className="px-2 pb-1.5 pt-1 border-t border-slate-800/80 divide-y divide-slate-800/60 bg-slate-950/40">
                                 {buildDisplayRows(def.id, groups).map((row) => {
                                   const breakdown = row.envelopeBreakdown;
+                                  const parts: string[] = [];
+                                  if (breakdown) {
+                                    if (breakdown.hasWall) {
+                                      parts.push(`Wall ${formatUnitValue(breakdown.wallQuantity, row.unit, metric)}`);
+                                    }
+                                    if (breakdown.hasRimBand) {
+                                      parts.push(`Rim Band ${formatUnitValue(breakdown.rimBandQuantity, row.unit, metric)}`);
+                                    }
+                                    if (breakdown.hasGable) {
+                                      parts.push(`Gable ${formatUnitValue(breakdown.gableQuantity, row.unit, metric)}`);
+                                    }
+                                  }
                                   const breakdownText =
-                                    breakdown && breakdown.rimBandQuantity > 1e-6 && breakdown.wallQuantity > 1e-6
-                                      ? `Wall ${formatUnitValue(breakdown.wallQuantity, row.unit, metric)} + Rim Band ${formatUnitValue(breakdown.rimBandQuantity, row.unit, metric)}`
-                                      : breakdown && breakdown.rimBandQuantity > 1e-6
+                                    parts.length > 1
+                                      ? parts.join(' + ')
+                                      : breakdown && breakdown.hasGable && !breakdown.hasWall && !breakdown.hasRimBand
+                                      ? `Gable ${formatUnitValue(breakdown.gableQuantity, row.unit, metric)}`
+                                      : breakdown && breakdown.hasRimBand && !breakdown.hasWall
                                       ? `Rim Band ${formatUnitValue(breakdown.rimBandQuantity, row.unit, metric)}`
-                                      : breakdown && breakdown.wallQuantity > 1e-6
+                                      : breakdown && breakdown.hasWall
                                       ? 'Walls only'
                                       : row.specification;
                                   return (
@@ -423,6 +463,7 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
                                       key={row.key}
                                       data-quantity-code={row.code}
                                       {...(row.rimBandCode ? { 'data-rim-band-code': row.rimBandCode } : {})}
+                                      {...(row.gableCode ? { 'data-gable-code': row.gableCode } : {})}
                                       className="py-1 flex items-start justify-between gap-2 text-[11px]"
                                     >
                                       <div className="min-w-0">

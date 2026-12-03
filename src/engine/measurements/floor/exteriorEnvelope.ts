@@ -2,11 +2,11 @@ import {
   DEFAULT_EXTERIOR_ENVELOPE,
   type CadWall,
   type ExteriorCladdingMaterial,
+  type ExteriorEnvelopeLayerOverride,
   type ExteriorEnvelopeSpec,
   type ExteriorSheathingMaterial,
   type ExteriorWrbMode,
   type FloorPlatformSpec,
-  type FloorRimEnvelopeOverride,
 } from '../../../types';
 
 export const EXTERIOR_SHEATHING_LABELS: Record<ExteriorSheathingMaterial, string> = {
@@ -236,7 +236,7 @@ export function getWallExteriorEnvelopeSpec(wall: CadWall): ExteriorEnvelopeSpec
  */
 export function resolveExteriorEnvelope(
   baseSpec: ExteriorEnvelopeSpec,
-  override?: FloorRimEnvelopeOverride
+  override?: ExteriorEnvelopeLayerOverride
 ): ResolvedExteriorEnvelope {
   const rawSheathing = override?.sheathing !== undefined ? override.sheathing : baseSpec.sheathing;
   const rawSheathingProduct =
@@ -338,4 +338,78 @@ export function exteriorEnvelopesEqual(a?: ExteriorEnvelopeSpec, b?: ExteriorEnv
     na.cladding === nb.cladding &&
     na.claddingProduct === nb.claddingProduct
   );
+}
+
+export interface ExteriorEnvelopeConsensus {
+  baseSpec: ExteriorEnvelopeSpec;
+  conflicts: {
+    sheathing?: string;
+    wrb?: string;
+    cladding?: string;
+  };
+}
+
+/**
+ * Resolves per-layer exterior envelope consensus across a set of covered exterior walls.
+ * Unanimous layers inherit automatically; conflicting layers are flagged so callers
+ * require an explicit override rather than arbitrarily choosing one wall's material.
+ */
+export function resolveConsensusExteriorEnvelope(
+  walls: CadWall[]
+): ExteriorEnvelopeConsensus {
+  if (walls.length === 0) {
+    return {
+      baseSpec: { ...DEFAULT_EXTERIOR_ENVELOPE },
+      conflicts: {
+        sheathing: 'No covered exterior walls available to inherit sheathing',
+        wrb: 'No covered exterior walls available to inherit weather-resistive barrier',
+        cladding: 'No covered exterior walls available to inherit cladding',
+      },
+    };
+  }
+
+  const specs = walls.map(getWallExteriorEnvelopeSpec);
+  const first = specs[0];
+  const conflicts: ExteriorEnvelopeConsensus['conflicts'] = {};
+
+  const sheathingUnanimous = specs.every(
+    (s) =>
+      s.sheathing === first.sheathing &&
+      (s.sheathingProduct ?? '').trim() === (first.sheathingProduct ?? '').trim()
+  );
+  if (!sheathingUnanimous) {
+    conflicts.sheathing =
+      'Mixed adjoining exterior wall sheathing along covered gable span — select an explicit gable sheathing override';
+  }
+
+  const wrbUnanimous = specs.every(
+    (s) =>
+      s.wrb === first.wrb &&
+      (s.wrbProduct ?? '').trim() === (first.wrbProduct ?? '').trim()
+  );
+  if (!wrbUnanimous) {
+    conflicts.wrb =
+      'Mixed adjoining exterior wall WRB along covered gable span — select an explicit gable WRB override';
+  }
+
+  const claddingUnanimous = specs.every(
+    (s) =>
+      s.cladding === first.cladding &&
+      (s.claddingProduct ?? '').trim() === (first.claddingProduct ?? '').trim()
+  );
+  if (!claddingUnanimous) {
+    conflicts.cladding =
+      'Mixed adjoining exterior wall cladding along covered gable span — select an explicit gable cladding override';
+  }
+
+  const baseSpec: ExteriorEnvelopeSpec = {
+    sheathing: first.sheathing,
+    ...(first.sheathingProduct ? { sheathingProduct: first.sheathingProduct } : {}),
+    wrb: first.wrb,
+    ...(first.wrbProduct ? { wrbProduct: first.wrbProduct } : {}),
+    cladding: first.cladding,
+    ...(first.claddingProduct ? { claddingProduct: first.claddingProduct } : {}),
+  };
+
+  return { baseSpec, conflicts };
 }

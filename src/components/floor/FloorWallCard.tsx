@@ -19,6 +19,8 @@ import {
   getWallExteriorEnvelopeSpec,
   isIntegratedWrbSheathing,
 } from '../../engine/measurements/floor/exteriorEnvelope';
+import type { FloorExteriorShell } from '../../engine/measurements/floorShell';
+import { FloorGableSection } from './FloorGableSection';
 import { Trash2, X } from 'lucide-react';
 
 const WALL_TYPE_LABELS: Record<Exclude<WallType, 'foundation_wall'>, string> = {
@@ -131,6 +133,7 @@ interface FloorWallCardProps {
   mode?: 'exterior' | 'interior' | 'mixed';
   defaultOpen?: boolean;
   state: FloorplanState;
+  shells?: FloorExteriorShell[];
   nodeMap: Map<string, CadNode>;
   metric: boolean;
   onChange: (newState: FloorplanState) => void;
@@ -143,6 +146,7 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
   mode = 'mixed',
   defaultOpen = false,
   state,
+  shells = [],
   nodeMap,
   metric,
   onChange,
@@ -667,6 +671,16 @@ export const FloorWallCard: React.FC<FloorWallCardProps> = ({
                 </div>
               )}
             </div>
+
+            {mode === 'exterior' && (
+              <FloorGableSection
+                walls={walls}
+                state={state}
+                shells={shells}
+                metric={metric}
+                onChange={onChange}
+              />
+            )}
           </>
         )}
 
