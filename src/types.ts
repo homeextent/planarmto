@@ -59,18 +59,60 @@ export interface ExteriorEnvelopeSpec {
   claddingProduct?: string;
 }
 
-export interface FloorRimEnvelopeOverride {
-  /** Explicitly exclude the rim-band exterior envelope for this platform assembly. */
-  excluded?: boolean;
-  /** Optional exceptional rim-band height override in inches (omitted = confirmed framing depth). */
-  bandHeightInches?: number;
-  /** Optional layer overrides; omitted layers inherit from each adjoining exterior wall. */
+export interface ExteriorEnvelopeLayerOverride {
+  /** Optional layer overrides; omitted layers inherit from adjoining exterior walls. */
   sheathing?: ExteriorSheathingMaterial;
   sheathingProduct?: string;
   wrb?: ExteriorWrbMode;
   wrbProduct?: string;
   cladding?: ExteriorCladdingMaterial;
   claddingProduct?: string;
+}
+
+export interface FloorRimEnvelopeOverride extends ExteriorEnvelopeLayerOverride {
+  /** Explicitly exclude the rim-band exterior envelope for this platform assembly. */
+  excluded?: boolean;
+  /** Optional exceptional rim-band height override in inches (omitted = confirmed framing depth). */
+  bandHeightInches?: number;
+}
+
+export type FloorGableOpening =
+  | {
+      id: string;
+      label?: string;
+      widthFt: number;
+      heightFt: number;
+      customAreaSf?: undefined;
+    }
+  | {
+      id: string;
+      label?: string;
+      customAreaSf: number;
+      widthFt?: undefined;
+      heightFt?: undefined;
+    };
+
+export interface FloorGableSpec {
+  id: string;
+  label?: string;
+  /** Ordered collinear exterior wall IDs forming the supporting gable run. */
+  wallIds: string[];
+  /** Confirmed roof pitch expressed as rise per 12 (positive finite number). */
+  pitchRise: number;
+  /** Optional confirmed partial-span physical coverage along the collinear run (feet). */
+  spanOverrideFt?: number;
+  /** Start offset along canonical run orientation when partial-span coverage is used (feet, default 0). */
+  startOffsetFt?: number;
+  /** Confirmed canonical run start point at creation/confirmation to detect movement on partial-span gables. */
+  anchorStart?: { x: number; y: number };
+  /** Confirmed canonical run unit direction vector to detect rotation/orientation shifts. */
+  anchorDirection?: { x: number; y: number };
+  /** Gable-only openings/exclusions above wall top plate (never Floor apertures; never schedule items). */
+  openings?: FloorGableOpening[];
+  /** Optional per-layer exterior envelope overrides; omitted layers inherit from covered exterior walls. */
+  envelopeOverride?: ExteriorEnvelopeLayerOverride;
+  /** Explicit contractor exclusion. */
+  excluded?: boolean;
 }
 
 export const DEFAULT_EXTERIOR_ENVELOPE: Required<
@@ -911,6 +953,7 @@ export interface FloorplanState {
   hardscapes: HardscapeArea[];
   floorPlatform?: FloorPlatformSpec;
   floorPlatformAssemblies?: FloorPlatformAssemblyOverride[];
+  floorGables?: FloorGableSpec[];
   settings: ProjectSettings;
   underlay?: UnderlayImage;
 }

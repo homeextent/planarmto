@@ -147,6 +147,70 @@ function validateGeometry(value: unknown): asserts value is WorkspaceGeometry {
       if (c.mixedScaleAdvisory !== undefined) requireValue(typeof c.mixedScaleAdvisory === 'boolean', 'invalid mixed scale advisory');
     }
   }
+  if (value.floorGables !== undefined) {
+    requireValue(Array.isArray(value.floorGables), 'invalid floor gables list');
+    const gableIds = new Set<string>();
+    const validSheathing = ['osb_7_16', 'osb_1_2', 'plywood_1_2', 'plywood_5_8', 'integrated_wrb_sheathing', 'integrated_wrb_insulated_sheathing', 'none'];
+    const validWrb = ['separate_housewrap', 'integrated', 'none'];
+    const validCladding = ['vinyl_siding', 'brick_veneer', 'fiber_cement', 'stucco', 'none'];
+    for (const g of value.floorGables) {
+      requireValue(record(g) && nonempty(g.id), 'invalid floor gable');
+      requireValue(!gableIds.has(g.id), 'duplicate floor gable ID');
+      gableIds.add(g.id);
+      if (g.label !== undefined) requireValue(typeof g.label === 'string', 'invalid floor gable label');
+      requireValue(Array.isArray(g.wallIds) && g.wallIds.length > 0, 'floor gable requires wall references');
+      const seenWalls = new Set<string>();
+      for (const wid of g.wallIds) {
+        requireValue(nonempty(wid), 'invalid floor gable wall reference');
+        requireValue(!seenWalls.has(wid), 'duplicate floor gable wall reference');
+        seenWalls.add(wid);
+      }
+      requireValue(finite(g.pitchRise) && g.pitchRise > 0, 'invalid floor gable pitch');
+      if (g.spanOverrideFt !== undefined) {
+        requireValue(finite(g.spanOverrideFt) && g.spanOverrideFt > 0, 'invalid floor gable span override');
+      }
+      if (g.startOffsetFt !== undefined) {
+        requireValue(finite(g.startOffsetFt) && g.startOffsetFt >= 0, 'invalid floor gable start offset');
+      }
+      if (g.anchorStart !== undefined) {
+        requireValue(record(g.anchorStart) && finite(g.anchorStart.x) && finite(g.anchorStart.y), 'invalid floor gable anchor start');
+      }
+      if (g.anchorDirection !== undefined) {
+        requireValue(record(g.anchorDirection) && finite(g.anchorDirection.x) && finite(g.anchorDirection.y), 'invalid floor gable anchor direction');
+      }
+      if (g.excluded !== undefined) {
+        requireValue(typeof g.excluded === 'boolean', 'invalid floor gable excluded flag');
+      }
+      if (g.openings !== undefined) {
+        requireValue(Array.isArray(g.openings), 'invalid floor gable openings');
+        const openingIds = new Set<string>();
+        for (const op of g.openings) {
+          requireValue(record(op) && nonempty(op.id), 'invalid floor gable opening');
+          requireValue(!openingIds.has(op.id), 'duplicate floor gable opening ID');
+          openingIds.add(op.id);
+          if (op.label !== undefined) requireValue(typeof op.label === 'string', 'invalid floor gable opening label');
+          const hasCustom = op.customAreaSf !== undefined;
+          const hasRect = op.widthFt !== undefined || op.heightFt !== undefined;
+          requireValue(hasCustom !== hasRect, 'floor gable opening must specify either rectangular dimensions or custom area');
+          if (hasCustom) {
+            requireValue(finite(op.customAreaSf) && op.customAreaSf > 0, 'invalid floor gable opening custom area');
+          } else {
+            requireValue(finite(op.widthFt) && op.widthFt > 0 && finite(op.heightFt) && op.heightFt > 0, 'invalid floor gable opening dimensions');
+          }
+        }
+      }
+      if (g.envelopeOverride !== undefined) {
+        requireValue(record(g.envelopeOverride), 'invalid floor gable envelope override');
+        const ov = g.envelopeOverride;
+        if (ov.sheathing !== undefined) requireValue(validSheathing.includes(ov.sheathing as string), 'invalid floor gable sheathing');
+        if (ov.wrb !== undefined) requireValue(validWrb.includes(ov.wrb as string), 'invalid floor gable wrb');
+        if (ov.cladding !== undefined) requireValue(validCladding.includes(ov.cladding as string), 'invalid floor gable cladding');
+        if (ov.sheathingProduct !== undefined) requireValue(typeof ov.sheathingProduct === 'string', 'invalid floor gable sheathing product');
+        if (ov.wrbProduct !== undefined) requireValue(typeof ov.wrbProduct === 'string', 'invalid floor gable wrb product');
+        if (ov.claddingProduct !== undefined) requireValue(typeof ov.claddingProduct === 'string', 'invalid floor gable cladding product');
+      }
+    }
+  }
 }
 function validateDocument(value: unknown): asserts value is ProjectDocument {
   requireValue(record(value) && value.schemaVersion === 3, 'unsupported schema version');

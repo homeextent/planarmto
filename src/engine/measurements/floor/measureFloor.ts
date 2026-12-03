@@ -13,6 +13,7 @@ import type {
 } from './floorMeasurementTypes';
 import { measureFloorWalls } from './wallMeasurements';
 import { measureFloorPlatform } from './platformMeasurements';
+import { measureFloorGables } from './gableMeasurements';
 import { measureFloorRoomFinishes } from './roomFinishMeasurements';
 import { measureFloorOpenings } from './openingMeasurements';
 import { measureFloorFixtures } from './fixtureMeasurements';
@@ -171,6 +172,14 @@ export function filterFloorMeasurementResult(
     if (row.entityType === 'opening' && row.wallId && wallSet.has(row.wallId)) {
       return true;
     }
+    // Gable exterior envelope: selecting any supporting exterior wall includes its gable assembly
+    if (
+      row.entityType === 'gable' &&
+      row.incidentWallIds &&
+      row.incidentWallIds.some((wid) => wallSet.has(wid))
+    ) {
+      return true;
+    }
     // Room-scoped fixtures: selecting a room surfaces all MEP & structural stamps inside it
     if (row.entityType === 'fixture' && row.roomId && roomSet.has(row.roomId)) {
       return true;
@@ -213,12 +222,14 @@ export function measureFloor(workspaceId: string, state: FloorplanState): FloorM
     shells[0] ??
     detectFloorExteriorShell(state.nodes, state.walls, state.rooms);
   const platformResult = measureFloorPlatform(workspaceId, state, shells);
+  const gableResult = measureFloorGables(workspaceId, state, shells);
   const wallRows = measureFloorWalls(workspaceId, state, shells);
   const roomFinishRows = measureFloorRoomFinishes(workspaceId, state, shells);
   const openingRows = measureFloorOpenings(workspaceId, state, shells);
   const fixtureRows = measureFloorFixtures(workspaceId, state, shells);
   const rows: FloorQuantityContribution[] = [
     ...platformResult.rows,
+    ...gableResult.rows,
     ...wallRows,
     ...roomFinishRows,
     ...openingRows,
@@ -232,7 +243,7 @@ export function measureFloor(workspaceId: string, state: FloorplanState): FloorM
     measuredGroups,
     informationalGroups,
     unquantifiedRows,
-    excludedItems: platformResult.excludedItems,
+    excludedItems: [...platformResult.excludedItems, ...gableResult.excludedItems],
     shell,
     shells,
   };

@@ -1386,3 +1386,72 @@ test('RIM-ENV-R1: Automatic 2x10 rim-band envelope, Engineered I-Joist depth con
   await reloadedInspector.getByRole('button',{name:'Expand All'}).click();
   await expect(reloadedInspector.getByLabel('Measured material quantities').locator('[data-rim-band-code="floor.platform.rim_envelope.cladding.brick_veneer.sf"]')).toContainText('199.79 SF');
 });
+
+test('GABLE-ENV-R1: Floor-derived gable creation, opening deductions, material override, Undo/Redo, and save/reopen persistence',async({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+
+  // Draw a 20' x 15' closed exterior room box
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,120,180);
+  await click(page,600,540);
+  await exact(page,'20,15');
+
+  // Select the top 20' exterior wall
+  await page.getByRole('button',{name:'Select & Move',exact:true}).click();
+  await click(page,360,180);
+
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.locator('summary').getByText('Exterior Wall', { exact: true }).click();
+
+  // Attach Gable End (default 6:12 pitch on 20' span -> 5' rise -> 50.00 SF)
+  const gableSection=inspector.getByTestId('floor-gable-section');
+  await gableSection.getByRole('button',{name:/Add Gable End/}).click();
+  await expect(gableSection).toContainText("5.00'");
+  await expect(gableSection).toContainText('50.00 SF');
+
+  // Add a 2' x 3' gable opening (6.00 SF) -> 44.00 SF net
+  await gableSection.locator('summary').getByText(/Gable Openings/).click();
+  await gableSection.getByLabel('Gable opening label').fill('Attic Louver');
+  await gableSection.getByLabel('Gable opening width').fill('2');
+  await gableSection.getByLabel('Gable opening height').fill('3');
+  await gableSection.getByRole('button',{name:'+ Add Gable Opening'}).click();
+  await expect(gableSection).toContainText('44.00 SF');
+
+  // Override gable cladding to Fiber Cement Siding (wall remains Vinyl Siding), then verify Undo/Redo
+  await gableSection.locator('summary').getByText('Gable Material Overrides').click();
+  await gableSection.getByLabel('Gable cladding override').selectOption('fiber_cement');
+  await expect(gableSection.getByLabel('Gable cladding override')).toHaveValue('fiber_cement');
+  await gableSection.getByLabel('Gable cladding override').selectOption('brick_veneer');
+  await expect(gableSection.getByLabel('Gable cladding override')).toHaveValue('brick_veneer');
+  await page.keyboard.press('Control+z');
+  await expect(gableSection.getByLabel('Gable cladding override')).toHaveValue('fiber_cement');
+  await page.keyboard.press('Control+y');
+  await expect(gableSection.getByLabel('Gable cladding override')).toHaveValue('brick_veneer');
+  await page.keyboard.press('Control+z');
+  await expect(gableSection.getByLabel('Gable cladding override')).toHaveValue('fiber_cement');
+
+  // Verify Quantities panel shows distinct gable contributions & breakdown, and zero windows
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByLabel('Quantities scope').selectOption('level');
+  await inspector.getByRole('button',{name:'Expand All'}).click();
+  const measured=inspector.getByLabel('Measured material quantities');
+  await expect(measured.locator('[data-gable-code="floor.gable.envelope.cladding.sf"]')).toContainText('Fiber Cement Siding');
+  await expect(measured.locator('[data-gable-code="floor.gable.envelope.cladding.sf"]')).toContainText('44.00 SF');
+  await expect(measured.locator('[data-gable-code="floor.gable.envelope.sheathing.sf"]')).toContainText('Gable 44.00 SF');
+  await expect(measured.locator('[data-quantity-code^="floor.opening.window."]')).toHaveCount(0);
+
+  // Save/reopen round-trip persistence check
+  const savedDoc=await snapshot(page);
+  await page.reload();
+  await expect(page.locator('canvas').first()).toBeVisible();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('[title="Import JSON Project"] input[type=file]').setInputFiles({
+    name:'gable-env-r1-persistence.json',
+    mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify(savedDoc)),
+  });
+  const reloadedInspector=page.getByLabel('Floor workspace inspector');
+  await reloadedInspector.getByRole('tab',{name:'Quantities'}).click();
+  await reloadedInspector.getByRole('button',{name:'Expand All'}).click();
+  await expect(reloadedInspector.getByLabel('Measured material quantities').locator('[data-gable-code="floor.gable.envelope.cladding.sf"]')).toContainText('44.00 SF');
+});

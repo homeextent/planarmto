@@ -20,6 +20,12 @@ import {
   computePartitionEndpointSetbacks,
   resolveStudLengthSpec,
 } from '../src/engine/measurements/floor/wallMeasurements';
+import {
+  findCollinearExteriorWallRun,
+  reconcileFloorGablesAfterWallMerge,
+  reconcileFloorGablesAfterWallSplit,
+} from '../src/engine/measurements/floor/gableMeasurements';
+import { detectFloorExteriorShells } from '../src/engine/measurements/floorShell';
 import { validateContributionSet } from '../src/engine/measurements/measurementTypes';
 import type { FloorplanState } from '../src/types';
 
@@ -1640,4 +1646,327 @@ test('RIM-ENV-R1 Test C: Mixed wall cladding, integrated WRB duplicate suppressi
     0
   );
   assert.ok(excludedRes.excludedItems.some((e) => e.code === 'floor.platform.rim_envelope.sheathing.sf'));
+});
+
+function makeClosedGableBoxState(subdivideTop = false): FloorplanState {
+  const base = createBlankProject();
+  const thickness = 6.5 / 12;
+  // Exterior face 24' x 16' => centerline inset by thickness/2 on each side
+  const half = thickness / 2;
+  const x0 = half;
+  const x1 = 24 - half;
+  const xMid = 12;
+  const y0 = half;
+  const y1 = 16 - half;
+
+  const nodes = subdivideTop
+    ? [
+        { id: 'gn1', x: x0, y: y0 },
+        { id: 'gn_mid', x: xMid, y: y0 },
+        { id: 'gn2', x: x1, y: y0 },
+        { id: 'gn3', x: x1, y: y1 },
+        { id: 'gn4', x: x0, y: y1 },
+      ]
+    : [
+        { id: 'gn1', x: x0, y: y0 },
+        { id: 'gn2', x: x1, y: y0 },
+        { id: 'gn3', x: x1, y: y1 },
+        { id: 'gn4', x: x0, y: y1 },
+      ];
+
+  const baseWall = {
+    thickness,
+    height: 9,
+    wallType: 'exterior_2x6' as const,
+    finishExterior: 'vinyl_siding' as const,
+    exteriorEnvelope: {
+      sheathing: 'osb_7_16' as const,
+      wrb: 'separate_housewrap' as const,
+      cladding: 'vinyl_siding' as const,
+    },
+    insulationType: 'mineral_wool_batt_r22',
+  };
+
+  const walls = subdivideTop
+    ? [
+        { id: 'gw_top_a', startNodeId: 'gn1', endNodeId: 'gn_mid', ...baseWall },
+        { id: 'gw_top_b', startNodeId: 'gn_mid', endNodeId: 'gn2', ...baseWall },
+        { id: 'gw_right', startNodeId: 'gn2', endNodeId: 'gn3', ...baseWall },
+        { id: 'gw_bottom', startNodeId: 'gn3', endNodeId: 'gn4', ...baseWall },
+        { id: 'gw_left', startNodeId: 'gn4', endNodeId: 'gn1', ...baseWall },
+      ]
+    : [
+        { id: 'gw_top', startNodeId: 'gn1', endNodeId: 'gn2', ...baseWall },
+        { id: 'gw_right', startNodeId: 'gn2', endNodeId: 'gn3', ...baseWall },
+        { id: 'gw_bottom', startNodeId: 'gn3', endNodeId: 'gn4', ...baseWall },
+        { id: 'gw_left', startNodeId: 'gn4', endNodeId: 'gn1', ...baseWall },
+      ];
+
+  return {
+    ...base,
+    nodes,
+    walls,
+    rooms: detectRoomFaces(nodes, walls, [], 9),
+    floorPlatform: {
+      system: '2x10_spf',
+      subfloor: 'osb_34_tg',
+      joistSpacingInches: 16,
+      rimBoard: true,
+    },
+  };
+}
+
+test('GABLE-ENV-R1: symmetrical triangular gable math, subdivided run single-assembly ownership, zero framing/schedule duplication', () => {
+  const singleState = makeClosedGableBoxState(false);
+  // Add a Floor window on the top wall to confirm Floor apertures are NOT double-deducted from gable
+  singleState.apertures = [
+    { id: 'ap_floor_1', wallId: 'gw_top', type: 'window_standard', offset: 8, width: 4, height: 5 },
+  ];
+  singleState.floorGables = [
+    { id: 'g1', label: 'Front Gable', wallIds: ['gw_top'], pitchRise: 6 },
+  ];
+  const resSingle = measureFloor('floor-gable-1', singleState);
+  validateContributionSet(resSingle.rows);
+
+  // 24' span @ 6:12 => rise = 6', gross = 24 * 6 / 2 = 72.00 SF
+  const gSheath = resSingle.measuredGroups.find((g) => g.code === 'floor.gable.envelope.sheathing.sf');
+  const gWrb = resSingle.measuredGroups.find((g) => g.code === 'floor.gable.envelope.housewrap.sf');
+  const gClad = resSingle.measuredGroups.find((g) => g.code === 'floor.gable.envelope.cladding.sf');
+  assert.ok(gSheath && gWrb && gClad);
+  assert.ok(Math.abs(gSheath.quantity - 72) < 1e-6);
+  assert.ok(Math.abs(gWrb.quantity - 72) < 1e-6);
+  assert.ok(Math.abs(gClad.quantity - 72) < 1e-6);
+  // Separate from wall and rim-band rows
+  assert.ok(resSingle.measuredGroups.some((g) => g.code === 'floor.wall.exterior.sheathing.sf'));
+  assert.ok(resSingle.measuredGroups.some((g) => g.code === 'floor.platform.rim_envelope.sheathing.sf'));
+  // Zero inferred gable framing rows and unchanged 1 window schedule
+  assert.equal(resSingle.rows.filter((r) => r.entityType === 'gable' && r.family === '03_exterior_wall_framing').length, 0);
+  const winGroup = resSingle.measuredGroups.find((g) => g.family === '17_windows' && g.unit === 'EA');
+  assert.ok(winGroup && winGroup.quantity === 1);
+
+  // Subdivided collinear exterior run produces the EXACT same single 72 SF gable (zero overlap)
+  const splitState = makeClosedGableBoxState(true);
+  splitState.floorGables = reconcileFloorGablesAfterWallSplit(
+    [{ id: 'g1', label: 'Front Gable', wallIds: ['gw_top'], pitchRise: 6 }],
+    'gw_top',
+    ['gw_top_a', 'gw_top_b']
+  );
+  const resSplit = measureFloor('floor-gable-split', splitState);
+  validateContributionSet(resSplit.rows);
+  const gSplitSheath = resSplit.measuredGroups.find((g) => g.code === 'floor.gable.envelope.sheathing.sf');
+  assert.ok(gSplitSheath);
+  assert.ok(Math.abs(gSplitSheath.quantity - 72) < 1e-6);
+
+  // Merge reconciliation collapses back to surviving wall cleanly
+  const mergedGables = reconcileFloorGablesAfterWallMerge(splitState.floorGables, 'gw_top_b', 'gw_top_a');
+  assert.deepEqual(mergedGables?.[0].wallIds, ['gw_top_a']);
+
+  // Selection scope: selecting either subdivided exterior wall surfaces the gable assembly
+  const selRes = filterFloorMeasurementResult(resSplit, {
+    kind: 'selection',
+    label: '1 Wall',
+    selectedWallIds: ['gw_top_b'],
+    selectedRoomIds: [],
+    selectedNodeIds: [],
+    selectedElementIds: ['gw_top_b'],
+    owningShellIds: [resSplit.shell.id],
+    includeOwningShellPlatform: false,
+  });
+  const selGable = selRes.measuredGroups.find((g) => g.code === 'floor.gable.envelope.sheathing.sf');
+  assert.ok(selGable && Math.abs(selGable.quantity - 72) < 1e-6);
+});
+
+test('GABLE-C01 & GABLE-C01-A1: opening deductions, explicit confirmed zero net area, excessive deduction unresolved', () => {
+  const state = makeClosedGableBoxState(false);
+  // 24' @ 6:12 = 72 SF gross. Deductions: 2'x3' rect (6 SF) + 4 SF custom = 10 SF => 62 SF net
+  state.floorGables = [
+    {
+      id: 'g-open',
+      label: 'Front Gable',
+      wallIds: ['gw_top'],
+      pitchRise: 6,
+      openings: [
+        { id: 'op1', label: 'Louver', widthFt: 2, heightFt: 3 },
+        { id: 'op2', label: 'Round Vent', customAreaSf: 4 },
+      ],
+    },
+  ];
+  const res = measureFloor('floor-gable-openings', state);
+  validateContributionSet(res.rows);
+  const gSheath = res.measuredGroups.find((g) => g.code === 'floor.gable.envelope.sheathing.sf');
+  assert.ok(gSheath && Math.abs(gSheath.quantity - 62) < 1e-6);
+  // No window/door schedule generated
+  assert.equal(res.measuredGroups.filter((g) => g.family === '17_windows' || g.family === '18_doors_cased_openings').length, 0);
+
+  // Confirmed explicit zero net area (opening === 72 SF) -> explicitly measured quantity 0
+  state.floorGables = [
+    {
+      id: 'g-zero',
+      label: 'Full Glazed Gable',
+      wallIds: ['gw_top'],
+      pitchRise: 6,
+      openings: [{ id: 'op_full', label: 'Full Gable Glazing', customAreaSf: 72 }],
+    },
+  ];
+  const resZero = measureFloor('floor-gable-zero', state);
+  validateContributionSet(resZero.rows);
+  const zeroSheath = resZero.measuredGroups.find((g) => g.code === 'floor.gable.envelope.sheathing.sf');
+  assert.ok(zeroSheath);
+  assert.equal(zeroSheath.quantity, 0);
+  assert.equal(resZero.unquantifiedRows.filter((r) => r.entityType === 'gable').length, 0);
+
+  // Excessive deduction (73 SF > 72 SF) -> unresolved (never silently clamped to 0)
+  state.floorGables = [
+    {
+      id: 'g-excess',
+      label: 'Excess Opening Gable',
+      wallIds: ['gw_top'],
+      pitchRise: 6,
+      openings: [{ id: 'op_excess', customAreaSf: 73 }],
+    },
+  ];
+  const resExcess = measureFloor('floor-gable-excess', state);
+  validateContributionSet(resExcess.rows);
+  assert.equal(resExcess.measuredGroups.filter((g) => g.code.startsWith('floor.gable.envelope.')).length, 0);
+  assert.ok(
+    resExcess.unquantifiedRows.some(
+      (r) => r.entityType === 'gable' && r.reason.includes('exceed gross gable area')
+    )
+  );
+});
+
+test('GABLE-C02: partial-span coverage, cross-subset overlap prevention, covered-wall spec inheritance, integrated WRB & topology invalidation', () => {
+  const state = makeClosedGableBoxState(true);
+  // Make gw_top_a (0'..12') Brick Veneer + Integrated WRB, and gw_top_b (12'..24') Vinyl Siding + Separate Housewrap
+  state.walls = state.walls.map((w) =>
+    w.id === 'gw_top_a'
+      ? {
+          ...w,
+          finishExterior: 'brick_veneer',
+          exteriorEnvelope: {
+            sheathing: 'integrated_wrb_sheathing',
+            wrb: 'integrated',
+            cladding: 'brick_veneer',
+          },
+        }
+      : w
+  );
+  const shells = detectFloorExteriorShells(state.nodes, state.walls, state.rooms);
+  const run = findCollinearExteriorWallRun('gw_top_a', state, shells);
+  assert.ok(run);
+
+  // 1. Two non-overlapping partial gables on the same 24' run:
+  //    Gable A: [0', 10'] @ 6:12 => 12.5 SF, covers only gw_top_a (Brick + Integrated WRB -> zero housewrap!)
+  //    Gable B: [14', 24'] @ 6:12 => 12.5 SF, covers only gw_top_b (Vinyl + Separate Housewrap)
+  state.floorGables = [
+    {
+      id: 'g-part-a',
+      label: 'Left Partial Gable',
+      wallIds: ['gw_top_a', 'gw_top_b'],
+      pitchRise: 6,
+      startOffsetFt: 0,
+      spanOverrideFt: 10,
+      anchorStart: { ...run.startPt },
+      anchorDirection: { ...run.dir },
+    },
+    {
+      id: 'g-part-b',
+      label: 'Right Partial Gable',
+      wallIds: ['gw_top_a', 'gw_top_b'],
+      pitchRise: 6,
+      startOffsetFt: 14,
+      spanOverrideFt: 10,
+      anchorStart: { ...run.startPt },
+      anchorDirection: { ...run.dir },
+    },
+  ];
+  const resDual = measureFloor('floor-gable-dual-partial', state);
+  validateContributionSet(resDual.rows);
+  assert.equal(resDual.unquantifiedRows.filter((r) => r.entityType === 'gable').length, 0);
+  const gBrick = resDual.measuredGroups.find(
+    (g) => g.code === 'floor.gable.envelope.cladding.sf' && g.specification === 'Brick / Stone Veneer'
+  );
+  const gVinyl = resDual.measuredGroups.find(
+    (g) => g.code === 'floor.gable.envelope.cladding.sf' && g.specification === 'Vinyl / Lap Siding'
+  );
+  const gWrb = resDual.measuredGroups.find((g) => g.code === 'floor.gable.envelope.housewrap.sf');
+  assert.ok(gBrick && Math.abs(gBrick.quantity - 12.5) < 1e-6);
+  assert.ok(gVinyl && Math.abs(gVinyl.quantity - 12.5) < 1e-6);
+  // Only Gable B emits standalone housewrap (Gable A has integrated WRB)
+  assert.ok(gWrb && Math.abs(gWrb.quantity - 12.5) < 1e-6);
+
+  // 2. Overlapping gables referencing different wall subsets ([gw_top_a] vs [gw_top_a, gw_top_b]) are BOTH flagged unquantified
+  state.floorGables = [
+    { id: 'g-ov-1', wallIds: ['gw_top_a'], pitchRise: 6 },
+    { id: 'g-ov-2', wallIds: ['gw_top_a', 'gw_top_b'], pitchRise: 6, startOffsetFt: 8, spanOverrideFt: 8 },
+  ];
+  const resOverlap = measureFloor('floor-gable-overlap', state);
+  validateContributionSet(resOverlap.rows);
+  assert.equal(resOverlap.measuredGroups.filter((g) => g.code.startsWith('floor.gable.envelope.')).length, 0);
+  assert.equal(
+    resOverlap.unquantifiedRows.filter((r) => r.entityType === 'gable' && r.reason.includes('overlapping')).length,
+    2
+  );
+
+  // 3. Mixed inherited materials across a full-run gable -> conflicting layers unresolved until overridden
+  state.floorGables = [{ id: 'g-mix', wallIds: ['gw_top_a', 'gw_top_b'], pitchRise: 6 }];
+  const resMixed = measureFloor('floor-gable-mixed', state);
+  assert.equal(resMixed.unquantifiedRows.filter((r) => r.entityType === 'gable').length, 3);
+
+  // Override sheathing to integrated WRB + cladding to fiber_cement -> resolves all 3 layers cleanly with zero standalone WRB
+  state.floorGables = [
+    {
+      id: 'g-mix',
+      wallIds: ['gw_top_a', 'gw_top_b'],
+      pitchRise: 6,
+      envelopeOverride: {
+        sheathing: 'integrated_wrb_sheathing',
+        wrb: 'integrated',
+        cladding: 'fiber_cement',
+      },
+    },
+  ];
+  const resResolved = measureFloor('floor-gable-mixed-resolved', state);
+  validateContributionSet(resResolved.rows);
+  assert.equal(resResolved.unquantifiedRows.filter((r) => r.entityType === 'gable').length, 0);
+  assert.equal(resResolved.measuredGroups.filter((g) => g.code === 'floor.gable.envelope.housewrap.sf').length, 0);
+  const gFiber = resResolved.measuredGroups.find(
+    (g) => g.code === 'floor.gable.envelope.cladding.sf' && g.specification === 'Fiber Cement Siding'
+  );
+  assert.ok(gFiber && Math.abs(gFiber.quantity - 72) < 1e-6);
+
+  // 4. Topology invalidation: moving anchorStart for partial gable -> unresolved (never silently shifted)
+  state.floorGables = [
+    {
+      id: 'g-moved',
+      wallIds: ['gw_top_a', 'gw_top_b'],
+      pitchRise: 6,
+      startOffsetFt: 2,
+      spanOverrideFt: 10,
+      anchorStart: { x: run.startPt.x + 2, y: run.startPt.y },
+      anchorDirection: { ...run.dir },
+    },
+  ];
+  const resMoved = measureFloor('floor-gable-moved', state);
+  assert.ok(
+    resMoved.unquantifiedRows.some((r) => r.entityType === 'gable' && r.reason.includes('moved'))
+  );
+
+  // 5. Mixed wall heights along covered span -> stepped gable unresolved
+  const steppedState = makeClosedGableBoxState(true);
+  steppedState.walls = steppedState.walls.map((w) => (w.id === 'gw_top_b' ? { ...w, height: 10 } : w));
+  steppedState.floorGables = [{ id: 'g-step', wallIds: ['gw_top_a', 'gw_top_b'], pitchRise: 6 }];
+  const resStep = measureFloor('floor-gable-stepped', steppedState);
+  assert.ok(
+    resStep.unquantifiedRows.some((r) => r.entityType === 'gable' && r.reason.includes('mixed exterior wall heights'))
+  );
+
+  // 6. Deleted supporting wall -> unresolved (never silently shortened) & open shell -> unresolved
+  const deletedState = makeClosedGableBoxState(true);
+  deletedState.walls = deletedState.walls.filter((w) => w.id !== 'gw_top_b');
+  deletedState.floorGables = [{ id: 'g-del', wallIds: ['gw_top_a', 'gw_top_b'], pitchRise: 6 }];
+  const resDel = measureFloor('floor-gable-deleted', deletedState);
+  assert.ok(
+    resDel.unquantifiedRows.some((r) => r.entityType === 'gable' && r.reason.includes('deleted or is missing'))
+  );
 });

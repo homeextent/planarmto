@@ -28,7 +28,7 @@ export type FloorMaterialFamily =
   | '22_plumbing_fixtures'
   | '23_hvac_mechanical';
 
-export type FloorEntityType = 'shell' | 'wall' | 'room' | 'node' | 'opening' | 'fixture';
+export type FloorEntityType = 'shell' | 'wall' | 'gable' | 'room' | 'node' | 'opening' | 'fixture';
 
 export interface FloorExcludedItem {
   family: FloorMaterialFamily;
