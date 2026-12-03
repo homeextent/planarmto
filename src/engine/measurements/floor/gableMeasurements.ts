@@ -1,4 +1,5 @@
 import type {
+  CadNode,
   CadWall,
   FloorGableOpening,
   FloorGableSpec,
@@ -1088,4 +1089,128 @@ export function reconcileFloorGablesAfterWallMerge(
     return { ...g, wallIds: updated };
   });
   return changed ? next : gables;
+}
+
+/**
+ * Reconciles Floor gable wall references across general wall topology mutations
+ * (partitionCrossingWalls, deduplicateWalls, healCollinearWallsAtNodes, and room/wall deletion).
+ *
+ * - Split/partitioned wall -> replaces oldWallId with the collinear sub-segments covering it.
+ * - Merged/healed/deduplicated wall -> replaces oldWallId with the surviving collinear wall covering it.
+ * - Partial wall deletion -> retains the missing wallId so the gable reports unresolved coverage (GABLE-C02).
+ * - Complete deletion (removeCompletelyDeleted: true and zero surviving walls) -> removes the orphaned gable.
+ */
+export function reconcileFloorGablesAfterWallTopology(
+  gables: FloorGableSpec[] | undefined,
+  prevNodes: CadNode[],
+  prevWalls: CadWall[],
+  nextNodes: CadNode[],
+  nextWalls: CadWall[],
+  options?: { removeCompletelyDeleted?: boolean }
+): FloorGableSpec[] | undefined {
+  if (!gables || gables.length === 0) return gables;
+
+  const prevNodeMap = new Map<string, CadNode>(prevNodes.map((n) => [n.id, n]));
+  const prevWallMap = new Map<string, CadWall>(prevWalls.map((w) => [w.id, w]));
+  const nextNodeMap = new Map<string, CadNode>(nextNodes.map((n) => [n.id, n]));
+  const nextWallMap = new Map<string, CadWall>(nextWalls.map((w) => [w.id, w]));
+
+  const TOL = 0.05;
+  let changed = false;
+  const reconciled: FloorGableSpec[] = [];
+
+  for (const gable of gables) {
+    const updatedWallIds: string[] = [];
+    let gableChanged = false;
+
+    for (const wid of gable.wallIds) {
+      if (nextWallMap.has(wid)) {
+        if (!updatedWallIds.includes(wid)) updatedWallIds.push(wid);
+        continue;
+      }
+
+      const prevWall = prevWallMap.get(wid);
+      const p1 = prevWall ? prevNodeMap.get(prevWall.startNodeId) : undefined;
+      const p2 = prevWall ? prevNodeMap.get(prevWall.endNodeId) : undefined;
+      if (!prevWall || !p1 || !p2) {
+        if (!updatedWallIds.includes(wid)) updatedWallIds.push(wid);
+        continue;
+      }
+
+      const dx = p2.x - p1.x;
+      const dy = p2.y - p1.y;
+      const segLen = Math.hypot(dx, dy);
+      if (segLen <= 1e-6) {
+        if (!updatedWallIds.includes(wid)) updatedWallIds.push(wid);
+        continue;
+      }
+      const ux = dx / segLen;
+      const uy = dy / segLen;
+
+      const collinearNext: Array<{ id: string; t0: number; t1: number }> = [];
+      for (const nw of nextWalls) {
+        const q1 = nextNodeMap.get(nw.startNodeId);
+        const q2 = nextNodeMap.get(nw.endNodeId);
+        if (!q1 || !q2) continue;
+        const perp1 = Math.abs((q1.x - p1.x) * uy - (q1.y - p1.y) * ux);
+        const perp2 = Math.abs((q2.x - p1.x) * uy - (q2.y - p1.y) * ux);
+        if (perp1 > TOL || perp2 > TOL) continue;
+        const a = (q1.x - p1.x) * ux + (q1.y - p1.y) * uy;
+        const b = (q2.x - p1.x) * ux + (q2.y - p1.y) * uy;
+        collinearNext.push({ id: nw.id, t0: Math.min(a, b), t1: Math.max(a, b) });
+      }
+
+      // Case A: Split / partition — contiguous collinear sub-segments covering [0, segLen]
+      const contained = collinearNext
+        .filter((c) => c.t0 >= -TOL && c.t1 <= segLen + TOL && c.t1 - c.t0 > 1e-4)
+        .sort((a, b) => a.t0 - b.t0);
+      let coveredEnd = 0;
+      let isFullPartition = contained.length > 0 && contained[0].t0 <= TOL;
+      if (isFullPartition) {
+        for (const c of contained) {
+          if (c.t0 > coveredEnd + TOL) {
+            isFullPartition = false;
+            break;
+          }
+          coveredEnd = Math.max(coveredEnd, c.t1);
+        }
+        if (coveredEnd < segLen - TOL) isFullPartition = false;
+      }
+
+      if (isFullPartition) {
+        gableChanged = true;
+        for (const c of contained) {
+          if (!updatedWallIds.includes(c.id)) updatedWallIds.push(c.id);
+        }
+        continue;
+      }
+
+      // Case B: Merge / heal / deduplicate — single collinear wall covering [0, segLen]
+      const covering = collinearNext.find((c) => c.t0 <= TOL && c.t1 >= segLen - TOL);
+      if (covering) {
+        gableChanged = true;
+        if (!updatedWallIds.includes(covering.id)) updatedWallIds.push(covering.id);
+        continue;
+      }
+
+      // Case C: True deletion — keep missing wallId so partial deletion reports unresolved coverage
+      if (!updatedWallIds.includes(wid)) updatedWallIds.push(wid);
+    }
+
+    const hasAnySurvivingWall = updatedWallIds.some((wid) => nextWallMap.has(wid));
+    if (options?.removeCompletelyDeleted && !hasAnySurvivingWall) {
+      changed = true;
+      continue;
+    }
+
+    if (gableChanged) {
+      changed = true;
+      reconciled.push({ ...gable, wallIds: updatedWallIds });
+    } else {
+      reconciled.push(gable);
+    }
+  }
+
+  if (!changed) return gables;
+  return reconciled.length > 0 ? reconciled : undefined;
 }

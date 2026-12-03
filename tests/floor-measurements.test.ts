@@ -24,6 +24,7 @@ import {
   findCollinearExteriorWallRun,
   reconcileFloorGablesAfterWallMerge,
   reconcileFloorGablesAfterWallSplit,
+  reconcileFloorGablesAfterWallTopology,
 } from '../src/engine/measurements/floor/gableMeasurements';
 import { detectFloorExteriorShells } from '../src/engine/measurements/floorShell';
 import { validateContributionSet } from '../src/engine/measurements/measurementTypes';
@@ -1969,4 +1970,62 @@ test('GABLE-C02: partial-span coverage, cross-subset overlap prevention, covered
   assert.ok(
     resDel.unquantifiedRows.some((r) => r.entityType === 'gable' && r.reason.includes('deleted or is missing'))
   );
+});
+
+test('GABLE-C02: reconcileFloorGablesAfterWallTopology handles partition split, heal merge, partial deletion, and complete room deletion', () => {
+  const single = makeClosedGableBoxState(false);
+  const split = makeClosedGableBoxState(true);
+  const initialGables = [{ id: 'g-topo', label: 'Front Gable', wallIds: ['gw_top'], pitchRise: 6 }];
+
+  // 1. Partition / split reconciliation: gw_top -> [gw_top_a, gw_top_b]
+  const afterSplit = reconcileFloorGablesAfterWallTopology(
+    initialGables,
+    single.nodes,
+    single.walls,
+    split.nodes,
+    split.walls
+  );
+  assert.deepEqual(afterSplit?.[0].wallIds, ['gw_top_a', 'gw_top_b']);
+  const resSplit = measureFloor('floor-topo-split', { ...split, floorGables: afterSplit });
+  const splitSheath = resSplit.measuredGroups.find((g) => g.code === 'floor.gable.envelope.sheathing.sf');
+  assert.ok(splitSheath && Math.abs(splitSheath.quantity - 72) < 1e-6);
+
+  // 2. Heal / merge reconciliation: [gw_top_a, gw_top_b] -> [gw_top] (as in healCollinearWallsAtNodes)
+  const afterHeal = reconcileFloorGablesAfterWallTopology(
+    afterSplit,
+    split.nodes,
+    split.walls,
+    single.nodes,
+    single.walls,
+    { removeCompletelyDeleted: true }
+  );
+  assert.deepEqual(afterHeal?.[0].wallIds, ['gw_top']);
+  const resHealed = measureFloor('floor-topo-heal', { ...single, floorGables: afterHeal });
+  assert.equal(resHealed.unquantifiedRows.filter((r) => r.entityType === 'gable').length, 0);
+  const healedSheath = resHealed.measuredGroups.find((g) => g.code === 'floor.gable.envelope.sheathing.sf');
+  assert.ok(healedSheath && Math.abs(healedSheath.quantity - 72) < 1e-6);
+
+  // 3. Partial wall deletion: deleting gw_top_b while gw_top_a survives retains gable as unresolved (GABLE-C02)
+  const partialWalls = split.walls.filter((w) => w.id !== 'gw_top_b');
+  const afterPartialDel = reconcileFloorGablesAfterWallTopology(
+    afterSplit,
+    split.nodes,
+    split.walls,
+    split.nodes,
+    partialWalls,
+    { removeCompletelyDeleted: true }
+  );
+  assert.equal(afterPartialDel?.length, 1);
+  assert.deepEqual(afterPartialDel?.[0].wallIds, ['gw_top_a', 'gw_top_b']);
+
+  // 4. Complete room/assembly deletion: deleting ALL walls of the room removes orphaned gables cleanly
+  const afterCompleteDel = reconcileFloorGablesAfterWallTopology(
+    afterSplit,
+    split.nodes,
+    split.walls,
+    [],
+    [],
+    { removeCompletelyDeleted: true }
+  );
+  assert.equal(afterCompleteDel, undefined);
 });

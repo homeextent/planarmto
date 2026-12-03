@@ -1454,4 +1454,11 @@ test('GABLE-ENV-R1: Floor-derived gable creation, opening deductions, material o
   await reloadedInspector.getByRole('tab',{name:'Quantities'}).click();
   await reloadedInspector.getByRole('button',{name:'Expand All'}).click();
   await expect(reloadedInspector.getByLabel('Measured material quantities').locator('[data-gable-code="floor.gable.envelope.cladding.sf"]')).toContainText('44.00 SF');
+
+  // Complete room deletion cleanup: deleting the room removes its gables with zero orphaned unquantified alerts
+  await reloadedInspector.getByRole('tab',{name:'Construction'}).click();
+  await reloadedInspector.getByText('Floor Assembly 1').click();
+  await page.keyboard.press('Delete');
+  await reloadedInspector.getByRole('tab',{name:'Quantities'}).click();
+  await expect(reloadedInspector).not.toContainText('supporting exterior wall was deleted or is missing');
 });
