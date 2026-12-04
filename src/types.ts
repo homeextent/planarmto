@@ -195,6 +195,7 @@ export interface Aperture {
   hingeSide?: 'left' | 'right';
   pocketDirection?: 'left' | 'right';
   casingSides?: 1 | 2; // 2 for interior passage doors, 1 for exterior doors
+  windowInteriorTrim?: 'picture_frame' | 'stool_apron' | 'none';
   rotation?: number;
   exteriorTrim?: 'fin' | 'brickmold' | 'capping' | 'brickmold_subsill';
   headerSpec?: FloorOpeningHeaderSpec;

@@ -935,3 +935,47 @@ test('GABLE-ENV-R1: persists floorGables round-trip, enforces XOR openings, and 
  badPitch.floorGables![0].pitchRise=0;
  assert.throws(()=>replaceWorkspaceGeometry(blankDoc,'floor-gable',badPitch),/invalid floor gable pitch/);
 });
+
+test('FLR-TRIM-R1: persists optional windowInteriorTrim under schema v3 and rejects invalid enum values',()=>{
+ const base=createBlankProject();
+ base.nodes=[
+  {id:'n1',x:0,y:0},
+  {id:'n2',x:24,y:0},
+ ];
+ base.walls=[{
+  id:'w-t-1',
+  startNodeId:'n1',
+  endNodeId:'n2',
+  thickness:6.5/12,
+  height:9,
+  wallType:'exterior_2x6',
+  finishExterior:'vinyl_siding',
+ }];
+ base.apertures=[
+  {id:'w-omitted',wallId:'w-t-1',offset:2,width:3,height:4,sillHeight:3,type:'window_standard'},
+  {id:'w-pf',wallId:'w-t-1',offset:7,width:3,height:4,sillHeight:3,type:'window_standard',windowInteriorTrim:'picture_frame'},
+  {id:'w-sa',wallId:'w-t-1',offset:12,width:3,height:4,sillHeight:3,type:'window_standard',windowInteriorTrim:'stool_apron'},
+  {id:'w-none',wallId:'w-t-1',offset:17,width:3,height:4,sillHeight:3,type:'window_standard',windowInteriorTrim:'none'},
+ ];
+ const blankDoc=createProjectDocument(createBlankProject(),'floor-trim');
+ const doc=replaceWorkspaceGeometry(blankDoc,'floor-trim',base);
+ assert.equal(doc.schemaVersion,3);
+ const restored=deserializeProjectDocument(serializeProjectDocument(doc));
+ assert.deepEqual(restored,doc);
+ const restoredAps=workspaceFloorplan(restored,'floor-trim').apertures;
+ assert.equal(restoredAps[0].windowInteriorTrim,undefined);
+ assert.equal(restoredAps[1].windowInteriorTrim,'picture_frame');
+ assert.equal(restoredAps[2].windowInteriorTrim,'stool_apron');
+ assert.equal(restoredAps[3].windowInteriorTrim,'none');
+
+ // Reject invalid windowInteriorTrim enum at geometry replacement, serialization, and read boundaries
+ for (const invalid of ['drywall_return','',123,null]) {
+  const bad=structuredClone(base) as any;
+  bad.apertures[1].windowInteriorTrim=invalid;
+  assert.throws(()=>replaceWorkspaceGeometry(blankDoc,'floor-trim',bad),/invalid window interior trim/);
+  const corrupt=structuredClone(doc) as any;
+  corrupt.workspaces[0].geometry.apertures[1].windowInteriorTrim=invalid;
+  assert.throws(()=>serializeProjectDocument(corrupt),/invalid window interior trim/);
+  assert.throws(()=>readProjectDocument(corrupt),/invalid window interior trim/);
+ }
+});

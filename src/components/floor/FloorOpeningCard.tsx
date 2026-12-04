@@ -12,6 +12,7 @@ import {
   DOOR_TYPE_LABELS,
   EXTERIOR_TRIM_LABELS,
   HEADER_SPEC_DEFS,
+  WINDOW_INTERIOR_TRIM_LABELS,
   formatOpeningSizeInches,
   formatOpeningTypeLabel,
   isWindowAperture,
@@ -102,6 +103,7 @@ export const FloorOpeningCard: React.FC<FloorOpeningCardProps> = ({
   const apertureIdSet = new Set(apertures.map((a) => a.id));
 
   const allWindows = apertures.every(isWindowAperture);
+  const hasWindows = apertures.some(isWindowAperture);
   const hasDoors = apertures.some((a) => !isWindowAperture(a));
   const windowCount = apertures.filter(isWindowAperture).length;
   const doorCount = apertures.length - windowCount;
@@ -110,6 +112,11 @@ export const FloorOpeningCard: React.FC<FloorOpeningCardProps> = ({
   const widthInVal = uniformOrMixed(apertures.map((a) => Math.round(a.width * 12)));
   const heightInVal = uniformOrMixed(apertures.map((a) => Math.round(a.height * 12)));
   const windowStyleVal = uniformOrMixed(apertures.map((a) => a.windowStyle ?? 'slider'));
+  const windowInteriorTrimVal = uniformOrMixed(
+    apertures
+      .filter(isWindowAperture)
+      .map((a) => a.windowInteriorTrim ?? 'picture_frame')
+  );
   const casingSidesVal = uniformOrMixed(
     apertures
       .filter((a) => !isWindowAperture(a))
@@ -277,6 +284,41 @@ export const FloorOpeningCard: React.FC<FloorOpeningCardProps> = ({
               <option value="slider">Slider</option>
               <option value="fixed">Fixed / Picture</option>
               <option value="casement">Casement</option>
+            </select>
+          </div>
+        )}
+
+        {/* Interior Trim (Windows only; applies only to selected windows) */}
+        {hasWindows && (
+          <div>
+            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+              Interior Trim
+            </label>
+            <select
+              aria-label="Window interior trim"
+              value={windowInteriorTrimVal}
+              onChange={(e) => {
+                if (e.target.value === '__mixed__') return;
+                const windowInteriorTrim = e.target.value as NonNullable<Aperture['windowInteriorTrim']>;
+                const windowIds = new Set<string>(
+                  apertures.filter(isWindowAperture).map((a) => a.id)
+                );
+                updateApertures((a) => ({ ...a, windowInteriorTrim }), windowIds);
+              }}
+              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+            >
+              {windowInteriorTrimVal === '__mixed__' && (
+                <option value="__mixed__">Mixed interior trim</option>
+              )}
+              {(
+                Object.keys(WINDOW_INTERIOR_TRIM_LABELS) as Array<
+                  keyof typeof WINDOW_INTERIOR_TRIM_LABELS
+                >
+              ).map((key) => (
+                <option key={key} value={key}>
+                  {WINDOW_INTERIOR_TRIM_LABELS[key]}
+                </option>
+              ))}
             </select>
           </div>
         )}

@@ -89,8 +89,13 @@ function validateGeometry(value: unknown): asserts value is WorkspaceGeometry {
   for (const w of walls) requireValue(nodeIds.has(w.startNodeId) && nodeIds.has(w.endNodeId)
     && finite(w.height) && finite(w.thickness), 'invalid wall references or dimensions');
   const wallIds = new Set(walls.map(w => w.id));
-  for (const a of value.apertures as FloorplanState['apertures'])
+  const validWindowInteriorTrims = ['picture_frame', 'stool_apron', 'none'];
+  for (const a of value.apertures as FloorplanState['apertures']) {
     requireValue(wallIds.has(a.wallId) && finite(a.offset) && finite(a.width) && finite(a.height), 'invalid aperture');
+    if (a.windowInteriorTrim !== undefined) {
+      requireValue(validWindowInteriorTrims.includes(a.windowInteriorTrim as string), 'invalid window interior trim');
+    }
+  }
   for (const r of value.rooms as FloorplanState['rooms'])
     requireValue(Array.isArray(r.nodeIds) && r.nodeIds.every(id => nodeIds.has(id))
       && Array.isArray(r.wallIds) && r.wallIds.every(id => wallIds.has(id))

@@ -90,6 +90,15 @@ export const EXTERIOR_TRIM_LABELS: Record<NonNullable<Aperture['exteriorTrim']>,
   brickmold_subsill: 'Brickmold + Subsill',
 };
 
+export const WINDOW_INTERIOR_TRIM_LABELS: Record<
+  NonNullable<Aperture['windowInteriorTrim']>,
+  string
+> = {
+  picture_frame: '4-Side Picture Frame',
+  stool_apron: 'Stool & Apron (3-Side Casing + Stool/Apron)',
+  none: 'None / Drywall Return (Excluded)',
+};
+
 export function isWindowAperture(ap: Pick<Aperture, 'type'>): boolean {
   return ap.type.startsWith('window_');
 }
@@ -335,27 +344,95 @@ export function measureFloorOpenings(
 
     // 2. Family 16: Interior Casing Trim
     if (isWindow) {
-      const winCasingCode = 'floor.trim.casing.window.lf';
-      const winCasingLf = 2 * (ap.width + ap.height);
-      rows.push({
-        workspaceId,
-        elementId: ap.id,
-        entityType: 'opening',
-        wallId: ap.wallId,
-        shellId,
-        physicalId: `aperture:${ap.id}:interior_casing`,
-        assemblyId: 'trim:casing:window',
-        code: winCasingCode,
-        categoryId: resolveCategoryId('16_interior_trim_baseboard', winCasingCode),
-        unit: 'LF',
-        basis: `4-side picture-frame perimeter: 2 × (${ap.width.toFixed(4)}' + ${ap.height.toFixed(4)}')`,
-        source,
-        status: 'measured',
-        quantity: winCasingLf,
-        family: '16_interior_trim_baseboard',
-        label: 'Interior Window Casing',
-        specification: 'Interior Window Casing (4-Side Picture Frame)',
-      });
+      const windowTrimMode = ap.windowInteriorTrim ?? 'picture_frame';
+      if (windowTrimMode === 'picture_frame') {
+        const winCasingCode = 'floor.trim.casing.window.lf';
+        const winCasingLf = 2 * (ap.width + ap.height);
+        rows.push({
+          workspaceId,
+          elementId: ap.id,
+          entityType: 'opening',
+          wallId: ap.wallId,
+          shellId,
+          physicalId: `aperture:${ap.id}:interior_casing`,
+          assemblyId: 'trim:casing:window',
+          code: winCasingCode,
+          categoryId: resolveCategoryId('16_interior_trim_baseboard', winCasingCode),
+          unit: 'LF',
+          basis: `4-side picture-frame perimeter: 2 × (${ap.width.toFixed(4)}' + ${ap.height.toFixed(4)}')`,
+          source,
+          status: 'measured',
+          quantity: winCasingLf,
+          family: '16_interior_trim_baseboard',
+          label: 'Interior Window Casing',
+          specification: 'Interior Window Casing',
+        });
+      } else if (windowTrimMode === 'stool_apron') {
+        const winCasingCode = 'floor.trim.casing.window.lf';
+        const winCasingLf = ap.width + 2 * ap.height;
+        rows.push({
+          workspaceId,
+          elementId: ap.id,
+          entityType: 'opening',
+          wallId: ap.wallId,
+          shellId,
+          physicalId: `aperture:${ap.id}:interior_casing`,
+          assemblyId: 'trim:casing:window',
+          code: winCasingCode,
+          categoryId: resolveCategoryId('16_interior_trim_baseboard', winCasingCode),
+          unit: 'LF',
+          basis: `3-side casing (head + 2 jambs): ${ap.width.toFixed(4)}' + 2 × ${ap.height.toFixed(4)}'`,
+          source,
+          status: 'measured',
+          quantity: winCasingLf,
+          family: '16_interior_trim_baseboard',
+          label: 'Interior Window Casing',
+          specification: 'Interior Window Casing',
+        });
+
+        const winStoolCode = 'floor.trim.stool.window.lf';
+        rows.push({
+          workspaceId,
+          elementId: ap.id,
+          entityType: 'opening',
+          wallId: ap.wallId,
+          shellId,
+          physicalId: `aperture:${ap.id}:window_stool`,
+          assemblyId: 'trim:stool:window',
+          code: winStoolCode,
+          categoryId: resolveCategoryId('16_interior_trim_baseboard', winStoolCode),
+          unit: 'LF',
+          basis: `nominal net opening width: ${ap.width.toFixed(4)}'`,
+          source,
+          status: 'measured',
+          quantity: ap.width,
+          family: '16_interior_trim_baseboard',
+          label: 'Interior Window Stool',
+          specification: 'Interior Window Stool',
+        });
+
+        const winApronCode = 'floor.trim.apron.window.lf';
+        rows.push({
+          workspaceId,
+          elementId: ap.id,
+          entityType: 'opening',
+          wallId: ap.wallId,
+          shellId,
+          physicalId: `aperture:${ap.id}:window_apron`,
+          assemblyId: 'trim:apron:window',
+          code: winApronCode,
+          categoryId: resolveCategoryId('16_interior_trim_baseboard', winApronCode),
+          unit: 'LF',
+          basis: `nominal net opening width: ${ap.width.toFixed(4)}'`,
+          source,
+          status: 'measured',
+          quantity: ap.width,
+          family: '16_interior_trim_baseboard',
+          label: 'Interior Window Apron',
+          specification: 'Interior Window Apron',
+        });
+      }
+      // windowTrimMode === 'none': omit all interior window casing, stool, and apron quantities (no drywall return inferred)
     } else {
       const defaultSides = ap.type === 'door_garage' ? 0 : isExterior ? 1 : 2;
       const sides = ap.casingSides ?? defaultSides;
