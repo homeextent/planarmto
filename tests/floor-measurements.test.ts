@@ -2096,3 +2096,121 @@ test('Addition tie-in workflow: interior_2x4 perimeter walls keep closed Floor P
   assert.equal(northOv.orientationLabel, 'North');
   assert.equal(overlays.some((o) => o.gableId === 'g-west-int'), false);
 });
+
+test('FLR-TRIM-R1: 36"x48" window interior trim modes (omitted/picture_frame, stool_apron, none) emit exact net LF quantities without altering other opening or wall quantities', () => {
+  const runCase = (mode?: 'picture_frame' | 'stool_apron' | 'none') => {
+    const state = makeClosed20x15ExteriorShell();
+    state.apertures = [
+      {
+        id: 'win_trim',
+        wallId: 'pw1',
+        offset: 6,
+        width: 3.0,
+        height: 4.0,
+        sillHeight: 3.0,
+        type: 'window_standard',
+        ...(mode !== undefined ? { windowInteriorTrim: mode } : {}),
+      },
+    ];
+    const res = measureFloor(`floor-trim-${mode ?? 'omitted'}`, state);
+    validateContributionSet(res.rows);
+    return res;
+  };
+
+  const resOmitted = runCase(undefined);
+  const resPicture = runCase('picture_frame');
+  const resStoolApron = runCase('stool_apron');
+  const resNone = runCase('none');
+
+  const groupQty = (res: ReturnType<typeof measureFloor>, code: string) =>
+    res.measuredGroups.find((g) => g.code === code)?.quantity;
+
+  // 1. Omitted resolves to 4-Side Picture Frame: 2 × (3 + 4) = 14 LF casing, no stool/apron
+  for (const res of [resOmitted, resPicture]) {
+    const casingRow = res.rows.find((r) => r.code === 'floor.trim.casing.window.lf');
+    assert.ok(casingRow && casingRow.status === 'measured');
+    assert.equal(casingRow.physicalId, 'aperture:win_trim:interior_casing');
+    assert.equal(casingRow.family, '16_interior_trim_baseboard');
+    assert.equal(casingRow.categoryId, 'interior_trim_baseboard');
+    assert.equal(casingRow.source.reference, 'aperture:win_trim');
+    assert.ok(Math.abs(casingRow.quantity - 14.0) < 1e-9);
+    assert.equal(groupQty(res, 'floor.trim.stool.window.lf'), undefined);
+    assert.equal(groupQty(res, 'floor.trim.apron.window.lf'), undefined);
+  }
+
+  // 2. Stool & Apron: 3 + 2×4 = 11 LF casing, 3 LF stool, 3 LF apron (distinct specs & physical IDs)
+  const saCasing = resStoolApron.rows.find((r) => r.code === 'floor.trim.casing.window.lf');
+  const saStool = resStoolApron.rows.find((r) => r.code === 'floor.trim.stool.window.lf');
+  const saApron = resStoolApron.rows.find((r) => r.code === 'floor.trim.apron.window.lf');
+  assert.ok(saCasing && saCasing.status === 'measured');
+  assert.ok(saStool && saStool.status === 'measured');
+  assert.ok(saApron && saApron.status === 'measured');
+  assert.equal(saCasing.physicalId, 'aperture:win_trim:interior_casing');
+  assert.equal(saStool.physicalId, 'aperture:win_trim:window_stool');
+  assert.equal(saApron.physicalId, 'aperture:win_trim:window_apron');
+  assert.notEqual(saStool.specification, saApron.specification);
+  assert.notEqual(saStool.specification, saCasing.specification);
+  for (const row of [saCasing, saStool, saApron]) {
+    assert.equal(row.family, '16_interior_trim_baseboard');
+    assert.equal(row.categoryId, 'interior_trim_baseboard');
+    assert.equal(row.unit, 'LF');
+    assert.equal(row.source.reference, 'aperture:win_trim');
+  }
+  assert.ok(Math.abs(saCasing.quantity - 11.0) < 1e-9);
+  assert.ok(Math.abs(saStool.quantity - 3.0) < 1e-9);
+  assert.ok(Math.abs(saApron.quantity - 3.0) < 1e-9);
+
+  // 3. None / Drywall Return: excludes all window interior casing, stool, and apron; infers zero drywall
+  assert.equal(groupQty(resNone, 'floor.trim.casing.window.lf'), undefined);
+  assert.equal(groupQty(resNone, 'floor.trim.stool.window.lf'), undefined);
+  assert.equal(groupQty(resNone, 'floor.trim.apron.window.lf'), undefined);
+  assert.equal(
+    resNone.rows.filter(
+      (r) => r.elementId === 'win_trim' && r.family === '16_interior_trim_baseboard'
+    ).length,
+    0
+  );
+
+  // 4. Unaffected quantities across all 4 modes: schedule, area, header, exterior trim, sheathing, drywall
+  const baselineSheathing = groupQty(resOmitted, 'floor.wall.exterior.sheathing.sf');
+  const baselineDrywall = groupQty(resOmitted, 'floor.wall.drywall.12.sf');
+  for (const res of [resOmitted, resPicture, resStoolApron, resNone]) {
+    assert.equal(groupQty(res, 'floor.opening.window.count'), 1);
+    assert.ok(Math.abs((groupQty(res, 'floor.opening.window.area.sf') ?? 0) - 12.0) < 1e-9);
+    assert.ok(Math.abs((groupQty(res, 'floor.structural.header.2x8.lf') ?? 0) - 6.5) < 1e-9);
+    assert.ok(Math.abs((groupQty(res, 'floor.opening.exterior_trim.fin.lf') ?? 0) - 14.0) < 1e-9);
+    assert.equal(groupQty(res, 'floor.wall.exterior.sheathing.sf'), baselineSheathing);
+    assert.equal(groupQty(res, 'floor.wall.drywall.12.sf'), baselineDrywall);
+  }
+});
+
+test('FLR-TRIM-R1: mixed window trim configurations roll up casing into one unified group and preserve door casing', () => {
+  const state = makeClosed20x15ExteriorShell();
+  state.apertures = [
+    { id: 'w_pf', wallId: 'pw1', offset: 2, width: 3.0, height: 4.0, sillHeight: 3.0, type: 'window_standard', windowInteriorTrim: 'picture_frame' },
+    { id: 'w_sa', wallId: 'pw1', offset: 8, width: 3.0, height: 4.0, sillHeight: 3.0, type: 'window_standard', windowInteriorTrim: 'stool_apron' },
+    { id: 'w_none', wallId: 'pw1', offset: 14, width: 3.0, height: 4.0, sillHeight: 3.0, type: 'window_standard', windowInteriorTrim: 'none' },
+    { id: 'd_ext', wallId: 'pw2', offset: 5, width: 3.0, height: 80 / 12, type: 'door_exterior' },
+  ];
+
+  const res = measureFloor('floor-trim-mixed', state);
+  validateContributionSet(res.rows);
+
+  const casingGroups = res.measuredGroups.filter((g) => g.code === 'floor.trim.casing.window.lf');
+  assert.equal(casingGroups.length, 1);
+  assert.ok(Math.abs(casingGroups[0].quantity - 25.0) < 1e-9); // 14 + 11 + 0
+  assert.deepEqual(casingGroups[0].sourceElementIds, ['w_pf', 'w_sa']);
+
+  const stoolGroup = res.measuredGroups.find((g) => g.code === 'floor.trim.stool.window.lf');
+  const apronGroup = res.measuredGroups.find((g) => g.code === 'floor.trim.apron.window.lf');
+  assert.ok(stoolGroup && Math.abs(stoolGroup.quantity - 3.0) < 1e-9);
+  assert.deepEqual(stoolGroup.sourceElementIds, ['w_sa']);
+  assert.ok(apronGroup && Math.abs(apronGroup.quantity - 3.0) < 1e-9);
+  assert.deepEqual(apronGroup.sourceElementIds, ['w_sa']);
+
+  // Door casing and window schedule unaffected
+  const doorCasing = res.measuredGroups.find((g) => g.code === 'floor.trim.casing.door.lf');
+  assert.ok(doorCasing && Math.abs(doorCasing.quantity - (2 * (80 / 12) + 3.0)) < 1e-9);
+  assert.equal(res.measuredGroups.find((g) => g.code === 'floor.opening.window.count')?.quantity, 3);
+  assert.ok(Math.abs((res.measuredGroups.find((g) => g.code === 'floor.opening.window.area.sf')?.quantity ?? 0) - 36.0) < 1e-9);
+});

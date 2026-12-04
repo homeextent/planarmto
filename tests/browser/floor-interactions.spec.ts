@@ -1477,3 +1477,123 @@ test('GABLE-ENV-R1: Floor-derived gable creation, opening deductions, material o
   await reloadedInspector.getByRole('tab',{name:'Quantities'}).click();
   await expect(reloadedInspector).not.toContainText('supporting exterior wall was deleted or is missing');
 });
+
+test('FLR-TRIM-R1: Window Interior Trim individual & bulk editing, mixed values, door preservation, Undo/Redo, and persistence',async({page})=>{
+  const inspector=page.getByLabel('Floor workspace inspector');
+
+  // 1. Draw a 10' x 10' exterior room box.
+  await page.getByRole('button',{name:'4-Wall Room Box',exact:true}).click();
+  await click(page,120,220);
+  await click(page,360,460);
+  await exact(page,'10,10');
+
+  // 2. Place Exterior Door (36") on right exterior wall (x=360, y=340) -> verify Window interior trim is NOT shown for doors.
+  await page.getByRole('button',{name:'APERTURES & DOORS',exact:true}).click();
+  await page.getByRole('button',{name:'Exterior Door (36")',exact:true}).click();
+  await click(page,360,340);
+  await expect(inspector.locator('summary').getByText('Exterior Door',{exact:true})).toBeVisible();
+  await inspector.locator('summary').getByText('Exterior Door',{exact:true}).click();
+  await expect(inspector.getByLabel('Interior casing sides')).toHaveValue('auto');
+  await expect(inspector.getByLabel('Window interior trim')).toHaveCount(0);
+
+  // 3. Place two 36"x48" Standard Windows on the top wall (x=180, y=220) and left wall (x=120, y=340).
+  await page.getByRole('button',{name:'Standard Window (36"x48")',exact:true}).click();
+  await click(page,180,220);
+  await expect(inspector.locator('summary').getByText('Slider Window',{exact:true})).toBeVisible();
+  await inspector.locator('summary').getByText('Slider Window',{exact:true}).click();
+  await expect(inspector.getByLabel('Window interior trim')).toHaveValue('picture_frame');
+  await page.screenshot({path:'/tmp/flr-trim-picture-frame.png',fullPage:false});
+
+  // Verify default Picture Frame quantities in Selection scope (14.00 LF casing, zero stool/apron).
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByLabel('Quantities scope').selectOption('selection');
+  await inspector.getByRole('button',{name:'Expand All'}).click();
+  const measured=inspector.getByLabel('Measured material quantities');
+  await expect(measured.locator('[data-quantity-code="floor.trim.casing.window.lf"]')).toContainText('14.00 LF');
+  await expect(measured.locator('[data-quantity-code="floor.trim.stool.window.lf"]')).toHaveCount(0);
+  await expect(measured.locator('[data-quantity-code="floor.trim.apron.window.lf"]')).toHaveCount(0);
+
+  // 4. Switch Window 1 to Stool & Apron -> verify 11.00 LF casing + 3.00 LF stool + 3.00 LF apron.
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.locator('summary').getByText('Slider Window',{exact:true}).click();
+  await inspector.getByLabel('Window interior trim').selectOption('stool_apron');
+  await expect(inspector.getByLabel('Window interior trim')).toHaveValue('stool_apron');
+  await page.screenshot({path:'/tmp/flr-trim-stool-apron.png',fullPage:false});
+
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByRole('button',{name:'Expand All'}).click();
+  await expect(measured.locator('[data-quantity-code="floor.trim.casing.window.lf"]')).toContainText('11.00 LF');
+  await expect(measured.locator('[data-quantity-code="floor.trim.stool.window.lf"]')).toContainText('3.00 LF');
+  await expect(measured.locator('[data-quantity-code="floor.trim.apron.window.lf"]')).toContainText('3.00 LF');
+
+  // 5. Switch Window 1 to None / Drywall Return -> verify 0 LF interior trim while window schedule stays 1 EA · 12.00 SF.
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.locator('summary').getByText('Slider Window',{exact:true}).click();
+  await inspector.getByLabel('Window interior trim').selectOption('none');
+  await expect(inspector.getByLabel('Window interior trim')).toHaveValue('none');
+  await page.screenshot({path:'/tmp/flr-trim-none.png',fullPage:false});
+
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByRole('button',{name:'Expand All'}).click();
+  await expect(measured.locator('[data-quantity-code="floor.trim.casing.window.lf"]')).toHaveCount(0);
+  await expect(measured.locator('[data-quantity-code="floor.trim.stool.window.lf"]')).toHaveCount(0);
+  await expect(measured.locator('[data-quantity-code="floor.trim.apron.window.lf"]')).toHaveCount(0);
+  await expect(inspector.locator('[data-category-id="window_schedule"]')).toContainText('1 EA · 12.00 SF');
+
+  // 6. Undo / Redo verification: Ctrl+Z -> stool_apron, Ctrl+Y -> none, Ctrl+Z -> stool_apron.
+  await inspector.getByRole('tab',{name:'Construction'}).click();
+  await inspector.locator('summary').getByText('Slider Window',{exact:true}).click();
+  await page.keyboard.press('Control+z');
+  await expect(inspector.getByLabel('Window interior trim')).toHaveValue('stool_apron');
+  await page.keyboard.press('Control+y');
+  await expect(inspector.getByLabel('Window interior trim')).toHaveValue('none');
+  await page.keyboard.press('Control+z');
+  await expect(inspector.getByLabel('Window interior trim')).toHaveValue('stool_apron');
+
+  // 7. Place a second 36"x48" window on left exterior wall (defaults to picture_frame) -> marquee-select all openings (2 windows + 1 door).
+  await page.getByRole('button',{name:'Standard Window (36"x48")',exact:true}).click();
+  await click(page,120,340);
+  await page.getByRole('button',{name:'Select & Move',exact:true}).click();
+  const canvasBox=(await page.locator('canvas').first().boundingBox())!;
+  await page.mouse.move(canvasBox.x+80,canvasBox.y+180);
+  await page.mouse.down();
+  await page.mouse.move(canvasBox.x+420,canvasBox.y+500,{steps:8});
+  await page.mouse.up();
+
+  await expect(inspector.locator('summary').getByText('Openings (3 selected)',{exact:true})).toBeVisible();
+  await inspector.locator('summary').getByText('Openings (3 selected)',{exact:true}).click();
+  // Mixed window trim (stool_apron + picture_frame) and untouched door casing (auto)
+  await expect(inspector.getByLabel('Window interior trim')).toHaveValue('__mixed__');
+  await expect(inspector.getByLabel('Interior casing sides')).toHaveValue('auto');
+
+  // Bulk-edit window interior trim to Stool & Apron -> updates ONLY the 2 windows, preserves door casing.
+  await inspector.getByLabel('Window interior trim').selectOption('stool_apron');
+  await expect(inspector.getByLabel('Window interior trim')).toHaveValue('stool_apron');
+  await expect(inspector.getByLabel('Interior casing sides')).toHaveValue('auto');
+
+  await inspector.getByRole('tab',{name:'Quantities'}).click();
+  await inspector.getByLabel('Quantities scope').selectOption('level');
+  await inspector.getByRole('button',{name:'Expand All'}).click();
+  await expect(measured.locator('[data-quantity-code="floor.trim.casing.window.lf"]')).toContainText('22.00 LF');
+  await expect(measured.locator('[data-quantity-code="floor.trim.stool.window.lf"]')).toContainText('6.00 LF');
+  await expect(measured.locator('[data-quantity-code="floor.trim.apron.window.lf"]')).toContainText('6.00 LF');
+  await expect(measured.locator('[data-quantity-code="floor.trim.casing.door.lf"]')).toContainText('16.33 LF');
+
+  // 8. Save/reopen round-trip persistence check.
+  const savedDoc=await snapshot(page);
+  await page.reload();
+  await expect(page.locator('canvas').first()).toBeVisible();
+  page.once('dialog',dialog=>dialog.accept());
+  await page.locator('[title="Import JSON Project"] input[type=file]').setInputFiles({
+    name:'flr-trim-r1-persistence.json',
+    mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify(savedDoc)),
+  });
+  const reloadedInspector=page.getByLabel('Floor workspace inspector');
+  await reloadedInspector.getByRole('tab',{name:'Quantities'}).click();
+  await reloadedInspector.getByRole('button',{name:'Expand All'}).click();
+  const reloadedMeasured=reloadedInspector.getByLabel('Measured material quantities');
+  await expect(reloadedMeasured.locator('[data-quantity-code="floor.trim.casing.window.lf"]')).toContainText('22.00 LF');
+  await expect(reloadedMeasured.locator('[data-quantity-code="floor.trim.stool.window.lf"]')).toContainText('6.00 LF');
+  await expect(reloadedMeasured.locator('[data-quantity-code="floor.trim.apron.window.lf"]')).toContainText('6.00 LF');
+});
