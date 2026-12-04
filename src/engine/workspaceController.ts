@@ -1,5 +1,6 @@
 import { stableValue } from './measurements/foundationAssemblyValidation';
 import type { FoundationAssemblyRecord, FoundationPreset } from './measurements/foundationAssemblyModel';
+import type { ElevationAssemblyRecord } from './measurements/elevationModel';
 import type { FoundationEntity, SpecialistEntity } from './measurements/measurementTypes';
 import { PROJECT_CHARACTER_BUDGET, UNDERLAY_CHARACTER_BUDGET } from './projectBudget';
 export { PROJECT_CHARACTER_BUDGET, UNDERLAY_CHARACTER_BUDGET } from './projectBudget';
@@ -79,14 +80,33 @@ export function replaceFoundationPresets(doc:ProjectDocument,foundationPresets:F
   return readProjectDocument({...doc,foundationPresets});
 }
 
-export type WorkspaceSnapshot={view:FloorplanState;measurements:SpecialistEntity[];foundationAssemblies?:FoundationAssemblyRecord[]};
+export function replaceElevationAssemblies(
+  doc: ProjectDocument,
+  id: string,
+  elevationAssemblies: ElevationAssemblyRecord[]
+): ProjectDocument {
+  if (doc.activeWorkspaceId !== id || doc.workspaces.find(w => w.id === id)?.type !== 'elevation') {
+    throw new Error('Inactive elevation assembly edit.');
+  }
+  return readProjectDocument({
+    ...doc,
+    workspaces: doc.workspaces.map(w => (w.id === id ? { ...w, elevationAssemblies } : w)),
+  });
+}
+
+export type WorkspaceSnapshot={view:FloorplanState;measurements:SpecialistEntity[];foundationAssemblies?:FoundationAssemblyRecord[];elevationAssemblies?:ElevationAssemblyRecord[]};
 export function restoreWorkspaceSnapshot(doc:ProjectDocument,id:string,snapshot:WorkspaceSnapshot):ProjectDocument {
  if(doc.activeWorkspaceId!==id)throw Error('Inactive workspace history edit');
  const updated=commitWorkspaceRenderView(doc,id,{...snapshot.view,settings:doc.settings,activeProjectId:doc.activeProjectId,activeProjectName:doc.activeProjectName});
  return readProjectDocument({...updated,workspaces:updated.workspaces.map(w=>{
    if(w.id!==id)return w;
-   const {foundationAssemblies:_previous,...workspace}=w;
-   return {...workspace,measurements:snapshot.measurements,...(snapshot.foundationAssemblies===undefined?{}:{foundationAssemblies:snapshot.foundationAssemblies})};
+   const {foundationAssemblies:_previous,elevationAssemblies:_previousElevation,...workspace}=w;
+   return {
+     ...workspace,
+     measurements:snapshot.measurements,
+     ...(snapshot.foundationAssemblies===undefined?{}:{foundationAssemblies:snapshot.foundationAssemblies}),
+     ...(snapshot.elevationAssemblies===undefined?{}:{elevationAssemblies:snapshot.elevationAssemblies}),
+   };
  })});
 }
 
@@ -102,7 +122,8 @@ export function workspaceHasCommittedGeometry(w: EstimatingWorkspace): boolean {
     g.hardscapes.length > 0 ||
     (g.annotations?.length ?? 0) > 0 ||
     w.measurements.length > 0 ||
-    (w.foundationAssemblies?.length ?? 0) > 0
+    (w.foundationAssemblies?.length ?? 0) > 0 ||
+    (w.elevationAssemblies?.length ?? 0) > 0
   );
 }
 

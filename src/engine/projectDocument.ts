@@ -1,5 +1,7 @@
 import type { FoundationAssemblyRecord, FoundationPreset } from './measurements/foundationAssemblyModel';
 import { validateFoundationAssemblies, validateFoundationPresets } from './measurements/foundationAssemblyValidation';
+import type { ElevationAssemblyRecord } from './measurements/elevationModel';
+import { validateElevationAssemblies } from './measurements/elevationModel';
 import { PROJECT_CHARACTER_BUDGET, UNDERLAY_CHARACTER_BUDGET } from './projectBudget';
 import type { FloorplanState, ProjectSettings } from '../types';
 import { validateFoundationTopology } from './measurements/foundationTopology';
@@ -10,7 +12,7 @@ import type { SpecialistEntity, ScopeAssignment } from './measurements/measureme
 export type { ScopeAssignment } from './measurements/measurementTypes';
 
 /** Canonical persisted model; the existing CAD engine remains a level adapter. */
-export type WorkspaceType = 'floor' | 'roof' | 'foundation' | 'site';
+export type WorkspaceType = 'floor' | 'roof' | 'foundation' | 'site' | 'elevation';
 export type WorkspaceGeometry = Omit<FloorplanState, 'activeProjectId' | 'activeProjectName' | 'settings'>;
 export type ScopeKind = 'roof' | 'foundation' | 'site';
 export interface EstimatingWorkspace {
@@ -20,6 +22,7 @@ export interface EstimatingWorkspace {
   geometry: WorkspaceGeometry;
   measurements: SpecialistEntity[];
   foundationAssemblies?: FoundationAssemblyRecord[];
+  elevationAssemblies?: ElevationAssemblyRecord[];
 }
 export interface ProjectDocument {
   schemaVersion: 3;
@@ -33,7 +36,7 @@ export interface ProjectDocument {
 }
 
 const geometryKeys = ['nodes', 'walls', 'apertures', 'stamps', 'rooms', 'decks', 'hardscapes'] as const;
-const workspaceTypes = ['floor', 'roof', 'foundation', 'site'] as const;
+const workspaceTypes = ['floor', 'roof', 'foundation', 'site', 'elevation'] as const;
 const scopeKinds = ['roof', 'foundation', 'site'] as const;
 const record = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -239,6 +242,20 @@ function validateDocument(value: unknown): asserts value is ProjectDocument {
       requireValue(w.type === 'foundation', 'only foundation workspaces own assembly records');
       validateFoundationAssemblies(w.foundationAssemblies, w.measurements as FoundationEntity[], presets ?? []);
       boundedAssemblyState = true;
+    }
+    if (w.elevationAssemblies !== undefined) {
+      requireValue(w.type === 'elevation', 'only elevation workspaces own elevation assembly records');
+      validateElevationAssemblies(w.elevationAssemblies);
+    }
+    if (w.type === 'elevation') {
+      const g = w.geometry as WorkspaceGeometry;
+      requireValue(
+        geometryKeys.every((k) => g[k].length === 0)
+          && g.floorPlatform === undefined
+          && g.floorPlatformAssemblies === undefined
+          && g.floorGables === undefined,
+        'elevation workspace cannot contain floor construction geometry'
+      );
     }
     requireValue(!('measurements' in w.geometry), 'specialist entities must be workspace-owned');
     requireValue(!('settings' in w.geometry) && !('activeProjectId' in w.geometry)
