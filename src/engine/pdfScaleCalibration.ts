@@ -69,6 +69,9 @@ export const RESIDENTIAL_WORKSPACE_PRESETS: Readonly<Record<WorkspaceType, reado
     'Main Roof',
     'Garage Roof',
   ],
+  elevation: [
+    'Exterior Elevations',
+  ],
   site: [
     'Site Plan',
   ],

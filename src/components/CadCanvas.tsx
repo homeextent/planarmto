@@ -120,6 +120,7 @@ import { useProject } from '../context/ProjectContext';
 
 interface CadCanvasProps {
   workspaceId?: string;
+  isElevationWorkspace?: boolean;
   workspaceHistoryRevision?: number;
   tapeReferenceRequest?: number;
   historyRevision: number;
@@ -298,6 +299,7 @@ type RoofPlacement = Omit<RoofSnap, 'type'> & {
 
 export const CadCanvas: React.FC<CadCanvasProps> = ({
   workspaceId = 'default',
+  isElevationWorkspace = false,
   workspaceHistoryRevision = 0,
   tapeReferenceRequest = 0,
   historyRevision,
@@ -1160,16 +1162,21 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return;
       } else if (!roofEntities && !foundationEntities && !e.ctrlKey && !e.metaKey && !e.altKey && !dimensionA && !document.querySelector('[aria-modal="true"]')) {
         const lower = e.key.toLowerCase();
-        const floorShortcutMap: Record<string, ActiveTool> = {
-          w: 'wall_pen',
-          r: 'room_box',
-          p: 'floor_polygon',
-          v: 'select',
-          t: 'text_label',
-        };
-        if (lower in floorShortcutMap) {
+        const shortcutMap: Record<string, ActiveTool> = isElevationWorkspace
+          ? {
+              v: 'select',
+              t: 'text_label',
+            }
+          : {
+              w: 'wall_pen',
+              r: 'room_box',
+              p: 'floor_polygon',
+              v: 'select',
+              t: 'text_label',
+            };
+        if (lower in shortcutMap) {
           e.preventDefault();
-          onToolChange(floorShortcutMap[lower]);
+          onToolChange(shortcutMap[lower]);
           return;
         }
         if (e.key === 'Escape') {
@@ -1220,7 +1227,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selection, onDeleteSelected, onSelect, onToolChange, roofEntities, foundationEntities, polygonAssembly, reportPolygonRoofDraft, dimensionA, activeTool, tapeMeasure, calibrationReview, state.settings.wallJustification]);
+  }, [selection, onDeleteSelected, onSelect, onToolChange, roofEntities, foundationEntities, isElevationWorkspace, polygonAssembly, reportPolygonRoofDraft, dimensionA, activeTool, tapeMeasure, calibrationReview, state.settings.wallJustification]);
 
   // Main rendering function
   const renderCanvas = useCallback(() => {
@@ -5374,7 +5381,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             Close Perimeter
           </button>
         )}
-        {!roofEntities&&!foundationEntities&&onFloorLayerVisibilityChange&&(
+        {!roofEntities&&!foundationEntities&&!isElevationWorkspace&&onFloorLayerVisibilityChange&&(
           <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg px-1.5 py-0.5" role="group" aria-label="Floor layer visibility">
             {([
               { id: 'all', label: 'All' },

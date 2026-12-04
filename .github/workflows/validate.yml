@@ -102,6 +102,9 @@ jobs:
       - name: PDF scale and project drawing assignment tests
         if: steps.scope.outputs.docs_only != 'true'
         run: npx --no-install tsx --test tests/pdf-scale-calibration.test.ts
+      - name: Exterior Elevation workspace regression tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/elevation-workspace.test.ts
       - name: Production build
         if: steps.scope.outputs.docs_only != 'true'
         run: npm run build

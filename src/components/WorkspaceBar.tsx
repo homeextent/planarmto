@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import type { ProjectDocument, WorkspaceType } from '../engine/projectDocument';
 
-const types: WorkspaceType[] = ['floor', 'roof', 'foundation', 'site'];
-const labels: Record<WorkspaceType,string> = { floor: 'Floor', roof: 'Roof', foundation: 'Foundation', site: 'Site' };
+const types: WorkspaceType[] = ['floor', 'roof', 'foundation', 'elevation', 'site'];
+const labels: Record<WorkspaceType,string> = { floor: 'Floor', roof: 'Roof', foundation: 'Foundation', elevation: 'Elevation', site: 'Site' };
 interface Props {
   document: ProjectDocument;
   onSelect: (id: string) => void;

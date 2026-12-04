@@ -117,6 +117,7 @@ const line = (e: Record<string,any>) => point(e.start) && point(e.end) && (e.sta
 export function validateSpecialistEntities(type: string, entities: unknown): asserts entities is SpecialistEntity[] {
   check(Array.isArray(entities),'entities missing');
   if(type==='floor') { check(entities.length===0,'floor cannot own specialist entities'); return; }
+  if(type==='elevation') { check(entities.length===0,'elevation cannot own non-elevation specialist entities'); return; }
   check(specialistKinds.includes(type as SpecialistKind),'unknown workspace type');
   const ids=new Set<string>();
   const physicalKeys=new Set<string>();

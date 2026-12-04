@@ -82,6 +82,7 @@ const WORKSPACE_TYPE_LABELS: Record<WorkspaceType, string> = {
   floor: 'Floor',
   foundation: 'Foundation',
   roof: 'Roof',
+  elevation: 'Elevation',
   site: 'Site',
 };
 
@@ -915,7 +916,7 @@ export function ProjectDrawingImportModal({
                                 </option>
                               ))}
                             </optgroup>
-                            {(['floor', 'foundation', 'roof', 'site'] as WorkspaceType[]).map((wsType) => (
+                            {(['floor', 'foundation', 'roof', 'elevation', 'site'] as WorkspaceType[]).map((wsType) => (
                               <optgroup key={wsType} label={`New ${WORKSPACE_TYPE_LABELS[wsType]} Workspace`}>
                                 {RESIDENTIAL_WORKSPACE_PRESETS[wsType]
                                   .filter((preset) => !existingTypeNames.has(`${wsType}::${preset.toLowerCase()}`))
@@ -943,7 +944,7 @@ export function ProjectDrawingImportModal({
                             aria-label="Custom workspace label"
                             value={customWsLabel}
                             onChange={(e) => setCustomWsLabel(e.target.value)}
-                            placeholder={`e.g. ${customWsType === 'floor' ? 'Walkout Basement' : customWsType === 'roof' ? 'Detached Shop Roof' : 'Custom label'}`}
+                            placeholder={`e.g. ${customWsType === 'floor' ? 'Walkout Basement' : customWsType === 'roof' ? 'Detached Shop Roof' : customWsType === 'elevation' ? 'Elevation Page 1' : 'Custom label'}`}
                             autoFocus
                             className="flex-1 min-w-[160px] bg-slate-800 border border-slate-600 rounded px-2.5 py-1.5 text-xs text-white"
                           />

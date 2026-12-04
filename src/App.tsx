@@ -54,6 +54,8 @@ import type { RoofEntity, FoundationEntity, SpecialistEntity } from './engine/me
 import { validateRoofTopology } from './engine/measurements/roofMeasurements';
 import { replaceFoundationPresets, replaceSpecialistEntities, restoreWorkspaceSnapshot } from './engine/workspaceController';
 import { WorkspaceBar } from './components/WorkspaceBar';
+import { ElevationToolbar } from './components/ElevationToolbar';
+import { ElevationInspector } from './components/ElevationInspector';
 import { createProjectDocument, workspaceFloorplan, workspaceRenderView, commitWorkspaceRenderView, serializeProjectDocument } from './engine/projectDocument';
 import type { ProjectDocument, WorkspaceType } from './engine/projectDocument';
 import { normalizeProjectInput, selectWorkspace, addWorkspace, renameWorkspace, moveWorkspace, removeWorkspace, canReportProjectEstimate, validateBlueprintBudget, applyProjectDrawingAssignments, workspaceHasCommittedGeometry, type ProjectDrawingTarget } from './engine/workspaceController';
@@ -91,6 +93,7 @@ function AppContent() {
   const [foundationFilter,setFoundationFilter]=useState<{workspaceId:string;kind:string}>({workspaceId:'',kind:'all'});
   const visibleFoundationKind=foundationFilter.workspaceId===activeWorkspace.id?foundationFilter.kind:'all';
   const roofEntities = activeWorkspace.type === 'roof' ? activeWorkspace.measurements as RoofEntity[] : undefined;
+  const isElevationWorkspace = activeWorkspace.type === 'elevation';
   const [highlightedGableId, setHighlightedGableId] = useState<string | null>(null);
   const reportable = canReportProjectEstimate(document);
   // Internal CAD views use immutable shared references; persisted documents remain canonical.
@@ -298,6 +301,7 @@ function AppContent() {
           view: workspaceFloorplan(before, wsId),
           measurements: prevWs.measurements,
           foundationAssemblies: prevWs.foundationAssemblies,
+          elevationAssemblies: prevWs.elevationAssemblies,
         };
         if (wsId === before.activeWorkspaceId) {
           nextActiveHistory = [...nextActiveHistory.slice(-30), snap];
@@ -395,13 +399,13 @@ function AppContent() {
     try {
       const updated = commitWorkspaceRenderView(document, document.activeWorkspaceId, newState, pushHistory);
       if (pushHistory) {
-        const snap = {view: historicalSnapshot || state, measurements: activeWorkspace.measurements, foundationAssemblies: activeWorkspace.foundationAssemblies};
+        const snap = {view: historicalSnapshot || state, measurements: activeWorkspace.measurements, foundationAssemblies: activeWorkspace.foundationAssemblies, elevationAssemblies: activeWorkspace.elevationAssemblies};
         setHistory(prev => [...prev.slice(-30), snap]);
         setRedoStack([]);
       }
       currentDocument.current = updated; setDocument(updated); setIsDirty(true);
     } catch (err) { setStorageWarning(err instanceof Error ? err.message : String(err)); }
-  }, [state, document, setState, activeWorkspace.measurements]);
+  }, [state, document, setState, activeWorkspace.measurements, activeWorkspace.foundationAssemblies, activeWorkspace.elevationAssemblies]);
 
   const handleRoofChange = useCallback((entities: RoofEntity[]): boolean => {
     if(currentDocument.current!==document || activeWorkspace.type!=='roof')return false;
@@ -467,21 +471,21 @@ function AppContent() {
     setIsDirty(true);
     const restored=next.workspaces.find(workspace=>workspace.id===next.activeWorkspaceId)!;
     setSelection(current=>reconcileHistorySelection(current,restored,activeWorkspace));
-    if(restored.type==='floor'||restored.type==='roof')setHistoryRevision(revision=>revision+1);
+    if(restored.type==='floor'||restored.type==='roof'||restored.type==='elevation')setHistoryRevision(revision=>revision+1);
     if(restored.type==='roof')setRoofConstructionActivation(undefined);
   },[activeWorkspace]);
   const handleUndo = useCallback(() => {
     if (!history.length || currentDocument.current!==document) return;
     try{
       restoreSnapshot(history[history.length-1]);
-      setRedoStack(prev=>[{view:state,measurements:activeWorkspace.measurements,foundationAssemblies:activeWorkspace.foundationAssemblies},...prev]);setHistory(prev=>prev.slice(0,-1));
+      setRedoStack(prev=>[{view:state,measurements:activeWorkspace.measurements,foundationAssemblies:activeWorkspace.foundationAssemblies,elevationAssemblies:activeWorkspace.elevationAssemblies},...prev]);setHistory(prev=>prev.slice(0,-1));
     }catch(err){setStorageWarning(err instanceof Error?err.message:String(err))}
   },[history,state,document,activeWorkspace,restoreSnapshot]);
   const handleRedo = useCallback(() => {
     if (!redoStack.length || currentDocument.current!==document) return;
     try{
       restoreSnapshot(redoStack[0]);
-      setHistory(prev=>[...prev.slice(-30),{view:state,measurements:activeWorkspace.measurements,foundationAssemblies:activeWorkspace.foundationAssemblies}]);setRedoStack(prev=>prev.slice(1));
+      setHistory(prev=>[...prev.slice(-30),{view:state,measurements:activeWorkspace.measurements,foundationAssemblies:activeWorkspace.foundationAssemblies,elevationAssemblies:activeWorkspace.elevationAssemblies}]);setRedoStack(prev=>prev.slice(1));
     }catch(err){setStorageWarning(err instanceof Error?err.message:String(err))}
   },[redoStack,state,document,activeWorkspace,restoreSnapshot]);
 
@@ -895,7 +899,7 @@ function AppContent() {
       }
 
       if (e.ctrlKey || e.metaKey) {
-        if((roofEntities||foundationEntities) && ['c','x','v','d'].includes(e.key.toLowerCase()))return;
+        if((roofEntities||foundationEntities||isElevationWorkspace) && ['c','x','v','d'].includes(e.key.toLowerCase()))return;
         switch (e.key.toLowerCase()) {
           case 'c':
             e.preventDefault();
@@ -933,7 +937,7 @@ function AppContent() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleCopy, handleCut, handlePaste, handleDuplicate, handleDeleteSelected, handleUndo, handleRedo, recovery, roofEntities, foundationEntities]);
+  }, [handleCopy, handleCut, handlePaste, handleDuplicate, handleDeleteSelected, handleUndo, handleRedo, recovery, roofEntities, foundationEntities, isElevationWorkspace]);
 
   const handleNewBlankProject = async () => {
     if (!confirmPolygonRoofInterruption()) return;
@@ -1022,7 +1026,14 @@ function AppContent() {
   const [tapeReferenceRequest,setTapeReferenceRequest]=useState(0);
   const handleToolChange = useCallback((tool: ActiveTool) => {
     const requestedCalibrationRef = tool === 'calibrate_scale';
-    const nextTool: ActiveTool = requestedCalibrationRef ? 'ruler_measure' : tool;
+    const candidateTool: ActiveTool = requestedCalibrationRef ? 'ruler_measure' : tool;
+    const nextTool: ActiveTool =
+      isElevationWorkspace &&
+      candidateTool !== 'select' &&
+      candidateTool !== 'ruler_measure' &&
+      candidateTool !== 'text_label'
+        ? 'select'
+        : candidateTool;
     if (nextTool !== activeTool && !confirmPolygonRoofInterruption()) return;
     if(draftBlocksDrawing&&nextTool!=='select'){
       setStorageWarning('Review, apply or cancel the active construction draft before starting another drawing operation.');
@@ -1044,7 +1055,7 @@ function AppContent() {
     if (nextTool !== 'select' && nextTool !== 'ruler_measure' && nextTool !== 'roof_opening' && nextTool !== 'roof_vertex' && nextTool !== 'roof_generate') {
       setSelection({ type: 'none' });
     }
-  }, [activeTool, draftBlocksDrawing, state.settings, handleUpdateSettings, previousSnapSetting, clearSnapSetting]);
+  }, [activeTool, draftBlocksDrawing, isElevationWorkspace, state.settings, handleUpdateSettings, previousSnapSetting, clearSnapSetting]);
 
   // Real-Time Material Take-Off calculation
   const emptyReport = useMemo(() => calculateMTO(createBlankProject()), []);
@@ -1110,7 +1121,7 @@ function AppContent() {
         onRename={(id, name) => changeWorkspace(doc => renameWorkspace(doc, id, name))}
         onMove={(id, direction) => changeWorkspace(doc => moveWorkspace(doc, id, direction))}
         onDelete={id => changeWorkspace(doc => removeWorkspace(doc, id))}/>
-      {!reportable && <div role="status" className="bg-amber-950 text-amber-100 px-3 py-1.5 text-xs">{foundationEntities?'Foundation measurement preview — raw quantities only. Consolidated pricing and reporting unavailable until C.2.':roofEntities?'Roof measurement preview — raw quantities only. Consolidated pricing and reporting unavailable until C.2.':'Workspace editing preview — consolidated project quantities and costs unavailable until C.2.'}</div>}
+      {!reportable && <div role="status" className="bg-amber-950 text-amber-100 px-3 py-1.5 text-xs">{foundationEntities?'Foundation measurement preview — raw quantities only. Consolidated pricing and reporting unavailable until C.2.':roofEntities?'Roof measurement preview — raw quantities only. Consolidated pricing and reporting unavailable until C.2.':isElevationWorkspace?'Elevation workspace — sheet import, architectural scale calibration, and drawing notes are active. Exterior surface tracing and quantities are not yet enabled.':'Workspace editing preview — consolidated project quantities and costs unavailable until C.2.'}</div>}
       {/* 2. MAIN 3-PANEL WORKSPACE */}
       <div className="flex-1 flex overflow-hidden relative">
         {/* Left CAD Tool Palette */}
@@ -1121,7 +1132,7 @@ function AppContent() {
         }} onStandardPrimary={(tool,mode)=>{setStandardPrimary(true);setSlabMode(mode);handleToolChange(tool)}} onStandardSlab={mode=>{setStandardPrimary(false);setStandardSlab(true);setSlabMode(mode);handleToolChange('foundation_slab')}}/> : roofEntities ? <RoofToolbar activeTool={activeTool} planeMode={roofPlaneMode} onSelectTool={handleToolChange} onPlaneMode={mode=>{
           setRoofPlaneMode(mode);
           handleToolChange('roof_plane');
-        }}/> : <Toolbar
+        }}/> : isElevationWorkspace ? <ElevationToolbar activeTool={activeTool} onSelectTool={handleToolChange} /> : <Toolbar
           activeTool={activeTool}
           onSelectTool={handleToolChange}
           activeWallPreset={activeWallPreset}
@@ -1156,10 +1167,11 @@ function AppContent() {
         <CadCanvas
           key={workspaceEpoch}
           workspaceId={activeWorkspace.id}
+          isElevationWorkspace={isElevationWorkspace}
           workspaceHistoryRevision={historyRevision}
           tapeReferenceRequest={tapeReferenceRequest}
           highlightedGableId={highlightedGableId}
-          historyRevision={activeWorkspace.type==='floor'||activeWorkspace.type==='roof'?historyRevision:0}
+          historyRevision={activeWorkspace.type==='floor'||activeWorkspace.type==='roof'||activeWorkspace.type==='elevation'?historyRevision:0}
           foundationEntities={foundationEntities}
           foundationPreview={foundationGhost?.workspaceId===activeWorkspace.id&&foundationGhost.source===foundationEntities?foundationGhost.members:undefined}
           foundationFilter={visibleFoundationKind}
@@ -1196,8 +1208,8 @@ function AppContent() {
           onDeleteSelected={handleDeleteSelected}
           activeWallPreset={activeWallPreset}
           floorLayerVisibility={floorLayerVisibility}
-          onFloorLayerVisibilityChange={setFloorLayerVisibility}
-          onContextMenu={roofEntities||foundationEntities ? undefined : (e, worldPos) => {
+          onFloorLayerVisibilityChange={activeWorkspace.type === 'floor' ? setFloorLayerVisibility : undefined}
+          onContextMenu={roofEntities||foundationEntities||isElevationWorkspace ? undefined : (e, worldPos) => {
             setContextMenu({
               x: e.clientX,
               y: e.clientY,
@@ -1255,8 +1267,22 @@ function AppContent() {
           />
         )}
 
+        {/* Docked Elevation Workspace Inspector (ELEV-R1-A / ELEV-UI-01) */}
+        {isElevationWorkspace && (
+          <ElevationInspector
+            workspaceName={activeWorkspace.name}
+            state={state}
+            assemblies={activeWorkspace.elevationAssemblies}
+            selection={selection}
+            onChange={handleStateChange}
+            onSelect={setSelection}
+            onDelete={handleDeleteSelected}
+            onToolChange={handleToolChange}
+          />
+        )}
+
         {/* Blueprint Underlay Options & Legacy Floating Context Inspector */}
-        {(selection.type === 'underlay' || (activeWorkspace.type !== 'floor' && selection.type !== 'roof' && selection.type !== 'foundation')) && <InspectorPanel
+        {(selection.type === 'underlay' || (activeWorkspace.type !== 'floor' && activeWorkspace.type !== 'elevation' && selection.type !== 'roof' && selection.type !== 'foundation')) && <InspectorPanel
           state={state}
           onChange={handleStateChange}
           selection={selection}
