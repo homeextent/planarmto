@@ -197,6 +197,18 @@ Trace → Specify → Preview → Apply → Select → Modify.
 
 Retain simpler validated direct editing where appropriate to the underlying operation.
 
+### UWS-GUI-14 — Platform-wide Floor workspace styling baseline
+
+The accepted Floor workspace (`Toolbar.tsx` and `FloorInspector.tsx`) is the controlling visual and interaction styling baseline for all new PlanarMTO workspaces—beginning with Exterior Elevation (`ELEV-R1-A` / `ELEV-UI-01`)—and the target styling standard for separately authorized future alignment of existing Foundation and Roof workspaces.
+
+New workspaces shall adopt the established Floor visual conventions:
+
+- **Left tool palette (`w-64`):** Sticky uppercase palette header, colour-coded collapsible tool groups with `border-l-4` trade accents, `bg-sky-600` / `ring-1 ring-sky-400` active tool highlighting, monospace `<kbd>` shortcut badges, and dark inset contextual Tool Options panels where applicable.
+- **Docked right inspector (`w-80`):** Uppercase sky-accented workspace header, 3-column `Construction | Geometry | Quantities` segmented tablist, bordered collapsible `<details>` cards (`rounded-xl border-slate-700 border-l-4`) collapsed by default with committed-specification summaries, and expandable categorized `Quantities` views.
+- **Contractor-oriented copy:** Present clear construction terminology without exposing inactive placeholder tools or internal development milestone identifiers as permanent UI copy.
+
+Existing protected baselines (Foundation `R5.12` frozen; Roof `C.1S-B1` protected) shall not be restyled without separate explicit authorization.
+
 ## 5. UWS-DRF — Common drafting and interaction
 
 ### UWS-DRF-01 — Exact dimensional drafting
