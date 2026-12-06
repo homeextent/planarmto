@@ -1,7 +1,7 @@
 import type { FoundationAssemblyRecord, FoundationPreset } from './measurements/foundationAssemblyModel';
 import { validateFoundationAssemblies, validateFoundationPresets } from './measurements/foundationAssemblyValidation';
-import type { ElevationAssemblyRecord } from './measurements/elevationModel';
-import { validateElevationAssemblies } from './measurements/elevationModel';
+import type { ElevationAssemblyRecord, ElevationEntity } from './measurements/elevationModel';
+import { validateElevationAssemblies, validateElevationEntities } from './measurements/elevationModel';
 import { PROJECT_CHARACTER_BUDGET, UNDERLAY_CHARACTER_BUDGET } from './projectBudget';
 import type { FloorplanState, ProjectSettings } from '../types';
 import { validateFoundationTopology } from './measurements/foundationTopology';
@@ -23,6 +23,7 @@ export interface EstimatingWorkspace {
   measurements: SpecialistEntity[];
   foundationAssemblies?: FoundationAssemblyRecord[];
   elevationAssemblies?: ElevationAssemblyRecord[];
+  elevationEntities?: ElevationEntity[];
 }
 export interface ProjectDocument {
   schemaVersion: 3;
@@ -246,6 +247,10 @@ function validateDocument(value: unknown): asserts value is ProjectDocument {
     if (w.elevationAssemblies !== undefined) {
       requireValue(w.type === 'elevation', 'only elevation workspaces own elevation assembly records');
       validateElevationAssemblies(w.elevationAssemblies);
+    }
+    if (w.elevationEntities !== undefined) {
+      requireValue(w.type === 'elevation', 'only elevation workspaces own elevation entities');
+      validateElevationEntities(w.elevationEntities, (w.elevationAssemblies ?? []) as ElevationAssemblyRecord[]);
     }
     if (w.type === 'elevation') {
       const g = w.geometry as WorkspaceGeometry;

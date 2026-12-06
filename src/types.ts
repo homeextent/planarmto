@@ -668,6 +668,7 @@ export interface ProjectSettings {
 export type ActiveTool =
   | 'foundation_rectangle' | 'foundation_perimeter' | 'foundation_wall' | 'foundation_strip' | 'foundation_pad' | 'foundation_slab' | 'foundation_trench' | 'foundation_excavation' | 'foundation_backfill' | 'foundation_granular' | 'foundation_insulation' | 'foundation_vertical_insulation' | 'foundation_waterproofing' | 'foundation_drainage'
   | 'roof_generate' | 'roof_plane' | 'roof_edge' | 'roof_opening' | 'roof_soffit' | 'roof_insulation' | 'roof_vertex'
+  | 'elevation_surface_polygon' | 'elevation_surface_rect' | 'elevation_divide_surface' | 'elevation_opening_rect' | 'elevation_opening_polygon' | 'elevation_linear'
   | 'select'
   | 'wall_pen'
   | 'wall_rect'
@@ -727,9 +728,11 @@ export type ActiveTool =
   | 'calibrate_scale';
 
 export interface SelectionState {
-  type: 'foundation' | 'roof' | 'none' | 'node' | 'wall' | 'aperture' | 'stamp' | 'room' | 'deck' | 'hardscape' | 'annotation' | 'underlay' | 'multiple';
+  type: 'foundation' | 'roof' | 'elevation' | 'none' | 'node' | 'wall' | 'aperture' | 'stamp' | 'room' | 'deck' | 'hardscape' | 'annotation' | 'underlay' | 'multiple';
   id?: string;
   ids?: string[];
+  /** Optional selected material region ID when `type === 'elevation'` selects a surface region. */
+  regionId?: string;
 }
 
 export interface InsulationTakeoffItem {

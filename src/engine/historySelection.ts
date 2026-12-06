@@ -32,7 +32,7 @@ function selectedIds(selection: SelectionState): readonly string[] {
   if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length) return [];
   for (const entry of ids) if (!hasId(entry)) return [];
   if (id !== undefined && (ids.length !== 1 || id !== ids[0])) return [];
-  if (selection.type !== 'roof' && selection.type !== 'multiple' && id === undefined) return [];
+  if (selection.type !== 'roof' && selection.type !== 'elevation' && selection.type !== 'multiple' && id === undefined) return [];
   return ids;
 }
 
@@ -43,13 +43,30 @@ export function reconcileHistorySelection(
   previous: EstimatingWorkspace,
 ): SelectionState {
   const none: SelectionState = { type: 'none' };
-  if (restored.type !== 'floor' && restored.type !== 'roof') return none;
+  if (restored.type !== 'floor' && restored.type !== 'roof' && restored.type !== 'elevation') return none;
   const ids = selectedIds(selection);
   if (!ids.length) return none;
 
   const { geometry } = restored;
   if (selection.type === 'underlay') {
     return ids[0] === underlayId && geometry.underlay ? selection : none;
+  }
+  if (restored.type === 'elevation') {
+    if (selection.type === 'annotation') {
+      return hasUniqueMatch(geometry.annotations ?? [], ids[0]) ? selection : none;
+    }
+    if (selection.type !== 'elevation') return none;
+    const entities = restored.elevationEntities ?? [];
+    const counts = countIds(entities);
+    if (!ids.every(id => counts.get(id) === 1)) return none;
+    if (ids.length === 1 && selection.regionId) {
+      const match = entities.find(entity => entity.id === ids[0]);
+      if (!match || match.kind !== 'elevationSurface') return none;
+      if (!match.regions.some(r => r.id === selection.regionId)) {
+        return { type: 'elevation', id: match.id };
+      }
+    }
+    return selection;
   }
   if (restored.type === 'roof') {
     if (selection.type !== 'roof') return none;
