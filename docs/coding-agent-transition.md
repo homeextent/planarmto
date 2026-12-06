@@ -2,6 +2,20 @@
 
 The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) govern current scope and milestone sequencing. Earlier transition and validation records follow the current handoff.
 
+## Current staging checkpoint (`ELEV-R1-C` closeout)
+
+Following `C.1E` Floor closeout (V13), `UTM-R1` ([PR #21](https://github.com/homeextent/planarmto/pull/21)), `PDF-ASSIGN-R1` ([PR #23](https://github.com/homeextent/planarmto/pull/23)), `RIM-ENV-R1` ([PR #25](https://github.com/homeextent/planarmto/pull/25)), `GABLE-ENV-R1` ([PR #28](https://github.com/homeextent/planarmto/pull/28)), `ELEV-R1-A` ([PR #33](https://github.com/homeextent/planarmto/pull/33)), `ELEV-R1-B` ([PR #34](https://github.com/homeextent/planarmto/pull/34)), and **`ELEV-R1-C` — Elevation `Select & Move` Unification** ([PR #35](https://github.com/homeextent/planarmto/pull/35)) are integrated on `staging`.
+
+| Reference | Identity |
+| --- | --- |
+| Integrated staging application baseline (PR #35 merge) | `6f6c582aabd9fd9d39ca2a31452f87dd73be5365` |
+| Retained `ELEV-R1-C` feature branch (`feature/elev-r1-c`) | `b1477cf86d66a7fb468a790241f04c8e8dc33d81` |
+| Pre-merge CI (`Validate PlanarMTO`) | Run [`47703866396`](https://github.com/homeextent/planarmto/actions/runs/47703866396) · Job `146253799542` · 618 Node + 183 Chromium = 801/801 + isolated WP integration |
+| Post-merge `staging` CI (`Validate PlanarMTO`) | Run [`47704852053`](https://github.com/homeextent/planarmto/actions/runs/47704852053) · Job `146256922761` · 618 Node + 183 Chromium = 801/801 + isolated WP integration |
+| Next active priority gate | `EXT-AUTH-R1` (cross-workspace exterior envelope measurement authority), followed by `C.2` |
+| Deferred Elevation enhancements | `ELEV-R1-D` (Confirmed Derived Siding Accessories) and Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`) |
+| Protected production `main` | `0423cb605d99d32b6a537f01e7115157388b9ccd` (`v2.15.1`, schema `v3`) |
+
 ## Development V13 handoff (C.1E Floor closeout)
 
 The owner accepted and merged the coordinated Floor programme into `staging` across PR #18 (`OST-B` Floor Object Snap Tracking), PR #19 (`C.1S-B2` Floor interface alignment), and [PR #20](https://github.com/homeextent/planarmto/pull/20) (`C.1E` authoritative Floor measurement ledger, modular inspector, and workspace consolidation, `FLR-01` through `FLR-07C`, merged December 1, 2026 at 21:54:38 EST). **Floor `C.1E`** is now designated a **protected accepted staging baseline** alongside **Foundation `R5.12` (frozen)** and **Roof `C.1S-B1` (protected)**.
