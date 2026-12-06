@@ -117,10 +117,36 @@ import {
 } from 'lucide-react';
 
 import { useProject } from '../context/ProjectContext';
+import type { ElevationAssemblyRecord, ElevationEntity } from '../engine/measurements/elevationModel';
+import { selectElevationEntitiesInMarquee } from '../engine/measurements/elevationModel';
+import type { ElevationDraftOptions } from './ElevationToolbar';
+import {
+  buildElevationRectPolygon,
+  collectElevationTrackingReferences,
+  commitElevationDivideLine,
+  commitElevationLinear,
+  commitElevationOpening,
+  commitElevationSurface,
+  hitTestElevationEntities,
+  isElevationDrawingTool,
+  renderElevationWorkspaceOverlay,
+  resolveElevationPlacementPoint,
+  type ElevationSnapResult,
+} from './elevationCanvasHelpers';
 
 interface CadCanvasProps {
   workspaceId?: string;
   isElevationWorkspace?: boolean;
+  elevationAssemblies?: ElevationAssemblyRecord[];
+  elevationEntities?: ElevationEntity[];
+  elevationDraftOptions?: ElevationDraftOptions;
+  hoveredElevationId?: string | null;
+  locateBoundsRequest?: { minX: number; minY: number; maxX: number; maxY: number; token: number } | null;
+  onElevationChange?: (
+    nextAssemblies: ElevationAssemblyRecord[],
+    nextEntities: ElevationEntity[],
+    nextSelection?: SelectionState
+  ) => void;
   workspaceHistoryRevision?: number;
   tapeReferenceRequest?: number;
   historyRevision: number;
@@ -300,6 +326,12 @@ type RoofPlacement = Omit<RoofSnap, 'type'> & {
 export const CadCanvas: React.FC<CadCanvasProps> = ({
   workspaceId = 'default',
   isElevationWorkspace = false,
+  elevationAssemblies = [],
+  elevationEntities = [],
+  elevationDraftOptions,
+  hoveredElevationId = null,
+  locateBoundsRequest = null,
+  onElevationChange,
   workspaceHistoryRevision = 0,
   tapeReferenceRequest = 0,
   historyRevision,
@@ -338,6 +370,195 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [foundationMode,setFoundationMode]=useState<'rectangle'|'polygon'>('rectangle');
   useEffect(()=>{if((activeTool==='foundation_slab'||activeTool==='foundation_pad'&&standardPrimary)&&slabMode)setFoundationMode(slabMode)},[activeTool,slabMode,standardPrimary]);
   const [foundationVertices,setFoundationVertices]=useState<Point2D[]>([]);
+  const [elevationDraftPoints, setElevationDraftPoints] = useState<Point2D[]>([]);
+  const [elevationCursor, setElevationCursor] = useState<Point2D | null>(null);
+  const [elevationSnap, setElevationSnap] = useState<ElevationSnapResult | null>(null);
+  const [elevationError, setElevationError] = useState<string | null>(null);
+  const [elevationCloseHovered, setElevationCloseHovered] = useState(false);
+  const [elevationTracking] = useState(() => new ObjectSnapTracking<TrackingReference>());
+  const elevationLockedVertexRef = useRef<TrackingReference | null>(null);
+  const elevationDwellTimerRef = useRef<number | null>(null);
+  const elevationPointerWorldRef = useRef<{ world: Point2D; shiftKey: boolean; scale: number } | null>(null);
+  const elevationMarqueeRef = useRef<{ start: Point2D; screen: Point2D; hit: SelectionState | null } | null>(null);
+  const [elevationMarquee, setElevationMarquee] = useState<{ start: Point2D; end: Point2D } | null>(null);
+
+  const clearElevationDwell = useCallback(() => {
+    if (elevationDwellTimerRef.current !== null) {
+      window.clearTimeout(elevationDwellTimerRef.current);
+      elevationDwellTimerRef.current = null;
+    }
+  }, []);
+
+  const refreshElevationSnap = useCallback(
+    (rawWorld: Point2D, shiftKey: boolean, scale: number, allowDwellSchedule: boolean) => {
+      const refs = collectElevationTrackingReferences(elevationEntities, elevationDraftPoints);
+      const delay = elevationTracking.hover(rawWorld, scale, refs, performance.now());
+      if (allowDwellSchedule) {
+        clearElevationDwell();
+        if (delay !== null) {
+          elevationDwellTimerRef.current = window.setTimeout(() => {
+            elevationDwellTimerRef.current = null;
+            if (!elevationPointerWorldRef.current) return;
+            const latest = elevationPointerWorldRef.current;
+            const latestRefs = collectElevationTrackingReferences(
+              elevationEntities,
+              elevationDraftPoints
+            );
+            elevationTracking.hover(latest.world, latest.scale, latestRefs, performance.now());
+            const updatedSnap = resolveElevationPlacementPoint(
+              latest.world,
+              elevationEntities,
+              elevationDraftPoints,
+              latest.scale,
+              elevationTracking,
+              elevationLockedVertexRef,
+              {
+                tool: activeTool,
+                gridSnap: !!state.settings.gridSnap,
+                gridSnapSize: state.settings.gridSnapSize,
+                ortho: latest.shiftKey || state.settings.orthoMode,
+                angleSnapIncrement: state.settings.angleSnapIncrement,
+              }
+            );
+            setElevationCursor(updatedSnap.point);
+            setElevationSnap(updatedSnap);
+          }, Math.ceil(delay));
+        }
+      }
+      const nextSnap = resolveElevationPlacementPoint(
+        rawWorld,
+        elevationEntities,
+        elevationDraftPoints,
+        scale,
+        elevationTracking,
+        elevationLockedVertexRef,
+        {
+          tool: activeTool,
+          gridSnap: !!state.settings.gridSnap,
+          gridSnapSize: state.settings.gridSnapSize,
+          ortho: shiftKey || state.settings.orthoMode,
+          angleSnapIncrement: state.settings.angleSnapIncrement,
+        }
+      );
+      setElevationCursor(nextSnap.point);
+      setElevationSnap(nextSnap);
+      return nextSnap;
+    },
+    [
+      elevationEntities,
+      elevationDraftPoints,
+      elevationTracking,
+      clearElevationDwell,
+      activeTool,
+      state.settings.gridSnap,
+      state.settings.gridSnapSize,
+      state.settings.orthoMode,
+      state.settings.angleSnapIncrement,
+    ]
+  );
+
+  useEffect(() => {
+    clearElevationDwell();
+    elevationTracking.reset();
+    elevationLockedVertexRef.current = null;
+    elevationPointerWorldRef.current = null;
+    setElevationDraftPoints([]);
+    setElevationCursor(null);
+    setElevationSnap(null);
+    setElevationError(null);
+    setElevationCloseHovered(false);
+  }, [activeTool, workspaceId, historyRevision, clearElevationDwell, elevationTracking]);
+
+  useEffect(() => {
+    if (!isElevationWorkspace) return;
+    const applyOverride = (active: boolean) => {
+      if (!elevationTracking.setOverride(active)) return;
+      clearElevationDwell();
+      if (active) elevationLockedVertexRef.current = null;
+      if (elevationPointerWorldRef.current && isElevationDrawingTool(activeTool)) {
+        refreshElevationSnap(
+          elevationPointerWorldRef.current.world,
+          elevationPointerWorldRef.current.shiftKey,
+          elevationPointerWorldRef.current.scale,
+          !active
+        );
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.key === 's' || e.key === 'S') && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (document.activeElement?.tagName === 'INPUT' || document.activeElement?.tagName === 'TEXTAREA') return;
+        applyOverride(true);
+      }
+    };
+    const release = () => applyOverride(false);
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key === 's' || e.key === 'S') release();
+    };
+    const onVis = () => {
+      if (document.hidden) release();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', release);
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      clearElevationDwell();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', release);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [isElevationWorkspace, activeTool, elevationTracking, clearElevationDwell, refreshElevationSnap]);
+
+  const finishElevationMultiPointDraft = useCallback(
+    (points: Point2D[]) => {
+      if (!isElevationWorkspace || !onElevationChange || !elevationDraftOptions) return;
+      if (activeTool === 'elevation_surface_polygon') {
+        if (points.length < 3) {
+          setElevationError('Polygon surface requires at least 3 corners.');
+          return;
+        }
+        const res = commitElevationSurface(points, elevationAssemblies, elevationEntities, elevationDraftOptions);
+        if (res.ok === false) {
+          setElevationError(res.reason);
+          return;
+        }
+        setElevationError(null);
+        setElevationDraftPoints([]);
+        setElevationCursor(null);
+        onElevationChange(res.assemblies, res.entities, res.selection);
+      } else if (activeTool === 'elevation_opening_polygon') {
+        if (points.length < 3) {
+          setElevationError('Polygon opening requires at least 3 corners.');
+          return;
+        }
+        const res = commitElevationOpening(points, elevationAssemblies, elevationEntities, elevationDraftOptions);
+        if (res.ok === false) {
+          setElevationError(res.reason);
+          return;
+        }
+        setElevationError(null);
+        setElevationDraftPoints([]);
+        setElevationCursor(null);
+        onElevationChange(res.assemblies, res.entities, res.selection);
+      } else if (activeTool === 'elevation_linear') {
+        if (points.length < 2) {
+          setElevationError('Linear feature requires at least 2 points.');
+          return;
+        }
+        const res = commitElevationLinear(points, elevationAssemblies, elevationEntities, elevationDraftOptions);
+        if (res.ok === false) {
+          setElevationError(res.reason);
+          return;
+        }
+        setElevationError(null);
+        setElevationDraftPoints([]);
+        setElevationCursor(null);
+        onElevationChange(res.assemblies, res.entities, res.selection);
+      }
+    },
+    [isElevationWorkspace, onElevationChange, elevationDraftOptions, activeTool, elevationAssemblies, elevationEntities]
+  );
   const [correctionVertex,setCorrectionVertex]=useState<number|null>(null);
   const [cornerCursor,setCornerCursor]=useState<Point2D>();
   useEffect(()=>{setCorrectionVertex(null);setCornerCursor(undefined)},[traceCorrection]);
@@ -1166,6 +1387,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ? {
               v: 'select',
               t: 'text_label',
+              r: 'elevation_surface_rect',
+              p: 'elevation_surface_polygon',
+              d: 'elevation_divide_surface',
+              o: 'elevation_opening_rect',
+              g: 'elevation_opening_polygon',
+              l: 'elevation_linear',
             }
           : {
               w: 'wall_pen',
@@ -1174,12 +1401,24 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               v: 'select',
               t: 'text_label',
             };
+        if (isElevationWorkspace && e.key === 'Enter' && elevationDraftPoints.length >= 2) {
+          e.preventDefault();
+          finishElevationMultiPointDraft(elevationDraftPoints);
+          return;
+        }
         if (lower in shortcutMap) {
           e.preventDefault();
           onToolChange(shortcutMap[lower]);
           return;
         }
         if (e.key === 'Escape') {
+          if (isElevationWorkspace && elevationDraftPoints.length > 0) {
+            e.preventDefault();
+            setElevationDraftPoints([]);
+            setElevationCursor(null);
+            setElevationError(null);
+            return;
+          }
           if (activeTool === 'ruler_measure') {
             e.preventDefault();
             const esc = escapeTapeMeasure(tapeMeasure);
@@ -1227,7 +1466,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selection, onDeleteSelected, onSelect, onToolChange, roofEntities, foundationEntities, isElevationWorkspace, polygonAssembly, reportPolygonRoofDraft, dimensionA, activeTool, tapeMeasure, calibrationReview, state.settings.wallJustification]);
+  }, [selection, onDeleteSelected, onSelect, onToolChange, roofEntities, foundationEntities, isElevationWorkspace, elevationDraftPoints, finishElevationMultiPointDraft, polygonAssembly, reportPolygonRoofDraft, dimensionA, activeTool, tapeMeasure, calibrationReview, state.settings.wallJustification]);
 
   // Main rendering function
   const renderCanvas = useCallback(() => {
@@ -3442,6 +3681,25 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       ctx.restore();
     }
 
+    if (isElevationWorkspace) {
+      renderElevationWorkspaceOverlay(
+        ctx,
+        worldToScreen,
+        elevationEntities,
+        selection,
+        hoveredElevationId,
+        {
+          tool: activeTool,
+          points: elevationDraftPoints,
+          cursor: elevationCursor,
+          snap: elevationSnap,
+          closeHovered: elevationCloseHovered,
+        },
+        state.settings.unitSystem === 'metric',
+        elevationMarquee
+      );
+    }
+
     ctx.restore();
   }, [
     state,
@@ -3463,7 +3721,27 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     traceCorrection,correctionVertex,cornerCursor,foundationEntities,visibleFoundation,foundationPreview,primaryDraft,primaryTrace,assemblyDraftOutline,validPerimeterCandidate,perimeterOutline,foundationStart,foundationCursor,foundationGuide,foundationVertices,foundationMarquee,wallReference,wallReferenceWidth,
     roofEntities, identifiedRoofEdges, highlightedGableId, roofDraft, roofCursor, roofVertex, roofMode, roofTarget, roofAcquired, generationOutline, paintedRoofPreview, roofMarquee,
     floorPlacementActive, floorAcquired, floorLayerVisibility, wallFlipSide, floorPolygonDraft, closePerimeterHovered, activeWallPreset,
+    isElevationWorkspace, elevationEntities, hoveredElevationId, elevationDraftPoints, elevationCursor, elevationSnap, elevationCloseHovered, elevationMarquee,
   ]);
+
+  useEffect(() => {
+    if (!locateBoundsRequest || !canvasRef.current) return;
+    const rect = canvasRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const bw = Math.max(locateBoundsRequest.maxX - locateBoundsRequest.minX, 1);
+    const bh = Math.max(locateBoundsRequest.maxY - locateBoundsRequest.minY, 1);
+    const paddingPx = 80;
+    const availW = Math.max(rect.width - paddingPx * 2, 100);
+    const availH = Math.max(rect.height - paddingPx * 2, 100);
+    const nextScale = Math.max(4, Math.min(120, Math.min(availW / bw, availH / bh)));
+    const cx = (locateBoundsRequest.minX + locateBoundsRequest.maxX) / 2;
+    const cy = (locateBoundsRequest.minY + locateBoundsRequest.maxY) / 2;
+    setTransform({
+      scale: nextScale,
+      x: rect.width / 2 - cx * nextScale,
+      y: rect.height / 2 - cy * nextScale,
+    });
+  }, [locateBoundsRequest]);
 
   useEffect(() => {
     renderCanvas();
@@ -4146,6 +4424,113 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       return;
     }
+    if (isElevationWorkspace && onElevationChange && elevationDraftOptions && (isElevationDrawingTool(activeTool) || activeTool === 'select')) {
+      const toleranceWorld = 10 / transform.scale;
+      if (activeTool === 'select') {
+        const hit = hitTestElevationEntities(rawWorld, elevationEntities, toleranceWorld);
+        const noteHit = (state.annotations || []).find(
+          (a) => Math.hypot(rawWorld.x - a.x, rawWorld.y - a.y) <= toleranceWorld * 1.5
+        );
+        const underlayDraggable = !!state.underlay && state.underlay.isVisible && !state.underlay.isLocked && isHoveringUnderlay;
+        if (!hit && (noteHit || underlayDraggable)) {
+          // Preserve existing shared note/underlay select & drag behaviour.
+        } else {
+          // Directional marquee drag (window L→R, crossing R→L); a click without drag selects the hit.
+          elevationMarqueeRef.current = {
+            start: rawWorld,
+            screen: { x: clientX, y: clientY },
+            hit,
+          };
+          return;
+        }
+      } else {
+
+      const snapped = resolveElevationPlacementPoint(
+        rawWorld,
+        elevationEntities,
+        elevationDraftPoints,
+        transform.scale,
+        elevationTracking,
+        elevationLockedVertexRef,
+        {
+          tool: activeTool,
+          gridSnap: !!state.settings.gridSnap,
+          gridSnapSize: state.settings.gridSnapSize,
+          ortho: e.shiftKey || state.settings.orthoMode,
+          angleSnapIncrement: state.settings.angleSnapIncrement,
+        }
+      );
+      const pt = snapped.point;
+
+      if (activeTool === 'elevation_surface_rect' || activeTool === 'elevation_opening_rect') {
+        if (elevationDraftPoints.length === 0) {
+          setElevationDraftPoints([pt]);
+          setElevationCursor(pt);
+          setElevationError(null);
+        } else {
+          const poly = buildElevationRectPolygon(elevationDraftPoints[0], pt);
+          const res =
+            activeTool === 'elevation_surface_rect'
+              ? commitElevationSurface(poly, elevationAssemblies, elevationEntities, elevationDraftOptions)
+              : commitElevationOpening(poly, elevationAssemblies, elevationEntities, elevationDraftOptions);
+          if (res.ok === false) {
+            setElevationError(res.reason);
+          } else {
+            setElevationError(null);
+            onElevationChange(res.assemblies, res.entities, res.selection);
+          }
+          setElevationDraftPoints([]);
+          setElevationCursor(null);
+        }
+        return;
+      }
+
+      if (activeTool === 'elevation_divide_surface') {
+        if (elevationDraftPoints.length === 0) {
+          setElevationDraftPoints([pt]);
+          setElevationCursor(pt);
+          setElevationError(null);
+        } else {
+          const res = commitElevationDivideLine(
+            elevationDraftPoints[0],
+            pt,
+            elevationAssemblies,
+            elevationEntities,
+            elevationDraftOptions,
+            selection
+          );
+          if (res.ok === false) {
+            setElevationError(res.reason);
+          } else {
+            setElevationError(null);
+            onElevationChange(res.assemblies, res.entities, res.selection);
+          }
+          setElevationDraftPoints([]);
+          setElevationCursor(null);
+        }
+        return;
+      }
+
+      if (activeTool === 'elevation_surface_polygon' || activeTool === 'elevation_opening_polygon') {
+        if (snapped.isClosingVertex) {
+          finishElevationMultiPointDraft(elevationDraftPoints);
+          return;
+        }
+        setElevationDraftPoints((prev) => [...prev, pt]);
+        setElevationCursor(pt);
+        setElevationError(null);
+        return;
+      }
+
+      if (activeTool === 'elevation_linear') {
+        setElevationDraftPoints((prev) => [...prev, pt]);
+        setElevationCursor(pt);
+        setElevationError(null);
+        return;
+      }
+      }
+    }
+
     if(foundationEntities&&(foundationTool||activeTool==='select')){if(foundationTool){if(primaryTrace||(perimeterTool||standardSlabRectangle)&&perimeterOutline)return;const p=foundationSnap(rawWorld);if(foundationPolygon)addFoundationVertex(p);else if(!foundationStart)setFoundationStart(p);else placeFoundation(foundationStart,p);}else{const hit=[...(visibleFoundation??[])].reverse().find(q=>{const footprint=foundationFootprint(q);return !!(footprint&&isPointInPolygon(rawWorld,footprint))||('start' in q&&segmentDistance(rawWorld,q.start,q.end).distance<=10/transform.scale)});foundationDrag.current={start:rawWorld,screen:{x:clientX,y:clientY},hitId:hit?.id,shift:e.shiftKey};}return;}
     if (roofEntities && onRoofChange && (activeTool.startsWith('roof_') || activeTool==='select')) {
       const tolerance=10/transform.scale;
@@ -4643,6 +5028,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
     const rawWorld = screenToWorld(clientX, clientY);
     
+    if (elevationMarqueeRef.current) {
+      if (!(e.buttons & 1)) {
+        elevationMarqueeRef.current = null;
+        setElevationMarquee(null);
+        return;
+      }
+      const drag = elevationMarqueeRef.current;
+      if (distance(drag.screen, { x: clientX, y: clientY }) >= 4 || elevationMarquee) {
+        setElevationMarquee({ start: drag.start, end: rawWorld });
+      }
+      return;
+    }
     if(foundationDrag.current){if(!(e.buttons&1)){clearFoundationDrag();return;}const drag=foundationDrag.current;if(distance(drag.screen,{x:clientX,y:clientY})>=4||foundationMarquee)setFoundationMarquee({start:drag.start,end:rawWorld});return;}
     if(roofDrag.current){
       if(!(e.buttons&1)){clearRoofDrag();return;}
@@ -4650,6 +5047,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if(distance(drag.screen,{x:clientX,y:clientY})>=4||roofMarquee)setRoofMarquee({start:drag.start,end:rawWorld});
       return;
     }
+    if (isElevationWorkspace && isElevationDrawingTool(activeTool)) {
+      elevationPointerWorldRef.current = { world: rawWorld, shiftKey: e.shiftKey, scale: transform.scale };
+      refreshElevationSnap(rawWorld, e.shiftKey, transform.scale, true);
+      return;
+    }
+
     if(foundationTool){if(!perimeterOutline){const p=foundationSnap(rawWorld,true);setFoundationCursor(p);}return;}
     if(roofEntities&&activeTool.startsWith('roof_')) {
       if(!generationOutline){
@@ -4923,6 +5326,28 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Handle Mouse Up
   const handleMouseUp = (e: React.MouseEvent) => {
+    if (elevationMarqueeRef.current && e.button === 0) {
+      const drag = elevationMarqueeRef.current;
+      elevationMarqueeRef.current = null;
+      setElevationMarquee(null);
+      const rect = canvasRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const screen = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      if (distance(drag.screen, screen) >= 4) {
+        const end = screenToWorld(screen.x, screen.y);
+        const ids = selectElevationEntitiesInMarquee(elevationEntities, drag.start, end);
+        onSelect(
+          ids.length === 0
+            ? { type: 'none' }
+            : ids.length === 1
+            ? { type: 'elevation', id: ids[0] }
+            : { type: 'elevation', ids }
+        );
+      } else {
+        onSelect(drag.hit ?? { type: 'none' });
+      }
+      return;
+    }
     if(foundationDrag.current&&foundationEntities&&e.button===0){const drag=foundationDrag.current,rect=canvasRef.current?.getBoundingClientRect();clearFoundationDrag();if(!rect)return;const screen={x:e.clientX-rect.left,y:e.clientY-rect.top},end=screenToWorld(screen.x,screen.y);const hits=distance(drag.screen,screen)>=4?foundationWindowSelection(visibleFoundation??[],drag.start,end):drag.hitId?[drag.hitId]:[];const ids=new Set(drag.shift&&selection.type==='foundation'?(selection.ids??(selection.id?[selection.id]:[])):[]);for(const id of hits){if(drag.shift&&ids.has(id))ids.delete(id);else ids.add(id);}const list=[...ids];onSelect(list.length===0?{type:'none'}:list.length===1?{type:'foundation',id:list[0]}:{type:'foundation',ids:list});return;}
     if(roofDrag.current&&roofEntities&&e.button===0){
       const drag=roofDrag.current,rect=canvasRef.current?.getBoundingClientRect();
@@ -5031,6 +5456,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Handle Double Click to finish wall drawing chain
   const handleDoubleClick = () => {
+    if (isElevationWorkspace && isElevationDrawingTool(activeTool)) {
+      if (elevationDraftPoints.length >= 2) {
+        finishElevationMultiPointDraft(elevationDraftPoints);
+      }
+      return;
+    }
     if(activeTool.startsWith('roof_'))return;
     if (activeTool === 'wall_pen') {
       setActiveWallStartNodeId(null);
@@ -5052,6 +5483,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       className={`relative flex-1 w-full h-full bg-slate-950 overflow-hidden select-none ${cursorClass}`}
     >
       {(assemblyDraftOutline||primaryDraft||primaryTrace)&&<div role="status" aria-label="Uncommitted foundation trace" className="pointer-events-none absolute left-3 bottom-12 rounded bg-slate-900 px-2 py-1 text-xs text-amber-300">Draft trace</div>}
+      {isElevationWorkspace && elevationError && (
+        <div
+          role="alert"
+          aria-label="Elevation drafting feedback"
+          className="absolute top-3 left-1/2 -translate-x-1/2 z-20 rounded-lg border border-amber-500/50 bg-slate-900/95 px-3 py-1.5 text-xs text-amber-200 shadow-lg"
+        >
+          {elevationError}
+        </div>
+      )}
       {(validPerimeterCandidate?.members??foundationPreview)?.length? <div role="status" aria-label="Foundation graphical preview" className="absolute top-12 left-3 z-10 pointer-events-none rounded bg-emerald-950 px-2 py-1 text-xs text-emerald-200">Preview — {(validPerimeterCandidate?.members??foundationPreview)?.length} uncommitted components</div>:null}
       <canvas
         ref={canvasRef}
@@ -5381,6 +5821,33 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             Close Perimeter
           </button>
         )}
+        {isElevationWorkspace &&
+          (activeTool === 'elevation_surface_polygon' || activeTool === 'elevation_opening_polygon') &&
+          elevationDraftPoints.length >= 3 && (
+            <button
+              type="button"
+              onMouseEnter={() => setElevationCloseHovered(true)}
+              onMouseLeave={() => setElevationCloseHovered(false)}
+              onClick={() => {
+                setElevationCloseHovered(false);
+                finishElevationMultiPointDraft(elevationDraftPoints);
+              }}
+              className="bg-emerald-700 hover:bg-emerald-600 px-2 py-0.5 rounded text-[10px] font-semibold text-white cursor-pointer"
+            >
+              Close Polygon
+            </button>
+          )}
+        {isElevationWorkspace &&
+          activeTool === 'elevation_linear' &&
+          elevationDraftPoints.length >= 2 && (
+            <button
+              type="button"
+              onClick={() => finishElevationMultiPointDraft(elevationDraftPoints)}
+              className="bg-rose-700 hover:bg-rose-600 px-2 py-0.5 rounded text-[10px] font-semibold text-white cursor-pointer"
+            >
+              Finish Linear
+            </button>
+          )}
         {!roofEntities&&!foundationEntities&&!isElevationWorkspace&&onFloorLayerVisibilityChange&&(
           <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg px-1.5 py-0.5" role="group" aria-label="Floor layer visibility">
             {([

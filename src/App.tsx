@@ -52,9 +52,11 @@ import { FoundationToolbar, FoundationInspector } from './components/FoundationW
 import { RoofToolbar, RoofInspector } from './components/RoofWorkspace';
 import type { RoofEntity, FoundationEntity, SpecialistEntity } from './engine/measurements/measurementTypes';
 import { validateRoofTopology } from './engine/measurements/roofMeasurements';
-import { replaceFoundationPresets, replaceSpecialistEntities, restoreWorkspaceSnapshot } from './engine/workspaceController';
+import { replaceElevationState, replaceFoundationPresets, replaceSpecialistEntities, restoreWorkspaceSnapshot } from './engine/workspaceController';
+import type { ElevationAssemblyRecord, ElevationEntity } from './engine/measurements/elevationModel';
+import { pruneEmptyElevationAssemblies, resolveElevationDeletion } from './engine/measurements/elevationModel';
 import { WorkspaceBar } from './components/WorkspaceBar';
-import { ElevationToolbar } from './components/ElevationToolbar';
+import { DEFAULT_ELEVATION_DRAFT_OPTIONS, ElevationToolbar, type ElevationDraftOptions } from './components/ElevationToolbar';
 import { ElevationInspector } from './components/ElevationInspector';
 import { createProjectDocument, workspaceFloorplan, workspaceRenderView, commitWorkspaceRenderView, serializeProjectDocument } from './engine/projectDocument';
 import type { ProjectDocument, WorkspaceType } from './engine/projectDocument';
@@ -95,6 +97,9 @@ function AppContent() {
   const roofEntities = activeWorkspace.type === 'roof' ? activeWorkspace.measurements as RoofEntity[] : undefined;
   const isElevationWorkspace = activeWorkspace.type === 'elevation';
   const [highlightedGableId, setHighlightedGableId] = useState<string | null>(null);
+  const [elevationDraftOptions, setElevationDraftOptions] = useState<ElevationDraftOptions>(DEFAULT_ELEVATION_DRAFT_OPTIONS);
+  const [hoveredElevationId, setHoveredElevationId] = useState<string | null>(null);
+  const [locateBoundsRequest, setLocateBoundsRequest] = useState<{ minX: number; minY: number; maxX: number; maxY: number; token: number } | null>(null);
   const reportable = canReportProjectEstimate(document);
   // Internal CAD views use immutable shared references; persisted documents remain canonical.
   const setState = useCallback((change: FloorplanState | ((prev: FloorplanState) => FloorplanState)) => {
@@ -302,6 +307,7 @@ function AppContent() {
           measurements: prevWs.measurements,
           foundationAssemblies: prevWs.foundationAssemblies,
           elevationAssemblies: prevWs.elevationAssemblies,
+          elevationEntities: prevWs.elevationEntities,
         };
         if (wsId === before.activeWorkspaceId) {
           nextActiveHistory = [...nextActiveHistory.slice(-30), snap];
@@ -399,13 +405,49 @@ function AppContent() {
     try {
       const updated = commitWorkspaceRenderView(document, document.activeWorkspaceId, newState, pushHistory);
       if (pushHistory) {
-        const snap = {view: historicalSnapshot || state, measurements: activeWorkspace.measurements, foundationAssemblies: activeWorkspace.foundationAssemblies, elevationAssemblies: activeWorkspace.elevationAssemblies};
+        const snap = {view: historicalSnapshot || state, measurements: activeWorkspace.measurements, foundationAssemblies: activeWorkspace.foundationAssemblies, elevationAssemblies: activeWorkspace.elevationAssemblies, elevationEntities: activeWorkspace.elevationEntities};
         setHistory(prev => [...prev.slice(-30), snap]);
         setRedoStack([]);
       }
       currentDocument.current = updated; setDocument(updated); setIsDirty(true);
     } catch (err) { setStorageWarning(err instanceof Error ? err.message : String(err)); }
-  }, [state, document, setState, activeWorkspace.measurements, activeWorkspace.foundationAssemblies, activeWorkspace.elevationAssemblies]);
+  }, [state, document, setState, activeWorkspace.measurements, activeWorkspace.foundationAssemblies, activeWorkspace.elevationAssemblies, activeWorkspace.elevationEntities]);
+
+  const handleElevationChange = useCallback(
+    (
+      nextAssemblies: ElevationAssemblyRecord[],
+      nextEntities: ElevationEntity[],
+      nextSelection?: SelectionState
+    ) => {
+      if (currentDocument.current !== document || activeWorkspace.type !== 'elevation') return;
+      try {
+        const updated = replaceElevationState(document, activeWorkspace.id, nextAssemblies, nextEntities);
+        const snap: WorkspaceSnapshot = {
+          view: state,
+          measurements: activeWorkspace.measurements,
+          foundationAssemblies: activeWorkspace.foundationAssemblies,
+          elevationAssemblies: activeWorkspace.elevationAssemblies,
+          elevationEntities: activeWorkspace.elevationEntities,
+        };
+        setHistory((prev) => [...prev.slice(-30), snap]);
+        setRedoStack([]);
+        currentDocument.current = updated;
+        setDocument(updated);
+        setIsDirty(true);
+        setStorageWarning('');
+        if (nextSelection !== undefined) setSelection(nextSelection);
+        if (
+          elevationDraftOptions.activeAssemblyId &&
+          !nextAssemblies.some((a) => a.id === elevationDraftOptions.activeAssemblyId)
+        ) {
+          setElevationDraftOptions((prev) => ({ ...prev, activeAssemblyId: '' }));
+        }
+      } catch (err) {
+        setStorageWarning(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [document, activeWorkspace, state, elevationDraftOptions.activeAssemblyId]
+  );
 
   const handleRoofChange = useCallback((entities: RoofEntity[]): boolean => {
     if(currentDocument.current!==document || activeWorkspace.type!=='roof')return false;
@@ -478,14 +520,14 @@ function AppContent() {
     if (!history.length || currentDocument.current!==document) return;
     try{
       restoreSnapshot(history[history.length-1]);
-      setRedoStack(prev=>[{view:state,measurements:activeWorkspace.measurements,foundationAssemblies:activeWorkspace.foundationAssemblies,elevationAssemblies:activeWorkspace.elevationAssemblies},...prev]);setHistory(prev=>prev.slice(0,-1));
+      setRedoStack(prev=>[{view:state,measurements:activeWorkspace.measurements,foundationAssemblies:activeWorkspace.foundationAssemblies,elevationAssemblies:activeWorkspace.elevationAssemblies,elevationEntities:activeWorkspace.elevationEntities},...prev]);setHistory(prev=>prev.slice(0,-1));
     }catch(err){setStorageWarning(err instanceof Error?err.message:String(err))}
   },[history,state,document,activeWorkspace,restoreSnapshot]);
   const handleRedo = useCallback(() => {
     if (!redoStack.length || currentDocument.current!==document) return;
     try{
       restoreSnapshot(redoStack[0]);
-      setHistory(prev=>[...prev.slice(-30),{view:state,measurements:activeWorkspace.measurements,foundationAssemblies:activeWorkspace.foundationAssemblies,elevationAssemblies:activeWorkspace.elevationAssemblies}]);setRedoStack(prev=>prev.slice(1));
+      setHistory(prev=>[...prev.slice(-30),{view:state,measurements:activeWorkspace.measurements,foundationAssemblies:activeWorkspace.foundationAssemblies,elevationAssemblies:activeWorkspace.elevationAssemblies,elevationEntities:activeWorkspace.elevationEntities}]);setRedoStack(prev=>prev.slice(1));
     }catch(err){setStorageWarning(err instanceof Error?err.message:String(err))}
   },[redoStack,state,document,activeWorkspace,restoreSnapshot]);
 
@@ -493,6 +535,28 @@ function AppContent() {
 
   // Handle Deleting Selected CAD Element
   const handleDeleteSelected = useCallback(() => {
+    if (selection.type === 'elevation' && isElevationWorkspace && (selection.id || selection.ids?.length)) {
+      const currentAssemblies = activeWorkspace.elevationAssemblies ?? [];
+      const currentEntities = activeWorkspace.elevationEntities ?? [];
+      const selectedIds = selection.ids ?? (selection.id ? [selection.id] : []);
+      const plan = resolveElevationDeletion(currentEntities, selectedIds);
+      if (plan.removeIds.size === 0) return;
+      if (
+        plan.requiresReview &&
+        !window.confirm(
+          `Delete ${selectedIds.length} selected elevation item(s), including ${plan.surfaceCount} surface(s), ${plan.dependentOpeningCount} hosted opening(s) and ${plan.dependentLinearCount} hosted linear feature(s)?`
+        )
+      ) {
+        return;
+      }
+      const remainingEntities = currentEntities.filter((e) => !plan.removeIds.has(e.id));
+      handleElevationChange(
+        pruneEmptyElevationAssemblies(currentAssemblies, remainingEntities),
+        remainingEntities,
+        { type: 'none' }
+      );
+      return;
+    }
     if(selection.type==='foundation'&&foundationEntities){
       const ids=selection.ids??(selection.id?[selection.id]:[]);
       if(!ids.length)return;
@@ -1031,7 +1095,8 @@ function AppContent() {
       isElevationWorkspace &&
       candidateTool !== 'select' &&
       candidateTool !== 'ruler_measure' &&
-      candidateTool !== 'text_label'
+      candidateTool !== 'text_label' &&
+      !candidateTool.startsWith('elevation_')
         ? 'select'
         : candidateTool;
     if (nextTool !== activeTool && !confirmPolygonRoofInterruption()) return;
@@ -1121,7 +1186,7 @@ function AppContent() {
         onRename={(id, name) => changeWorkspace(doc => renameWorkspace(doc, id, name))}
         onMove={(id, direction) => changeWorkspace(doc => moveWorkspace(doc, id, direction))}
         onDelete={id => changeWorkspace(doc => removeWorkspace(doc, id))}/>
-      {!reportable && <div role="status" className="bg-amber-950 text-amber-100 px-3 py-1.5 text-xs">{foundationEntities?'Foundation measurement preview — raw quantities only. Consolidated pricing and reporting unavailable until C.2.':roofEntities?'Roof measurement preview — raw quantities only. Consolidated pricing and reporting unavailable until C.2.':isElevationWorkspace?'Elevation workspace — sheet import, architectural scale calibration, and drawing notes are active. Exterior surface tracing and quantities are not yet enabled.':'Workspace editing preview — consolidated project quantities and costs unavailable until C.2.'}</div>}
+      {!reportable && <div role="status" className="bg-amber-950 text-amber-100 px-3 py-1.5 text-xs">{foundationEntities?'Foundation measurement preview — raw quantities only. Consolidated pricing and reporting unavailable until C.2.':roofEntities?'Roof measurement preview — raw quantities only. Consolidated pricing and reporting unavailable until C.2.':isElevationWorkspace?'Elevation measurement preview — raw quantities only. Consolidated pricing and reporting unavailable until C.2.':'Workspace editing preview — consolidated project quantities and costs unavailable until C.2.'}</div>}
       {/* 2. MAIN 3-PANEL WORKSPACE */}
       <div className="flex-1 flex overflow-hidden relative">
         {/* Left CAD Tool Palette */}
@@ -1132,7 +1197,7 @@ function AppContent() {
         }} onStandardPrimary={(tool,mode)=>{setStandardPrimary(true);setSlabMode(mode);handleToolChange(tool)}} onStandardSlab={mode=>{setStandardPrimary(false);setStandardSlab(true);setSlabMode(mode);handleToolChange('foundation_slab')}}/> : roofEntities ? <RoofToolbar activeTool={activeTool} planeMode={roofPlaneMode} onSelectTool={handleToolChange} onPlaneMode={mode=>{
           setRoofPlaneMode(mode);
           handleToolChange('roof_plane');
-        }}/> : isElevationWorkspace ? <ElevationToolbar activeTool={activeTool} onSelectTool={handleToolChange} /> : <Toolbar
+        }}/> : isElevationWorkspace ? <ElevationToolbar activeTool={activeTool} onSelectTool={handleToolChange} assemblies={activeWorkspace.elevationAssemblies ?? []} draftOptions={elevationDraftOptions} onDraftOptionsChange={setElevationDraftOptions} /> : <Toolbar
           activeTool={activeTool}
           onSelectTool={handleToolChange}
           activeWallPreset={activeWallPreset}
@@ -1168,6 +1233,12 @@ function AppContent() {
           key={workspaceEpoch}
           workspaceId={activeWorkspace.id}
           isElevationWorkspace={isElevationWorkspace}
+          elevationAssemblies={activeWorkspace.elevationAssemblies}
+          elevationEntities={activeWorkspace.elevationEntities}
+          elevationDraftOptions={elevationDraftOptions}
+          hoveredElevationId={hoveredElevationId}
+          locateBoundsRequest={locateBoundsRequest}
+          onElevationChange={handleElevationChange}
           workspaceHistoryRevision={historyRevision}
           tapeReferenceRequest={tapeReferenceRequest}
           highlightedGableId={highlightedGableId}
@@ -1267,15 +1338,22 @@ function AppContent() {
           />
         )}
 
-        {/* Docked Elevation Workspace Inspector (ELEV-R1-A / ELEV-UI-01) */}
+        {/* Docked Elevation Workspace Inspector (ELEV-R1-A / ELEV-R1-B / ELEV-UI-01) */}
         {isElevationWorkspace && (
           <ElevationInspector
+            workspaceId={activeWorkspace.id}
             workspaceName={activeWorkspace.name}
             state={state}
             assemblies={activeWorkspace.elevationAssemblies}
+            entities={activeWorkspace.elevationEntities}
             selection={selection}
             onChange={handleStateChange}
+            onElevationChange={handleElevationChange}
             onSelect={setSelection}
+            onHoverEntity={setHoveredElevationId}
+            onLocateBounds={(bounds) =>
+              setLocateBoundsRequest({ ...bounds, token: Date.now() + Math.random() })
+            }
             onDelete={handleDeleteSelected}
             onToolChange={handleToolChange}
           />

@@ -45,10 +45,19 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
 
     const toolbar = page.getByRole('complementary', { name: 'Elevation tool palette' });
     await expect(toolbar).toBeVisible();
+    await expect(toolbar.getByRole('button', { name: 'DRAFTING & GEOMETRY' })).toBeVisible();
+    await expect(toolbar.getByRole('button', { name: 'OPENINGS & LINEAR' })).toBeVisible();
     await expect(toolbar.getByRole('button', { name: 'Select & Pan' })).toBeVisible();
     await expect(toolbar.getByRole('button', { name: 'Tape Measure' })).toBeVisible();
     await expect(toolbar.getByRole('button', { name: 'Text Label / Note' })).toBeVisible();
     await expect(toolbar.getByRole('button', { name: /Wall Pen/i })).toHaveCount(0);
+
+    // Inline Tool Options appear directly inside DRAFTING & GEOMETRY when a surface tool is active
+    await toolbar.getByRole('button', { name: 'Trace Surface (Rect)' }).click();
+    await expect(toolbar.locator('[data-palette-group="drafting_geometry"] [aria-label="Surface tool options"]')).toBeVisible();
+    await toolbar.getByRole('button', { name: 'Opening Cutout (Rect)' }).click();
+    await expect(toolbar.locator('[data-palette-group="openings_linear"] [aria-label="Openings and linear tool options"]')).toBeVisible();
+    await toolbar.getByRole('button', { name: 'Select & Pan' }).click();
 
     // Floor layer visibility HUD must NOT appear in Elevation workspace
     await expect(page.getByRole('group', { name: 'Floor layer visibility' })).toHaveCount(0);
@@ -60,12 +69,18 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await inspector.getByRole('tab', { name: 'Geometry' }).click();
     await expect(inspector.getByText('Vertical Elevation (2D)')).toBeVisible();
     await inspector.getByRole('tab', { name: 'Quantities' }).click();
-    await expect(inspector.getByText(/No measured exterior quantities/i)).toBeVisible();
+    await expect(inspector.getByText(/No measured exterior cladding recorded yet/i)).toBeVisible();
 
-    // Press Floor drafting hotkeys (W, R, P) and verify tool stays on Select & Pan
+    // Floor Wall Pen hotkey (W) must NOT leak into Elevation workspace
     await page.keyboard.press('w');
+    await expect(toolbar.getByRole('button', { name: 'Select & Pan' })).toHaveAttribute('aria-pressed', 'true');
+
+    // Elevation drafting hotkeys (R, P, D, O, L) activate Elevation tools cleanly
     await page.keyboard.press('r');
-    await page.keyboard.press('p');
+    await expect(toolbar.getByRole('button', { name: 'Trace Surface (Rect)' })).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('d');
+    await expect(toolbar.getByRole('button', { name: 'Divide Surface' })).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.press('v');
     await expect(toolbar.getByRole('button', { name: 'Select & Pan' })).toHaveAttribute('aria-pressed', 'true');
 
     // Press shared M hotkey -> activates Tape Measure; V -> back to Select & Pan
@@ -129,5 +144,106 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     // Switch to second Elevation workspace and confirm independent 1/8" scale
     await wsGroup.getByRole('button', { name: /Garage Elevations · Elevation/ }).click();
     await expect(inspector.getByText('Proposed: 1/8" = 1\'-0" (Unverified)', { exact: true })).toBeVisible();
+  });
+
+  test('ELEV-R1-B: Trace surface, divide horizontally, cut crossing opening, toggle Full Envelope, verify live Quantities & Undo/Redo', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForSelector('canvas');
+
+    // Create Elevation workspace
+    await page.getByRole('button', { name: '+ Add workspace' }).click();
+    await page.getByLabel('Workspace type').selectOption('elevation');
+    await page.getByLabel('New workspace name').fill('Front Elevation Sheet');
+    await page.getByRole('button', { name: 'Create' }).click();
+
+    const canvas = page.locator('canvas').first();
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error('Canvas bounding box unavailable');
+
+    const toolbar = page.getByRole('complementary', { name: 'Elevation tool palette' });
+    const inspector = page.getByRole('complementary', { name: 'Elevation workspace inspector' });
+
+    // 1. Trace rectangular elevation surface (auto-creates "Elevation 1")
+    await toolbar.getByRole('button', { name: 'Trace Surface (Rect)' }).click();
+    await page.mouse.click(box.x + 120, box.y + 120);
+    await page.mouse.click(box.x + 480, box.y + 360);
+
+    // Surface is selected in Construction tab and "Elevation 1" was auto-created; Assembly list hidden while editing
+    await expect(inspector.getByLabel('Elevation name')).toHaveValue('Elevation 1');
+    await expect(inspector.getByLabel('Host surface label')).toBeVisible();
+    await expect(inspector.getByText('Material Regions (1)')).toBeVisible();
+    await expect(inspector.getByRole('button', { name: 'All Elevations' })).toBeVisible();
+    await expect(inspector.getByLabel('Add elevation assembly')).toHaveCount(0);
+
+    // 2. Divide surface horizontally at 48 in (4'-0") above lower boundary into Vinyl (upper) + Brick (lower)
+    const divInput = inspector.getByLabel('Horizontal division height');
+    await expect(divInput).toHaveAttribute('step', '1');
+    await expect(divInput).toHaveAttribute('min', '0');
+    await expect(divInput).toHaveValue('48');
+    await expect(inspector.getByText(`4'-0"`)).toBeVisible();
+    await inspector.getByLabel('Lower split cladding').selectOption('brick_veneer');
+    await inspector.getByRole('button', { name: 'Split' }).click();
+    await expect(inspector.getByText('Material Regions (2)')).toBeVisible();
+
+    // Verify Remove/Merge Division button merges back to 1 region, then Ctrl+Z restores the 2-region split
+    await inspector.getByRole('button', { name: 'Remove division 1' }).click();
+    await expect(inspector.getByText('Material Regions (1)')).toBeVisible();
+    await page.keyboard.press('Control+z');
+    await expect(inspector.getByText('Material Regions (2)')).toBeVisible();
+
+    // 3. Toggle assembly from Cladding Only -> Full Envelope directly inside Host Surface card
+    await inspector.getByRole('button', { name: 'Cladding Only' }).click();
+    await expect(inspector.getByRole('button', { name: 'Full Envelope' })).toBeVisible();
+
+    // 4. Trace an opening cutout crossing the horizontal material division & verify Opening Trim preset default
+    await toolbar.getByRole('button', { name: 'Opening Cutout (Rect)' }).click();
+    await page.mouse.click(box.x + 220, box.y + 200);
+    await page.mouse.click(box.x + 300, box.y + 320);
+    await expect(inspector.getByLabel('Opening label')).toBeVisible();
+    await inspector.getByLabel('Include opening exterior trim').check();
+    await expect(inspector.getByLabel('Opening trim material preset')).toHaveValue('1x4 PVC Casing');
+
+    // 5. Verify live Quantities tab shows scope selector, both cladding materials, sheathing, WRB, opening trim & info reference
+    await inspector.getByRole('tab', { name: 'Quantities' }).click();
+    const scopeSelect = inspector.getByLabel('Quantities elevation scope');
+    await expect(scopeSelect).toBeVisible();
+    await expect(scopeSelect).toHaveValue('all');
+    await expect(inspector.getByText('Vinyl / Lap Siding')).toBeVisible();
+    await expect(inspector.getByText('Brick / Stone Veneer')).toBeVisible();
+    await expect(inspector.getByText('7/16" OSB')).toBeVisible();
+    await expect(inspector.getByText('Weather-Resistive Barrier (Housewrap)')).toBeVisible();
+    await expect(inspector.getByText(/1x4 PVC Casing/)).toBeVisible();
+    await expect(inspector.getByText('1 item(s) · Info')).toBeVisible();
+
+    // 6. Undo unchecks trim, second Undo removes the opening atomically; Redo restores both
+    await page.keyboard.press('Control+z');
+    await page.keyboard.press('Control+z');
+    await expect(inspector.getByText('0 item(s) · Info')).toBeVisible();
+    await page.keyboard.press('Control+y');
+    await expect(inspector.getByText('1 item(s) · Info')).toBeVisible();
+
+    // 7. Return to Construction -> selection was cleared by Undo (UWS-DRF-06), so All Elevations overview is shown
+    await inspector.getByRole('tab', { name: 'Construction' }).click();
+    await expect(inspector.getByText('1 recorded')).toBeVisible();
+    await inspector.getByRole('button', { name: 'Edit Elevation 1' }).click();
+    await expect(inspector.getByRole('button', { name: 'All Elevations' })).toBeVisible();
+    await expect(inspector.getByLabel('Host surface elevation assembly')).toBeVisible();
+    await expect(inspector.getByText('Hosted Openings (1)')).toBeVisible();
+    await expect(inspector.getByText('Hosted Linear Features (0)')).toBeVisible();
+    await inspector.getByRole('button', { name: 'All Elevations' }).click();
+    await expect(inspector.getByText('1 recorded')).toBeVisible();
+
+    // 8. Trace a second polygon surface using floating Close Polygon button -> creates Elevation 2
+    await toolbar.getByRole('button', { name: 'Trace Surface (Polygon)' }).click();
+    await expect(toolbar.getByLabel('Target elevation assembly')).toHaveValue('');
+    await page.mouse.click(box.x + 540, box.y + 120);
+    await page.mouse.click(box.x + 680, box.y + 120);
+    await page.mouse.click(box.x + 680, box.y + 240);
+    const closePolyBtn = page.getByRole('button', { name: 'Close Polygon' });
+    await expect(closePolyBtn).toBeVisible();
+    await closePolyBtn.click();
+    await expect(inspector.getByLabel('Elevation name')).toHaveValue('Elevation 2');
+    await inspector.getByRole('button', { name: 'All Elevations' }).click();
+    await expect(inspector.getByText('2 recorded')).toBeVisible();
   });
 });
