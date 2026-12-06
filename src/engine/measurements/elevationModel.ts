@@ -1062,6 +1062,272 @@ export function selectElevationEntitiesInMarquee(
   return ids;
 }
 
+export interface ElevationMovingSet {
+  /** All entity IDs that translate (selected entities + dependents hosted on moving surfaces). */
+  movedIds: Set<string>;
+  /** Host surface IDs that are moving. */
+  movingSurfaceIds: Set<string>;
+  /** Openings & linear features moving automatically because their hostSurfaceId is moving. */
+  hostMovedDependentIds: Set<string>;
+}
+
+/**
+ * Resolves the exact set of Elevation entities that translate for a given selection
+ * without ever double-translating hosted openings or linear features when their
+ * parent host surface is also selected (ELEV-R1-C).
+ */
+export function resolveElevationMovingEntityIds(
+  entities: readonly ElevationEntity[],
+  selectedIds: readonly string[]
+): ElevationMovingSet {
+  const selectedSet = new Set(selectedIds);
+  const movingSurfaceIds = new Set<string>();
+  const movedIds = new Set<string>();
+
+  for (const e of entities) {
+    if (!selectedSet.has(e.id)) continue;
+    movedIds.add(e.id);
+    if (e.kind === 'elevationSurface') {
+      movingSurfaceIds.add(e.id);
+    }
+  }
+
+  const hostMovedDependentIds = new Set<string>();
+  if (movingSurfaceIds.size > 0) {
+    for (const e of entities) {
+      if (e.kind === 'elevationOpening' && movingSurfaceIds.has(e.hostSurfaceId)) {
+        hostMovedDependentIds.add(e.id);
+        movedIds.add(e.id);
+      } else if (
+        e.kind === 'elevationLinear' &&
+        e.hostSurfaceId !== undefined &&
+        movingSurfaceIds.has(e.hostSurfaceId)
+      ) {
+        hostMovedDependentIds.add(e.id);
+        movedIds.add(e.id);
+      }
+    }
+  }
+
+  return { movedIds, movingSurfaceIds, hostMovedDependentIds };
+}
+
+export type TranslateElevationResult =
+  | {
+      ok: true;
+      entities: ElevationEntity[];
+      movedIds: Set<string>;
+    }
+  | {
+      ok: false;
+      reason: string;
+      previewEntities: ElevationEntity[];
+      movedIds: Set<string>;
+    };
+
+function translatePt(p: Point, dx: number, dy: number): Point {
+  return { x: p.x + dx, y: p.y + dy };
+}
+
+function polylineTouchesOrIntersectsPolygon(
+  points: readonly Point[],
+  polygon: readonly Point[]
+): boolean {
+  if (points.length === 0 || polygon.length < 3) return false;
+  for (const p of points) {
+    if (pointInOrOnPolygon(p, polygon)) return true;
+  }
+  const n = polygon.length;
+  for (let i = 0; i < points.length - 1; i++) {
+    const a1 = points[i];
+    const a2 = points[i + 1];
+    for (let j = 0; j < n; j++) {
+      if (segmentsProperlyOrImproperlyIntersect(a1, a2, polygon[j], polygon[(j + 1) % n])) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Atomically translates selected Elevation entities by `(dx, dy)` in canonical feet (ELEV-R1-C):
+ * - Host surfaces move together with all regions, divisions, hosted openings, and hosted linear features
+ *   while preserving all IDs, physicalIds, areas, division replay coherence, and material specs.
+ * - Independent openings enforce strict original-host containment (ELEV-B-C02) and unconditional
+ *   same-host geometric overlap blocking (> ELEVATION_EPS_AREA_SF, ELEV-B-C05).
+ * - Independent linear features preserve explicit `assemblyId` and reconcile optional `hostSurfaceId`
+ *   cleanly against same-assembly host surfaces (ELEV-B-C08, ELEV-B-C06).
+ * - Multi-item drags never double-translate hosted dependents when their host surface is also selected.
+ */
+export function translateElevationEntities(
+  entities: readonly ElevationEntity[],
+  selectedIds: readonly string[],
+  dx: number,
+  dy: number
+): TranslateElevationResult {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) {
+    return {
+      ok: false,
+      reason: 'Invalid move offset.',
+      previewEntities: [...entities],
+      movedIds: new Set<string>(),
+    };
+  }
+
+  const { movedIds, movingSurfaceIds, hostMovedDependentIds } = resolveElevationMovingEntityIds(
+    entities,
+    selectedIds
+  );
+
+  if (movedIds.size === 0) {
+    return { ok: true, entities: [...entities], movedIds };
+  }
+
+  // Pass 1: Rigidly translate every entity in movedIds exactly once (full Float64 precision).
+  const translated: ElevationEntity[] = entities.map((e) => {
+    if (!movedIds.has(e.id)) return e;
+    if (e.kind === 'elevationSurface') {
+      return {
+        ...e,
+        polygon: e.polygon.map((p) => translatePt(p, dx, dy)),
+        regions: e.regions.map((r) => ({
+          ...r,
+          polygon: r.polygon.map((p) => translatePt(p, dx, dy)),
+        })),
+        ...(e.divisions
+          ? {
+              divisions: e.divisions.map((d) => ({
+                ...d,
+                start: translatePt(d.start, dx, dy),
+                end: translatePt(d.end, dx, dy),
+              })),
+            }
+          : {}),
+      };
+    }
+    if (e.kind === 'elevationOpening') {
+      return {
+        ...e,
+        polygon: e.polygon.map((p) => translatePt(p, dx, dy)),
+      };
+    }
+    return {
+      ...e,
+      points: e.points.map((p) => translatePt(p, dx, dy)),
+    };
+  });
+
+  // Collect post-move host surfaces for containment & linear host reconciliation
+  const surfacesById = new Map<string, ElevationSurfaceEntity>();
+  const postMoveSurfaces: ElevationSurfaceEntity[] = [];
+  for (const e of translated) {
+    if (e.kind === 'elevationSurface') {
+      surfacesById.set(e.id, e);
+      postMoveSurfaces.push(e);
+    }
+  }
+
+  // Pass 2: Reconcile optional hostSurfaceId for independently moved linear features (same assembly only)
+  const reconciled: ElevationEntity[] = translated.map((e) => {
+    if (
+      e.kind !== 'elevationLinear' ||
+      !movedIds.has(e.id) ||
+      hostMovedDependentIds.has(e.id)
+    ) {
+      return e;
+    }
+    // Prefer existing hostSurfaceId if still wholly within/on that same-assembly host
+    const currentHost = e.hostSurfaceId ? surfacesById.get(e.hostSurfaceId) : undefined;
+    if (
+      currentHost &&
+      currentHost.assemblyId === e.assemblyId &&
+      e.points.every((p) => pointInOrOnPolygon(p, currentHost.polygon))
+    ) {
+      return e;
+    }
+    const matchingHost = postMoveSurfaces.find(
+      (s) =>
+        s.assemblyId === e.assemblyId &&
+        e.points.every((p) => pointInOrOnPolygon(p, s.polygon))
+    );
+    if (matchingHost) {
+      return { ...e, hostSurfaceId: matchingHost.id };
+    }
+    if (e.hostSurfaceId !== undefined) {
+      const { hostSurfaceId: _detached, ...rest } = e;
+      return rest;
+    }
+    return e;
+  });
+
+  // Pass 3: Validate independently moved openings (strict original-host containment + unconditional same-host overlap)
+  const openingsByHost = new Map<string, ElevationOpeningEntity[]>();
+  for (const e of reconciled) {
+    if (e.kind === 'elevationOpening') {
+      const list = openingsByHost.get(e.hostSurfaceId) ?? [];
+      list.push(e);
+      openingsByHost.set(e.hostSurfaceId, list);
+    }
+  }
+
+  for (const e of reconciled) {
+    if (
+      e.kind !== 'elevationOpening' ||
+      !movedIds.has(e.id) ||
+      hostMovedDependentIds.has(e.id) ||
+      movingSurfaceIds.has(e.hostSurfaceId)
+    ) {
+      continue;
+    }
+    const host = surfacesById.get(e.hostSurfaceId);
+    if (!host || !isPolygonContainedIn(e.polygon, host.polygon)) {
+      return {
+        ok: false,
+        reason: 'Opening must remain inside its host elevation surface.',
+        previewEntities: reconciled,
+        movedIds,
+      };
+    }
+    const siblings = openingsByHost.get(e.hostSurfaceId) ?? [];
+    for (const other of siblings) {
+      if (other.id === e.id) continue;
+      if (computePolygonIntersectionArea(e.polygon, other.polygon) > ELEVATION_EPS_AREA_SF) {
+        return {
+          ok: false,
+          reason: 'Moved opening overlaps an existing opening on the same host surface.',
+          previewEntities: reconciled,
+          movedIds,
+        };
+      }
+    }
+  }
+
+  // Pass 3b: Block independently moved linear features dropped onto a different elevation assembly (ELEV-B-C06)
+  for (const e of reconciled) {
+    if (
+      e.kind !== 'elevationLinear' ||
+      !movedIds.has(e.id) ||
+      hostMovedDependentIds.has(e.id)
+    ) {
+      continue;
+    }
+    const foreignSurface = postMoveSurfaces.find(
+      (s) => s.assemblyId !== e.assemblyId && polylineTouchesOrIntersectsPolygon(e.points, s.polygon)
+    );
+    if (foreignSurface) {
+      return {
+        ok: false,
+        reason: 'Linear feature cannot be dropped onto a different elevation assembly.',
+        previewEntities: reconciled,
+        movedIds,
+      };
+    }
+  }
+
+  return { ok: true, entities: reconciled, movedIds };
+}
+
 /**
  * Qualifies whether an opening polygon is an axis-aligned rectangle for head-and-jamb trim (ELEV-B-C12).
  * Irregular polygons never infer head-and-jamb relationships.

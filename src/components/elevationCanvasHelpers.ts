@@ -23,6 +23,7 @@ import {
   polygonArea,
   polygonCentroid,
   polylineLength,
+  resolveElevationMovingEntityIds,
   type ElevationAssemblyRecord,
   type ElevationEntity,
   type ElevationLinearCategory,
@@ -703,6 +704,182 @@ export function isElevationEntitySelected(selection: SelectionState, id: string)
   return selection.id === id || !!selection.ids?.includes(id);
 }
 
+export function getSelectedElevationIds(selection: SelectionState): string[] {
+  if (selection.type !== 'elevation') return [];
+  if (selection.ids && selection.ids.length > 0) return [...selection.ids];
+  if (selection.id) return [selection.id];
+  return [];
+}
+
+/**
+ * Toggles an Elevation entity ID in/out of the active selection for Shift+click
+ * multi-selection (ELEV-R1-C), preserving single-item regionId when selecting a single surface.
+ */
+export function toggleElevationSelectionId(
+  current: SelectionState,
+  hit: SelectionState
+): SelectionState {
+  if (hit.type !== 'elevation' || !hit.id) return current;
+  const existing = getSelectedElevationIds(current);
+  const idx = existing.indexOf(hit.id);
+  const next =
+    idx >= 0 ? existing.filter((id) => id !== hit.id) : [...existing, hit.id];
+  if (next.length === 0) return { type: 'none' };
+  if (next.length === 1) {
+    return next[0] === hit.id
+      ? { type: 'elevation', id: hit.id, ...(hit.regionId ? { regionId: hit.regionId } : {}) }
+      : { type: 'elevation', id: next[0] };
+  }
+  return { type: 'elevation', ids: next };
+}
+
+export interface ElevationDragDeltaResult {
+  dx: number;
+  dy: number;
+  snapType: 'vertex' | 'edge' | 'grid' | 'free';
+  snapPoint: Point | null;
+}
+
+/**
+ * Resolves the snapped world translation delta `(dx, dy)` during an Elevation
+ * `Select & Move` drag (ELEV-R1-C).
+ * Priority: vertex snap (15px, any dragged vertex to any stationary vertex) >
+ * edge snap (12px, any dragged vertex to any stationary edge) > grid snap > free.
+ * Respects Shift/Ortho axis locking and Hold-S (`snapOverridden`) free bypass.
+ */
+export function resolveElevationDragDelta(
+  rawDx: number,
+  rawDy: number,
+  entities: readonly ElevationEntity[],
+  selectedIds: readonly string[],
+  scalePxPerFt: number,
+  options: {
+    ortho: boolean;
+    snapOverridden: boolean;
+    gridSnap: boolean;
+    gridSnapSize: number;
+  }
+): ElevationDragDeltaResult {
+  const scale = Math.max(scalePxPerFt, 1);
+  const lockX = options.ortho && Math.abs(rawDx) < Math.abs(rawDy);
+  const lockY = options.ortho && Math.abs(rawDx) >= Math.abs(rawDy);
+  const baseDx = lockX ? 0 : rawDx;
+  const baseDy = lockY ? 0 : rawDy;
+
+  if (options.snapOverridden) {
+    return { dx: baseDx, dy: baseDy, snapType: 'free', snapPoint: null };
+  }
+
+  const { movedIds } = resolveElevationMovingEntityIds(entities, selectedIds);
+  const movingEntities: ElevationEntity[] = [];
+  const stationaryEntities: ElevationEntity[] = [];
+  for (const e of entities) {
+    if (movedIds.has(e.id)) movingEntities.push(e);
+    else stationaryEntities.push(e);
+  }
+
+  // Deduplicate dragged & stationary vertices so large multi-select drags stay fast
+  const dedupePoints = (pts: readonly Point[]): Point[] => {
+    const out: Point[] = [];
+    const seen = new Set<string>();
+    for (const p of pts) {
+      const key = `${Math.round(p.x * 1e5)}:${Math.round(p.y * 1e5)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(p);
+    }
+    return out;
+  };
+
+  const draggedVerts = dedupePoints(collectElevationSnapVertices(movingEntities));
+  const stationaryVerts = dedupePoints(collectElevationSnapVertices(stationaryEntities));
+
+  // 1. Vertex snap (15px screen tolerance)
+  const vertexTolWorld = ENDPOINT_CAPTURE_PX / scale;
+  let bestVertDist = vertexTolWorld;
+  let bestVertMatch: { dx: number; dy: number; target: Point } | null = null;
+  for (const dv of draggedVerts) {
+    const tvx = dv.x + baseDx;
+    const tvy = dv.y + baseDy;
+    for (const sv of stationaryVerts) {
+      const dist = Math.hypot(sv.x - tvx, sv.y - tvy);
+      if (dist <= bestVertDist) {
+        if (lockX && Math.abs(sv.x - dv.x) > 1e-6) continue;
+        if (lockY && Math.abs(sv.y - dv.y) > 1e-6) continue;
+        bestVertDist = dist;
+        bestVertMatch = {
+          dx: lockX ? 0 : sv.x - dv.x,
+          dy: lockY ? 0 : sv.y - dv.y,
+          target: sv,
+        };
+      }
+    }
+  }
+  if (bestVertMatch) {
+    return {
+      dx: bestVertMatch.dx,
+      dy: bestVertMatch.dy,
+      snapType: 'vertex',
+      snapPoint: bestVertMatch.target,
+    };
+  }
+
+  // 2. Edge snap (12px screen tolerance)
+  const edgeTolWorld = 12 / scale;
+  const stationaryEdges = collectElevationEdges(stationaryEntities);
+  let bestEdgeDist = edgeTolWorld;
+  let bestEdgeMatch: { dx: number; dy: number; target: Point } | null = null;
+  for (const dv of draggedVerts) {
+    const tv: Point = { x: dv.x + baseDx, y: dv.y + baseDy };
+    for (const [a, b] of stationaryEdges) {
+      const proj = projectPointOntoSegment(tv, a, b);
+      if (proj.dist <= bestEdgeDist) {
+        if (lockX && Math.abs(proj.point.x - dv.x) > 1e-4) continue;
+        if (lockY && Math.abs(proj.point.y - dv.y) > 1e-4) continue;
+        bestEdgeDist = proj.dist;
+        bestEdgeMatch = {
+          dx: lockX ? 0 : proj.point.x - dv.x,
+          dy: lockY ? 0 : proj.point.y - dv.y,
+          target: proj.point,
+        };
+      }
+    }
+  }
+  if (bestEdgeMatch) {
+    return {
+      dx: bestEdgeMatch.dx,
+      dy: bestEdgeMatch.dy,
+      snapType: 'edge',
+      snapPoint: bestEdgeMatch.target,
+    };
+  }
+
+  // 3. Grid snap fallback
+  if (options.gridSnap && options.gridSnapSize > 0) {
+    const g = options.gridSnapSize;
+    return {
+      dx: lockX ? 0 : Math.round(baseDx / g) * g,
+      dy: lockY ? 0 : Math.round(baseDy / g) * g,
+      snapType: 'grid',
+      snapPoint: null,
+    };
+  }
+
+  // 4. Free fallback
+  return { dx: baseDx, dy: baseDy, snapType: 'free', snapPoint: null };
+}
+
+export interface ElevationMovePreview {
+  entities: readonly ElevationEntity[];
+  movedIds: ReadonlySet<string>;
+  dx: number;
+  dy: number;
+  valid: boolean;
+  snapType: 'vertex' | 'edge' | 'grid' | 'free';
+  snapPoint: Point | null;
+  cursor: Point;
+}
+
 export function renderElevationWorkspaceOverlay(
   ctx: CanvasRenderingContext2D,
   worldToScreen: (wx: number, wy: number) => { x: number; y: number },
@@ -717,15 +894,46 @@ export function renderElevationWorkspaceOverlay(
     closeHovered?: boolean;
   },
   metric: boolean,
-  marquee: { start: Point; end: Point } | null = null
+  marquee: { start: Point; end: Point } | null = null,
+  movePreview: ElevationMovePreview | null = null
 ): void {
   const fmtArea = (sf: number) =>
     metric ? `${(sf * 0.09290304).toFixed(1)} m²` : `${sf.toFixed(1)} SF`;
   const fmtLen = (ft: number) =>
     metric ? `${(ft * 0.3048).toFixed(2)} m` : `${ft.toFixed(2)} LF`;
 
+  // 0. Ghost origin outlines for entities currently being dragged
+  if (movePreview && movePreview.movedIds.size > 0) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.5)';
+    ctx.fillStyle = 'rgba(148, 163, 184, 0.06)';
+    ctx.lineWidth = 1.25;
+    ctx.setLineDash([4, 4]);
+    for (const orig of entities) {
+      if (!movePreview.movedIds.has(orig.id)) continue;
+      if (orig.kind === 'elevationLinear') {
+        const pts = orig.points.map((p) => worldToScreen(p.x, p.y));
+        if (pts.length < 2) continue;
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.stroke();
+      } else {
+        const pts = orig.polygon.map((p) => worldToScreen(p.x, p.y));
+        if (pts.length < 3) continue;
+        ctx.beginPath();
+        pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  const renderEntities = movePreview ? movePreview.entities : entities;
+
   // 1. Surfaces & Material Regions
-  for (const e of entities) {
+  for (const e of renderEntities) {
     if (e.kind !== 'elevationSurface') continue;
     const isSurfSelected = isElevationEntitySelected(selection, e.id);
     const isSurfHovered = hoveredEntityId === e.id;
@@ -794,7 +1002,7 @@ export function renderElevationWorkspaceOverlay(
   }
 
   // 2. Openings
-  for (const e of entities) {
+  for (const e of renderEntities) {
     if (e.kind !== 'elevationOpening') continue;
     const isSel = isElevationEntitySelected(selection, e.id);
     const isHov = hoveredEntityId === e.id;
@@ -829,7 +1037,7 @@ export function renderElevationWorkspaceOverlay(
   }
 
   // 3. Linear Features (high-contrast halo + category-coded stroke + vertex markers + offset badge)
-  for (const e of entities) {
+  for (const e of renderEntities) {
     if (e.kind !== 'elevationLinear' || e.points.length < 2) continue;
     const isSel = isElevationEntitySelected(selection, e.id);
     const isHov = hoveredEntityId === e.id;
@@ -1092,6 +1300,88 @@ export function renderElevationWorkspaceOverlay(
     ctx.setLineDash(crossing ? [5, 4] : []);
     ctx.fillRect(a.x, a.y, b.x - a.x, b.y - a.y);
     ctx.strokeRect(a.x, a.y, b.x - a.x, b.y - a.y);
+    ctx.restore();
+  }
+
+  // 7. Live Move Preview validation highlight, snap indicator, and ΔX/ΔY readout badge
+  if (movePreview && movePreview.movedIds.size > 0) {
+    if (!movePreview.valid) {
+      ctx.save();
+      ctx.strokeStyle = '#f87171';
+      ctx.fillStyle = 'rgba(248, 113, 113, 0.22)';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 4]);
+      for (const e of movePreview.entities) {
+        if (!movePreview.movedIds.has(e.id)) continue;
+        if (e.kind === 'elevationLinear') {
+          const pts = e.points.map((p) => worldToScreen(p.x, p.y));
+          if (pts.length < 2) continue;
+          ctx.beginPath();
+          pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+          ctx.stroke();
+        } else {
+          const pts = e.polygon.map((p) => worldToScreen(p.x, p.y));
+          if (pts.length < 3) continue;
+          ctx.beginPath();
+          pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+
+    if (movePreview.snapPoint) {
+      const q = worldToScreen(movePreview.snapPoint.x, movePreview.snapPoint.y);
+      ctx.save();
+      if (movePreview.snapType === 'vertex') {
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(q.x, q.y, 7, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (movePreview.snapType === 'edge') {
+        ctx.strokeStyle = '#38bdf8';
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+        ctx.lineWidth = 1.75;
+        ctx.beginPath();
+        ctx.moveTo(q.x, q.y - 6);
+        ctx.lineTo(q.x + 6, q.y);
+        ctx.lineTo(q.x, q.y + 6);
+        ctx.lineTo(q.x - 6, q.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    const cur = worldToScreen(movePreview.cursor.x, movePreview.cursor.y);
+    const fmtDelta = (valFt: number) => {
+      const sign = valFt >= 0 ? '+' : '-';
+      const abs = Math.abs(valFt);
+      return metric ? `${sign}${(abs * 0.3048).toFixed(2)} m` : `${sign}${abs.toFixed(2)} ft`;
+    };
+    const deltaLabel = `ΔX ${fmtDelta(movePreview.dx)}  ΔY ${fmtDelta(movePreview.dy)}`;
+    ctx.save();
+    ctx.font = '600 10px ui-monospace, monospace';
+    const tw = ctx.measureText(deltaLabel).width;
+    const bw = tw + 12;
+    const bh = 18;
+    const bx = cur.x + 14;
+    const by = cur.y - 26;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+    ctx.strokeStyle = movePreview.valid ? '#38bdf8' : '#f87171';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, bw, bh, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = movePreview.valid ? '#e0f2fe' : '#fecaca';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(deltaLabel, bx + 6, by + bh / 2 + 0.5);
     ctx.restore();
   }
 }
