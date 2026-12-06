@@ -47,7 +47,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await expect(toolbar).toBeVisible();
     await expect(toolbar.getByRole('button', { name: 'DRAFTING & GEOMETRY' })).toBeVisible();
     await expect(toolbar.getByRole('button', { name: 'OPENINGS & LINEAR' })).toBeVisible();
-    await expect(toolbar.getByRole('button', { name: 'Select & Pan' })).toBeVisible();
+    await expect(toolbar.getByRole('button', { name: 'Select & Move' })).toBeVisible();
     await expect(toolbar.getByRole('button', { name: 'Tape Measure' })).toBeVisible();
     await expect(toolbar.getByRole('button', { name: 'Text Label / Note' })).toBeVisible();
     await expect(toolbar.getByRole('button', { name: /Wall Pen/i })).toHaveCount(0);
@@ -57,10 +57,11 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await expect(toolbar.locator('[data-palette-group="drafting_geometry"] [aria-label="Surface tool options"]')).toBeVisible();
     await toolbar.getByRole('button', { name: 'Opening Cutout (Rect)' }).click();
     await expect(toolbar.locator('[data-palette-group="openings_linear"] [aria-label="Openings and linear tool options"]')).toBeVisible();
-    await toolbar.getByRole('button', { name: 'Select & Pan' }).click();
+    await toolbar.getByRole('button', { name: 'Select & Move' }).click();
 
-    // Floor layer visibility HUD must NOT appear in Elevation workspace
+    // Floor layer visibility HUD and inactive Dimensions input must NOT appear in Elevation workspace
     await expect(page.getByRole('group', { name: 'Floor layer visibility' })).toHaveCount(0);
+    await expect(page.getByLabel('Dimensions')).toHaveCount(0);
 
     // Floor-aligned docked Elevation inspector with 3 tabs
     const inspector = page.getByRole('complementary', { name: 'Elevation workspace inspector' });
@@ -73,7 +74,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
 
     // Floor Wall Pen hotkey (W) must NOT leak into Elevation workspace
     await page.keyboard.press('w');
-    await expect(toolbar.getByRole('button', { name: 'Select & Pan' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(toolbar.getByRole('button', { name: 'Select & Move' })).toHaveAttribute('aria-pressed', 'true');
 
     // Elevation drafting hotkeys (R, P, D, O, L) activate Elevation tools cleanly
     await page.keyboard.press('r');
@@ -81,17 +82,18 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await page.keyboard.press('d');
     await expect(toolbar.getByRole('button', { name: 'Divide Surface' })).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('v');
-    await expect(toolbar.getByRole('button', { name: 'Select & Pan' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(toolbar.getByRole('button', { name: 'Select & Move' })).toHaveAttribute('aria-pressed', 'true');
 
-    // Press shared M hotkey -> activates Tape Measure; V -> back to Select & Pan
+    // Press shared M hotkey -> activates Tape Measure; V -> back to Select & Move
     await page.keyboard.press('m');
     await expect(toolbar.getByRole('button', { name: 'Tape Measure' })).toHaveAttribute('aria-pressed', 'true');
     await page.keyboard.press('v');
-    await expect(toolbar.getByRole('button', { name: 'Select & Pan' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(toolbar.getByRole('button', { name: 'Select & Move' })).toHaveAttribute('aria-pressed', 'true');
 
-    // Switching back to Level 1 restores Floor workspace cleanly
+    // Switching back to Level 1 restores Floor workspace and Dimensions input cleanly
     await wsGroup.getByRole('button', { name: /Level 1 · Floor/ }).click();
     await expect(page.getByRole('complementary', { name: 'Floor workspace inspector' })).toBeVisible();
+    await expect(page.getByLabel('Dimensions')).toBeVisible();
   });
 
   test('EA-V02 / EA-V03 / EA-V05 / EA-C03: multi-page PDF assignment to Elevation workspaces, independent scales & UTM-R1 trigger', async ({ page }) => {
@@ -245,5 +247,92 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await expect(inspector.getByLabel('Elevation name')).toHaveValue('Elevation 2');
     await inspector.getByRole('button', { name: 'All Elevations' }).click();
     await expect(inspector.getByText('2 recorded')).toBeVisible();
+  });
+
+  test('ELEV-R1-C: Select & Move direct drag (opening across division, out-of-host rejection, host surface atomic drag + Undo/Redo, marquee multi-drag)', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForSelector('canvas');
+
+    // Create Elevation workspace
+    await page.getByRole('button', { name: '+ Add workspace' }).click();
+    await page.getByLabel('Workspace type').selectOption('elevation');
+    await page.getByLabel('New workspace name').fill('Move Test Sheet');
+    await page.getByRole('button', { name: 'Create' }).click();
+
+    const canvas = page.locator('canvas').first();
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error('Canvas bounding box unavailable');
+
+    const toolbar = page.getByRole('complementary', { name: 'Elevation tool palette' });
+    const inspector = page.getByRole('complementary', { name: 'Elevation workspace inspector' });
+
+    // 1. Trace rectangular host surface (x: 120..420, y: 100..300) and split horizontally at 48 in into Vinyl (upper) + Brick (lower)
+    await toolbar.getByRole('button', { name: 'Trace Surface (Rect)' }).click();
+    await page.mouse.click(box.x + 120, box.y + 100);
+    await page.mouse.click(box.x + 420, box.y + 300);
+    await inspector.getByLabel('Lower split cladding').selectOption('brick_veneer');
+    await inspector.getByRole('button', { name: 'Split' }).click();
+    await expect(inspector.getByText('Material Regions (2)')).toBeVisible();
+
+    // 2. Place a window opening wholly inside the upper Vinyl region (x: 180..240, y: 120..170)
+    await toolbar.getByRole('button', { name: 'Opening Cutout (Rect)' }).click();
+    await page.mouse.click(box.x + 180, box.y + 120);
+    await page.mouse.click(box.x + 240, box.y + 170);
+    await expect(inspector.getByLabel('Opening label')).toBeVisible();
+
+    // Check Quantities before moving opening
+    await inspector.getByRole('tab', { name: 'Quantities' }).click();
+    await expect(inspector.getByText('Vinyl / Lap Siding')).toBeVisible();
+    await expect(inspector.getByText('Brick / Stone Veneer')).toBeVisible();
+    const qtyBefore = await inspector.textContent();
+
+    // 3. Switch to Select & Move [V] and drag opening downward across the horizontal division into lower Brick region
+    await page.keyboard.press('v');
+    await expect(toolbar.getByRole('button', { name: 'Select & Move' })).toHaveAttribute('aria-pressed', 'true');
+    await page.mouse.move(box.x + 210, box.y + 145);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 210, box.y + 255, { steps: 6 });
+    await page.mouse.up();
+
+    // Quantities should update automatically as the opening deduction shifts from Vinyl to Brick
+    const qtyAfterOpeningMove = await inspector.textContent();
+    expect(qtyAfterOpeningMove).not.toBe(qtyBefore);
+
+    // 4. Attempt to drag opening outside its host surface -> rejected with alert feedback & Quantities unchanged
+    await page.mouse.move(box.x + 210, box.y + 255);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 560, box.y + 255, { steps: 6 });
+    await page.mouse.up();
+    await expect(page.getByRole('alert', { name: 'Elevation drafting feedback' })).toContainText(
+      /host elevation surface/i
+    );
+    expect(await inspector.textContent()).toBe(qtyAfterOpeningMove);
+
+    // 5. Drag host surface + hosted opening atomically by clicking an open area of the host surface
+    await page.mouse.move(box.x + 360, box.y + 145);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 420, box.y + 185, { steps: 6 });
+    await page.mouse.up();
+    // Error cleared and total measured cladding quantities identically preserved
+    await expect(page.getByRole('alert', { name: 'Elevation drafting feedback' })).toHaveCount(0);
+    expect(await inspector.textContent()).toBe(qtyAfterOpeningMove);
+
+    // 6. Single atomic Undo restores host surface position; clicking original host interior selects it cleanly
+    await page.keyboard.press('Control+z');
+    await inspector.getByRole('tab', { name: 'Construction' }).click();
+    await page.mouse.click(box.x + 140, box.y + 120);
+    await expect(inspector.getByLabel('Host surface label')).toBeVisible();
+
+    // 7. Directional marquee (L→R window) selects surface + opening, and dragging moves both together without double-translation
+    await page.mouse.move(box.x + 80, box.y + 70);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 460, box.y + 340, { steps: 6 });
+    await page.mouse.up();
+    await page.mouse.move(box.x + 360, box.y + 145);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 400, box.y + 175, { steps: 6 });
+    await page.mouse.up();
+    await inspector.getByRole('tab', { name: 'Quantities' }).click();
+    expect(await inspector.textContent()).toBe(qtyAfterOpeningMove);
   });
 });

@@ -27,10 +27,14 @@ import {
   pruneEmptyElevationAssemblies,
   removeElevationSurfaceDivision,
   resolveElevationDeletion,
+  resolveElevationMovingEntityIds,
   selectElevationEntitiesInMarquee,
   splitSimplePolygonByLine,
+  translateElevationEntities,
+  validateElevationEntities,
   type ElevationAssemblyRecord,
   type ElevationEntity,
+  type ElevationLinearEntity,
   type ElevationOpeningEntity,
   type ElevationSurfaceEntity,
 } from '../src/engine/measurements/elevationModel';
@@ -44,7 +48,9 @@ import {
   ELEVATION_LINEAR_CATEGORY_COLORS,
   collectElevationTrackingReferences,
   ensureTargetElevationAssembly,
+  resolveElevationDragDelta,
   resolveElevationPlacementPoint,
+  toggleElevationSelectionId,
 } from '../src/components/elevationCanvasHelpers';
 
 function approx(actual: number, expected: number, eps = 1e-6, msg?: string) {
@@ -802,4 +808,490 @@ test('Elevation OST, sticky vertex/edge OSNAP, polygon-close safeguard & hold-S 
   assert.equal(bypassed.type, 'free');
   assert.deepEqual(bypassed.point, { x: 0.25, y: 0.25 });
   assert.equal(bypassed.acquired, null);
+});
+
+test('ELEV-R1-C: Host surface atomic drag preserves IDs, divisions, hosted dependents, and prevents multi-select double-translation', () => {
+  const assemblies: ElevationAssemblyRecord[] = [{ id: 'asm-1', name: 'Front Elevation' }];
+  const baseSurf: ElevationSurfaceEntity = {
+    kind: 'elevationSurface',
+    id: 'surf-1',
+    physicalId: 'phys-surf-1',
+    assemblyId: 'asm-1',
+    polygon: [
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 20, y: 10 },
+      { x: 0, y: 10 },
+    ],
+    regions: [
+      {
+        id: 'reg-top',
+        physicalId: 'phys-reg-top',
+        polygon: [
+          { x: 0, y: 0 },
+          { x: 20, y: 0 },
+          { x: 20, y: 10 },
+          { x: 0, y: 10 },
+        ],
+        cladding: 'vinyl_siding',
+      },
+    ],
+    divisions: [],
+  };
+  const split = divideElevationSurfaceRegion(
+    baseSurf,
+    'reg-top',
+    { x: -1, y: 5 },
+    { x: 21, y: 5 },
+    { divisionId: 'div-1', newRegionId: 'reg-bot', newRegionPhysicalId: 'phys-reg-bot' },
+    'brick_veneer'
+  );
+  assert.equal(split.ok, true);
+  if (!split.ok) return;
+
+  const hostedOp: ElevationOpeningEntity = {
+    kind: 'elevationOpening',
+    id: 'op-1',
+    physicalId: 'phys-op-1',
+    assemblyId: 'asm-1',
+    hostSurfaceId: 'surf-1',
+    openingType: 'window',
+    polygon: [
+      { x: 4, y: 1 },
+      { x: 8, y: 1 },
+      { x: 8, y: 4 },
+      { x: 4, y: 4 },
+    ],
+    deductions: { ...DEFAULT_ELEVATION_OPENING_DEDUCTIONS },
+  };
+  const hostedLin: ElevationLinearEntity = {
+    kind: 'elevationLinear',
+    id: 'lin-hosted',
+    physicalId: 'phys-lin-hosted',
+    assemblyId: 'asm-1',
+    hostSurfaceId: 'surf-1',
+    category: 'trim_band',
+    points: [
+      { x: 0, y: 5 },
+      { x: 20, y: 5 },
+    ],
+  };
+  const unhostedLin: ElevationLinearEntity = {
+    kind: 'elevationLinear',
+    id: 'lin-free',
+    physicalId: 'phys-lin-free',
+    assemblyId: 'asm-1',
+    category: 'corner_trim',
+    points: [
+      { x: 25, y: 0 },
+      { x: 25, y: 10 },
+    ],
+  };
+
+  const entities: ElevationEntity[] = [split.surface, hostedOp, hostedLin, unhostedLin];
+  const beforeLedger = measureElevationWorkspace('ws-elev', assemblies, entities);
+
+  // 1. Drag host surface alone -> moves surface, regions, divisions, hosted opening & hosted linear; unhosted linear stays put
+  const movedHost = translateElevationEntities(entities, ['surf-1'], 12.5, -4.25);
+  assert.equal(movedHost.ok, true);
+  if (!movedHost.ok) return;
+  validateElevationEntities(movedHost.entities, assemblies);
+
+  const mSurf = movedHost.entities[0] as ElevationSurfaceEntity;
+  const mOp = movedHost.entities[1] as ElevationOpeningEntity;
+  const mHostLin = movedHost.entities[2] as ElevationLinearEntity;
+  const mFreeLin = movedHost.entities[3] as ElevationLinearEntity;
+
+  assert.equal(mSurf.id, 'surf-1');
+  assert.equal(mSurf.physicalId, 'phys-surf-1');
+  assert.deepEqual(
+    mSurf.regions.map((r) => r.id),
+    ['reg-top', 'reg-bot']
+  );
+  approx(mSurf.polygon[0].x, 12.5);
+  approx(mSurf.polygon[0].y, -4.25);
+  approx(mSurf.divisions![0].start.y, 0.75);
+  approx(mOp.polygon[0].x, 16.5);
+  approx(mOp.polygon[0].y, -3.25);
+  approx(mHostLin.points[0].x, 12.5);
+  approx(mHostLin.points[0].y, 0.75);
+  assert.equal(mHostLin.hostSurfaceId, 'surf-1');
+  // Unhosted linear remained stationary
+  approx(mFreeLin.points[0].x, 25);
+  approx(mFreeLin.points[0].y, 0);
+
+  const afterLedger = measureElevationWorkspace('ws-elev', assemblies, movedHost.entities);
+  approx(afterLedger.totals.measuredCladdingNetSf, beforeLedger.totals.measuredCladdingNetSf, 1e-6);
+
+  // 2. Multi-item drag selecting host surface AND its hosted dependents AND unhosted linear -> zero double-translation
+  const multiSet = resolveElevationMovingEntityIds(entities, ['surf-1', 'op-1', 'lin-hosted', 'lin-free']);
+  assert.equal(multiSet.movedIds.size, 4);
+  const movedMulti = translateElevationEntities(entities, ['surf-1', 'op-1', 'lin-hosted', 'lin-free'], 5, 3);
+  assert.equal(movedMulti.ok, true);
+  if (!movedMulti.ok) return;
+  validateElevationEntities(movedMulti.entities, assemblies);
+  const mmOp = movedMulti.entities[1] as ElevationOpeningEntity;
+  const mmHostLin = movedMulti.entities[2] as ElevationLinearEntity;
+  const mmFreeLin = movedMulti.entities[3] as ElevationLinearEntity;
+  approx(mmOp.polygon[0].x, 9, 1e-6, 'Hosted opening must translate once, not twice');
+  approx(mmOp.polygon[0].y, 4, 1e-6);
+  approx(mmHostLin.points[0].x, 5, 1e-6, 'Hosted linear must translate once, not twice');
+  approx(mmHostLin.points[0].y, 8, 1e-6);
+  approx(mmFreeLin.points[0].x, 30, 1e-6);
+  approx(mmFreeLin.points[0].y, 3, 1e-6);
+});
+
+test('ELEV-R1-C: Opening drag recomputes multi-region deductions and enforces strict original-host containment & unconditional overlap blocking', () => {
+  const assemblies: ElevationAssemblyRecord[] = [{ id: 'asm-1', name: 'Elevation 1' }];
+  const baseSurf: ElevationSurfaceEntity = {
+    kind: 'elevationSurface',
+    id: 'surf-1',
+    physicalId: 'phys-surf-1',
+    assemblyId: 'asm-1',
+    polygon: [
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 20, y: 10 },
+      { x: 0, y: 10 },
+    ],
+    regions: [
+      {
+        id: 'reg-upper',
+        physicalId: 'phys-reg-upper',
+        polygon: [
+          { x: 0, y: 0 },
+          { x: 20, y: 0 },
+          { x: 20, y: 10 },
+          { x: 0, y: 10 },
+        ],
+        cladding: 'vinyl_siding',
+      },
+    ],
+    divisions: [],
+  };
+  const split = divideElevationSurfaceRegion(
+    baseSurf,
+    'reg-upper',
+    { x: 0, y: 5 },
+    { x: 20, y: 5 },
+    { divisionId: 'div-1', newRegionId: 'reg-lower', newRegionPhysicalId: 'phys-reg-lower' },
+    'brick_veneer'
+  );
+  assert.equal(split.ok, true);
+  if (!split.ok) return;
+
+  const secondSurf: ElevationSurfaceEntity = {
+    kind: 'elevationSurface',
+    id: 'surf-2',
+    physicalId: 'phys-surf-2',
+    assemblyId: 'asm-1',
+    polygon: [
+      { x: 30, y: 0 },
+      { x: 50, y: 0 },
+      { x: 50, y: 10 },
+      { x: 30, y: 10 },
+    ],
+    regions: [
+      {
+        id: 'reg-s2',
+        physicalId: 'phys-reg-s2',
+        polygon: [
+          { x: 30, y: 0 },
+          { x: 50, y: 0 },
+          { x: 50, y: 10 },
+          { x: 30, y: 10 },
+        ],
+        cladding: 'vinyl_siding',
+      },
+    ],
+    divisions: [],
+  };
+
+  // Opening 4x4 initially wholly inside upper region (y: 0.5..4.5)
+  const op1: ElevationOpeningEntity = {
+    kind: 'elevationOpening',
+    id: 'op-1',
+    physicalId: 'phys-op-1',
+    assemblyId: 'asm-1',
+    hostSurfaceId: 'surf-1',
+    openingType: 'window',
+    polygon: [
+      { x: 2, y: 0.5 },
+      { x: 6, y: 0.5 },
+      { x: 6, y: 4.5 },
+      { x: 2, y: 4.5 },
+    ],
+    deductions: { ...DEFAULT_ELEVATION_OPENING_DEDUCTIONS },
+  };
+  // Second opening with ALL deductions excluded (tests unconditional geometric overlap blocking)
+  const op2: ElevationOpeningEntity = {
+    kind: 'elevationOpening',
+    id: 'op-2',
+    physicalId: 'phys-op-2',
+    assemblyId: 'asm-1',
+    hostSurfaceId: 'surf-1',
+    openingType: 'door',
+    polygon: [
+      { x: 12, y: 2 },
+      { x: 16, y: 2 },
+      { x: 16, y: 10 },
+      { x: 12, y: 10 },
+    ],
+    deductions: { cladding: 'excluded', sheathing: 'excluded', wrb: 'excluded' },
+  };
+
+  const entities: ElevationEntity[] = [split.surface, secondSurf, op1, op2];
+
+  // 1. Move op1 down +2.5 ft -> straddles y=5 division (8 SF vinyl + 8 SF brick deducted)
+  const straddle = translateElevationEntities(entities, ['op-1'], 0, 2.5);
+  assert.equal(straddle.ok, true);
+  if (!straddle.ok) return;
+  const ledger = measureElevationWorkspace('ws-elev', assemblies, straddle.entities);
+  const brickRow = ledger.claddingRows.find((r) => r.materialKey === 'brick_veneer')!;
+  const vinylRow = ledger.claddingRows.find((r) => r.materialKey === 'vinyl_siding')!;
+  approx(brickRow.deductedAreaSf, 8, 1e-6);
+  approx(brickRow.netAreaSf, 92, 1e-6);
+  // Vinyl includes surf-1 upper (100 - 8 = 92) + surf-2 (200) = 292
+  approx(vinylRow.deductedAreaSf, 8, 1e-6);
+  approx(vinylRow.netAreaSf, 292, 1e-6);
+
+  // 2. Move op1 flush to bottom edge (y: 6..10) -> valid (boundary-touching doors/openings allowed)
+  const flush = translateElevationEntities(entities, ['op-1'], 0, 5.5);
+  assert.equal(flush.ok, true);
+
+  // 3. Move op1 outside original host (even wholly inside surf-2 in the same assembly!) -> strictly rejected
+  const crossHost = translateElevationEntities(entities, ['op-1'], 32, 0);
+  assert.equal(crossHost.ok, false);
+  if (!crossHost.ok) {
+    assert.match(crossHost.reason, /host elevation surface/i);
+  }
+
+  // 4. Move op1 to overlap op2 (even though op2 has all deductions excluded) -> strictly rejected
+  const overlap = translateElevationEntities(entities, ['op-1'], 9, 2);
+  assert.equal(overlap.ok, false);
+  if (!overlap.ok) {
+    assert.match(overlap.reason, /overlaps an existing opening/i);
+  }
+});
+
+test('ELEV-R1-C: Linear drag reconciles same-assembly hostSurfaceId, detaches in empty space, blocks cross-assembly drops, and preserves ELEV-B-C12 conflict checks', () => {
+  const assemblies: ElevationAssemblyRecord[] = [
+    { id: 'asm-1', name: 'Elevation 1' },
+    { id: 'asm-2', name: 'Elevation 2' },
+  ];
+  const surf1: ElevationSurfaceEntity = {
+    kind: 'elevationSurface',
+    id: 'surf-1',
+    physicalId: 'phys-surf-1',
+    assemblyId: 'asm-1',
+    polygon: [
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 20, y: 10 },
+      { x: 0, y: 10 },
+    ],
+    regions: [
+      {
+        id: 'reg-1',
+        physicalId: 'phys-reg-1',
+        polygon: [
+          { x: 0, y: 0 },
+          { x: 20, y: 0 },
+          { x: 20, y: 10 },
+          { x: 0, y: 10 },
+        ],
+        cladding: 'vinyl_siding',
+      },
+    ],
+    divisions: [],
+  };
+  const surf2OtherAsm: ElevationSurfaceEntity = {
+    kind: 'elevationSurface',
+    id: 'surf-2',
+    physicalId: 'phys-surf-2',
+    assemblyId: 'asm-2',
+    polygon: [
+      { x: 30, y: 0 },
+      { x: 50, y: 0 },
+      { x: 50, y: 10 },
+      { x: 30, y: 10 },
+    ],
+    regions: [
+      {
+        id: 'reg-2',
+        physicalId: 'phys-reg-2',
+        polygon: [
+          { x: 30, y: 0 },
+          { x: 50, y: 0 },
+          { x: 50, y: 10 },
+          { x: 30, y: 10 },
+        ],
+        cladding: 'vinyl_siding',
+      },
+    ],
+    divisions: [],
+  };
+  const linFree: ElevationLinearEntity = {
+    kind: 'elevationLinear',
+    id: 'lin-1',
+    physicalId: 'phys-lin-1',
+    assemblyId: 'asm-1',
+    category: 'trim_band',
+    points: [
+      { x: 0, y: 14 },
+      { x: 10, y: 14 },
+    ],
+  };
+  const linExisting: ElevationLinearEntity = {
+    kind: 'elevationLinear',
+    id: 'lin-2',
+    physicalId: 'phys-lin-2',
+    assemblyId: 'asm-1',
+    hostSurfaceId: 'surf-1',
+    category: 'trim_band',
+    points: [
+      { x: 0, y: 5 },
+      { x: 10, y: 5 },
+    ],
+  };
+
+  const entities: ElevationEntity[] = [surf1, surf2OtherAsm, linFree, linExisting];
+
+  // 1. Drag unhosted lin-1 onto same-assembly surf-1 -> binds hostSurfaceId = 'surf-1'
+  const ontoHost = translateElevationEntities(entities, ['lin-1'], 2, -6);
+  assert.equal(ontoHost.ok, true);
+  if (!ontoHost.ok) return;
+  validateElevationEntities(ontoHost.entities, assemblies);
+  const boundLin = ontoHost.entities[2] as ElevationLinearEntity;
+  assert.equal(boundLin.hostSurfaceId, 'surf-1');
+  assert.equal(boundLin.assemblyId, 'asm-1');
+
+  // 2. Drag bound lin-1 off surf-1 into empty space -> detaches hostSurfaceId, preserves asm-1
+  const intoEmpty = translateElevationEntities(ontoHost.entities, ['lin-1'], 0, 8);
+  assert.equal(intoEmpty.ok, true);
+  if (!intoEmpty.ok) return;
+  validateElevationEntities(intoEmpty.entities, assemblies);
+  const detachedLin = intoEmpty.entities[2] as ElevationLinearEntity;
+  assert.equal(detachedLin.hostSurfaceId, undefined);
+  assert.equal(detachedLin.assemblyId, 'asm-1');
+
+  // 3. Drag lin-1 onto surf-2 (different assembly asm-2) -> atomically blocked (wholly inside & partial crossing)
+  const ontoOtherAsm = translateElevationEntities(ontoHost.entities, ['lin-1'], 32, 0);
+  assert.equal(ontoOtherAsm.ok, false);
+  if (!ontoOtherAsm.ok) {
+    assert.match(ontoOtherAsm.reason, /different elevation assembly/i);
+  }
+  const crossingOtherAsm = translateElevationEntities(ontoHost.entities, ['lin-1'], 22, 0);
+  assert.equal(crossingOtherAsm.ok, false);
+  if (!crossingOtherAsm.ok) {
+    assert.match(crossingOtherAsm.reason, /different elevation assembly/i);
+  }
+  // Pre-move state remains untouched
+  assert.equal((ontoHost.entities[2] as ElevationLinearEntity).hostSurfaceId, 'surf-1');
+  approx((ontoHost.entities[2] as ElevationLinearEntity).points[0].x, 2, 1e-6);
+
+  // 4. Drag lin-1 directly onto lin-2 (collinear overlap) -> ELEV-B-C12 conflict flagged in ledger
+  const ontoDuplicate = translateElevationEntities(entities, ['lin-1'], 0, -9);
+  assert.equal(ontoDuplicate.ok, true);
+  if (!ontoDuplicate.ok) return;
+  const ledger = measureElevationWorkspace('ws-elev', assemblies, ontoDuplicate.entities);
+  assert.ok(ledger.issues.some((i) => i.severity === 'conflict' && i.layer === 'linear'));
+});
+
+test('ELEV-R1-C: Drag snapping (stationary vertex/edge/grid + Hold-S override) and Shift+click selection toggle', () => {
+  const surfStationary: ElevationSurfaceEntity = {
+    kind: 'elevationSurface',
+    id: 'surf-a',
+    physicalId: 'phys-a',
+    assemblyId: 'asm-1',
+    polygon: [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 10 },
+      { x: 0, y: 10 },
+    ],
+    regions: [
+      {
+        id: 'reg-a',
+        physicalId: 'phys-reg-a',
+        polygon: [
+          { x: 0, y: 0 },
+          { x: 10, y: 0 },
+          { x: 10, y: 10 },
+          { x: 0, y: 10 },
+        ],
+        cladding: 'vinyl_siding',
+      },
+    ],
+    divisions: [],
+  };
+  const surfMoving: ElevationSurfaceEntity = {
+    kind: 'elevationSurface',
+    id: 'surf-b',
+    physicalId: 'phys-b',
+    assemblyId: 'asm-1',
+    polygon: [
+      { x: 20, y: 0 },
+      { x: 30, y: 0 },
+      { x: 30, y: 10 },
+      { x: 20, y: 10 },
+    ],
+    regions: [
+      {
+        id: 'reg-b',
+        physicalId: 'phys-reg-b',
+        polygon: [
+          { x: 20, y: 0 },
+          { x: 30, y: 0 },
+          { x: 30, y: 10 },
+          { x: 20, y: 10 },
+        ],
+        cladding: 'vinyl_siding',
+      },
+    ],
+    divisions: [],
+  };
+  const entities: ElevationEntity[] = [surfStationary, surfMoving];
+  const scale = 20; // 20 px/ft -> 15px = 0.75 ft, 12px = 0.60 ft
+
+  // 1. Vertex snap: moving surf-b left by -9.7, +0.2 brings its (20,0) corner within 0.36ft (7.2px <= 15px) of (10,0)
+  const vSnap = resolveElevationDragDelta(-9.7, 0.2, entities, ['surf-b'], scale, {
+    ortho: false,
+    snapOverridden: false,
+    gridSnap: true,
+    gridSnapSize: 1,
+  });
+  assert.equal(vSnap.snapType, 'vertex');
+  approx(vSnap.dx, -10, 1e-6);
+  approx(vSnap.dy, 0, 1e-6);
+
+  // 2. Edge snap: moving surf-b left by -9.75, +4.0 brings its (20,0) corner within 0.25ft (5px <= 12px) of edge x=10
+  const eSnap = resolveElevationDragDelta(-9.75, 4.0, entities, ['surf-b'], scale, {
+    ortho: false,
+    snapOverridden: false,
+    gridSnap: false,
+    gridSnapSize: 1,
+  });
+  assert.equal(eSnap.snapType, 'edge');
+  approx(eSnap.dx, -10, 1e-6);
+  approx(eSnap.dy, 4.0, 1e-6);
+
+  // 3. Hold-S override bypasses vertex, edge, and grid snaps
+  const free = resolveElevationDragDelta(-9.7, 0.2, entities, ['surf-b'], scale, {
+    ortho: false,
+    snapOverridden: true,
+    gridSnap: true,
+    gridSnapSize: 1,
+  });
+  assert.equal(free.snapType, 'free');
+  approx(free.dx, -9.7, 1e-6);
+  approx(free.dy, 0.2, 1e-6);
+
+  // 4. Shift+click toggling adds and removes Elevation IDs cleanly
+  const s1 = toggleElevationSelectionId({ type: 'elevation', id: 'surf-a', regionId: 'reg-a' }, { type: 'elevation', id: 'surf-b', regionId: 'reg-b' });
+  assert.deepEqual(s1, { type: 'elevation', ids: ['surf-a', 'surf-b'] });
+  const s2 = toggleElevationSelectionId(s1, { type: 'elevation', id: 'surf-b', regionId: 'reg-b' });
+  assert.deepEqual(s2, { type: 'elevation', id: 'surf-a' });
+  const s3 = toggleElevationSelectionId(s2, { type: 'elevation', id: 'surf-a', regionId: 'reg-a' });
+  assert.deepEqual(s3, { type: 'none' });
 });

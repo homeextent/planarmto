@@ -93,7 +93,7 @@ export const ElevationToolbar: React.FC<ElevationToolbarProps> = ({
   const navigationTools: ToolItem[] = [
     {
       id: 'select',
-      label: 'Select & Pan',
+      label: 'Select & Move',
       shortcut: 'V',
       icon: <MousePointer className="w-4 h-4 text-sky-400" />,
     },
