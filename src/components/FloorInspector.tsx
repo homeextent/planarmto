@@ -23,6 +23,8 @@ import {
 } from '../engine/measurements/floorShell';
 import type { FloorQuantityScope } from '../engine/measurements/floor/floorMeasurementTypes';
 import { FloorQuantitiesPanel } from './floor/FloorQuantitiesPanel';
+import { ExteriorEnvelopeAuthorityBanner } from './ExteriorEnvelopeAuthorityBanner';
+import type { ProjectExteriorEnvelopeLedger } from '../engine/measurements/exteriorEnvelopeAuthority';
 import { FloorAssembliesOverviewCard } from './floor/FloorAssembliesOverviewCard';
 import { FloorPlatformCard } from './floor/FloorPlatformCard';
 import { FloorWallCard } from './floor/FloorWallCard';
@@ -51,6 +53,8 @@ interface FloorInspectorProps {
   onCloseSelection: () => void;
   onDelete: () => void;
   onToolChange?: (tool: ActiveTool) => void;
+  exteriorAuthorityLedger?: ProjectExteriorEnvelopeLedger;
+  onOpenExteriorAuthorityModal?: () => void;
 }
 
 const PLATFORM_SHORT: Record<FloorPlatformSystem, string> = {
@@ -80,6 +84,8 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
   onCloseSelection,
   onDelete,
   onToolChange,
+  exteriorAuthorityLedger,
+  onOpenExteriorAuthorityModal,
 }) => {
   const [tab, setTab] = useState<FloorInspectorTab>('Construction');
   const [showPlatformBeforeClose, setShowPlatformBeforeClose] = useState(false);
@@ -732,6 +738,13 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
 
         {tab === 'Quantities' && (
           <>
+            {exteriorAuthorityLedger && onOpenExteriorAuthorityModal && (
+              <ExteriorEnvelopeAuthorityBanner
+                workspaceFamily="floor"
+                ledger={exteriorAuthorityLedger}
+                onOpenModal={onOpenExteriorAuthorityModal}
+              />
+            )}
             {(() => {
               const calInfo = getUnderlayCalibrationDisplay(state.underlay);
               if (!calInfo || !calInfo.needsVerification) return null;

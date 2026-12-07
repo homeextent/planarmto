@@ -108,6 +108,9 @@ jobs:
       - name: Exterior Elevation measurement regression tests
         if: steps.scope.outputs.docs_only != 'true'
         run: npx --no-install tsx --test tests/elevation-measurements.test.ts
+      - name: Cross-workspace exterior envelope authority tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/exterior-envelope-authority.test.ts
       - name: Production build
         if: steps.scope.outputs.docs_only != 'true'
         run: npm run build

@@ -52,9 +52,12 @@ import { FoundationToolbar, FoundationInspector } from './components/FoundationW
 import { RoofToolbar, RoofInspector } from './components/RoofWorkspace';
 import type { RoofEntity, FoundationEntity, SpecialistEntity } from './engine/measurements/measurementTypes';
 import { validateRoofTopology } from './engine/measurements/roofMeasurements';
-import { replaceElevationState, replaceFoundationPresets, replaceSpecialistEntities, restoreWorkspaceSnapshot } from './engine/workspaceController';
+import { replaceElevationState, replaceExteriorEnvelopeAuthority, replaceFoundationPresets, replaceSpecialistEntities, restoreWorkspaceSnapshot } from './engine/workspaceController';
 import type { ElevationAssemblyRecord, ElevationEntity } from './engine/measurements/elevationModel';
 import { pruneEmptyElevationAssemblies, resolveElevationDeletion } from './engine/measurements/elevationModel';
+import type { ExteriorEnvelopeAuthorityPolicy } from './engine/models/exteriorEnvelopeAuthority';
+import { reconcileProjectExteriorEnvelope } from './engine/measurements/exteriorEnvelopeAuthority';
+import { ExteriorEnvelopeAuthorityModal } from './components/ExteriorEnvelopeAuthorityModal';
 import { WorkspaceBar } from './components/WorkspaceBar';
 import { DEFAULT_ELEVATION_DRAFT_OPTIONS, ElevationToolbar, type ElevationDraftOptions } from './components/ElevationToolbar';
 import { ElevationInspector } from './components/ElevationInspector';
@@ -100,6 +103,15 @@ function AppContent() {
   const [elevationDraftOptions, setElevationDraftOptions] = useState<ElevationDraftOptions>(DEFAULT_ELEVATION_DRAFT_OPTIONS);
   const [hoveredElevationId, setHoveredElevationId] = useState<string | null>(null);
   const [locateBoundsRequest, setLocateBoundsRequest] = useState<{ minX: number; minY: number; maxX: number; maxY: number; token: number } | null>(null);
+  const [isExteriorAuthorityModalOpen, setIsExteriorAuthorityModalOpen] = useState(false);
+  const hasAnyElevationWorkspace = useMemo(
+    () => document.workspaces.some((w) => w.type === 'elevation'),
+    [document.workspaces]
+  );
+  const exteriorAuthorityLedger = useMemo(
+    () => (hasAnyElevationWorkspace ? reconcileProjectExteriorEnvelope(document) : undefined),
+    [hasAnyElevationWorkspace, document]
+  );
   const reportable = canReportProjectEstimate(document);
   // Internal CAD views use immutable shared references; persisted documents remain canonical.
   const setState = useCallback((change: FloorplanState | ((prev: FloorplanState) => FloorplanState)) => {
@@ -286,14 +298,18 @@ function AppContent() {
   }, []);
 
   const handleCommitPdfBatch = useCallback(
-    (targets: ProjectDrawingTarget[], originDocument: ProjectDocument) => {
+    (
+      targets: ProjectDrawingTarget[],
+      originDocument: ProjectDocument,
+      exteriorEnvelopeAuthority?: ExteriorEnvelopeAuthorityPolicy
+    ) => {
       const before = currentDocument.current;
       if (before !== originDocument) {
         throw new Error(
           'Project changed while reviewing assignments. Close and re-open the import modal to avoid overwriting newer edits.'
         );
       }
-      const result = applyProjectDrawingAssignments(before, targets);
+      const result = applyProjectDrawingAssignments(before, targets, exteriorEnvelopeAuthority);
 
       // Preserve per-workspace Undo history for any workspace whose underlay was replaced (PDF-D05).
       let nextActiveHistory = history;
@@ -412,6 +428,19 @@ function AppContent() {
       currentDocument.current = updated; setDocument(updated); setIsDirty(true);
     } catch (err) { setStorageWarning(err instanceof Error ? err.message : String(err)); }
   }, [state, document, setState, activeWorkspace.measurements, activeWorkspace.foundationAssemblies, activeWorkspace.elevationAssemblies, activeWorkspace.elevationEntities]);
+
+  const handleSaveExteriorAuthority = useCallback((nextPolicy: ExteriorEnvelopeAuthorityPolicy) => {
+    try {
+      const updated = replaceExteriorEnvelopeAuthority(currentDocument.current, nextPolicy);
+      currentDocument.current = updated;
+      setDocument(updated);
+      setIsDirty(true);
+      setStorageWarning('');
+      setIsExteriorAuthorityModalOpen(false);
+    } catch (err) {
+      setStorageWarning(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
 
   const handleElevationChange = useCallback(
     (
@@ -1335,6 +1364,8 @@ function AppContent() {
             onCloseSelection={() => setSelection({ type: 'none' })}
             onDelete={handleDeleteSelected}
             onToolChange={handleToolChange}
+            exteriorAuthorityLedger={exteriorAuthorityLedger}
+            onOpenExteriorAuthorityModal={() => setIsExteriorAuthorityModalOpen(true)}
           />
         )}
 
@@ -1356,6 +1387,8 @@ function AppContent() {
             }
             onDelete={handleDeleteSelected}
             onToolChange={handleToolChange}
+            exteriorAuthorityLedger={exteriorAuthorityLedger}
+            onOpenExteriorAuthorityModal={() => setIsExteriorAuthorityModalOpen(true)}
           />
         )}
 
@@ -1421,6 +1454,16 @@ function AppContent() {
         onLoadProject={handleLoadProjectFromDirectory}
         onNewBlankProject={handleNewBlankProject}
       />
+      {exteriorAuthorityLedger && (
+        <ExteriorEnvelopeAuthorityModal
+          open={isExteriorAuthorityModalOpen}
+          policy={document.exteriorEnvelopeAuthority}
+          ledger={exteriorAuthorityLedger}
+          metric={state.settings.unitSystem === 'metric'}
+          onSave={handleSaveExteriorAuthority}
+          onClose={() => setIsExteriorAuthorityModalOpen(false)}
+        />
+      )}
       </div>
       </div>
 

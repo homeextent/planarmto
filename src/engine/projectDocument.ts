@@ -2,6 +2,8 @@ import type { FoundationAssemblyRecord, FoundationPreset } from './measurements/
 import { validateFoundationAssemblies, validateFoundationPresets } from './measurements/foundationAssemblyValidation';
 import type { ElevationAssemblyRecord, ElevationEntity } from './measurements/elevationModel';
 import { validateElevationAssemblies, validateElevationEntities } from './measurements/elevationModel';
+import type { ExteriorEnvelopeAuthorityPolicy } from './models/exteriorEnvelopeAuthority';
+import { validateExteriorEnvelopeAuthority } from './models/exteriorEnvelopeAuthority';
 import { PROJECT_CHARACTER_BUDGET, UNDERLAY_CHARACTER_BUDGET } from './projectBudget';
 import type { FloorplanState, ProjectSettings } from '../types';
 import { validateFoundationTopology } from './measurements/foundationTopology';
@@ -34,6 +36,7 @@ export interface ProjectDocument {
   workspaces: EstimatingWorkspace[];
   foundationPresets?: FoundationPreset[];
   scope: { mode: 'explicit'; assignments: Record<ScopeKind, ScopeAssignment> };
+  exteriorEnvelopeAuthority?: ExteriorEnvelopeAuthorityPolicy;
 }
 
 const geometryKeys = ['nodes', 'walls', 'apertures', 'stamps', 'rooms', 'decks', 'hardscapes'] as const;
@@ -286,6 +289,9 @@ function validateDocument(value: unknown): asserts value is ProjectDocument {
       requireValue((a.status === 'unquantified' || (a.status === 'excluded' && nonempty(a.reason)))
         && !('workspaceIds' in a), 'invalid scope status ' + kind);
     }
+  }
+  if (value.exteriorEnvelopeAuthority !== undefined) {
+    validateExteriorEnvelopeAuthority(value.exteriorEnvelopeAuthority);
   }
 }
 function geometryOf(state: FloorplanState): WorkspaceGeometry {

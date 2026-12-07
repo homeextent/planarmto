@@ -335,4 +335,78 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await inspector.getByRole('tab', { name: 'Quantities' }).click();
     expect(await inspector.textContent()).toBe(qtyAfterOpeningMove);
   });
+
+  test('EXT-AUTH-R1-A: PDF-import conditional Authority setup, synchronized Floor/Elevation banners, supersession reassurance & coverage confirmation', async ({ page }) => {
+    await page.goto('/');
+    await page.waitForSelector('canvas');
+
+    // 1. Floor-only import: Authority setup card must NOT appear on Review Assignments
+    const singlePdf = buildSyntheticElevationPdf([
+      { label: 'Sheet A01 - Main Floor', widthIn: 36, heightIn: 24 },
+      { label: 'Sheet A04 - Front Elevation', widthIn: 36, heightIn: 24 },
+    ]);
+    await page.getByLabel('Import Blueprint').setInputFiles({
+      name: 'Combined-Set.pdf',
+      mimeType: 'application/pdf',
+      buffer: singlePdf,
+    });
+    const importDialog = page.getByRole('dialog', { name: 'Project Drawing Import & Workspace Assignment' });
+    await expect(importDialog).toBeVisible();
+
+    // Assign Page 1 to existing Level 1 (Floor only) -> Review Assignments hides Authority card
+    await importDialog.getByLabel('Assign page to workspace').selectOption({ label: 'Level 1 · Floor' });
+    await importDialog.getByRole('button', { name: /Review Assignments \(1\)/ }).click();
+    await expect(importDialog.getByLabel('Exterior Envelope Authority setup')).toHaveCount(0);
+
+    // Go back, also assign Page 2 to Exterior Elevations -> Review Assignments shows Authority setup with suggestions
+    await importDialog.getByRole('button', { name: /Back to Page Assignment/i }).click();
+    await importDialog.getByRole('button', { name: /Page 2/i }).click();
+    await importDialog.getByLabel('Assign page to workspace').selectOption('preset:elevation:Exterior Elevations');
+    await importDialog.getByRole('button', { name: /Review Assignments \(2\)/ }).click();
+
+    const authCard = importDialog.getByLabel('Exterior Envelope Authority setup');
+    await expect(authCard).toBeVisible();
+    await expect(authCard.getByLabel('Import Exterior Cladding authority')).toHaveValue('elevation');
+    await expect(authCard.getByLabel('Import Exterior Sheathing authority')).toHaveValue('floor');
+    await expect(authCard.getByLabel('Import WRB / Housewrap authority')).toHaveValue('floor');
+    await expect(authCard.getByLabel('Import Opening Exterior Trim authority')).toHaveValue('elevation');
+
+    await importDialog.getByRole('button', { name: 'Import 2 Sheets' }).click();
+    await expect(importDialog).toBeHidden({ timeout: 25000 });
+
+    // 2. Trace an Elevation surface so Elevation emits cladding
+    const wsGroup = page.getByRole('group', { name: 'Select workspace' });
+    await wsGroup.getByRole('button', { name: /Exterior Elevations · Elevation/ }).click();
+    const canvas = page.locator('canvas').first();
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error('Canvas bounding box unavailable');
+    const elevToolbar = page.getByRole('complementary', { name: 'Elevation tool palette' });
+    await elevToolbar.getByRole('button', { name: 'Trace Surface (Rect)' }).click();
+    await page.mouse.click(box.x + 150, box.y + 150);
+    await page.mouse.click(box.x + 350, box.y + 280);
+
+    // Verify Elevation Quantities tab shows Project Exterior Envelope Authority banner
+    const elevInspector = page.getByRole('complementary', { name: 'Elevation workspace inspector' });
+    await elevInspector.getByRole('tab', { name: 'Quantities' }).click();
+    const elevBanner = elevInspector.getByLabel('Project Exterior Envelope Authority');
+    await expect(elevBanner).toBeVisible();
+    await expect(elevBanner.getByText('Confirmed').first()).toBeVisible();
+
+    // 3. Switch to Floor workspace, verify synchronized banner & open Exterior Envelope Authority modal
+    await wsGroup.getByRole('button', { name: /Level 1 · Floor/ }).click();
+    const floorInspector = page.getByRole('complementary', { name: 'Floor workspace inspector' });
+    await floorInspector.getByRole('tab', { name: 'Quantities' }).click();
+    const floorBanner = floorInspector.getByLabel('Project Exterior Envelope Authority');
+    await expect(floorBanner).toBeVisible();
+    await expect(floorBanner.getByText('Superseded (Elev)').first()).toBeVisible();
+
+    // Open Authority modal, confirm Complete Exterior Coverage & save
+    await floorBanner.getByRole('button', { name: 'Manage Authority' }).click();
+    const authModal = page.getByRole('dialog', { name: 'Exterior Envelope Measurement Authority' });
+    await expect(authModal).toBeVisible();
+    await expect(authModal.getByLabel('Exterior Cladding authority')).toHaveValue('elevation');
+    await authModal.getByLabel(/Complete Exterior Coverage/i).check();
+    await authModal.getByRole('button', { name: 'Save Authority Policy' }).click();
+    await expect(authModal).toBeHidden();
+  });
 });

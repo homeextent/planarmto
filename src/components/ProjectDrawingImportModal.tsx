@@ -4,6 +4,15 @@ import { v4 as uuidv4 } from 'uuid';
 import type { UnderlayImage } from '../types';
 import type { ProjectDocument, WorkspaceType } from '../engine/projectDocument';
 import {
+  EXTERIOR_ENVELOPE_AUTHORITY_LAYERS,
+  EXTERIOR_ENVELOPE_LAYER_LABELS,
+  buildSuggestedElevationImportAuthorityLayers,
+  type ExteriorEnvelopeAuthorityLayer,
+  type ExteriorEnvelopeAuthorityPolicy,
+  type ExteriorEnvelopeAuthoritySource,
+  type ExteriorEnvelopeLayerPolicy,
+} from '../engine/models/exteriorEnvelopeAuthority';
+import {
   ARCHITECTURAL_SCALE_PRESETS,
   MAX_SESSION_PDF_DOCUMENTS,
   MAX_SESSION_TOTAL_BYTES,
@@ -72,7 +81,8 @@ interface Props {
   originDocument: ProjectDocument;
   onCommitBatch: (
     targets: ProjectDrawingTarget[],
-    originDocument: ProjectDocument
+    originDocument: ProjectDocument,
+    exteriorEnvelopeAuthority?: ExteriorEnvelopeAuthorityPolicy
   ) => { serializedChars: number };
   onComplete: (summary: ProjectImportCommitSummary) => void;
   onCancel: () => void;
@@ -115,6 +125,22 @@ export function ProjectDrawingImportModal({
   // Step & status state
   const [step, setStep] = useState<'assign' | 'review'>('assign');
   const [replacementConfirmed, setReplacementConfirmed] = useState(false);
+  const existingAuthority = originDocument.exteriorEnvelopeAuthority;
+  const [importAuthorityLayers, setImportAuthorityLayers] = useState<
+    Partial<Record<ExteriorEnvelopeAuthorityLayer, ExteriorEnvelopeLayerPolicy>>
+  >(() =>
+    existingAuthority
+      ? structuredClone(existingAuthority.layers)
+      : buildSuggestedElevationImportAuthorityLayers()
+  );
+  const showImportAuthoritySetup = useMemo(() => {
+    const types = new Set<WorkspaceType>(originDocument.workspaces.map((w) => w.type));
+    const assignedIds = new Set(assignments.map((a) => a.targetWorkspaceId));
+    for (const sw of stagedWorkspaces) {
+      if (assignedIds.has(sw.id)) types.add(sw.type);
+    }
+    return types.has('floor') && types.has('elevation');
+  }, [originDocument.workspaces, stagedWorkspaces, assignments]);
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [commitProgress, setCommitProgress] = useState('');
@@ -641,8 +667,35 @@ export function ProjectDrawingImportModal({
       }
 
       if (token !== sessionTokenRef.current) return;
+      let nextAuthorityPolicy: ExteriorEnvelopeAuthorityPolicy | undefined;
+      if (showImportAuthoritySetup) {
+        const cleanedLayers: Partial<
+          Record<ExteriorEnvelopeAuthorityLayer, ExteriorEnvelopeLayerPolicy>
+        > = {};
+        for (const layer of EXTERIOR_ENVELOPE_AUTHORITY_LAYERS) {
+          const entry = importAuthorityLayers[layer];
+          if (!entry) continue;
+          if (entry.source === 'excluded') {
+            const trimmed = (entry.exclusionReason ?? '').trim();
+            if (!trimmed) {
+              throw new Error(
+                `Provide an exclusion reason for ${EXTERIOR_ENVELOPE_LAYER_LABELS[layer]}.`
+              );
+            }
+            cleanedLayers[layer] = { source: 'excluded', exclusionReason: trimmed };
+          } else {
+            cleanedLayers[layer] = { source: entry.source };
+          }
+        }
+        nextAuthorityPolicy = {
+          mode: 'explicit',
+          layers: cleanedLayers,
+          elevationCoverage: existingAuthority?.elevationCoverage ?? 'partial_unresolved',
+          ...(existingAuthority?.note ? { note: existingAuthority.note } : {}),
+        };
+      }
       setCommitProgress('Validating complete project document and storage budget…');
-      const result = onCommitBatch(targets, originDocument);
+      const result = onCommitBatch(targets, originDocument, nextAuthorityPolicy);
 
       destroyAllDocs();
       onComplete({
@@ -1387,6 +1440,100 @@ export function ProjectDrawingImportModal({
                   <div>{budgetPlan.error}</div>
                 )}
               </div>
+
+              {/* Conditional Project-Level Exterior Envelope Authority Setup (EXT-AUTH-R1-A) */}
+              {showImportAuthoritySetup && (
+                <div
+                  aria-label="Exterior Envelope Authority setup"
+                  className="rounded-xl border border-sky-700/50 bg-slate-950/75 p-3.5 space-y-2.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="font-bold text-sky-200">
+                      Exterior Envelope Measurement Authority
+                    </div>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-950/80 text-sky-300 border border-sky-700/60">
+                      {existingAuthority ? 'Existing Project Policy' : 'Suggested Defaults'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    {existingAuthority
+                      ? 'Existing project authority selections are preserved below for your review. Adjust any layer deliberately if these drawings change your measurement strategy.'
+                      : 'Both Floor and Elevation workspaces are present. Confirm which workspace family governs each exterior envelope layer (non-authoritative quantities are automatically superseded in project totals).'}
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {EXTERIOR_ENVELOPE_AUTHORITY_LAYERS.map((layer) => {
+                      const entry = importAuthorityLayers[layer];
+                      const val: ExteriorEnvelopeAuthoritySource | 'auto' = entry?.source ?? 'auto';
+                      return (
+                        <div
+                          key={layer}
+                          className="rounded-lg border border-slate-800 bg-slate-900/70 p-2.5 space-y-1.5"
+                        >
+                          <label className="block space-y-1">
+                            <span className="text-[11px] font-semibold text-slate-200">
+                              {EXTERIOR_ENVELOPE_LAYER_LABELS[layer]}
+                            </span>
+                            <select
+                              aria-label={`Import ${EXTERIOR_ENVELOPE_LAYER_LABELS[layer]} authority`}
+                              disabled={committing}
+                              value={val}
+                              onChange={(e) => {
+                                const nextSrc = e.target.value as
+                                  | ExteriorEnvelopeAuthoritySource
+                                  | 'auto';
+                                setImportAuthorityLayers((prev) => {
+                                  const next = { ...prev };
+                                  if (nextSrc === 'auto') {
+                                    delete next[layer];
+                                  } else if (nextSrc === 'excluded') {
+                                    next[layer] = {
+                                      source: 'excluded',
+                                      exclusionReason:
+                                        prev[layer]?.exclusionReason?.trim() ||
+                                        'Excluded from project scope',
+                                    };
+                                  } else {
+                                    next[layer] = { source: nextSrc };
+                                  }
+                                  return next;
+                                });
+                              }}
+                              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
+                            >
+                              <option value="auto">Automatic (Single Source Only)</option>
+                              <option value="floor">Floor Workspaces</option>
+                              <option value="elevation">Exterior Elevation Workspaces</option>
+                              <option value="excluded">Excluded</option>
+                            </select>
+                          </label>
+                          {entry?.source === 'excluded' && (
+                            <input
+                              type="text"
+                              aria-label={`Import ${EXTERIOR_ENVELOPE_LAYER_LABELS[layer]} exclusion reason`}
+                              disabled={committing}
+                              value={entry.exclusionReason ?? ''}
+                              onChange={(e) =>
+                                setImportAuthorityLayers((prev) => ({
+                                  ...prev,
+                                  [layer]: {
+                                    source: 'excluded',
+                                    exclusionReason: e.target.value,
+                                  },
+                                }))
+                              }
+                              placeholder="Required exclusion reason"
+                              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-[11px] text-slate-100"
+                            />
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="text-[10px] text-slate-400">
+                    Sets project measurement strategy only. Scale verification (Tape Measure) and Elevation coverage completeness remain explicitly checked before project totals are eligible.
+                  </p>
+                </div>
+              )}
 
               {/* Replacement Safeguard Confirmation */}
               {replacedWorkspaces.length > 0 && (

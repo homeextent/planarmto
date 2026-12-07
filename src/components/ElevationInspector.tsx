@@ -43,6 +43,8 @@ import {
 } from '../engine/measurements/floor/exteriorEnvelope';
 import { getUnderlayCalibrationDisplay } from '../engine/pdfScaleCalibration';
 import { nextElevationAssemblyName } from './elevationCanvasHelpers';
+import { ExteriorEnvelopeAuthorityBanner } from './ExteriorEnvelopeAuthorityBanner';
+import type { ProjectExteriorEnvelopeLedger } from '../engine/measurements/exteriorEnvelopeAuthority';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -105,6 +107,8 @@ interface ElevationInspectorProps {
   onLocateBounds?: (bounds: { minX: number; minY: number; maxX: number; maxY: number }) => void;
   onDelete: () => void;
   onToolChange: (tool: ActiveTool) => void;
+  exteriorAuthorityLedger?: ProjectExteriorEnvelopeLedger;
+  onOpenExteriorAuthorityModal?: () => void;
 }
 
 export const ElevationInspector: React.FC<ElevationInspectorProps> = ({
@@ -121,6 +125,8 @@ export const ElevationInspector: React.FC<ElevationInspectorProps> = ({
   onLocateBounds,
   onDelete,
   onToolChange,
+  exteriorAuthorityLedger,
+  onOpenExteriorAuthorityModal,
 }) => {
   const metric = state.settings.unitSystem === 'metric';
   const [tab, setTab] = useState<ElevationInspectorTab>('Construction');
@@ -1878,6 +1884,13 @@ export const ElevationInspector: React.FC<ElevationInspectorProps> = ({
 
         {tab === 'Quantities' && (
           <>
+            {exteriorAuthorityLedger && onOpenExteriorAuthorityModal && (
+              <ExteriorEnvelopeAuthorityBanner
+                workspaceFamily="elevation"
+                ledger={exteriorAuthorityLedger}
+                onOpenModal={onOpenExteriorAuthorityModal}
+              />
+            )}
             {/* Per-Assembly Scope Selector */}
             <div className="rounded-xl border border-slate-700 bg-slate-900/70 p-2.5 space-y-1 text-[11px]">
               <label className="block space-y-1">
