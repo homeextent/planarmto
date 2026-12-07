@@ -2,7 +2,24 @@
 
 The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) govern current scope and milestone sequencing. Earlier transition and validation records follow the current handoff.
 
-## Current staging checkpoint (`UX-POLISH-R1` closeout)
+## Current staging checkpoint (`C.2A`–`C.2C` closeout)
+
+Following `C.1E` Floor closeout (V13), `UTM-R1` ([PR #21](https://github.com/homeextent/planarmto/pull/21)), `PDF-ASSIGN-R1` ([PR #23](https://github.com/homeextent/planarmto/pull/23)), `RIM-ENV-R1` ([PR #25](https://github.com/homeextent/planarmto/pull/25)), `GABLE-ENV-R1` ([PR #28](https://github.com/homeextent/planarmto/pull/28)), `ELEV-R1-A`–`C` ([PR #33](https://github.com/homeextent/planarmto/pull/33), [PR #34](https://github.com/homeextent/planarmto/pull/34), [PR #35](https://github.com/homeextent/planarmto/pull/35)), `EXT-AUTH-R1-A` ([PR #36](https://github.com/homeextent/planarmto/pull/36)), and `UX-POLISH-R1` ([PR #37](https://github.com/homeextent/planarmto/pull/37)), the complete **`C.2` Dedicated Consolidated Material Takeoff Reporting, Material Catalogue & Optional Pricing** programme is integrated on `staging` across **`C.2A`** ([PR #38](https://github.com/homeextent/planarmto/pull/38)), **`C.2B`** ([PR #39](https://github.com/homeextent/planarmto/pull/39)), and **`C.2C`** ([PR #40](https://github.com/homeextent/planarmto/pull/40)).
+
+| Reference | Identity |
+| --- | --- |
+| Integrated staging application baseline (`C.2C` PR #40 merge) | `bd04a8338045b50a70a9192797aece45d405bf7d` |
+| Retained `C.2A` feature branch (`feature/c2a-takeoff-reporting`, PR #38 → `50a1cc5a7e93e2eeae6d72590de091c5fc720028`) | `ec991dd7db5bbd5648ad4109665dd00d65b8f41c` · CI [`47868188215`](https://github.com/homeextent/planarmto/actions/runs/47868188215) & [`47870722197`](https://github.com/homeextent/planarmto/actions/runs/47870722197) (631 Node + 185 Chromium = 816/816 + WP) |
+| Retained `C.2B` feature branch (`feature/c2b-material-catalogue-pricing`, PR #39 → `ca399c00001af407c4804d350aea625cbc0d5890`) | `a71772c079241833a32890b64805b7d8f1c401a5` · CI [`47884069861`](https://github.com/homeextent/planarmto/actions/runs/47884069861) & [`47890588576`](https://github.com/homeextent/planarmto/actions/runs/47890588576) (636 Node + 186 Chromium = 822/822 + WP) |
+| Retained `C.2C` feature branch (`feature/c2c-catalogue-and-settings`, PR #40 → `bd04a8338045b50a70a9192797aece45d405bf7d`) | `1fe03441a2327adf39d467671b110cb42c5b069c` |
+| Owner practical acceptance (local production preview) | `PA-C2-01`–`PA-C2-06` (`C.2A`), `PA-C2B-01`–`PA-C2B-07` (`C.2B`), `PA-C2C-01`–`PA-C2C-05` (`C.2C`) PASSED |
+| Pre-merge CI (`C.2C` PR #40, `Validate PlanarMTO`) | Run [`47941008282`](https://github.com/homeextent/planarmto/actions/runs/47941008282) · Job `147054205685` · 639 Node (15 suites) + 187 Chromium = 826/826 + isolated WP integration |
+| Post-merge `staging` CI (`C.2C`, `Validate PlanarMTO`) | Run [`47945387601`](https://github.com/homeextent/planarmto/actions/runs/47945387601) · Job `147069410527` · 639 Node (15 suites) + 187 Chromium = 826/826 + isolated WP integration |
+| Next active priority gate | **Integrated acceptance and separately authorized production promotion (`v2.16.0`)** |
+| Owner-deferred / separately gated enhancements | `EXT-AUTH-R1-B` (ID-backed `Hybrid` physical coverage allocation), external supplier sync / HD Price Scraper adaptation, `ELEV-R1-D` (Confirmed Derived Siding Accessories), Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`), `OST-C`, `ROOF-DER-03`, and Site `C.1D` |
+| Protected production `main` | `0423cb605d99d32b6a537f01e7115157388b9ccd` (`v2.15.1`, schema `v3`) |
+
+## Prior staging checkpoint (`UX-POLISH-R1` closeout)
 
 Following `C.1E` Floor closeout (V13), `UTM-R1` ([PR #21](https://github.com/homeextent/planarmto/pull/21)), `PDF-ASSIGN-R1` ([PR #23](https://github.com/homeextent/planarmto/pull/23)), `RIM-ENV-R1` ([PR #25](https://github.com/homeextent/planarmto/pull/25)), `GABLE-ENV-R1` ([PR #28](https://github.com/homeextent/planarmto/pull/28)), `ELEV-R1-A` ([PR #33](https://github.com/homeextent/planarmto/pull/33)), `ELEV-R1-B` ([PR #34](https://github.com/homeextent/planarmto/pull/34)), `ELEV-R1-C` ([PR #35](https://github.com/homeextent/planarmto/pull/35)), `EXT-AUTH-R1-A` ([PR #36](https://github.com/homeextent/planarmto/pull/36)), and **`UX-POLISH-R1` — Drafting & Drawing-Import UX Polish** ([PR #37](https://github.com/homeextent/planarmto/pull/37)) are integrated on `staging`.
 
