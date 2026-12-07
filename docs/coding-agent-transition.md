@@ -2,7 +2,22 @@
 
 The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) govern current scope and milestone sequencing. Earlier transition and validation records follow the current handoff.
 
-## Current staging checkpoint (`ELEV-R1-C` closeout)
+## Current staging checkpoint (`EXT-AUTH-R1-A` closeout)
+
+Following `C.1E` Floor closeout (V13), `UTM-R1` ([PR #21](https://github.com/homeextent/planarmto/pull/21)), `PDF-ASSIGN-R1` ([PR #23](https://github.com/homeextent/planarmto/pull/23)), `RIM-ENV-R1` ([PR #25](https://github.com/homeextent/planarmto/pull/25)), `GABLE-ENV-R1` ([PR #28](https://github.com/homeextent/planarmto/pull/28)), `ELEV-R1-A` ([PR #33](https://github.com/homeextent/planarmto/pull/33)), `ELEV-R1-B` ([PR #34](https://github.com/homeextent/planarmto/pull/34)), `ELEV-R1-C` ([PR #35](https://github.com/homeextent/planarmto/pull/35)), and **`EXT-AUTH-R1-A` — Cross-Workspace Exterior Envelope Measurement Authority** ([PR #36](https://github.com/homeextent/planarmto/pull/36)) are integrated on `staging`.
+
+| Reference | Identity |
+| --- | --- |
+| Integrated staging application baseline (PR #36 merge) | `54fc8534ff7c19d2f149814e897ad2565878c322` |
+| Retained `EXT-AUTH-R1-A` feature branch (`feature/ext-auth-r1-a`) | `711cd131ee2f4c6d738f725d8daa8891637f0688` |
+| Owner practical acceptance (local production preview) | PA-01 through PA-05 PASSED |
+| Pre-merge CI (`Validate PlanarMTO`) | Run [`47729658762`](https://github.com/homeextent/planarmto/actions/runs/47729658762) · Job `146335867782` · 623 Node (12 suites) + 184 Chromium = 807/807 + isolated WP integration |
+| Post-merge `staging` CI (`Validate PlanarMTO`) | Run [`47730866685`](https://github.com/homeextent/planarmto/actions/runs/47730866685) · Job `146339678221` · 623 Node (12 suites) + 184 Chromium = 807/807 + isolated WP integration |
+| Next active priority gate | `C.2` (consolidated material reporting, purchasing conversions, stock requirements, material catalogue & optional pricing) |
+| Deferred / separately gated Elevation & Authority enhancements | `EXT-AUTH-R1-B` (ID-backed `Hybrid` physical coverage allocation), `ELEV-R1-D` (Confirmed Derived Siding Accessories), and Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`) |
+| Protected production `main` | `0423cb605d99d32b6a537f01e7115157388b9ccd` (`v2.15.1`, schema `v3`) |
+
+## Prior staging checkpoint (`ELEV-R1-C` closeout)
 
 Following `C.1E` Floor closeout (V13), `UTM-R1` ([PR #21](https://github.com/homeextent/planarmto/pull/21)), `PDF-ASSIGN-R1` ([PR #23](https://github.com/homeextent/planarmto/pull/23)), `RIM-ENV-R1` ([PR #25](https://github.com/homeextent/planarmto/pull/25)), `GABLE-ENV-R1` ([PR #28](https://github.com/homeextent/planarmto/pull/28)), `ELEV-R1-A` ([PR #33](https://github.com/homeextent/planarmto/pull/33)), `ELEV-R1-B` ([PR #34](https://github.com/homeextent/planarmto/pull/34)), and **`ELEV-R1-C` — Elevation `Select & Move` Unification** ([PR #35](https://github.com/homeextent/planarmto/pull/35)) are integrated on `staging`.
 
