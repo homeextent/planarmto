@@ -131,4 +131,52 @@ test.describe('C.2A Consolidated Material Takeoff Reporting', () => {
     await expect(page.getByTestId('takeoff-print-document')).toContainText('Driveway Granular A');
     await expect(page.getByTestId('takeoff-print-document')).not.toContainText('Landscaping Topsoil');
   });
+
+  test('C.2C Pre-seeded Master Catalogue on blank project, 3-tab Project Settings & Branding, and Quick Reference HelpModal', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.waitForSelector('canvas');
+
+    // 1. Open Material Catalogue from Takeoff Report on blank project -> pre-seeded standard variants visible under real Trade Packages
+    await page.getByTestId('mode-switch-report').click();
+    await expect(page.getByTestId('takeoff-report-view')).toBeVisible();
+    await page.getByTestId('open-material-catalogue-btn').click();
+    await expect(page.getByTestId('material-catalogue-modal')).toBeVisible();
+    await expect(page.getByTestId('material-catalogue-modal')).toContainText('3/4" T&G OSB Subfloor');
+    await expect(page.getByTestId('material-catalogue-modal')).toContainText('Lumber & Framing');
+    await expect(page.getByTestId('material-catalogue-modal')).not.toContainText('Saved Catalogue Variants');
+    await page.getByLabel('Close Material Catalogue').click();
+    await page.getByTestId('mode-switch-drafting').click();
+
+    // 2. Open redesigned 3-tab Project Settings & Branding modal
+    await page.getByTitle('Global Project & Engine Settings').click();
+    await expect(page.getByTestId('project-settings-modal')).toBeVisible();
+
+    // Verify Drafting Defaults tab (strictly 16" and 24" O.C., no 12")
+    await expect(page.getByTestId('settings-panel-drafting')).toContainText('16" O.C.');
+    await expect(page.getByTestId('settings-panel-drafting')).toContainText('24" O.C.');
+    await expect(page.getByTestId('settings-panel-drafting')).not.toContainText('12" O.C.');
+
+    // Switch to Project Info & Branding tab and fill Client Name & Jobsite Address
+    await page.getByTestId('settings-tab-branding').click();
+    await page.getByLabel('Client Name').fill('Smith Residence');
+    await page.getByLabel('Jobsite Address').fill('42 Maple Crescent, Barrie ON');
+
+    // Verify Scope & Exclusions tab -> exclude Site scope with reason
+    await page.getByTestId('settings-tab-scope').click();
+    await page.getByTestId('scope-exclude-site').check();
+    await page.getByTestId('scope-reason-site').fill('Site work by owner');
+    await page.getByTestId('save-project-settings').click();
+
+    // Verify Site exclusion flows straight into Takeoff Report
+    await page.getByTestId('mode-switch-report').click();
+    await expect(page.getByTestId('takeoff-report-view')).toContainText('Site work by owner');
+
+    // 3. Open updated Quick Reference & Shortcuts HelpModal
+    await page.getByTitle('Quick Reference & Shortcuts').click();
+    await expect(page.getByTestId('help-quick-reference-modal')).toBeVisible();
+    await expect(page.getByTestId('help-quick-reference-modal')).toContainText('Multi-Workspace Measurement Model');
+    await expect(page.getByTestId('help-quick-reference-modal')).toContainText('EXT-AUTH-R1-A');
+  });
 });

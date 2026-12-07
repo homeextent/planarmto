@@ -39,7 +39,7 @@ import {
   buildTakeoffExportFilename,
   generateTakeoffCsv,
 } from '../../utils/takeoffCsvExport';
-import { exportTakeoffPdfFromElement } from '../../utils/takeoffPdfExport';
+import { exportTakeoffVectorPdf } from '../../utils/takeoffPdfExport';
 import { TakeoffReportTable, formatTakeoffNumber } from './TakeoffReportTable';
 import { ManualTakeoffItemModal } from './ManualTakeoffItemModal';
 import { TakeoffPrintDocument } from './TakeoffPrintDocument';
@@ -153,6 +153,7 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
       totalVisibleRowCount: report.rows.length,
       includePricing: showPricing,
       pricingSummary,
+      branding: document.settings.companyBranding,
     });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -165,11 +166,17 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
-  const handleExportTakeoffPdf = async () => {
-    if (!printDocRef.current) return;
+  const handleExportTakeoffPdf = () => {
     setIsExportingPdf(true);
     try {
-      await exportTakeoffPdfFromElement(printDocRef.current, report);
+      exportTakeoffVectorPdf({
+        report,
+        exportRows: selectedExportRows,
+        totalVisibleRowCount: report.rows.length,
+        includePricing: showPricing,
+        pricingSummary,
+        branding: document.settings.companyBranding,
+      });
     } finally {
       setIsExportingPdf(false);
     }
@@ -284,11 +291,11 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
 
   return (
     <div
-      className="flex-1 flex flex-col bg-slate-950 text-slate-100 overflow-hidden"
+      className="flex-1 flex flex-col bg-slate-950 text-slate-100 overflow-hidden print:block print:overflow-visible print:bg-white"
       data-testid="takeoff-report-view"
     >
       {/* Top Report Control Bar */}
-      <div className="px-5 py-3 bg-slate-900/95 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="px-5 py-3 bg-slate-900/95 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0 print:hidden">
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-2">
             <ClipboardList className="w-4 h-4 text-sky-400" />
@@ -757,7 +764,7 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
 
       {/* Trade Package Filter Strip */}
       <div
-        className="px-5 py-2.5 bg-slate-950 border-b border-slate-800/90 flex items-center gap-2 overflow-x-auto shrink-0"
+        className="px-5 py-2.5 bg-slate-950 border-b border-slate-800/90 flex items-center gap-2 overflow-x-auto shrink-0 print:hidden"
         data-testid="trade-package-filter-bar"
       >
         <span className="text-[11px] font-semibold text-slate-400 flex items-center gap-1 shrink-0 mr-1">
@@ -815,7 +822,7 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
       </div>
 
       {/* Scrollable Report Body */}
-      <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+      <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 print:hidden">
         {/* Completeness & EXT-AUTH-R1-A Authority Banner */}
         <div
           className={`rounded-xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
@@ -1106,13 +1113,13 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
       {/* Contractor Print & PDF Export Preview Modal (C.2B) */}
       {showPrintPreview && (
         <div
-          className="fixed inset-0 z-50 flex flex-col bg-slate-950/85 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex flex-col bg-slate-950/85 backdrop-blur-sm p-4 print:static print:inset-auto print:block print:bg-white print:p-0"
           role="dialog"
           aria-modal="true"
           aria-label="Takeoff Print & PDF Preview"
           data-testid="takeoff-print-preview-modal"
         >
-          <div className="max-w-[1040px] w-full mx-auto mb-3 flex items-center justify-between rounded-xl bg-slate-900 border border-slate-700 px-4 py-2.5 text-xs">
+          <div className="max-w-[1040px] w-full mx-auto mb-3 flex items-center justify-between rounded-xl bg-slate-900 border border-slate-700 px-4 py-2.5 text-xs print:hidden">
             <div className="flex items-center gap-2">
               <FileText className="w-4 h-4 text-sky-400" />
               <span className="font-bold text-slate-100">Takeoff Print & PDF Preview</span>
@@ -1150,7 +1157,7 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
               </button>
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto">
+          <div className="flex-1 overflow-y-auto print:overflow-visible">
             <div ref={printDocRef}>
               <TakeoffPrintDocument
                 report={report}

@@ -52,10 +52,12 @@ import { FoundationToolbar, FoundationInspector } from './components/FoundationW
 import { RoofToolbar, RoofInspector } from './components/RoofWorkspace';
 import type { RoofEntity, FoundationEntity, SpecialistEntity } from './engine/measurements/measurementTypes';
 import { validateRoofTopology } from './engine/measurements/roofMeasurements';
-import { replaceElevationState, replaceExteriorEnvelopeAuthority, replaceFoundationPresets, replaceSpecialistEntities, replaceTakeoffReporting, restoreWorkspaceSnapshot, canReportProjectTakeoff } from './engine/workspaceController';
+import { replaceElevationState, replaceExteriorEnvelopeAuthority, replaceFoundationPresets, replaceSpecialistEntities, replaceTakeoffReporting, restoreWorkspaceSnapshot, canReportProjectTakeoff, setScopeAssignment } from './engine/workspaceController';
 import type { ProjectTakeoffPricingSnapshot, ProjectTakeoffReportingConfig } from './engine/models/takeoffReporting';
+import { buildAutoSeededPricingSnapshotFromMaster } from './engine/reporting/masterCatalogueStorage';
 import { TakeoffReportView } from './components/reporting/TakeoffReportView';
 import { MaterialCatalogueModal } from './components/reporting/MaterialCatalogueModal';
+import { ProjectSettingsModal } from './components/ProjectSettingsModal';
 import type { ElevationAssemblyRecord, ElevationEntity } from './engine/measurements/elevationModel';
 import { pruneEmptyElevationAssemblies, resolveElevationDeletion } from './engine/measurements/elevationModel';
 import type { ExteriorEnvelopeAuthorityPolicy } from './engine/models/exteriorEnvelopeAuthority';
@@ -1102,7 +1104,12 @@ function AppContent() {
     const [settings, rates] = await Promise.all([hydrateSettingsWithBranding(blank.settings), getPersistedRateProfile()]);
     if (token !== generation.current || currentDocument.current !== origin) return;
     if (rates) { settings.costRates = rates; setMasterRates(rates); }
-    installDocument(createProjectDocument({ ...blank, settings }, uuidv4()), false);
+    let nextDoc = createProjectDocument({ ...blank, settings }, uuidv4());
+    const autoSeededPricing = buildAutoSeededPricingSnapshotFromMaster();
+    if (autoSeededPricing) {
+      nextDoc = replaceTakeoffReporting(nextDoc, { pricingSnapshot: autoSeededPricing });
+    }
+    installDocument(nextDoc, false);
     setIsProjectDirectoryOpen(false);
   };
 
@@ -1264,7 +1271,6 @@ function AppContent() {
         onSave={handleSaveProject}
         onSaveAs={handleSaveProjectAs}
         onOpenSettingsModal={() => setIsSettingsModalOpen(true)}
-        onOpenRateModal={() => setIsMaterialCatalogueOpen(true)}
         onOpenHelpModal={() => setIsHelpOpen(true)}
         onOpenPrintModal={() => {
           if (appMode === 'report' && takeoffReportable) {
@@ -1489,9 +1495,31 @@ function AppContent() {
       </div>
       </div>
 
-      {/* Global Project & Engine Settings Modal */}
-      <GlobalProjectSettingsModal
+      {/* Redesigned 3-Tab Project Settings & Branding Modal (C.2C) */}
+      <ProjectSettingsModal
         isOpen={isSettingsModalOpen}
+        onClose={() => setIsSettingsModalOpen(false)}
+        document={document}
+        settings={state.settings}
+        onUpdateSettings={handleUpdateSettings}
+        onUpdateScopeAssignment={(kind, assignment) => {
+          try {
+            const updated = setScopeAssignment(currentDocument.current, kind, assignment);
+            currentDocument.current = updated;
+            setDocument(updated);
+            setIsDirty(true);
+            setStorageWarning('');
+          } catch (err) {
+            setStorageWarning(err instanceof Error ? err.message : String(err));
+          }
+        }}
+        onOpenExteriorAuthorityModal={() => setIsExteriorAuthorityModalOpen(true)}
+        totalWallsCount={state.walls.length}
+      />
+
+      {/* Legacy 5-tab settings modal remains isolated/unopened */}
+      <GlobalProjectSettingsModal
+        isOpen={false}
         onClose={() => setIsSettingsModalOpen(false)}
         settings={state.settings}
         onUpdateSettings={handleUpdateSettings}
