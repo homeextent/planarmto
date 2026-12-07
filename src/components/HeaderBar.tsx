@@ -20,10 +20,14 @@ import {
   FileCode,
   Plus,
   LogIn,
+  ClipboardList,
 } from 'lucide-react';
 
 interface HeaderBarProps {
   state: FloorplanState;
+  appMode?: 'drafting' | 'report';
+  onAppModeChange?: (mode: 'drafting' | 'report') => void;
+  reportHasAttention?: boolean;
   projectJson: () => string;
   onLoadDocument: (value: unknown) => void;
   validateBlueprint: (next: FloorplanState) => void;
@@ -50,6 +54,9 @@ interface HeaderBarProps {
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
   state,
+  appMode = 'drafting',
+  onAppModeChange,
+  reportHasAttention = false,
   projectJson,
   onLoadDocument,
   validateBlueprint,
@@ -255,6 +262,50 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
       {/* Center Drafting Settings & Toggles */}
       <div className="flex items-center gap-2 text-xs">
+        {/* Top-Bar Mode Switch: Drafting | Takeoff Report (C.2A) */}
+        {onAppModeChange && (
+          <div
+            className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-700/80 mr-1"
+            role="group"
+            aria-label="Application mode"
+          >
+            <button
+              type="button"
+              aria-pressed={appMode === 'drafting'}
+              data-testid="mode-switch-drafting"
+              onClick={() => onAppModeChange('drafting')}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                appMode === 'drafting'
+                  ? 'bg-sky-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <DraftingCompass className="w-3.5 h-3.5" />
+              <span>Drafting</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={appMode === 'report'}
+              data-testid="mode-switch-report"
+              onClick={() => onAppModeChange('report')}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors relative ${
+                appMode === 'report'
+                  ? 'bg-sky-600 text-white shadow'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>Takeoff Report</span>
+              {reportHasAttention && (
+                <span
+                  className="w-2 h-2 rounded-full bg-amber-400 shrink-0"
+                  title="Unresolved authority conflicts or unverified sheet scales"
+                />
+              )}
+            </button>
+          </div>
+        )}
+
         {/* Save Controls */}
         <div className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-800 mr-2">
           {onNewProject && (
