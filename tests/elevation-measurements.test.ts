@@ -1295,3 +1295,102 @@ test('ELEV-R1-C: Drag snapping (stationary vertex/edge/grid + Hold-S override) a
   const s3 = toggleElevationSelectionId(s2, { type: 'elevation', id: 'surf-a', regionId: 'reg-a' });
   assert.deepEqual(s3, { type: 'none' });
 });
+
+test('UX-POLISH-R1 / UWS-DRF-07: elevation rect tools allow free-form opposite-corner placement with ortho or 15° angle snap', () => {
+  const existingSurface: ElevationSurfaceEntity = {
+    kind: 'elevationSurface',
+    id: 'surf-snap',
+    physicalId: 'phys-snap',
+    assemblyId: 'asm-1',
+    polygon: [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 8 },
+      { x: 0, y: 8 },
+    ],
+    regions: [
+      {
+        id: 'reg-snap',
+        physicalId: 'phys-reg-snap',
+        polygon: [
+          { x: 0, y: 0 },
+          { x: 10, y: 0 },
+          { x: 10, y: 8 },
+          { x: 0, y: 8 },
+        ],
+        cladding: 'vinyl_siding',
+      },
+    ],
+    divisions: [],
+  };
+  const draft = [{ x: 2, y: 2 }];
+  const rawCorner = { x: 17.3, y: 9.4 }; // diagonal ~26.2° (not 0°/90° and not a 15° multiple)
+  const scale = 20;
+
+  for (const tool of ['elevation_surface_rect', 'elevation_opening_rect'] as const) {
+    // 1. Ortho enabled: rect opposite corner remains free-form (width, height), not collapsed to 0°/90°
+    const orthoTracking = new ObjectSnapTracking<TrackingReference>();
+    const orthoRes = resolveElevationPlacementPoint(
+      rawCorner,
+      [],
+      draft,
+      scale,
+      orthoTracking,
+      { current: null },
+      { tool, gridSnap: false, gridSnapSize: 1, ortho: true, angleSnapIncrement: 15 }
+    );
+    approx(orthoRes.point.x, rawCorner.x, 1e-6, `${tool} ortho free-form x`);
+    approx(orthoRes.point.y, rawCorner.y, 1e-6, `${tool} ortho free-form y`);
+    assert.equal(orthoRes.type, 'free');
+
+    // 2. 15° angle snap enabled (ortho off): rect opposite corner still remains free-form
+    const angleTracking = new ObjectSnapTracking<TrackingReference>();
+    const angleRes = resolveElevationPlacementPoint(
+      rawCorner,
+      [],
+      draft,
+      scale,
+      angleTracking,
+      { current: null },
+      { tool, gridSnap: false, gridSnapSize: 1, ortho: false, angleSnapIncrement: 15 }
+    );
+    approx(angleRes.point.x, rawCorner.x, 1e-6, `${tool} angleSnap free-form x`);
+    approx(angleRes.point.y, rawCorner.y, 1e-6, `${tool} angleSnap free-form y`);
+    assert.equal(angleRes.type, 'free');
+
+    // 3. Vertex OSNAP still works on rect tools
+    const snapTracking = new ObjectSnapTracking<TrackingReference>();
+    const snapRes = resolveElevationPlacementPoint(
+      { x: 10.2, y: 8.15 }, // within 15px (0.75ft) of (10, 8)
+      [existingSurface],
+      draft,
+      scale,
+      snapTracking,
+      { current: null },
+      { tool, gridSnap: true, gridSnapSize: 1, ortho: true, angleSnapIncrement: 15 }
+    );
+    assert.equal(snapRes.type, 'vertex');
+    approx(snapRes.point.x, 10, 1e-6, `${tool} vertex snap x`);
+    approx(snapRes.point.y, 8, 1e-6, `${tool} vertex snap y`);
+  }
+
+  // 4. Polygon tool still honors Ortho 90° constraint
+  const polyTracking = new ObjectSnapTracking<TrackingReference>();
+  const polyOrtho = resolveElevationPlacementPoint(
+    rawCorner,
+    [],
+    draft,
+    scale,
+    polyTracking,
+    { current: null },
+    {
+      tool: 'elevation_surface_polygon',
+      gridSnap: false,
+      gridSnapSize: 1,
+      ortho: true,
+      angleSnapIncrement: 15,
+    }
+  );
+  approx(polyOrtho.point.x, rawCorner.x, 1e-6, 'polygon ortho x');
+  approx(polyOrtho.point.y, draft[0].y, 1e-6, 'polygon ortho collapses y to anchor');
+});

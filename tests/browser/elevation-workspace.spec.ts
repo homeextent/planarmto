@@ -408,5 +408,23 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await authModal.getByLabel(/Complete Exterior Coverage/i).check();
     await authModal.getByRole('button', { name: 'Save Authority Policy' }).click();
     await expect(authModal).toBeHidden();
+
+    // 4. UX-POLISH-R1: Importing a Roof-only sheet into a project that already has configured
+    // Floor + Elevation authority must NOT display the Exterior Envelope Authority card.
+    const roofOnlyPdf = buildSyntheticElevationPdf([
+      { label: 'Sheet A05 - Roof Plan', widthIn: 36, heightIn: 24 },
+      { label: 'Sheet A06 - Foundation Plan', widthIn: 36, heightIn: 24 },
+    ]);
+    await page.getByLabel('Import Blueprint').setInputFiles({
+      name: 'Roof-Only-Set.pdf',
+      mimeType: 'application/pdf',
+      buffer: roofOnlyPdf,
+    });
+    await expect(importDialog).toBeVisible();
+    await importDialog.getByLabel('Assign page to workspace').selectOption('preset:roof:Roof');
+    await importDialog.getByRole('button', { name: /Review Assignments \(1\)/ }).click();
+    await expect(importDialog.getByLabel('Exterior Envelope Authority setup')).toHaveCount(0);
+    await importDialog.getByRole('button', { name: 'Cancel' }).click();
+    await expect(importDialog).toBeHidden();
   });
 });

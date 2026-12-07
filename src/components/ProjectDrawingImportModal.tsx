@@ -134,13 +134,29 @@ export function ProjectDrawingImportModal({
       : buildSuggestedElevationImportAuthorityLayers()
   );
   const showImportAuthoritySetup = useMemo(() => {
-    const types = new Set<WorkspaceType>(originDocument.workspaces.map((w) => w.type));
+    const workspaceTypeById = new Map<string, WorkspaceType>();
+    const types = new Set<WorkspaceType>();
+    for (const w of originDocument.workspaces) {
+      workspaceTypeById.set(w.id, w.type);
+      types.add(w.type);
+    }
     const assignedIds = new Set(assignments.map((a) => a.targetWorkspaceId));
     for (const sw of stagedWorkspaces) {
+      workspaceTypeById.set(sw.id, sw.type);
       if (assignedIds.has(sw.id)) types.add(sw.type);
     }
-    return types.has('floor') && types.has('elevation');
-  }, [originDocument.workspaces, stagedWorkspaces, assignments]);
+    if (!types.has('floor') || !types.has('elevation')) return false;
+    if (!originDocument.exteriorEnvelopeAuthority) return true;
+    return assignments.some((a) => {
+      const targetType = workspaceTypeById.get(a.targetWorkspaceId);
+      return targetType === 'floor' || targetType === 'elevation';
+    });
+  }, [
+    originDocument.workspaces,
+    originDocument.exteriorEnvelopeAuthority,
+    stagedWorkspaces,
+    assignments,
+  ]);
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [commitProgress, setCommitProgress] = useState('');
@@ -623,7 +639,7 @@ export function ProjectDrawingImportModal({
           feetPerPixel,
           opacity: 0.5,
           isVisible: true,
-          isLocked: false,
+          isLocked: true,
           pdfSource: {
             filename: docEntry.filename,
             sourceDocumentId: docEntry.sourceDocumentId,

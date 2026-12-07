@@ -216,7 +216,9 @@ test('UTM-R1: underlay calibration review, snapped-point rejection, committed ge
     buffer: Buffer.from(SYNTHETIC_SVG),
   });
   await expect(page.getByTitle('Open Blueprint Underlay Settings')).toBeVisible();
-  const initialFloorFpp = (await snapshot(page)).workspaces.find((w) => w.type === 'floor')!.geometry.underlay!.feetPerPixel;
+  const initialFloorUnderlay = (await snapshot(page)).workspaces.find((w) => w.type === 'floor')!.geometry.underlay!;
+  expect(initialFloorUnderlay.isLocked).toBe(true);
+  const initialFloorFpp = initialFloorUnderlay.feetPerPixel;
 
   // Also add a Roof workspace with its own underlay to confirm independent workspace calibration
   await addWorkspace(page, 'roof', 'Independent Roof');
@@ -226,18 +228,21 @@ test('UTM-R1: underlay calibration review, snapped-point rejection, committed ge
     buffer: Buffer.from(SYNTHETIC_SVG),
   });
   await expect(page.getByTitle('Open Blueprint Underlay Settings')).toBeVisible();
-  const initialRoofFpp = (await snapshot(page)).workspaces.find((w) => w.type === 'roof')!.geometry.underlay!.feetPerPixel;
+  const initialRoofUnderlay = (await snapshot(page)).workspaces.find((w) => w.type === 'roof')!.geometry.underlay!;
+  expect(initialRoofUnderlay.isLocked).toBe(true);
+  const initialRoofFpp = initialRoofUnderlay.feetPerPixel;
 
   // Switch back to Floor workspace
   await page.getByRole('group', { name: 'Select workspace' }).getByRole('button').first().click();
 
-  // 1. Standard (grid-snapped) measurement must NOT allow silent calibration (UTM-D02)
+  // 1. Standard (grid-snapped) measurement must remain non-blocking (no auto-open) and reject silent calibration (UTM-D02)
   await page.getByTitle(`1 Foot Snap (12")`, { exact: true }).click();
   await page.keyboard.press('m');
   await clickCanvas(page, 250, 250);
   await clickCanvas(page, 490, 250);
-  await page.getByRole('button', { name: 'Calibrate Underlay…', exact: true }).click();
   const review = page.getByRole('region', { name: 'Underlay scale calibration review' });
+  await expect(review).toHaveCount(0);
+  await page.getByRole('button', { name: 'Calibrate Underlay…', exact: true }).click();
   await expect(review).toContainText('Snapped to geometry/grid');
   await expect(review.getByRole('button', { name: 'Apply Scale', exact: true })).toBeDisabled();
   await expect(review).toContainText(COMMITTED_GEOMETRY_CALIBRATION_WARNING);
@@ -246,29 +251,32 @@ test('UTM-R1: underlay calibration review, snapped-point rejection, committed ge
   await review.getByRole('button', { name: 'Acquire Underlay Reference Points', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Underlay Reference (Unsnapped)', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
-  // 2. Degenerate zero-length segment rejected
+  // 2. Degenerate zero-length segment auto-opens Calibration Review on Point 2 with rejection
   await clickCanvas(page, 300, 300);
   await clickCanvas(page, 300, 300);
-  await page.getByRole('button', { name: 'Calibrate Underlay…', exact: true }).click();
+  await expect(review).toBeVisible();
   await expect(review).toContainText('too short to calibrate');
   await expect(review.getByRole('button', { name: 'Apply Scale', exact: true })).toBeDisabled();
   await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(review).toHaveCount(0);
 
-  // 3. Valid unsnapped underlay reference measurement -> Cancel leaves scale unchanged
+  // 3. Valid unsnapped underlay reference measurement auto-opens Calibration Review on Point 2 -> Cancel leaves scale unchanged
   await clickCanvas(page, 260, 300);
   await clickCanvas(page, 500, 300);
-  await page.getByRole('button', { name: 'Calibrate Underlay…', exact: true }).click();
+  await expect(review).toBeVisible();
   await expect(review).toContainText('Unsnapped underlay reference');
   await expect(review).toContainText(COMMITTED_GEOMETRY_CALIBRATION_WARNING);
   await review.getByLabel('Known drawing distance').fill('0');
   await expect(review.getByRole('button', { name: 'Apply Scale', exact: true })).toBeDisabled();
   await review.getByLabel('Known drawing distance').fill('20');
   await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(review).toHaveCount(0);
   const afterCancelFpp = (await snapshot(page)).workspaces.find((w) => w.type === 'floor')!.geometry.underlay!.feetPerPixel;
   expect(afterCancelFpp).toBe(initialFloorFpp);
 
-  // 4. Explicit Apply with metric input ("3 m") updates ONLY Floor underlay, preserves geometry & Roof underlay
+  // 4. Calibrate Underlay… HUD button remains available after Cancel to re-open review; explicit Apply ("3 m") updates ONLY Floor underlay
   await page.getByRole('button', { name: 'Calibrate Underlay…', exact: true }).click();
+  await expect(review).toBeVisible();
   await review.getByLabel('Known drawing distance').fill('3 m');
   await expect(review.getByRole('button', { name: 'Apply Scale', exact: true })).toBeEnabled();
   await review.getByRole('button', { name: 'Apply Scale', exact: true }).click();

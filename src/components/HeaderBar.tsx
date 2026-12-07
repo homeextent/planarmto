@@ -187,7 +187,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             worldY: 0,
             feetPerPixel: defaultFpp,
             opacity: 0.5,
-            isLocked: false,
+            isLocked: true,
             isVisible: true,
             calibration: {
               status: 'uncalibrated',
