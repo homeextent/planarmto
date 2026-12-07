@@ -10,7 +10,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ---
 
 
-## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 (staging release train)
+## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 (staging release train)
+
+### UX-POLISH-R1 — Drafting & Drawing-Import UX Polish (`PR #37`)
+
+- **Integrated on `staging` (`PR #37`):** Merged into `staging` on December 6, 2026 at `fd5ae9e8f68137be722828c4c1c64de62c04fe04` (feature branch `fix/elevation-rect-and-import-ux` @ `ff07e15705558230e8c5db701fa96a2256efc08c` retained). Pre-merge CI ([run `47735735030`](https://github.com/homeextent/planarmto/actions/runs/47735735030), job `146355236067`) and post-merge `staging` CI ([run `47736822817`](https://github.com/homeextent/planarmto/actions/runs/47736822817), job `146358690653`) passed all stages including 12 Node suites (`624` Node tests), `184` Chromium Playwright tests (`808` CI tests total), bundled PDF worker `.js` byte parity, and isolated WordPress integration.
+- **Drafting, Import & Calibration Ergonomics (`elevationCanvasHelpers.ts`, `ProjectDrawingImportModal.tsx`, `App.tsx`, `HeaderBar.tsx`, `CadCanvas.tsx`, `docs/universal-workspace-standard.md`):** Enabled free-form opposite-corner Elevation rectangles without diagonal `Ortho`/`snapAngle` locking, defaulted newly imported blueprints to locked (`isLocked: true`) across all import entry points, scoped the PDF-import Exterior Envelope Authority card to batches targeting Floor/Elevation (or unconfigured projects), auto-opened Underlay Scale Calibration Review on Point 2 during `UTM-R1` scale verification while keeping normal Tape Measure (`M`) non-blocking, and codified `UWS-DRF-07`, `UWS-PRJ-07`, and `UWS-PRJ-11` without altering Schema `v3` or measurement formulas.
+
+### EXT-AUTH-R1-A — Cross-Workspace Exterior Envelope Measurement Authority (`PR #36`)
+
+- **Integrated on `staging` (`PR #36`):** Merged into `staging` on December 6, 2026 at `54fc8534ff7c19d2f149814e897ad2565878c322` (feature branch `feature/ext-auth-r1-a` @ `711cd131ee2f4c6d738f725d8daa8891637f0688` retained; owner practical acceptance PA-01–PA-05 passed). Pre-merge CI ([run `47729658762`](https://github.com/homeextent/planarmto/actions/runs/47729658762), job `146335867782`) and post-merge `staging` CI ([run `47730866685`](https://github.com/homeextent/planarmto/actions/runs/47730866685), job `146339678221`) passed all stages including 12 Node suites (`623` Node tests), `184` Chromium Playwright tests (`807` CI tests total), and isolated WordPress integration.
+- **Completed Scope (`EXT-AUTH-R1-A`):** Integrated additive Schema `v3` `ProjectDocument.exteriorEnvelopeAuthority`, split policy model and pure reconciliation engine (`src/engine/models/exteriorEnvelopeAuthority.ts`, `src/engine/measurements/exteriorEnvelopeAuthority.ts`), conditional PDF-import authority setup, `Automatic` vs. `Confirmed` origin, workspace-family aggregation, distinct `measuredSubtotal` vs. `authoritativeTotal`, `UWS-PRJ-08` scale-verification gating, Elevation coverage invalidation, conservative integrated-WRB specification conflict detection, strict `openingTrim` vs. Elevation-exclusive linear routing, and synchronized Floor/Elevation authority UI.
+- **Explicit Deferral of `EXT-AUTH-R1-B` (Owner Decision):** `EXT-AUTH-R1-B` (ID-backed `Hybrid` physical coverage allocation) was **explicitly deferred by owner decision** and is **not completed or implemented** in the application. `EXT-AUTH-R1-B` is **not a prerequisite for `C.2`**; `C.2` proceeds as the next development stage using the integrated `EXT-AUTH-R1-A` authority and reconciliation contracts.
 
 ### GABLE-ENV-R1 — Floor-Derived Exterior Gable Envelope Measurement (`PR #28`)
 

@@ -12,8 +12,8 @@ Following `C.1E` Floor closeout (V13), `UTM-R1` ([PR #21](https://github.com/hom
 | Retained `UX-POLISH-R1` feature branch (`fix/elevation-rect-and-import-ux`) | `ff07e15705558230e8c5db701fa96a2256efc08c` |
 | Pre-merge CI (`Validate PlanarMTO`) | Run [`47735735030`](https://github.com/homeextent/planarmto/actions/runs/47735735030) · Job `146355236067` · 624 Node (12 suites) + 184 Chromium = 808/808 + isolated WP integration |
 | Post-merge `staging` CI (`Validate PlanarMTO`) | Run [`47736822817`](https://github.com/homeextent/planarmto/actions/runs/47736822817) · Job `146358690653` · 624 Node (12 suites) + 184 Chromium = 808/808 + isolated WP integration |
-| Next active priority gate | **`C.2`** (consolidated material reporting, purchasing conversions, stock requirements, material catalogue & optional pricing) |
-| Owner-deferred / separately gated enhancements | `EXT-AUTH-R1-B` (ID-backed `Hybrid` physical coverage allocation — explicitly deferred by owner decision), `ELEV-R1-D` (Confirmed Derived Siding Accessories), and Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`) |
+| Next active priority gate | **`C.2`** (consolidated material reporting, purchasing conversions, stock requirements, material catalogue & optional pricing — proceeds using the integrated `EXT-AUTH-R1-A` authority and reconciliation contracts) |
+| Owner-deferred / separately gated enhancements | `EXT-AUTH-R1-B` (ID-backed `Hybrid` physical coverage allocation — deferred by explicit owner decision, not completed or implemented, and not a prerequisite for `C.2`), `ELEV-R1-D` (Confirmed Derived Siding Accessories), and Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`) |
 | Protected production `main` | `0423cb605d99d32b6a537f01e7115157388b9ccd` (`v2.15.1`, schema `v3`) |
 
 ## Prior staging checkpoint (`EXT-AUTH-R1-A` closeout)
