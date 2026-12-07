@@ -7,9 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
----
-
-
 ## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 (staging release train)
 
 ### UX-POLISH-R1 — Drafting & Drawing-Import UX Polish (`PR #37`)
@@ -22,6 +19,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Integrated on `staging` (`PR #36`):** Merged into `staging` on December 6, 2026 at `54fc8534ff7c19d2f149814e897ad2565878c322` (feature branch `feature/ext-auth-r1-a` @ `711cd131ee2f4c6d738f725d8daa8891637f0688` retained; owner practical acceptance PA-01–PA-05 passed). Pre-merge CI ([run `47729658762`](https://github.com/homeextent/planarmto/actions/runs/47729658762), job `146335867782`) and post-merge `staging` CI ([run `47730866685`](https://github.com/homeextent/planarmto/actions/runs/47730866685), job `146339678221`) passed all stages including 12 Node suites (`623` Node tests), `184` Chromium Playwright tests (`807` CI tests total), and isolated WordPress integration.
 - **Completed Scope (`EXT-AUTH-R1-A`):** Integrated additive Schema `v3` `ProjectDocument.exteriorEnvelopeAuthority`, split policy model and pure reconciliation engine (`src/engine/models/exteriorEnvelopeAuthority.ts`, `src/engine/measurements/exteriorEnvelopeAuthority.ts`), conditional PDF-import authority setup, `Automatic` vs. `Confirmed` origin, workspace-family aggregation, distinct `measuredSubtotal` vs. `authoritativeTotal`, `UWS-PRJ-08` scale-verification gating, Elevation coverage invalidation, conservative integrated-WRB specification conflict detection, strict `openingTrim` vs. Elevation-exclusive linear routing, and synchronized Floor/Elevation authority UI.
 - **Explicit Deferral of `EXT-AUTH-R1-B` (Owner Decision):** `EXT-AUTH-R1-B` (ID-backed `Hybrid` physical coverage allocation) was **explicitly deferred by owner decision** and is **not completed or implemented** in the application. `EXT-AUTH-R1-B` is **not a prerequisite for `C.2`**; `C.2` proceeds as the next development stage using the integrated `EXT-AUTH-R1-A` authority and reconciliation contracts.
+
+### ELEV-R1-C — Elevation `Select & Move` Unification (`PR #35`)
+
+- **Integrated on `staging` (`PR #35`):** Merged into `staging` on December 6, 2026 at `6f6c582aabd9fd9d39ca2a31452f87dd73be5365` (feature branch `feature/elev-r1-c` @ `b1477cf86d66a7fb468a790241f04c8e8dc33d81` retained). Pre-merge CI ([run `47703866396`](https://github.com/homeextent/planarmto/actions/runs/47703866396), job `146253799542`) and post-merge `staging` CI ([run `47704852053`](https://github.com/homeextent/planarmto/actions/runs/47704852053), job `146256922761`) passed all stages including 11 Node suites (`618` Node tests), `183` Chromium Playwright tests (`801` CI tests total), bundled PDF worker `.js` byte parity, and isolated WordPress integration.
+- **Unified Direct Drag, Safeguards & Canvas Hygiene:** Unified `Select & Move` (`[V]`) direct click-and-drag movement for Elevation host surfaces, openings, linear features, and marquee/`Shift+click` multi-selections with atomic dependent translation (preventing multi-select double-translation), strict original-host opening containment and unconditional same-host geometric overlap blocking, same-assembly linear `hostSurfaceId` bind/empty-space detach with atomic cross-assembly drop rejection, stationary-only vertex/edge/grid snapping with Hold-`S` override, single atomic Undo/Redo transactions, and inactive `Dimensions` form hiding on the Elevation canvas (zero Schema `v3` changes).
+
+### ELEV-R1-B — Elevation Surface Tracing, Division, Openings, Linear Features & Authoritative Ledger (`PR #34`)
+
+- **Integrated on `staging` (`PR #34`):** Merged into `staging` on December 6, 2026 at `d285e1917916579938fdd23d26502a267636547f` (feature branch `feature/elev-r1-b` @ `b34ff19c9638f1dcf68cd026758e85e4c37312d1` retained). Pre-merge CI ([run `47683761657`](https://github.com/homeextent/planarmto/actions/runs/47683761657), job `146190549458`) and post-merge `staging` CI ([run `47684827746`](https://github.com/homeextent/planarmto/actions/runs/47684827746), job `146193885975`) passed all stages including 11 Node suites (`614` Node tests), `182` Chromium Playwright tests (`796` CI tests total), bundled PDF worker `.js` byte parity, and isolated WordPress integration.
+- **Elevation Drafting, Material Division & Authoritative Ledger:** Added additive Schema `v3` `elevationEntities` with host-surface/region/straight-line division workflow (inch/mm split and leaf merge), host-owned opening cutouts with multi-region area allocation and opt-in exterior trim presets, explicit linear feature measurements, assembly-level `Cladding Only` / `Full Envelope` defaults with integrated-WRB duplicate suppression, qualified ear-clipping geometry math, `ObjectSnapTracking` and sticky OSNAP, Floor-aligned inline toolbar and per-assembly `Quantities` filtering, and `tests/elevation-measurements.test.ts` in mandatory CI.
+
+### ELEV-R1-A — Typed Exterior Elevation Workspace & PDF Assignment (`PR #33`)
+
+- **Integrated on `staging` (`PR #33`):** Merged into `staging` on December 4, 2026 at `df56d3a7a8e7f9dda8c1e6b509821bede14066c9` (feature branch `feature/elev-r1-a` @ `5062283ce4b95a5cf4e568320695bc4ce1a9b16c` retained). Pre-merge CI ([run `47403287741`](https://github.com/homeextent/planarmto/actions/runs/47403287741)) and post-merge `staging` CI ([run `47405756864`](https://github.com/homeextent/planarmto/actions/runs/47405756864), job `145295739809`) passed all stages including 10 Node suites (`606` Node tests), `181` Chromium Playwright tests (`787` CI tests total), bundled PDF worker `.js` byte parity, and isolated WordPress integration.
+- **Typed Elevation Workspace Shell:** Added the generic typed `elevation` workspace in Schema `v3` with full-page PDF assignment and `UTM-R1` scale calibration, minimal `ElevationAssemblyRecord` contract, strict tool/entity isolation, Floor-aligned `ElevationToolbar` / `ElevationInspector` shell (`UWS-GUI-14`), and `tests/elevation-workspace.test.ts` in mandatory CI.
 
 ### GABLE-ENV-R1 — Floor-Derived Exterior Gable Envelope Measurement (`PR #28`)
 
