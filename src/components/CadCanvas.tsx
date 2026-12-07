@@ -917,6 +917,51 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     return createUnderlayCalibrationContext(workspaceId, state.underlay, width, height, hasCommittedWorkspaceGeometry);
   }, [workspaceId, state.underlay, underlayImageSize, hasCommittedWorkspaceGeometry]);
 
+  const openUnderlayCalibrationReview = useCallback(
+    (start: { point: Point2D; snapKind: string }, end: { point: Point2D; snapKind: string }) => {
+      if (!state.underlay) return;
+      const unsnapped = start.snapKind === 'free' && end.snapKind === 'free';
+      const proposalSource =
+        state.underlay.calibration?.status === 'preset_unverified'
+          ? 'preset_verification'
+          : 'manual_measurement';
+      const built = buildCalibrationProposal(
+        liveCalibrationContext,
+        start.point,
+        end.point,
+        unsnapped,
+        proposalSource
+      );
+      if (built.ok === false) {
+        setCalibrationReview({
+          proposal: {
+            source: proposalSource,
+            context: liveCalibrationContext ?? {
+              workspaceId,
+              underlaySrc: state.underlay.src || state.underlay.url || '',
+              worldX: state.underlay.worldX ?? 0,
+              worldY: state.underlay.worldY ?? 0,
+              feetPerPixel: state.underlay.feetPerPixel ?? 0,
+              naturalWidth: 0,
+              naturalHeight: 0,
+              hasCommittedGeometry: hasCommittedWorkspaceGeometry,
+            },
+            start: start.point,
+            end: end.point,
+            measuredWorldFt: computeTapeMeasureMetrics(start.point, end.point).distanceFt,
+            nativePixelDistance: 0,
+            unsnappedReference: unsnapped,
+          },
+          input: '',
+          error: 'error' in built ? built.error : 'Unable to calibrate segment.',
+        });
+        return;
+      }
+      setCalibrationReview({ proposal: built.proposal, input: '', error: '' });
+    },
+    [state.underlay, liveCalibrationContext, workspaceId, hasCommittedWorkspaceGeometry]
+  );
+
   // Clear transient Tape Measure and calibration state on tool change, workspace/project switch, or history restoration
   useEffect(() => {
     setTapeMeasure(createIdleTapeMeasure());
@@ -4829,8 +4874,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         cancelRoofDwell();
         roofTracking.clearHover();
       }
-      setCalibrationReview(null);
-      setTapeMeasure((prev) => clickTapeMeasure(prev, acquired, tapeUnderlayRefMode));
+      const nextTape = clickTapeMeasure(tapeMeasure, acquired, tapeUnderlayRefMode);
+      setTapeMeasure(nextTape);
+      if (tapeUnderlayRefMode && state.underlay && nextTape.phase === 'measured') {
+        openUnderlayCalibrationReview(nextTape.start, nextTape.end);
+      } else {
+        setCalibrationReview(null);
+      }
       setDraftMousePos(acquired.point);
       return;
     }
@@ -5934,37 +5984,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {activeTool==='ruler_measure'&&tapeMeasure.phase==='measured'&&state.underlay&&(
           <button
             type="button"
-            onClick={()=>{
-              const unsnapped=tapeMeasure.start.snapKind==='free'&&tapeMeasure.end.snapKind==='free';
-              const proposalSource=state.underlay?.calibration?.status==='preset_unverified'?'preset_verification':'manual_measurement';
-              const built=buildCalibrationProposal(liveCalibrationContext,tapeMeasure.start.point,tapeMeasure.end.point,unsnapped,proposalSource);
-              if(built.ok===false){
-                setCalibrationReview({
-                  proposal:{
-                    source:proposalSource,
-                    context:liveCalibrationContext??{
-                      workspaceId,
-                      underlaySrc:state.underlay?.src||state.underlay?.url||'',
-                      worldX:state.underlay?.worldX??0,
-                      worldY:state.underlay?.worldY??0,
-                      feetPerPixel:state.underlay?.feetPerPixel??0,
-                      naturalWidth:0,
-                      naturalHeight:0,
-                      hasCommittedGeometry:hasCommittedWorkspaceGeometry,
-                    },
-                    start:tapeMeasure.start.point,
-                    end:tapeMeasure.end.point,
-                    measuredWorldFt:computeTapeMeasureMetrics(tapeMeasure.start.point,tapeMeasure.end.point).distanceFt,
-                    nativePixelDistance:0,
-                    unsnappedReference:unsnapped,
-                  },
-                  input:'',
-                  error:'error' in built ? built.error : 'Unable to calibrate segment.',
-                });
-                return;
-              }
-              setCalibrationReview({proposal:built.proposal,input:'',error:''});
-            }}
+            onClick={() => openUnderlayCalibrationReview(tapeMeasure.start, tapeMeasure.end)}
             className="px-2 py-0.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold cursor-pointer"
           >
             Calibrate Underlay…

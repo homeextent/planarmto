@@ -185,9 +185,12 @@ export function resolveElevationPlacementPoint(
     draftPoints.length >= 3;
   const closeTarget = canClosePolygon ? draftPoints[0] : null;
 
+  const isRectTool =
+    options.tool === 'elevation_surface_rect' ||
+    options.tool === 'elevation_opening_rect';
   let constrained = { x: raw.x, y: raw.y };
   let travel: { axis: TrackingAxis; start: Point } | undefined;
-  if (anchor) {
+  if (anchor && !isRectTool) {
     const dx = raw.x - anchor.x;
     const dy = raw.y - anchor.y;
     if (options.ortho) {

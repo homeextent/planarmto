@@ -248,7 +248,7 @@ function AppContent() {
               worldY: 0,
               feetPerPixel: 50 / rendered.width,
               opacity: 0.5,
-              isLocked: false,
+              isLocked: true,
               isVisible: true,
               pdfSource: {
                 filename: file.name,

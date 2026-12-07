@@ -77,7 +77,9 @@ Support applicable imperial and metric architectural scales, including conventio
 
 ### UWS-PRJ-07 — Custom and manual calibration
 
-Support custom scales and preserve manual two-point calibration.
+Support custom scales and preserve manual two-point calibration via the Unified Tape Measure (`UTM-R1`).
+
+When Tape Measure is entered through an explicit scale-verification or calibration trigger (`Verify`, `Verify Scale`, `Re-Calibrate Scale`, or `Acquire Underlay Reference Points`, where unsnapped Underlay Reference mode is active), completing Point 2 automatically opens the Underlay Scale Calibration Review dialog for explicit known-distance confirmation; normal Tape Measure (`M`) remains non-blocking, and the `Calibrate Underlay…` HUD action remains available to re-open review after cancellation.
 
 ### UWS-PRJ-08 — Verified measurement authority
 
@@ -102,6 +104,8 @@ Unresolved or unsupported calibration conditions must remain explicit.
 Protect existing drawings, established calibration and measured geometry against unintended replacement.
 
 Require explicit review and confirmation of consequential drawing replacement.
+
+Newly imported blueprint underlays (multi-page PDF batch import, single-page PDF import, and image upload) default to locked (`isLocked: true`) to prevent accidental repositioning with `Select & Move` during tracing or editing, while preserving an explicit Unlock toggle in Blueprint Options / Underlay Inspector for intentional repositioning.
 
 ### UWS-PRJ-12 — Persistence and resource safeguards
 
@@ -269,6 +273,14 @@ Clear invalid or partially invalid selections conservatively and invalidate inco
 Roof and Floor adoption is accepted under UX-HIST-01.
 
 Foundation R5.12 retains its accepted selection-clearing behavior. Any future adoption requires separate authorization.
+
+### UWS-DRF-07 — Primitive Drawing Tool Geometry & Snapping Contracts
+
+Standardize placement geometry and snapping contracts across applicable workspace drawing and measurement primitives:
+
+- **Two-Point Rectangular Tools:** Opposite-corner rectangle placement (e.g., Floor `4-Wall Room Box`, Elevation `Trace Surface (Rect)` and `Trace Opening (Rect)`) permits free-form `(width, height)` sizing without diagonal `Ortho 90°` or `snapAngle` (`15°`) locking between corner 1 and corner 2, while preserving sticky vertex OSNAP, edge snap, OST alignment guides, grid snap, and temporary Hold-`S` snap override.
+- **Multi-Point Polygon Tools:** Segment-by-segment placement honors `Ortho 90°`, `snapAngle`, sticky vertex OSNAP, OST alignment guides, and Hold-`S` override. Closure requires `>= 3` vertices and an explicit close action (Vertex 0 `CLOSE` target, `Close Polygon` action, or `Enter`), never accidental closure from a tracking guide; self-intersecting polygons are rejected and `Escape` cancels the active draft cleanly.
+- **Unified Tape Measure (`UTM-R1`):** Standard Tape Measure (`M`) is non-blocking, snaps to geometry/grid (honoring `Ortho` / `Shift` 90° and Hold-`S`), and displays distance without opening calibration modals. Explicit scale-verification / calibration triggers (`Verify`, `Verify Scale`, `Re-Calibrate Scale`, or `Acquire Underlay Reference Points`) activate unsnapped Underlay Reference mode (bypassing geometry/grid snapping so points reflect raw underlay pixels; `Shift` still permits 90° axis alignment) and automatically open the Underlay Scale Calibration Review dialog upon Point 2 for explicit user confirmation, keeping `Calibrate Underlay…` available to re-open review if cancelled.
 
 ## 6. UWS-CON — Common construction methodology
 
