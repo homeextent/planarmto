@@ -77,4 +77,58 @@ test.describe('C.2A Consolidated Material Takeoff Reporting', () => {
       .first();
     await confirmCheckbox.click();
   });
+
+  test('C.2B Material Catalogue, optional Estimated Material Value pricing, separate Wall/Ceiling drywall rules & transient row-level export selection', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    await page.waitForSelector('canvas');
+
+    // Switch to Takeoff Report
+    await page.getByTestId('mode-switch-report').click();
+    await expect(page.getByTestId('takeoff-report-view')).toBeVisible();
+
+    // Verify separate Wall Drywall (4x8) & Ceiling Drywall (4x10) presets in Purchasing Rules
+    await page.getByRole('button', { name: 'Purchasing Rules' }).click();
+    await expect(page.getByLabel('Wall drywall sheet size')).toHaveValue('32');
+    await expect(page.getByLabel('Ceiling drywall sheet size')).toHaveValue('40');
+    await page.getByRole('button', { name: 'Purchasing Rules' }).click();
+
+    // Add two sourced manual items so we can test transient row-level selection + pricing
+    await page.getByRole('button', { name: 'Add Manual Item' }).click();
+    await page.getByPlaceholder(/3\/4" Clear Gravel/i).fill('Driveway Granular A');
+    await page.getByPlaceholder('0.00').fill('10');
+    await page.getByPlaceholder(/Site Plan A-01/i).fill('Site Plan A-01');
+    await page.getByRole('dialog').getByRole('button', { name: 'Add Manual Item' }).click();
+
+    await page.getByRole('button', { name: 'Add Manual Item' }).click();
+    await page.getByPlaceholder(/3\/4" Clear Gravel/i).fill('Landscaping Topsoil');
+    await page.getByPlaceholder('0.00').fill('5');
+    await page.getByPlaceholder(/Site Plan A-01/i).fill('Site Plan A-01');
+    await page.getByRole('dialog').getByRole('button', { name: 'Add Manual Item' }).click();
+
+    // Open Material Catalogue & enter rate for Driveway Granular A only (leaving Topsoil unpriced -> never $0)
+    await page.getByTestId('open-material-catalogue-btn').click();
+    await expect(page.getByTestId('material-catalogue-modal')).toBeVisible();
+    await page.getByLabel('Material rate for Driveway Granular A').fill('45.00');
+    await page.getByTestId('save-catalogue-to-project').click();
+
+    // Toggle Optional Material Pricing ON and verify Partial pricing completeness + $450.00
+    await page.getByTestId('toggle-material-pricing').click();
+    await expect(page.getByTestId('pricing-summary-banner')).toBeVisible();
+    await expect(page.getByTestId('pricing-summary-banner')).toContainText('$450.00');
+    await expect(page.getByTestId('pricing-summary-banner')).toContainText('Partial');
+
+    // Deselect Landscaping Topsoil via transient row checkbox -> Filtered Selection banner + Complete pricing!
+    await page.getByLabel('Include Landscaping Topsoil in export').uncheck();
+    await expect(page.getByTestId('filtered-selection-banner')).toContainText('Filtered Selection (1 of 2 items)');
+    await expect(page.getByTestId('pricing-summary-banner')).toContainText('Complete (1/1 priced)');
+
+    // Open PDF / Print preview and verify Filtered Selection disclosure is shown
+    await page.getByTestId('export-takeoff-pdf').click();
+    await expect(page.getByTestId('takeoff-print-preview-modal')).toBeVisible();
+    await expect(page.getByTestId('takeoff-print-document')).toContainText('Filtered Selection (1 of 2 items)');
+    await expect(page.getByTestId('takeoff-print-document')).toContainText('Driveway Granular A');
+    await expect(page.getByTestId('takeoff-print-document')).not.toContainText('Landscaping Topsoil');
+  });
 });

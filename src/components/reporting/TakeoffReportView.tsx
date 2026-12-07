@@ -1,16 +1,21 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   ClipboardList,
+  DollarSign,
+  Download,
+  FileText,
   Filter,
   Info,
   Layers,
   Plus,
+  Printer,
   ShieldAlert,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import type { ProjectDocument } from '../../engine/projectDocument';
 import {
@@ -26,19 +31,33 @@ import {
   type TakeoffScopeMode,
 } from '../../engine/reporting/projectTakeoffEngine';
 import { resolveStockPresets } from '../../engine/reporting/purchasingConversions';
+import {
+  evaluateTakeoffMaterialPricing,
+  formatCadCurrency,
+} from '../../engine/reporting/materialPricing';
+import {
+  buildTakeoffExportFilename,
+  generateTakeoffCsv,
+} from '../../utils/takeoffCsvExport';
+import { exportTakeoffPdfFromElement } from '../../utils/takeoffPdfExport';
 import { TakeoffReportTable, formatTakeoffNumber } from './TakeoffReportTable';
 import { ManualTakeoffItemModal } from './ManualTakeoffItemModal';
+import { TakeoffPrintDocument } from './TakeoffPrintDocument';
 
 interface TakeoffReportViewProps {
   document: ProjectDocument;
   onUpdateTakeoffReporting: (next: ProjectTakeoffReportingConfig) => void;
   onOpenExteriorAuthorityModal: () => void;
+  onOpenMaterialCatalogueModal?: () => void;
+  printRequestToken?: number;
 }
 
 export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
   document,
   onUpdateTakeoffReporting,
   onOpenExteriorAuthorityModal,
+  onOpenMaterialCatalogueModal,
+  printRequestToken = 0,
 }) => {
   const [scopeMode, setScopeMode] = useState<TakeoffScopeMode>('project');
   const [singleWorkspaceId, setSingleWorkspaceId] = useState<string>(document.activeWorkspaceId);
@@ -49,6 +68,11 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
   const [groupBy, setGroupBy] = useState<'trade' | 'workspace'>('trade');
   const [showPurchasingRules, setShowPurchasingRules] = useState(false);
   const [showWorkspacePicker, setShowWorkspacePicker] = useState(false);
+  const [showPricing, setShowPricing] = useState(false);
+  const [deselectedKeys, setDeselectedKeys] = useState<Set<string>>(() => new Set());
+  const [showPrintPreview, setShowPrintPreview] = useState(false);
+  const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const printDocRef = useRef<HTMLDivElement>(null);
 
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [editingManualItem, setEditingManualItem] = useState<ProjectTakeoffManualItem | null>(null);
@@ -56,6 +80,12 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
   const [showInformational, setShowInformational] = useState(false);
   const [showExclusions, setShowExclusions] = useState(true);
   const [showIssues, setShowIssues] = useState(true);
+
+  React.useEffect(() => {
+    if (printRequestToken > 0) {
+      setShowPrintPreview(true);
+    }
+  }, [printRequestToken]);
 
   const effectiveSingleWsId = document.workspaces.some((w) => w.id === singleWorkspaceId)
     ? singleWorkspaceId
@@ -80,6 +110,70 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
 
   const currentReporting: ProjectTakeoffReportingConfig = document.takeoffReporting ?? {};
   const stockPresets = resolveStockPresets(currentReporting.purchasing?.stockPresets);
+
+  // Transient row-level export selection (all visible rows selected by default)
+  const selectedExportRows = useMemo(
+    () => report.rows.filter((r) => !deselectedKeys.has(r.materialVariantKey)),
+    [report.rows, deselectedKeys]
+  );
+
+  // Optional C.2B material pricing evaluated strictly on selected rows
+  const pricingSummary = useMemo(
+    () =>
+      showPricing
+        ? evaluateTakeoffMaterialPricing(selectedExportRows, currentReporting.pricingSnapshot)
+        : undefined,
+    [showPricing, selectedExportRows, currentReporting.pricingSnapshot]
+  );
+
+  const handleToggleRowSelected = (variantKey: string, selected: boolean) => {
+    setDeselectedKeys((prev) => {
+      const next = new Set(prev);
+      if (selected) next.delete(variantKey);
+      else next.add(variantKey);
+      return next;
+    });
+  };
+
+  const handleToggleGroupSelected = (variantKeys: string[], selected: boolean) => {
+    setDeselectedKeys((prev) => {
+      const next = new Set(prev);
+      for (const k of variantKeys) {
+        if (selected) next.delete(k);
+        else next.add(k);
+      }
+      return next;
+    });
+  };
+
+  const handleExportTakeoffCsv = () => {
+    const csv = generateTakeoffCsv({
+      report,
+      exportRows: selectedExportRows,
+      totalVisibleRowCount: report.rows.length,
+      includePricing: showPricing,
+      pricingSummary,
+    });
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = window.document.createElement('a');
+    link.href = url;
+    link.download = buildTakeoffExportFilename(report, 'csv');
+    window.document.body.appendChild(link);
+    link.click();
+    window.document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportTakeoffPdf = async () => {
+    if (!printDocRef.current) return;
+    setIsExportingPdf(true);
+    try {
+      await exportTakeoffPdfFromElement(printDocRef.current, report);
+    } finally {
+      setIsExportingPdf(false);
+    }
+  };
 
   const updatePurchasing = (
     updater: (
@@ -200,7 +294,7 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
             <ClipboardList className="w-4 h-4 text-sky-400" />
             <h1 className="text-sm font-bold text-white">Consolidated Material Takeoff</h1>
             <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">
-              Unpriced Schedule (C.2A)
+              {showPricing ? 'Optional Material Pricing (CAD)' : 'Unpriced Schedule'}
             </span>
           </div>
 
@@ -291,8 +385,8 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
           </div>
         </div>
 
-        {/* Right Actions: Group By, Purchasing Presets, Add Manual Item */}
-        <div className="flex items-center gap-2 text-xs">
+        {/* Right Actions: Group By, Pricing Toggle, Catalogue, Purchasing Presets, Exports, Add Manual Item */}
+        <div className="flex items-center gap-1.5 text-xs flex-wrap">
           <div className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-800">
             <button
               type="button"
@@ -316,8 +410,35 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
 
           <button
             type="button"
+            data-testid="toggle-material-pricing"
+            aria-pressed={showPricing}
+            onClick={() => setShowPricing((v) => !v)}
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1 cursor-pointer transition-colors ${
+              showPricing
+                ? 'bg-emerald-950 border-emerald-500/70 text-emerald-300'
+                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+            }`}
+            title="Toggle optional Estimated Material Value pricing columns"
+          >
+            <DollarSign className="w-3.5 h-3.5" />
+            <span>{showPricing ? 'Pricing On' : 'Show Pricing'}</span>
+          </button>
+
+          {onOpenMaterialCatalogueModal && (
+            <button
+              type="button"
+              data-testid="open-material-catalogue-btn"
+              onClick={onOpenMaterialCatalogueModal}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>Material Catalogue</span>
+            </button>
+          )}
+
+          <button
+            type="button"
             onClick={() => setShowPurchasingRules((v) => !v)}
-            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
+            className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-colors ${
               showPurchasingRules
                 ? 'bg-sky-950 border-sky-500 text-sky-300'
                 : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
@@ -325,6 +446,30 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
           >
             <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" />
             <span>Purchasing Rules</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={selectedExportRows.length === 0}
+            onClick={handleExportTakeoffCsv}
+            data-testid="export-takeoff-csv"
+            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 disabled:opacity-40 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+            title="Export selected rows as contractor-ready CSV"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>CSV</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={selectedExportRows.length === 0}
+            onClick={() => setShowPrintPreview(true)}
+            data-testid="export-takeoff-pdf"
+            className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 disabled:opacity-40 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+            title="Preview, Print, or Export PDF for selected rows"
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span>PDF / Print</span>
           </button>
 
           <button
@@ -406,12 +551,12 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
               </div>
             </div>
 
-            {/* Drywall Sheets */}
+            {/* Wall Drywall Sheets */}
             <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-3 space-y-2">
-              <span className="font-semibold text-slate-200 block">Drywall Sheet Size</span>
+              <span className="font-semibold text-slate-200 block">Wall Drywall Sheet Size</span>
               <div className="flex items-center justify-between gap-2">
                 <select
-                  aria-label="Drywall sheet size"
+                  aria-label="Wall drywall sheet size"
                   value={stockPresets.drywallSheetAreaSf}
                   onChange={(e) =>
                     handleStockPresetChange(
@@ -431,6 +576,39 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
                     checked={stockPresets.confirmedPresets.drywallSheetAreaSf === true}
                     onChange={(e) =>
                       handleConfirmPresetToggle('drywallSheetAreaSf', e.target.checked)
+                    }
+                    className="rounded border-slate-600 bg-slate-950 text-emerald-500"
+                  />
+                  Confirm spec
+                </label>
+              </div>
+            </div>
+
+            {/* Ceiling Drywall Sheets */}
+            <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-3 space-y-2">
+              <span className="font-semibold text-slate-200 block">Ceiling Drywall Sheet Size</span>
+              <div className="flex items-center justify-between gap-2">
+                <select
+                  aria-label="Ceiling drywall sheet size"
+                  value={stockPresets.ceilingDrywallSheetAreaSf}
+                  onChange={(e) =>
+                    handleStockPresetChange(
+                      'ceilingDrywallSheetAreaSf',
+                      Number(e.target.value) as 32 | 40 | 48
+                    )
+                  }
+                  className="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-slate-100"
+                >
+                  <option value={32}>4'×8' (32 SF)</option>
+                  <option value={40}>4'×10' (40 SF)</option>
+                  <option value={48}>4'×12' (48 SF)</option>
+                </select>
+                <label className="flex items-center gap-1.5 text-[11px] text-emerald-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={stockPresets.confirmedPresets.ceilingDrywallSheetAreaSf === true}
+                    onChange={(e) =>
+                      handleConfirmPresetToggle('ceilingDrywallSheetAreaSf', e.target.checked)
                     }
                     className="rounded border-slate-600 bg-slate-950 text-emerald-500"
                   />
@@ -711,11 +889,66 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
           </div>
         )}
 
+        {/* Optional Material Pricing Summary & Row Selection Subset Banner */}
+        {(showPricing || selectedExportRows.length < report.rows.length) && (
+          <div className="rounded-xl border border-slate-800 bg-slate-900/80 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 flex-wrap">
+              {selectedExportRows.length < report.rows.length && (
+                <div
+                  className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-sky-950/70 border border-sky-500/40 text-sky-200 font-semibold"
+                  data-testid="filtered-selection-banner"
+                >
+                  <span>
+                    Filtered Selection ({selectedExportRows.length} of {report.rows.length} items)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDeselectedKeys(new Set())}
+                    className="text-[11px] underline text-sky-300 hover:text-white cursor-pointer"
+                  >
+                    Select All
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {showPricing && pricingSummary && (
+              <div
+                className="flex items-center gap-3 flex-wrap ml-auto"
+                data-testid="pricing-summary-banner"
+              >
+                <span className="text-slate-400">
+                  Estimated Material Value (CAD):{' '}
+                  <strong className="text-sm text-emerald-300 tabular-nums">
+                    {formatCadCurrency(pricingSummary.estimatedMaterialTotal)}
+                  </strong>
+                </span>
+                <span
+                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                    pricingSummary.completeness === 'complete'
+                      ? 'bg-emerald-950 border-emerald-500/40 text-emerald-300'
+                      : 'bg-amber-950 border-amber-500/40 text-amber-300'
+                  }`}
+                >
+                  {pricingSummary.completeness === 'complete'
+                    ? `Complete (${pricingSummary.pricedRowCount}/${pricingSummary.totalRowCount} priced)`
+                    : `Partial (${pricingSummary.pricedRowCount} of ${pricingSummary.totalRowCount} priced · ${pricingSummary.unpricedRowCount + pricingSummary.unitMismatchRowCount + pricingSummary.withheldRowCount} unpriced/withheld)`}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Main Consolidated Table OR Explicit "Not Quantified" Empty State */}
         {report.rows.length > 0 ? (
           <TakeoffReportTable
             rows={report.rows}
             groupBy={groupBy}
+            deselectedKeys={deselectedKeys}
+            onToggleRowSelected={handleToggleRowSelected}
+            onToggleGroupSelected={handleToggleGroupSelected}
+            showPricing={showPricing}
+            pricingSummary={pricingSummary}
             tradeWasteOverrides={currentReporting.purchasing?.tradeWasteOverrides}
             onTradeWasteOverrideChange={handleTradeWasteOverride}
             onRowWasteOverrideChange={handleRowWasteOverride}
@@ -869,6 +1102,68 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
         }}
         onSave={handleSaveManualItem}
       />
+
+      {/* Contractor Print & PDF Export Preview Modal (C.2B) */}
+      {showPrintPreview && (
+        <div
+          className="fixed inset-0 z-50 flex flex-col bg-slate-950/85 backdrop-blur-sm p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Takeoff Print & PDF Preview"
+          data-testid="takeoff-print-preview-modal"
+        >
+          <div className="max-w-[1040px] w-full mx-auto mb-3 flex items-center justify-between rounded-xl bg-slate-900 border border-slate-700 px-4 py-2.5 text-xs">
+            <div className="flex items-center gap-2">
+              <FileText className="w-4 h-4 text-sky-400" />
+              <span className="font-bold text-slate-100">Takeoff Print & PDF Preview</span>
+              {selectedExportRows.length < report.rows.length && (
+                <span className="px-2 py-0.5 rounded bg-sky-950 border border-sky-500/40 text-sky-300 font-semibold">
+                  Filtered Selection ({selectedExportRows.length} of {report.rows.length})
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print</span>
+              </button>
+              <button
+                type="button"
+                disabled={isExportingPdf}
+                onClick={handleExportTakeoffPdf}
+                className="px-3.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{isExportingPdf ? 'Generating PDF...' : 'Download PDF'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowPrintPreview(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                aria-label="Close print preview"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+          <div className="flex-1 overflow-y-auto">
+            <div ref={printDocRef}>
+              <TakeoffPrintDocument
+                report={report}
+                exportRows={selectedExportRows}
+                totalVisibleRowCount={report.rows.length}
+                includePricing={showPricing}
+                pricingSummary={pricingSummary}
+                branding={document.settings.companyBranding}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
