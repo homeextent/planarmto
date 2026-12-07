@@ -215,7 +215,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   };
 
   return (
-    <header className="h-14 bg-slate-900/95 border-b border-slate-800 px-4 flex items-center justify-between select-none shrink-0 z-30">
+    <header className="h-14 bg-slate-900/95 border-b border-slate-800 px-4 flex items-center justify-between select-none shrink-0 z-30 print:hidden">
       {/* App Branding & Project Info */}
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-3">
@@ -509,7 +509,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <button
           onClick={onOpenHelpModal}
           className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 rounded-lg transition-colors cursor-pointer ml-1"
-          title="Quick Guide & Math Legend"
+          title="Quick Reference & Shortcuts"
         >
           <HelpCircle className="w-3.5 h-3.5" />
         </button>

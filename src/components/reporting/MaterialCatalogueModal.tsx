@@ -24,6 +24,10 @@ import {
   saveMasterMaterialCatalogue,
 } from '../../engine/reporting/masterCatalogueStorage';
 import {
+  findStandardCatalogueVariant,
+  STANDARD_MATERIAL_CATALOGUE_VARIANTS,
+} from '../../engine/reporting/standardMaterialCatalog';
+import {
   exportMaterialCatalogueCsv,
   previewMaterialCatalogueCsvImport,
   type MaterialCsvImportPreview,
@@ -59,6 +63,7 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
   const [selectedTrade, setSelectedTrade] = useState<'all' | TakeoffTradePackageId>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [projectOnly, setProjectOnly] = useState(true);
+  const [autoSeedNewProjects, setAutoSeedNewProjects] = useState(true);
   const [globalAdjustPct, setGlobalAdjustPct] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [csvPreview, setCsvPreview] = useState<{
@@ -66,22 +71,27 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
     preview: MaterialCsvImportPreview;
   } | null>(null);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    setLocalEntries(structuredClone(document.takeoffReporting?.pricingSnapshot?.entries ?? {}));
-    setStatusMessage(null);
-    setCsvPreview(null);
-    setGlobalAdjustPct('');
-  }, [isOpen, document.takeoffReporting?.pricingSnapshot]);
-
   // Build canonical project variants from C.2A report so every material in the project is immediately priceable
   const projectReport = useMemo(
     () => (isOpen ? buildProjectTakeoffReport(document, { scopeMode: 'project' }) : null),
     [isOpen, document]
   );
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setLocalEntries(structuredClone(document.takeoffReporting?.pricingSnapshot?.entries ?? {}));
+    const master = loadMasterMaterialCatalogue();
+    setAutoSeedNewProjects(master.autoSeedNewProjects !== false);
+    // When opening on a blank project with no drafted items yet, show the full pre-seeded standard catalogue immediately
+    setProjectOnly((projectReport?.rows.length ?? 0) > 0);
+    setStatusMessage(null);
+    setCsvPreview(null);
+    setGlobalAdjustPct('');
+  }, [isOpen, document.takeoffReporting?.pricingSnapshot, projectReport?.rows.length]);
+
   const catalogueRows: CatalogueDisplayRow[] = useMemo(() => {
     const map = new Map<string, CatalogueDisplayRow>();
+    // 1. Add all active project rows first (marked inCurrentProject: true)
     if (projectReport) {
       for (const r of projectReport.rows) {
         if (!map.has(r.materialVariantKey)) {
@@ -99,7 +109,22 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
       }
     }
 
-    // Also include saved entries in project snapshot or browser-local Master Catalogue
+    // 2. Pre-seed all standard PlanarMTO material variants under their real Trade Packages
+    for (const std of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
+      if (map.has(std.materialVariantKey)) continue;
+      map.set(std.materialVariantKey, {
+        materialVariantKey: std.materialVariantKey,
+        catalogueKey: std.catalogueKey,
+        tradePackageId: std.tradePackageId,
+        tradePackageLabel: std.tradePackageLabel,
+        specification: std.specification,
+        constructionUse: std.constructionUse,
+        unit: std.unit,
+        inCurrentProject: false,
+      });
+    }
+
+    // 3. Include any additional custom/manual entries saved in project snapshot or Master Catalogue
     const master = isOpen ? loadMasterMaterialCatalogue() : null;
     const extraKeys = new Set<string>([
       ...Object.keys(localEntries),
@@ -109,15 +134,30 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
       if (map.has(variantKey)) continue;
       const entry = localEntries[variantKey] ?? master?.entries[variantKey];
       if (!entry) continue;
+      const stdMatch = findStandardCatalogueVariant(variantKey);
+      if (stdMatch) {
+        map.set(variantKey, {
+          ...stdMatch,
+          inCurrentProject: false,
+        });
+        continue;
+      }
       const parts = variantKey.split('::');
       const catalogueKey = parts[0] || 'custom';
       const spec = parts[1] || variantKey;
-      const use = parts[3] || 'Saved Catalogue Variant';
+      const use = parts[3] || 'Custom Material Variant';
+      const manualTradeMatch = catalogueKey.startsWith('manual.')
+        ? (catalogueKey.slice('manual.'.length) as TakeoffTradePackageId)
+        : undefined;
+      const tradePackageId: TakeoffTradePackageId =
+        manualTradeMatch && TAKEOFF_TRADE_PACKAGE_LABELS[manualTradeMatch]
+          ? manualTradeMatch
+          : 'site_manual';
       map.set(variantKey, {
         materialVariantKey: variantKey,
         catalogueKey,
-        tradePackageId: 'site_manual',
-        tradePackageLabel: 'Saved Catalogue Variants',
+        tradePackageId,
+        tradePackageLabel: TAKEOFF_TRADE_PACKAGE_LABELS[tradePackageId],
         specification: spec,
         constructionUse: use,
         unit: entry.unit,
@@ -236,9 +276,9 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
 
   const handleSaveToMaster = () => {
     const count = Object.keys(localEntries).length;
-    saveMasterMaterialCatalogue(localEntries);
+    saveMasterMaterialCatalogue(localEntries, undefined, undefined, autoSeedNewProjects);
     setBanner(
-      `Saved ${count} rate(s) to browser-local Master Catalogue (existing closed projects remain untouched).`
+      `Saved ${count} rate(s) to browser-local Master Catalogue (existing saved projects remain untouched).`
     );
   };
 
@@ -549,10 +589,26 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between shrink-0 text-xs">
-          <span className="text-slate-400">
-            {Object.keys(localEntries).length} priced variant(s) in this project snapshot
-          </span>
+        <div className="px-5 py-3 border-t border-slate-800 bg-slate-950/70 flex flex-wrap items-center justify-between gap-2 shrink-0 text-xs">
+          <div className="flex items-center gap-4 flex-wrap">
+            <span className="text-slate-400">
+              {Object.keys(localEntries).length} priced variant(s) in this project snapshot
+            </span>
+            <label className="flex items-center gap-1.5 text-[11px] text-slate-300 cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={autoSeedNewProjects}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setAutoSeedNewProjects(checked);
+                  const master = loadMasterMaterialCatalogue();
+                  saveMasterMaterialCatalogue(master.entries, undefined, undefined, checked);
+                }}
+                className="rounded border-slate-600 bg-slate-950 text-sky-500"
+              />
+              <span>Auto-apply Master rates to new blank projects</span>
+            </label>
+          </div>
           <div className="flex items-center gap-2">
             <button
               type="button"

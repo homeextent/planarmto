@@ -630,6 +630,8 @@ export interface CompanyBranding {
   logoUrl?: string; // Data URL or Image URL
   estimatorName?: string;
   projectNumber?: string;
+  clientName?: string;
+  jobsiteAddress?: string;
 }
 
 export interface ProjectSettings {

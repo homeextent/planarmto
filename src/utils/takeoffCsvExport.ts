@@ -6,6 +6,7 @@
  * disclosure when a transient row subset is exported.
  */
 
+import type { CompanyBranding } from '../types';
 import { TAKEOFF_TRADE_PACKAGE_LABELS } from '../engine/models/takeoffReporting';
 import type {
   ConsolidatedTakeoffRow,
@@ -22,6 +23,7 @@ export interface TakeoffCsvExportOptions {
   totalVisibleRowCount: number;
   includePricing: boolean;
   pricingSummary?: ProjectPricingSummary;
+  branding?: CompanyBranding;
   exportDateIso?: string;
 }
 
@@ -63,6 +65,7 @@ export function generateTakeoffCsv(options: TakeoffCsvExportOptions): string {
     totalVisibleRowCount,
     includePricing,
     pricingSummary,
+    branding,
     exportDateIso = new Date().toISOString(),
   } = options;
 
@@ -74,6 +77,11 @@ export function generateTakeoffCsv(options: TakeoffCsvExportOptions): string {
   // 1. Metadata Header Block
   pushRow(['Report Title', buildTakeoffExportTitle(report)]);
   pushRow(['Project Name', report.projectName]);
+  if (branding?.projectNumber) pushRow(['Project Number', branding.projectNumber]);
+  if (branding?.clientName) pushRow(['Client Name', branding.clientName]);
+  if (branding?.jobsiteAddress) pushRow(['Jobsite Address', branding.jobsiteAddress]);
+  if (branding?.companyName) pushRow(['Company', branding.companyName]);
+  if (branding?.estimatorName) pushRow(['Estimator', branding.estimatorName]);
   pushRow(['Export Date', exportDateIso.split('T')[0]]);
   pushRow([
     'Workspace Scope',

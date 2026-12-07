@@ -54,12 +54,32 @@ export const TakeoffPrintDocument: React.FC<TakeoffPrintDocumentProps> = ({
       data-testid="takeoff-print-document"
     >
       {/* Header & Branding */}
-      <div className="flex items-start justify-between border-b-2 border-slate-900 pb-4 mb-5">
+      <div className="flex items-start justify-between gap-4 border-b-2 border-slate-900 pb-4 mb-5">
         <div>
           <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">{title}</h1>
-          <div className="text-sm font-semibold text-slate-700 mt-0.5">{report.projectName}</div>
+          <div className="text-sm font-semibold text-slate-700 mt-0.5 flex flex-wrap items-center gap-x-3">
+            <span>{report.projectName}</span>
+            {branding?.projectNumber && (
+              <span className="text-xs font-medium text-slate-500">#{branding.projectNumber}</span>
+            )}
+          </div>
+          {(branding?.clientName || branding?.jobsiteAddress) && (
+            <div className="text-[11px] text-slate-700 mt-1 flex flex-wrap gap-x-4 gap-y-0.5">
+              {branding.clientName && (
+                <span>
+                  <strong>Client:</strong> {branding.clientName}
+                </span>
+              )}
+              {branding.jobsiteAddress && (
+                <span>
+                  <strong>Jobsite:</strong> {branding.jobsiteAddress}
+                </span>
+              )}
+            </div>
+          )}
           <div className="text-[11px] text-slate-600 mt-1 flex flex-wrap gap-x-4 gap-y-0.5">
             <span>Date: {dateStr}</span>
+            {branding?.estimatorName && <span>Estimator: {branding.estimatorName}</span>}
             <span>
               Scope:{' '}
               {report.scopeMode === 'project'
@@ -81,11 +101,19 @@ export const TakeoffPrintDocument: React.FC<TakeoffPrintDocumentProps> = ({
             </span>
           </div>
         </div>
-        {branding?.companyName && (
-          <div className="text-right text-[11px] text-slate-700">
-            <div className="font-bold text-sm text-slate-900">{branding.companyName}</div>
-            {branding.phone && <div>{branding.phone}</div>}
-            {branding.email && <div>{branding.email}</div>}
+        {(branding?.companyName || branding?.logoUrl || branding?.contact || branding?.address) && (
+          <div className="text-right text-[11px] text-slate-700 shrink-0">
+            {branding.logoUrl && (
+              <img
+                src={branding.logoUrl}
+                alt="Company Logo"
+                className="h-10 max-w-[140px] object-contain ml-auto mb-1"
+              />
+            )}
+            {branding.companyName && (
+              <div className="font-bold text-sm text-slate-900">{branding.companyName}</div>
+            )}
+            {branding.contact && <div>{branding.contact}</div>}
             {branding.address && <div>{branding.address}</div>}
           </div>
         )}
@@ -124,7 +152,7 @@ export const TakeoffPrintDocument: React.FC<TakeoffPrintDocumentProps> = ({
             </h2>
             <table className="w-full table-fixed border-collapse border-x border-b border-slate-300 text-[11px]">
               <colgroup>
-                <col style={{ width: includePricing ? '26%' : '32%' }} />
+                <col style={{ width: includePricing ? '26%' : '28%' }} />
                 <col style={{ width: includePricing ? '11%' : '14%' }} />
                 <col style={{ width: includePricing ? '10%' : '12%' }} />
                 <col style={{ width: includePricing ? '7%' : '9%' }} />
@@ -132,7 +160,7 @@ export const TakeoffPrintDocument: React.FC<TakeoffPrintDocumentProps> = ({
                 <col style={{ width: includePricing ? '13%' : '15%' }} />
                 {includePricing && <col style={{ width: '11%' }} />}
                 {includePricing && <col style={{ width: '12%' }} />}
-                {!includePricing && <col style={{ width: '6%' }} />}
+                {!includePricing && <col style={{ width: '10%' }} />}
               </colgroup>
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-300 text-[10px] uppercase text-slate-600">
@@ -148,7 +176,7 @@ export const TakeoffPrintDocument: React.FC<TakeoffPrintDocumentProps> = ({
                       <th className="py-1.5 px-2.5 text-right">Est. Value</th>
                     </>
                   ) : (
-                    <th className="py-1.5 px-2 text-left">Status</th>
+                    <th className="py-1.5 px-2.5 text-right">Status</th>
                   )}
                 </tr>
               </thead>
@@ -167,7 +195,7 @@ export const TakeoffPrintDocument: React.FC<TakeoffPrintDocumentProps> = ({
                         <div className="text-[10px] text-slate-600">{row.constructionUse}</div>
                       </td>
                       <td className="py-1.5 px-2 align-top text-[10px] text-slate-600">
-                        {row.sourceProvenance.map((sp) => sp.workspaceName).join(', ')}
+                        {Array.from(new Set(row.sourceProvenance.map((sp) => sp.workspaceName))).join(', ')}
                       </td>
                       <td className="py-1.5 px-2 align-top text-right tabular-nums">
                         {formatTakeoffNumber(row.measuredSubtotal, row.measurementUnit)}{' '}
@@ -207,7 +235,7 @@ export const TakeoffPrintDocument: React.FC<TakeoffPrintDocumentProps> = ({
                           </td>
                         </>
                       ) : (
-                        <td className="py-1.5 px-2 align-top text-[10px]">
+                        <td className="py-1.5 px-2.5 align-top text-right text-[10px]">
                           {row.status === 'authoritative'
                             ? 'OK'
                             : row.status === 'manual_sourced'
