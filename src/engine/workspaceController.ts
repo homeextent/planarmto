@@ -3,6 +3,7 @@ import type { FoundationAssemblyRecord, FoundationPreset } from './measurements/
 import type { ElevationAssemblyRecord, ElevationEntity } from './measurements/elevationModel';
 import type { ExteriorEnvelopeAuthorityPolicy } from './models/exteriorEnvelopeAuthority';
 import { invalidateElevationCoverageConfirmation } from './models/exteriorEnvelopeAuthority';
+import type { ProjectTakeoffReportingConfig } from './models/takeoffReporting';
 import type { FoundationEntity, SpecialistEntity } from './measurements/measurementTypes';
 import { PROJECT_CHARACTER_BUDGET, UNDERLAY_CHARACTER_BUDGET } from './projectBudget';
 export { PROJECT_CHARACTER_BUDGET, UNDERLAY_CHARACTER_BUDGET } from './projectBudget';
@@ -11,8 +12,11 @@ import { createBlankProject } from './samplePlans';
 import { commitWorkspaceRenderView, readProjectDocument, replaceWorkspaceGeometry, serializeProjectDocument } from './projectDocument';
 import type { EstimatingWorkspace, ProjectDocument, WorkspaceType } from './projectDocument';
 
-/** C.2 is the only future authoritative pricing path. */
+/** Legacy financial estimator / MtoMatrixPanel gate — permanently disabled in Schema v3. */
 export const canReportProjectEstimate = (_doc: ProjectDocument) => false;
+/** C.2 dedicated consolidated material takeoff reporting gate. */
+export const canReportProjectTakeoff = (doc: ProjectDocument): boolean =>
+  doc.schemaVersion === 3 && doc.workspaces.length > 0;
 export function normalizeProjectInput(input: unknown): ProjectDocument { return readProjectDocument(input); }
 
 export function updateWorkspaceView(doc: ProjectDocument, id: string, next: FloorplanState): ProjectDocument {
@@ -93,6 +97,19 @@ export function replaceExteriorEnvelopeAuthority(
   return readProjectDocument({
     ...doc,
     exteriorEnvelopeAuthority: structuredClone(exteriorEnvelopeAuthority),
+  });
+}
+export function replaceTakeoffReporting(
+  doc: ProjectDocument,
+  takeoffReporting: ProjectTakeoffReportingConfig | undefined
+): ProjectDocument {
+  if (takeoffReporting === undefined) {
+    const { takeoffReporting: _removed, ...rest } = doc;
+    return readProjectDocument(rest);
+  }
+  return readProjectDocument({
+    ...doc,
+    takeoffReporting: structuredClone(takeoffReporting),
   });
 }
 export function validateProjectBudget(doc: ProjectDocument): string {

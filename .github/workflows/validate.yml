@@ -111,6 +111,9 @@ jobs:
       - name: Cross-workspace exterior envelope authority tests
         if: steps.scope.outputs.docs_only != 'true'
         run: npx --no-install tsx --test tests/exterior-envelope-authority.test.ts
+      - name: Consolidated material takeoff reporting tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/project-takeoff-reporting.test.ts
       - name: Production build
         if: steps.scope.outputs.docs_only != 'true'
         run: npm run build

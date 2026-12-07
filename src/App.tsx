@@ -52,7 +52,9 @@ import { FoundationToolbar, FoundationInspector } from './components/FoundationW
 import { RoofToolbar, RoofInspector } from './components/RoofWorkspace';
 import type { RoofEntity, FoundationEntity, SpecialistEntity } from './engine/measurements/measurementTypes';
 import { validateRoofTopology } from './engine/measurements/roofMeasurements';
-import { replaceElevationState, replaceExteriorEnvelopeAuthority, replaceFoundationPresets, replaceSpecialistEntities, restoreWorkspaceSnapshot } from './engine/workspaceController';
+import { replaceElevationState, replaceExteriorEnvelopeAuthority, replaceFoundationPresets, replaceSpecialistEntities, replaceTakeoffReporting, restoreWorkspaceSnapshot, canReportProjectTakeoff } from './engine/workspaceController';
+import type { ProjectTakeoffReportingConfig } from './engine/models/takeoffReporting';
+import { TakeoffReportView } from './components/reporting/TakeoffReportView';
 import type { ElevationAssemblyRecord, ElevationEntity } from './engine/measurements/elevationModel';
 import { pruneEmptyElevationAssemblies, resolveElevationDeletion } from './engine/measurements/elevationModel';
 import type { ExteriorEnvelopeAuthorityPolicy } from './engine/models/exteriorEnvelopeAuthority';
@@ -104,6 +106,9 @@ function AppContent() {
   const [hoveredElevationId, setHoveredElevationId] = useState<string | null>(null);
   const [locateBoundsRequest, setLocateBoundsRequest] = useState<{ minX: number; minY: number; maxX: number; maxY: number; token: number } | null>(null);
   const [isExteriorAuthorityModalOpen, setIsExteriorAuthorityModalOpen] = useState(false);
+  const [appMode, setAppMode] = useState<'drafting' | 'report'>('drafting');
+  const [reportingHistory, setReportingHistory] = useState<Array<ProjectTakeoffReportingConfig | undefined>>([]);
+  const [reportingRedoStack, setReportingRedoStack] = useState<Array<ProjectTakeoffReportingConfig | undefined>>([]);
   const hasAnyElevationWorkspace = useMemo(
     () => document.workspaces.some((w) => w.type === 'elevation'),
     [document.workspaces]
@@ -113,6 +118,12 @@ function AppContent() {
     [hasAnyElevationWorkspace, document]
   );
   const reportable = canReportProjectEstimate(document);
+  const takeoffReportable = canReportProjectTakeoff(document);
+  const reportHasAttention = Boolean(
+    exteriorAuthorityLedger?.hasBlockingConflicts ||
+      exteriorAuthorityLedger?.hasUnresolvedItems ||
+      (exteriorAuthorityLedger?.unverifiedElevationWorkspaceIds.length ?? 0) > 0
+  );
   // Internal CAD views use immutable shared references; persisted documents remain canonical.
   const setState = useCallback((change: FloorplanState | ((prev: FloorplanState) => FloorplanState)) => {
     const doc = currentDocument.current;
@@ -442,6 +453,21 @@ function AppContent() {
     }
   }, []);
 
+  const handleUpdateTakeoffReporting = useCallback((nextReporting: ProjectTakeoffReportingConfig) => {
+    try {
+      const prevReporting = currentDocument.current.takeoffReporting;
+      const updated = replaceTakeoffReporting(currentDocument.current, nextReporting);
+      setReportingHistory((prev) => [...prev.slice(-30), prevReporting]);
+      setReportingRedoStack([]);
+      currentDocument.current = updated;
+      setDocument(updated);
+      setIsDirty(true);
+      setStorageWarning('');
+    } catch (err) {
+      setStorageWarning(err instanceof Error ? err.message : String(err));
+    }
+  }, []);
+
   const handleElevationChange = useCallback(
     (
       nextAssemblies: ElevationAssemblyRecord[],
@@ -546,19 +572,51 @@ function AppContent() {
     if(restored.type==='roof')setRoofConstructionActivation(undefined);
   },[activeWorkspace]);
   const handleUndo = useCallback(() => {
+    if (appMode === 'report') {
+      if (!reportingHistory.length) return;
+      try {
+        const previous = reportingHistory[reportingHistory.length - 1];
+        const current = currentDocument.current.takeoffReporting;
+        const updated = replaceTakeoffReporting(currentDocument.current, previous);
+        setReportingRedoStack((prev) => [current, ...prev]);
+        setReportingHistory((prev) => prev.slice(0, -1));
+        currentDocument.current = updated;
+        setDocument(updated);
+        setIsDirty(true);
+      } catch (err) {
+        setStorageWarning(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
     if (!history.length || currentDocument.current!==document) return;
     try{
       restoreSnapshot(history[history.length-1]);
       setRedoStack(prev=>[{view:state,measurements:activeWorkspace.measurements,foundationAssemblies:activeWorkspace.foundationAssemblies,elevationAssemblies:activeWorkspace.elevationAssemblies,elevationEntities:activeWorkspace.elevationEntities},...prev]);setHistory(prev=>prev.slice(0,-1));
     }catch(err){setStorageWarning(err instanceof Error?err.message:String(err))}
-  },[history,state,document,activeWorkspace,restoreSnapshot]);
+  },[appMode,reportingHistory,history,state,document,activeWorkspace,restoreSnapshot]);
   const handleRedo = useCallback(() => {
+    if (appMode === 'report') {
+      if (!reportingRedoStack.length) return;
+      try {
+        const next = reportingRedoStack[0];
+        const current = currentDocument.current.takeoffReporting;
+        const updated = replaceTakeoffReporting(currentDocument.current, next);
+        setReportingHistory((prev) => [...prev.slice(-30), current]);
+        setReportingRedoStack((prev) => prev.slice(1));
+        currentDocument.current = updated;
+        setDocument(updated);
+        setIsDirty(true);
+      } catch (err) {
+        setStorageWarning(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
     if (!redoStack.length || currentDocument.current!==document) return;
     try{
       restoreSnapshot(redoStack[0]);
       setHistory(prev=>[...prev.slice(-30),{view:state,measurements:activeWorkspace.measurements,foundationAssemblies:activeWorkspace.foundationAssemblies,elevationAssemblies:activeWorkspace.elevationAssemblies,elevationEntities:activeWorkspace.elevationEntities}]);setRedoStack(prev=>prev.slice(1));
     }catch(err){setStorageWarning(err instanceof Error?err.message:String(err))}
-  },[redoStack,state,document,activeWorkspace,restoreSnapshot]);
+  },[appMode,reportingRedoStack,redoStack,state,document,activeWorkspace,restoreSnapshot]);
 
   const [assemblyDeletion,setAssemblyDeletion]=useState<{project:typeof document;workspaceId:string;parentId:string}>();
 
@@ -1185,15 +1243,18 @@ function AppContent() {
       <HeaderBar
         key={workspaceEpoch}
         state={state}
+        appMode={appMode}
+        onAppModeChange={takeoffReportable ? setAppMode : undefined}
+        reportHasAttention={reportHasAttention}
         projectJson={() => serializeProjectDocument(document)}
-        onLoadDocument={value => { const normalized = normalizeProjectInput(value); loadDocument({ ...normalized, activeProjectId: null }); }}
+        onLoadDocument={value => { const normalized = normalizeProjectInput(value); setReportingHistory([]); setReportingRedoStack([]); loadDocument({ ...normalized, activeProjectId: null }); }}
         validateBlueprint={next => validateBlueprintBudget(document, document.activeWorkspaceId, next)}
         onChange={handleStateChange}
         onRoofUnitChange={activeWorkspace.type==='roof'?next=>handleStateChange(next,false):undefined}
         onOpenPdfImport={handleOpenPdfImport}
         pdfImportOpen={!!pdfImportSession}
-        canUndo={history.length > 0}
-        canRedo={redoStack.length > 0}
+        canUndo={appMode === 'report' ? reportingHistory.length > 0 : history.length > 0}
+        canRedo={appMode === 'report' ? reportingRedoStack.length > 0 : redoStack.length > 0}
         isDirty={isDirty}
         onUndo={handleUndo}
         onRedo={handleRedo}
@@ -1209,6 +1270,17 @@ function AppContent() {
         selection={selection}
       />
 
+      {/* Dedicated Full-Width Takeoff Report View (C.2A) */}
+      {appMode === 'report' && takeoffReportable && (
+        <TakeoffReportView
+          document={document}
+          onUpdateTakeoffReporting={handleUpdateTakeoffReporting}
+          onOpenExteriorAuthorityModal={() => setIsExteriorAuthorityModalOpen(true)}
+        />
+      )}
+
+      {/* Drafting Workspace Container — ALWAYS kept mounted (CSS hidden in report mode) to preserve zoom/pan/selection/drafts non-destructively */}
+      <div className={appMode === 'report' ? 'hidden' : 'flex-1 flex flex-col overflow-hidden'}>
       <WorkspaceBar document={document}
         onSelect={id => changeWorkspace(doc => selectWorkspace(doc, id))}
         onAdd={(name, type) => changeWorkspace(doc => addWorkspace(doc, uuidv4(), name, type))}
@@ -1401,6 +1473,7 @@ function AppContent() {
           onDelete={handleDeleteSelected}
           onToolChange={handleToolChange}
         />}
+      </div>
       </div>
 
       {/* Global Project & Engine Settings Modal */}
