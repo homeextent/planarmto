@@ -11,10 +11,20 @@ import {
 } from 'lucide-react';
 import type { ConsolidatedTakeoffRow } from '../../engine/reporting/projectTakeoffEngine';
 import type { TakeoffTradePackageId } from '../../engine/models/takeoffReporting';
+import {
+  formatCadCurrency,
+  type ProjectPricingSummary,
+} from '../../engine/reporting/materialPricing';
 
 interface TakeoffReportTableProps {
   rows: ConsolidatedTakeoffRow[];
   groupBy: 'trade' | 'workspace';
+  /** Transient deselected variant keys (all visible rows are selected by default). */
+  deselectedKeys?: ReadonlySet<string>;
+  onToggleRowSelected?: (materialVariantKey: string, selected: boolean) => void;
+  onToggleGroupSelected?: (variantKeys: string[], selected: boolean) => void;
+  showPricing?: boolean;
+  pricingSummary?: ProjectPricingSummary;
   tradeWasteOverrides?: Partial<Record<TakeoffTradePackageId, number>>;
   onTradeWasteOverrideChange?: (
     tradePackageId: TakeoffTradePackageId,
@@ -27,7 +37,13 @@ interface TakeoffReportTableProps {
 
 export function formatTakeoffNumber(value: number, unit: string): string {
   if (!Number.isFinite(value)) return '—';
-  if (unit === 'EA' || unit.startsWith('sticks') || unit.startsWith('sheets') || unit.startsWith('rolls') || unit.startsWith('bundles')) {
+  if (
+    unit === 'EA' ||
+    unit.startsWith('sticks') ||
+    unit.startsWith('sheets') ||
+    unit.startsWith('rolls') ||
+    unit.startsWith('bundles')
+  ) {
     return Math.round(value).toLocaleString('en-CA');
   }
   if (unit === 'CY') {
@@ -46,6 +62,11 @@ interface RowGroup {
 export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
   rows,
   groupBy,
+  deselectedKeys,
+  onToggleRowSelected,
+  onToggleGroupSelected,
+  showPricing = false,
+  pricingSummary,
   tradeWasteOverrides,
   onTradeWasteOverrideChange,
   onRowWasteOverrideChange,
@@ -75,7 +96,12 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
         g.rows.push(row);
       } else {
         const wsNames = Array.from(new Set<string>(row.sourceProvenance.map((p) => p.workspaceName)));
-        const title: string = wsNames.length === 1 ? wsNames[0] : wsNames.length > 1 ? 'Multiple Workspaces (Consolidated)' : 'Unassigned';
+        const title: string =
+          wsNames.length === 1
+            ? wsNames[0]
+            : wsNames.length > 1
+              ? 'Multiple Workspaces (Consolidated)'
+              : 'Unassigned';
         let g = map.get(title);
         if (!g) {
           g = { groupKey: title, title, rows: [] };
@@ -103,6 +129,8 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
     setEditingWasteKey(null);
   };
 
+  const hasSelectionControls = Boolean(onToggleRowSelected && onToggleGroupSelected);
+
   return (
     <div className="space-y-3" data-testid="takeoff-report-table">
       {groups.map((group) => {
@@ -110,7 +138,6 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
         const withheldInGroup = group.rows.filter(
           (r) => r.status !== 'authoritative' && r.status !== 'manual_sourced'
         ).length;
-
         const hasWasteApplicableRows = group.rows.some(
           (r) => r.wasteConversionPolicy === 'waste_applicable'
         );
@@ -119,34 +146,59 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
             ? tradeWasteOverrides?.[group.tradePackageId]
             : undefined;
 
+        const groupVariantKeys = group.rows.map((r) => r.materialVariantKey);
+        const selectedInGroup = groupVariantKeys.filter((k) => !deselectedKeys?.has(k)).length;
+        const allSelectedInGroup = selectedInGroup === group.rows.length;
+
         return (
           <section
             key={group.groupKey}
             className="rounded-xl border border-slate-800 bg-slate-900/90 overflow-hidden shadow-sm"
           >
             <div className="w-full px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-slate-950/70 hover:bg-slate-950 border-b border-slate-800/80 transition-colors">
-              <button
-                type="button"
-                onClick={() => toggleGroup(group.groupKey)}
-                className="flex items-center gap-2 text-left cursor-pointer"
-              >
-                {isCollapsed ? (
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                ) : (
-                  <ChevronDown className="w-4 h-4 text-slate-400" />
+              <div className="flex items-center gap-2.5">
+                {hasSelectionControls && (
+                  <input
+                    type="checkbox"
+                    aria-label={`Select all items in ${group.title}`}
+                    data-testid={`group-select-${group.groupKey}`}
+                    checked={allSelectedInGroup}
+                    onChange={(e) =>
+                      onToggleGroupSelected?.(groupVariantKeys, e.target.checked)
+                    }
+                    className="rounded border-slate-600 bg-slate-950 text-sky-500 cursor-pointer"
+                    title={
+                      allSelectedInGroup
+                        ? `Uncheck all items in ${group.title} for export`
+                        : `Select all items in ${group.title} for export`
+                    }
+                  />
                 )}
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-100">
-                  {group.title}
-                </span>
-                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
-                  {group.rows.length} {group.rows.length === 1 ? 'item' : 'items'}
-                </span>
-                {withheldInGroup > 0 && (
-                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-500/40 text-amber-300">
-                    {withheldInGroup} withheld
+                <button
+                  type="button"
+                  onClick={() => toggleGroup(group.groupKey)}
+                  className="flex items-center gap-2 text-left cursor-pointer"
+                >
+                  {isCollapsed ? (
+                    <ChevronRight className="w-4 h-4 text-slate-400" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-400" />
+                  )}
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-100">
+                    {group.title}
                   </span>
-                )}
-              </button>
+                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+                    {hasSelectionControls && selectedInGroup < group.rows.length
+                      ? `${selectedInGroup}/${group.rows.length} selected`
+                      : `${group.rows.length} ${group.rows.length === 1 ? 'item' : 'items'}`}
+                  </span>
+                  {withheldInGroup > 0 && (
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-500/40 text-amber-300">
+                      {withheldInGroup} withheld
+                    </span>
+                  )}
+                </button>
+              </div>
 
               {groupBy === 'trade' &&
                 group.tradePackageId &&
@@ -204,16 +256,35 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
 
             {!isCollapsed && (
               <div className="overflow-x-auto">
-                <table className="w-full text-xs border-collapse">
+                <table className="w-full table-fixed text-xs border-collapse min-w-[920px]">
+                  <colgroup>
+                    {hasSelectionControls && <col style={{ width: '36px' }} />}
+                    <col style={{ width: showPricing ? '23%' : '29%' }} />
+                    <col style={{ width: showPricing ? '10%' : '13%' }} />
+                    <col style={{ width: showPricing ? '9%' : '11%' }} />
+                    <col style={{ width: showPricing ? '7%' : '9%' }} />
+                    <col style={{ width: showPricing ? '9%' : '11%' }} />
+                    <col style={{ width: showPricing ? '12%' : '14%' }} />
+                    {showPricing && <col style={{ width: '9%' }} />}
+                    {showPricing && <col style={{ width: '10%' }} />}
+                    <col style={{ width: showPricing ? '11%' : '13%' }} />
+                  </colgroup>
                   <thead>
                     <tr className="bg-slate-950/40 text-[10px] uppercase tracking-wider text-slate-400 border-b border-slate-800">
-                      <th className="py-2 px-4 text-left font-semibold">Material, Specification & Use</th>
-                      <th className="py-2 px-3 text-left font-semibold">Provenance</th>
-                      <th className="py-2 px-3 text-right font-semibold">1. Net Measured</th>
-                      <th className="py-2 px-3 text-right font-semibold">2. Waste %</th>
-                      <th className="py-2 px-3 text-right font-semibold">3. Adjusted Qty</th>
-                      <th className="py-2 px-3 text-right font-semibold">4. Final Purchase</th>
-                      <th className="py-2 px-4 text-left font-semibold">Status</th>
+                      {hasSelectionControls && <th className="py-2 pl-4 pr-1 text-left" />}
+                      <th className="py-2 px-3 text-left font-semibold">Material, Specification & Use</th>
+                      <th className="py-2 px-2.5 text-left font-semibold">Provenance</th>
+                      <th className="py-2 px-2.5 text-right font-semibold">1. Net Meas.</th>
+                      <th className="py-2 px-2 text-right font-semibold">2. Waste</th>
+                      <th className="py-2 px-2.5 text-right font-semibold">3. Adjusted</th>
+                      <th className="py-2 px-2.5 text-right font-semibold">4. Purchase</th>
+                      {showPricing && (
+                        <>
+                          <th className="py-2 px-2.5 text-right font-semibold">Rate</th>
+                          <th className="py-2 px-2.5 text-right font-semibold">Est. Value</th>
+                        </>
+                      )}
+                      <th className="py-2 px-3 text-left font-semibold">Status</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/70">
@@ -221,6 +292,10 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
                       const isWithheld =
                         row.status !== 'authoritative' && row.status !== 'manual_sourced';
                       const isEditingWaste = editingWasteKey === row.materialVariantKey;
+                      const isRowSelected = !deselectedKeys?.has(row.materialVariantKey);
+                      const priced = showPricing
+                        ? pricingSummary?.byVariantKey[row.materialVariantKey]
+                        : undefined;
 
                       return (
                         <tr
@@ -228,47 +303,61 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
                           data-testid={`takeoff-row-${row.catalogueKey}`}
                           className={`hover:bg-slate-800/40 transition-colors ${
                             isWithheld ? 'bg-amber-950/10' : ''
-                          }`}
+                          } ${hasSelectionControls && !isRowSelected ? 'opacity-45' : ''}`}
                         >
+                          {hasSelectionControls && (
+                            <td className="py-2.5 pl-4 pr-1 align-top">
+                              <input
+                                type="checkbox"
+                                aria-label={`Include ${row.specification} in export`}
+                                data-testid={`row-select-${row.catalogueKey}`}
+                                checked={isRowSelected}
+                                onChange={(e) =>
+                                  onToggleRowSelected?.(row.materialVariantKey, e.target.checked)
+                                }
+                                className="rounded border-slate-600 bg-slate-950 text-sky-500 cursor-pointer mt-0.5"
+                              />
+                            </td>
+                          )}
+
                           {/* Material & Spec */}
-                          <td className="py-2.5 px-4 align-top">
-                            <div className="flex items-start gap-2">
-                              <div className="min-w-0">
-                                <div className="font-semibold text-slate-100 flex items-center gap-1.5 flex-wrap">
-                                  <span>{row.specification}</span>
-                                  {row.origin === 'manual_sourced' && (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-950 border border-indigo-500/40 text-indigo-300 font-semibold">
-                                      Manual (Sourced)
-                                    </span>
-                                  )}
-                                  {!row.isMapped && (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-slate-300 font-semibold">
-                                      Unmapped
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="text-[11px] text-slate-400 mt-0.5">
-                                  {row.constructionUse}
-                                  {row.purchasingAttributes && row.purchasingAttributes !== 'Standard' && (
-                                    <span className="text-slate-500"> · {row.purchasingAttributes}</span>
-                                  )}
-                                </div>
-                                {row.manualNote && (
-                                  <div className="text-[11px] text-slate-400 italic mt-0.5">
-                                    Note: {row.manualNote}
-                                  </div>
+                          <td className="py-2.5 px-3 align-top">
+                            <div className="min-w-0">
+                              <div className="font-semibold text-slate-100 flex items-center gap-1.5 flex-wrap">
+                                <span className="break-words">{row.specification}</span>
+                                {row.origin === 'manual_sourced' && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-950 border border-indigo-500/40 text-indigo-300 font-semibold">
+                                    Manual (Sourced)
+                                  </span>
+                                )}
+                                {!row.isMapped && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-slate-300 font-semibold">
+                                    Unmapped
+                                  </span>
                                 )}
                               </div>
+                              <div className="text-[11px] text-slate-400 mt-0.5 truncate" title={row.constructionUse}>
+                                {row.constructionUse}
+                                {row.purchasingAttributes &&
+                                  row.purchasingAttributes !== 'Standard' && (
+                                    <span className="text-slate-500"> · {row.purchasingAttributes}</span>
+                                  )}
+                              </div>
+                              {row.manualNote && (
+                                <div className="text-[11px] text-slate-400 italic mt-0.5 truncate">
+                                  Note: {row.manualNote}
+                                </div>
+                              )}
                             </div>
                           </td>
 
                           {/* Provenance */}
-                          <td className="py-2.5 px-3 align-top text-[11px] text-slate-300">
+                          <td className="py-2.5 px-2.5 align-top text-[11px] text-slate-300">
                             <div className="flex flex-wrap gap-1">
                               {row.sourceProvenance.map((p, idx) => (
                                 <span
                                   key={`${p.workspaceId}-${p.specialistCode}-${idx}`}
-                                  className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-800/90 border border-slate-700/70 text-[10px] text-slate-300"
+                                  className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-800/90 border border-slate-700/70 text-[10px] text-slate-300 max-w-full truncate"
                                   title={`Code: ${p.specialistCode}${p.sourceReference ? ` | Ref: ${p.sourceReference}` : ''}`}
                                 >
                                   {p.workspaceName}
@@ -278,13 +367,13 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
                           </td>
 
                           {/* 1. Net Measured */}
-                          <td className="py-2.5 px-3 align-top text-right tabular-nums font-medium text-slate-200 whitespace-nowrap">
+                          <td className="py-2.5 px-2.5 align-top text-right tabular-nums font-medium text-slate-200 whitespace-nowrap">
                             {formatTakeoffNumber(row.measuredSubtotal, row.measurementUnit)}{' '}
                             <span className="text-slate-400 text-[10px]">{row.measurementUnit}</span>
                           </td>
 
                           {/* 2. Waste % */}
-                          <td className="py-2.5 px-3 align-top text-right tabular-nums whitespace-nowrap">
+                          <td className="py-2.5 px-2 align-top text-right tabular-nums whitespace-nowrap">
                             {isWithheld ? (
                               <span className="text-slate-500">—</span>
                             ) : isEditingWaste ? (
@@ -301,7 +390,7 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
                                   if (e.key === 'Enter') commitWasteEdit(row.materialVariantKey);
                                   if (e.key === 'Escape') setEditingWasteKey(null);
                                 }}
-                                className="w-16 text-right rounded bg-slate-950 border border-sky-500 px-1.5 py-0.5 text-xs text-white focus:outline-none"
+                                className="w-14 text-right rounded bg-slate-950 border border-sky-500 px-1 py-0.5 text-xs text-white focus:outline-none"
                               />
                             ) : (
                               <div className="inline-flex flex-col items-end">
@@ -317,30 +406,25 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
                                       ? 'text-slate-300 cursor-default'
                                       : 'hover:bg-slate-800 text-slate-200 cursor-pointer border border-transparent hover:border-slate-700'
                                   }`}
-                                  title={
-                                    row.wasteSource === 'suggested_default'
-                                      ? 'Editable C.2 suggested waste allowance (click to override)'
-                                      : row.wasteSource === 'row_override'
-                                        ? 'Custom row waste override (click to edit or clear)'
-                                        : row.wasteSource === 'trade_override'
-                                          ? 'Trade-level waste override (click to override for this row)'
-                                          : 'Click to set custom waste %'
-                                  }
+                                  title="Click to override waste % for this row"
                                 >
                                   {row.wastePercent ?? 0}%
                                 </button>
                                 {row.wasteSource === 'suggested_default' && (
                                   <span className="text-[9px] text-slate-500">Suggested</span>
                                 )}
+                                {row.wasteSource === 'trade_override' && (
+                                  <span className="text-[9px] text-sky-400">Trade</span>
+                                )}
                                 {row.wasteSource === 'row_override' && (
-                                  <span className="text-[9px] text-sky-400">Override</span>
+                                  <span className="text-[9px] text-sky-300">Override</span>
                                 )}
                                 {row.overrideOnPreCountedWarning && (
                                   <span
                                     className="text-[9px] text-amber-400 font-semibold"
-                                    title="Manual waste override applied to a specialist row that already encodes piece/stock counts"
+                                    title="Manual waste override applied to a pre-counted specialist row"
                                   >
-                                    Pre-counted override
+                                    Pre-counted
                                   </span>
                                 )}
                               </div>
@@ -348,7 +432,7 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
                           </td>
 
                           {/* 3. Adjusted Qty */}
-                          <td className="py-2.5 px-3 align-top text-right tabular-nums text-slate-200 whitespace-nowrap">
+                          <td className="py-2.5 px-2.5 align-top text-right tabular-nums text-slate-200 whitespace-nowrap">
                             {row.adjustedQuantity === null ? (
                               <span className="text-amber-400/80 text-[11px]">Withheld</span>
                             ) : (
@@ -362,7 +446,7 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
                           </td>
 
                           {/* 4. Final Purchase Qty */}
-                          <td className="py-2.5 px-3 align-top text-right tabular-nums whitespace-nowrap">
+                          <td className="py-2.5 px-2.5 align-top text-right tabular-nums whitespace-nowrap">
                             {row.finalPurchaseQuantity === null || !row.finalPurchaseUnit ? (
                               <span className="text-amber-400/80 text-[11px]">Withheld</span>
                             ) : (
@@ -398,20 +482,62 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
                             )}
                           </td>
 
+                          {/* Optional C.2B Pricing Columns */}
+                          {showPricing && (
+                            <>
+                              <td className="py-2.5 px-2.5 align-top text-right tabular-nums whitespace-nowrap">
+                                {priced && priced.materialRate !== null ? (
+                                  <div className="inline-flex flex-col items-end">
+                                    <span className="text-slate-200">
+                                      {formatCadCurrency(priced.materialRate)}
+                                      <span className="text-[10px] text-slate-400">
+                                        /{priced.rateUnit}
+                                      </span>
+                                    </span>
+                                    {priced.isStale && (
+                                      <span className="text-[9px] text-amber-400">Stale</span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-[11px] text-slate-500 italic">Unpriced</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2.5 align-top text-right tabular-nums whitespace-nowrap">
+                                {priced?.pricingStatus === 'priced' &&
+                                priced.estimatedMaterialValue !== null ? (
+                                  <span className="font-bold text-emerald-300">
+                                    {formatCadCurrency(priced.estimatedMaterialValue)}
+                                  </span>
+                                ) : priced?.pricingStatus === 'unit_mismatch' ? (
+                                  <span
+                                    className="text-[10px] font-semibold text-rose-400"
+                                    title={priced.statusDetail}
+                                  >
+                                    Unit Mismatch
+                                  </span>
+                                ) : priced?.pricingStatus === 'withheld_unresolved' ? (
+                                  <span className="text-[10px] text-amber-400/80">Withheld</span>
+                                ) : (
+                                  <span className="text-[11px] text-slate-500 italic">Unpriced</span>
+                                )}
+                              </td>
+                            </>
+                          )}
+
                           {/* Status & Actions */}
-                          <td className="py-2.5 px-4 align-top">
-                            <div className="flex items-center justify-between gap-2">
-                              <div>
+                          <td className="py-2.5 px-3 align-top">
+                            <div className="flex items-center justify-between gap-1">
+                              <div className="truncate">
                                 {row.status === 'authoritative' && (
                                   <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-400">
-                                    <CheckCircle2 className="w-3.5 h-3.5" />
-                                    Authoritative
+                                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Authoritative</span>
                                   </span>
                                 )}
                                 {row.status === 'manual_sourced' && (
                                   <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-300">
-                                    <Info className="w-3.5 h-3.5" />
-                                    Sourced
+                                    <Info className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Sourced</span>
                                   </span>
                                 )}
                                 {row.status === 'withheld_unverified_scale' && (
@@ -419,8 +545,8 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
                                     className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-300"
                                     title={row.withheldReason}
                                   >
-                                    <AlertTriangle className="w-3.5 h-3.5" />
-                                    Unverified Scale
+                                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Unverified</span>
                                   </span>
                                 )}
                                 {row.status === 'withheld_unresolved' && (
@@ -428,8 +554,8 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
                                     className="inline-flex items-center gap-1 text-[10px] font-semibold text-amber-300"
                                     title={row.withheldReason}
                                   >
-                                    <AlertTriangle className="w-3.5 h-3.5" />
-                                    Unresolved
+                                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Unresolved</span>
                                   </span>
                                 )}
                                 {row.status === 'withheld_conflict' && (
@@ -437,14 +563,14 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
                                     className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-400"
                                     title={row.withheldReason}
                                   >
-                                    <ShieldAlert className="w-3.5 h-3.5" />
-                                    Authority Conflict
+                                    <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
+                                    <span>Conflict</span>
                                   </span>
                                 )}
                               </div>
 
                               {row.origin === 'manual_sourced' && row.manualItemId && (
-                                <div className="flex items-center gap-1">
+                                <div className="flex items-center gap-0.5 shrink-0">
                                   <button
                                     type="button"
                                     onClick={() => onEditManualItem(row.manualItemId!)}

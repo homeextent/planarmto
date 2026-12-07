@@ -22,6 +22,7 @@ export type PurchasingConversionKind =
   | 'plate_sticks'
   | 'sheathing_sheets'
   | 'drywall_sheets'
+  | 'ceiling_drywall_sheets'
   | 'wrb_rolls'
   | 'roof_squares_bundles'
   | 'siding_squares'
@@ -548,7 +549,7 @@ const CATALOGUE_RULES: readonly CatalogueRule[] = [
       constructionUse: c.includes('ceiling') ? 'Interior Ceiling Drywall' : 'Interior Wall Drywall',
       wasteConversionPolicy: 'waste_applicable',
       suggestedWastePercent: 10,
-      conversionKind: 'drywall_sheets',
+      conversionKind: c.includes('ceiling') ? 'ceiling_drywall_sheets' : 'drywall_sheets',
       pricingBasisUnit: 'SF',
       isMapped: true,
     }),

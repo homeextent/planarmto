@@ -114,6 +114,9 @@ jobs:
       - name: Consolidated material takeoff reporting tests
         if: steps.scope.outputs.docs_only != 'true'
         run: npx --no-install tsx --test tests/project-takeoff-reporting.test.ts
+      - name: Material catalogue, optional pricing and CSV export tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/material-catalogue-pricing.test.ts
       - name: Production build
         if: steps.scope.outputs.docs_only != 'true'
         run: npm run build

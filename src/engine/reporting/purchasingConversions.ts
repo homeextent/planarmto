@@ -32,6 +32,7 @@ export type PurchasingConversionConfidence =
 export interface ResolvedStockPresets {
   plateStockLengthFt: 8 | 10 | 12 | 16;
   drywallSheetAreaSf: 32 | 40 | 48;
+  ceilingDrywallSheetAreaSf: 32 | 40 | 48;
   sheathingSheetAreaSf: 32 | 40 | 48;
   wrbRollAreaSf: number;
   roofBundlesPerSquare: number;
@@ -43,6 +44,7 @@ export interface ResolvedStockPresets {
 export const DEFAULT_STOCK_PRESETS: ResolvedStockPresets = {
   plateStockLengthFt: 16,
   drywallSheetAreaSf: 32,
+  ceilingDrywallSheetAreaSf: 40,
   sheathingSheetAreaSf: 32,
   wrbRollAreaSf: 900,
   roofBundlesPerSquare: 3,
@@ -57,6 +59,8 @@ export function resolveStockPresets(
   return {
     plateStockLengthFt: presets?.plateStockLengthFt ?? DEFAULT_STOCK_PRESETS.plateStockLengthFt,
     drywallSheetAreaSf: presets?.drywallSheetAreaSf ?? DEFAULT_STOCK_PRESETS.drywallSheetAreaSf,
+    ceilingDrywallSheetAreaSf:
+      presets?.ceilingDrywallSheetAreaSf ?? DEFAULT_STOCK_PRESETS.ceilingDrywallSheetAreaSf,
     sheathingSheetAreaSf: presets?.sheathingSheetAreaSf ?? DEFAULT_STOCK_PRESETS.sheathingSheetAreaSf,
     wrbRollAreaSf: presets?.wrbRollAreaSf ?? DEFAULT_STOCK_PRESETS.wrbRollAreaSf,
     roofBundlesPerSquare: presets?.roofBundlesPerSquare ?? DEFAULT_STOCK_PRESETS.roofBundlesPerSquare,
@@ -280,7 +284,26 @@ export function computeRowPurchasingConversion(
         finalPurchaseUnit: `sheets (${label})`,
         secondaryPurchaseNote: `${sheets * sheetSf} SF coverage`,
         conversionConfidence: confidenceFor(presets, 'drywallSheetAreaSf'),
-        conversionFormula: `ceil(${adjustedQuantity.toFixed(2)} SF / ${sheetSf} SF per ${label} sheet) = ${sheets} sheets`,
+        conversionFormula: `ceil(${adjustedQuantity.toFixed(2)} SF / ${sheetSf} SF per ${label} wall sheet) = ${sheets} sheets`,
+      };
+    }
+
+    case 'ceiling_drywall_sheets': {
+      const sheetSf = presets.ceilingDrywallSheetAreaSf;
+      const sheets = Math.ceil(adjustedQuantity / sheetSf);
+      const label = sheetDimensionLabel(sheetSf);
+      return {
+        wastePercent,
+        wasteSource,
+        overrideOnPreCountedWarning,
+        adjustedQuantity,
+        pricingQuantity: adjustedQuantity,
+        pricingBasisUnit: 'SF',
+        finalPurchaseQuantity: sheets,
+        finalPurchaseUnit: `sheets (${label})`,
+        secondaryPurchaseNote: `${sheets * sheetSf} SF coverage`,
+        conversionConfidence: confidenceFor(presets, 'ceilingDrywallSheetAreaSf'),
+        conversionFormula: `ceil(${adjustedQuantity.toFixed(2)} SF / ${sheetSf} SF per ${label} ceiling sheet) = ${sheets} sheets`,
       };
     }
 

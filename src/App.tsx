@@ -53,8 +53,9 @@ import { RoofToolbar, RoofInspector } from './components/RoofWorkspace';
 import type { RoofEntity, FoundationEntity, SpecialistEntity } from './engine/measurements/measurementTypes';
 import { validateRoofTopology } from './engine/measurements/roofMeasurements';
 import { replaceElevationState, replaceExteriorEnvelopeAuthority, replaceFoundationPresets, replaceSpecialistEntities, replaceTakeoffReporting, restoreWorkspaceSnapshot, canReportProjectTakeoff } from './engine/workspaceController';
-import type { ProjectTakeoffReportingConfig } from './engine/models/takeoffReporting';
+import type { ProjectTakeoffPricingSnapshot, ProjectTakeoffReportingConfig } from './engine/models/takeoffReporting';
 import { TakeoffReportView } from './components/reporting/TakeoffReportView';
+import { MaterialCatalogueModal } from './components/reporting/MaterialCatalogueModal';
 import type { ElevationAssemblyRecord, ElevationEntity } from './engine/measurements/elevationModel';
 import { pruneEmptyElevationAssemblies, resolveElevationDeletion } from './engine/measurements/elevationModel';
 import type { ExteriorEnvelopeAuthorityPolicy } from './engine/models/exteriorEnvelopeAuthority';
@@ -106,6 +107,8 @@ function AppContent() {
   const [hoveredElevationId, setHoveredElevationId] = useState<string | null>(null);
   const [locateBoundsRequest, setLocateBoundsRequest] = useState<{ minX: number; minY: number; maxX: number; maxY: number; token: number } | null>(null);
   const [isExteriorAuthorityModalOpen, setIsExteriorAuthorityModalOpen] = useState(false);
+  const [isMaterialCatalogueOpen, setIsMaterialCatalogueOpen] = useState(false);
+  const [printRequestToken, setPrintRequestToken] = useState(0);
   const [appMode, setAppMode] = useState<'drafting' | 'report'>('drafting');
   const [reportingHistory, setReportingHistory] = useState<Array<ProjectTakeoffReportingConfig | undefined>>([]);
   const [reportingRedoStack, setReportingRedoStack] = useState<Array<ProjectTakeoffReportingConfig | undefined>>([]);
@@ -1261,21 +1264,31 @@ function AppContent() {
         onSave={handleSaveProject}
         onSaveAs={handleSaveProjectAs}
         onOpenSettingsModal={() => setIsSettingsModalOpen(true)}
-        onOpenRateModal={() => setIsRateModalOpen(true)}
+        onOpenRateModal={() => setIsMaterialCatalogueOpen(true)}
         onOpenHelpModal={() => setIsHelpOpen(true)}
-        onOpenPrintModal={() => reportable ? setIsPrintModalOpen(true) : alert('Project estimate and print reporting are unavailable until Increment C.')}
+        onOpenPrintModal={() => {
+          if (appMode === 'report' && takeoffReportable) {
+            setPrintRequestToken((t) => t + 1);
+          } else if (reportable) {
+            setIsPrintModalOpen(true);
+          } else {
+            alert('Project estimate and print reporting are unavailable until Increment C.');
+          }
+        }}
         onOpenProjectDirectoryModal={() => setIsProjectDirectoryOpen(true)}
         onNewProject={handleNewBlankProject}
         onSelectUnderlay={() => setSelection({ type: 'underlay', id: 'underlay_main' })}
         selection={selection}
       />
 
-      {/* Dedicated Full-Width Takeoff Report View (C.2A) */}
+      {/* Dedicated Full-Width Takeoff Report View (C.2A + C.2B) */}
       {appMode === 'report' && takeoffReportable && (
         <TakeoffReportView
           document={document}
           onUpdateTakeoffReporting={handleUpdateTakeoffReporting}
           onOpenExteriorAuthorityModal={() => setIsExteriorAuthorityModalOpen(true)}
+          onOpenMaterialCatalogueModal={() => setIsMaterialCatalogueOpen(true)}
+          printRequestToken={printRequestToken}
         />
       )}
 
@@ -1491,7 +1504,20 @@ function AppContent() {
         onClose={() => setIsHelpOpen(false)}
       />
 
-      {/* Formatted Print & Export Take-Off Report Modal */}
+      {/* C.2B Independent Material Catalogue & Optional Pricing Modal */}
+      <MaterialCatalogueModal
+        isOpen={isMaterialCatalogueOpen}
+        document={document}
+        onClose={() => setIsMaterialCatalogueOpen(false)}
+        onSavePricingSnapshot={(pricingSnapshot: ProjectTakeoffPricingSnapshot) => {
+          handleUpdateTakeoffReporting({
+            ...(currentDocument.current.takeoffReporting ?? {}),
+            pricingSnapshot,
+          });
+        }}
+      />
+
+      {/* Legacy Print & Rate Modals remain isolated/unopened in Schema v3 */}
       <PrintReportModal
         isOpen={reportable && isPrintModalOpen}
         onClose={() => setIsPrintModalOpen(false)}
@@ -1500,15 +1526,13 @@ function AppContent() {
         costRates={costRates}
       />
 
-      {/* Material & Labor Unit Cost Rates Customizer */}
       <RateCustomizerModal
-        isOpen={isRateModalOpen}
+        isOpen={reportable && isRateModalOpen}
         onClose={() => setIsRateModalOpen(false)}
         rates={costRates}
         masterRates={masterRates}
         onSaveMasterRates={(newMaster) => setMasterRates(newMaster)}
         onSaveRates={async (newRates) => {
-          // Sync rates into state settings to ensure project consistency
           setState(prev => ({
             ...prev,
             settings: {

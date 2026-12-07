@@ -69,6 +69,7 @@ export const TAKEOFF_MANUAL_DOMAINS: readonly TakeoffManualItemDomain[] = [
 export type TakeoffStockPresetKey =
   | 'plateStockLengthFt'
   | 'drywallSheetAreaSf'
+  | 'ceilingDrywallSheetAreaSf'
   | 'sheathingSheetAreaSf'
   | 'wrbRollAreaSf'
   | 'roofBundlesPerSquare'
@@ -77,8 +78,10 @@ export type TakeoffStockPresetKey =
 export interface TakeoffStockConversionPreset {
   /** Plate lumber stock length in feet (default: 16). */
   plateStockLengthFt?: 16 | 12 | 10 | 8;
-  /** Drywall sheet area in SF (default: 32 for 4x8; 40 for 4x10; 48 for 4x12). */
+  /** Wall drywall sheet area in SF (default: 32 for 4x8; 40 for 4x10; 48 for 4x12). */
   drywallSheetAreaSf?: 32 | 40 | 48;
+  /** Ceiling drywall sheet area in SF (default: 40 for 4x10; 32 for 4x8; 48 for 4x12). */
+  ceilingDrywallSheetAreaSf?: 32 | 40 | 48;
   /** Structural sheathing/subfloor sheet area in SF (default: 32 for 4x8). */
   sheathingSheetAreaSf?: 32 | 40 | 48;
   /** Housewrap / WRB roll coverage in SF (default: 900 for 9x100). */
@@ -165,6 +168,7 @@ const VALID_RATE_SOURCES = new Set<string>([
 const VALID_STOCK_PRESET_KEYS = new Set<string>([
   'plateStockLengthFt',
   'drywallSheetAreaSf',
+  'ceilingDrywallSheetAreaSf',
   'sheathingSheetAreaSf',
   'wrbRollAreaSf',
   'roofBundlesPerSquare',
@@ -228,6 +232,14 @@ export function validateTakeoffReporting(
         requireReporting(
           s.drywallSheetAreaSf === 32 || s.drywallSheetAreaSf === 40 || s.drywallSheetAreaSf === 48,
           'drywallSheetAreaSf must be 32, 40, or 48'
+        );
+      }
+      if (s.ceilingDrywallSheetAreaSf !== undefined) {
+        requireReporting(
+          s.ceilingDrywallSheetAreaSf === 32 ||
+            s.ceilingDrywallSheetAreaSf === 40 ||
+            s.ceilingDrywallSheetAreaSf === 48,
+          'ceilingDrywallSheetAreaSf must be 32, 40, or 48'
         );
       }
       if (s.sheathingSheetAreaSf !== undefined) {
