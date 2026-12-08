@@ -153,7 +153,7 @@ export const FloorPlatformCard: React.FC<FloorPlatformCardProps> = ({
           ? 'Cladding Excluded'
           : 'Unresolved'
       ),
-      'Vinyl / Lap Siding'
+      'Vinyl Horizontal / Lap Siding'
     );
     return `${sheathingSummary} · ${wrbSummary} · ${claddingSummary}`;
   }, [activeShell, walls, platform.rimEnvelope]);

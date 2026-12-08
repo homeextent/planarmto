@@ -26,7 +26,8 @@ export const EXTERIOR_WRB_LABELS: Record<ExteriorWrbMode, string> = {
 };
 
 export const EXTERIOR_CLADDING_LABELS: Record<ExteriorCladdingMaterial, string> = {
-  vinyl_siding: 'Vinyl / Lap Siding',
+  vinyl_siding: 'Vinyl Horizontal / Lap Siding',
+  vinyl_board_batten: 'Vinyl Board & Batten / Vertical Siding',
   brick_veneer: 'Brick / Stone Veneer',
   fiber_cement: 'Fiber Cement Siding',
   stucco: 'Cement Stucco',

@@ -167,7 +167,7 @@ function validateGeometry(value: unknown): asserts value is WorkspaceGeometry {
     const gableIds = new Set<string>();
     const validSheathing = ['osb_7_16', 'osb_1_2', 'plywood_1_2', 'plywood_5_8', 'integrated_wrb_sheathing', 'integrated_wrb_insulated_sheathing', 'none'];
     const validWrb = ['separate_housewrap', 'integrated', 'none'];
-    const validCladding = ['vinyl_siding', 'brick_veneer', 'fiber_cement', 'stucco', 'none'];
+    const validCladding = ['vinyl_siding', 'vinyl_board_batten', 'brick_veneer', 'fiber_cement', 'stucco', 'none'];
     for (const g of value.floorGables) {
       requireValue(record(g) && nonempty(g.id), 'invalid floor gable');
       requireValue(!gableIds.has(g.id), 'duplicate floor gable ID');

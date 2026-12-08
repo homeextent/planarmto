@@ -210,7 +210,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     const scopeSelect = inspector.getByLabel('Quantities elevation scope');
     await expect(scopeSelect).toBeVisible();
     await expect(scopeSelect).toHaveValue('all');
-    await expect(inspector.getByText('Vinyl / Lap Siding')).toBeVisible();
+    await expect(inspector.getByText('Vinyl Horizontal / Lap Siding')).toBeVisible();
     await expect(inspector.getByText('Brick / Stone Veneer')).toBeVisible();
     await expect(inspector.getByText('7/16" OSB')).toBeVisible();
     await expect(inspector.getByText('Weather-Resistive Barrier (Housewrap)')).toBeVisible();
@@ -282,7 +282,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
 
     // Check Quantities before moving opening
     await inspector.getByRole('tab', { name: 'Quantities' }).click();
-    await expect(inspector.getByText('Vinyl / Lap Siding')).toBeVisible();
+    await expect(inspector.getByText('Vinyl Horizontal / Lap Siding')).toBeVisible();
     await expect(inspector.getByText('Brick / Stone Veneer')).toBeVisible();
     const qtyBefore = await inspector.textContent();
 

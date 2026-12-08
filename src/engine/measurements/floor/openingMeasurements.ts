@@ -120,10 +120,22 @@ export function resolveOpeningHostContext(
   return { isExterior, requiresStructuralHeader };
 }
 
+export const WINDOW_STYLE_LABELS: Record<NonNullable<Aperture['windowStyle']>, string> = {
+  slider: 'Slider',
+  fixed: 'Fixed',
+  casement: 'Casement',
+  single_hung: 'Single-Hung',
+  double_hung: 'Double-Hung',
+  awning: 'Awning',
+};
+
+export function formatWindowStyleLabel(style?: Aperture['windowStyle']): string {
+  if (!style) return 'Slider';
+  return WINDOW_STYLE_LABELS[style] ?? 'Slider';
+}
+
 function windowStyleLabel(ap: Aperture): string {
-  if (ap.windowStyle === 'fixed') return 'Fixed';
-  if (ap.windowStyle === 'casement') return 'Casement';
-  if (ap.windowStyle === 'slider') return 'Slider';
+  if (ap.windowStyle) return formatWindowStyleLabel(ap.windowStyle);
   if (ap.type === 'window_picture') return 'Picture';
   if (ap.type === 'window_slider') return 'Slider';
   return 'Standard';

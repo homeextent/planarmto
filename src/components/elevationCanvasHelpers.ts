@@ -65,6 +65,8 @@ export function getElevationCladdingStyle(
   switch (cladding) {
     case 'vinyl_siding':
       return { fill: 'rgba(56, 189, 248, 0.22)', stroke: '#38bdf8' };
+    case 'vinyl_board_batten':
+      return { fill: 'rgba(139, 92, 246, 0.22)', stroke: '#a78bfa' };
     case 'brick_veneer':
       return { fill: 'rgba(244, 63, 94, 0.24)', stroke: '#fb7185' };
     case 'fiber_cement':

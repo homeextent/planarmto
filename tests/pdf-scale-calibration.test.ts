@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ARCHITECTURAL_SCALE_PRESETS,
+  BALANCED_UNDERLAY_CHARACTER_BUDGET,
   BATCH_BUDGET_HEADROOM_CHARS,
   MIN_USABLE_UNDERLAY_CHARS,
   PRESET_VERIFICATION_TOLERANCE_RATIO,
@@ -486,4 +487,51 @@ test('PDF-D06: Schema v3 rejects inconsistent calibration or invalid PDF provena
   invalidRotation.workspaces[0].geometry.underlay = makeUnderlay();
   (invalidRotation.workspaces[0].geometry.underlay.pdfSource as unknown as Record<string, unknown>).rotation = 45;
   assert.throws(() => serializeProjectDocument(invalidRotation), /invalid PDF page rotation/i);
+});
+
+test('QA-B2-03: Balanced storage profile (480k/sheet) supports 6+ sequential single-sheet imports inside 4.0M and reports existingUnderlays breakdown', () => {
+  let doc = createProjectDocument(createBlankProject(), 'ws-1');
+
+  // Sequentially simulate 6 single-sheet imports using Balanced profile (480k/sheet)
+  for (let i = 1; i <= 6; i++) {
+    const plan = computeAdaptiveBatchBudgets(doc, new Set(), 1, 'balanced');
+    assert.equal(plan.ok, true, `Sequential sheet #${i} should fit under Balanced profile`);
+    assert.equal(plan.storageProfile, 'balanced');
+    assert.equal(plan.targetCapPerSheet, BALANCED_UNDERLAY_CHARACTER_BUDGET);
+    assert.ok(plan.perUnderlayBudget <= BALANCED_UNDERLAY_CHARACTER_BUDGET);
+    assert.ok(plan.perUnderlayBudget >= MIN_USABLE_UNDERLAY_CHARS);
+    assert.equal(plan.existingUnderlays.length, i - 1);
+
+    const syntheticSrc = 'data:image/webp;base64,' + 'A'.repeat(460_000);
+    if (i === 1) {
+      doc = {
+        ...doc,
+        workspaces: doc.workspaces.map((w) =>
+          w.id === 'ws-1'
+            ? { ...w, geometry: { ...w.geometry, underlay: makeUnderlay({ src: syntheticSrc }) } }
+            : w
+        ),
+      };
+    } else {
+      doc = {
+        ...doc,
+        workspaces: [
+          ...doc.workspaces,
+          {
+            ...doc.workspaces[0],
+            id: `ws-${i}`,
+            name: `Sheet ${i}`,
+            geometry: { ...createBlankProject(), underlay: makeUnderlay({ src: syntheticSrc }) },
+          },
+        ],
+      };
+    }
+  }
+
+  // Replacing ws-1 excludes ws-1 from existingUnderlays breakdown
+  const replacePlan = computeAdaptiveBatchBudgets(doc, new Set(['ws-1']), 1, 'high_detail');
+  assert.equal(replacePlan.storageProfile, 'high_detail');
+  assert.equal(replacePlan.targetCapPerSheet, UNDERLAY_CHARACTER_BUDGET);
+  assert.equal(replacePlan.existingUnderlays.length, 5);
+  assert.ok(!replacePlan.existingUnderlays.some((u) => u.workspaceId === 'ws-1'));
 });

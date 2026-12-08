@@ -1890,7 +1890,7 @@ test('GABLE-C02: partial-span coverage, cross-subset overlap prevention, covered
     (g) => g.code === 'floor.gable.envelope.cladding.sf' && g.specification === 'Brick / Stone Veneer'
   );
   const gVinyl = resDual.measuredGroups.find(
-    (g) => g.code === 'floor.gable.envelope.cladding.sf' && g.specification === 'Vinyl / Lap Siding'
+    (g) => g.code === 'floor.gable.envelope.cladding.sf' && g.specification === 'Vinyl Horizontal / Lap Siding'
   );
   const gWrb = resDual.measuredGroups.find((g) => g.code === 'floor.gable.envelope.housewrap.sf');
   assert.ok(gBrick && Math.abs(gBrick.quantity - 12.5) < 1e-6);
@@ -2291,4 +2291,43 @@ test('QA-B1-02: healCollinearWallsAtNodes preserves exact world coordinates acro
   const [pre2Min, pre2Max] = spanOf(preG2);
   const [post2Min, post2Max] = spanOf(postG2);
   assert.ok(Math.abs(post2Min - pre2Min) < 1e-6 && Math.abs(post2Max - pre2Max) < 1e-6);
+});
+
+test('QA-B2-01: vinyl_board_batten emits distinct cladding rows separate from vinyl_siding and new window styles emit clean labels', () => {
+  const state = makeClosed20x15ExteriorShell();
+  state.walls = state.walls.map((w, idx) => ({
+    ...w,
+    exteriorEnvelope: {
+      sheathing: 'osb_7_16',
+      wrb: 'separate_housewrap',
+      cladding: idx % 2 === 0 ? 'vinyl_siding' : 'vinyl_board_batten',
+    },
+  }));
+  state.apertures = [
+    { id: 'win_sh', wallId: state.walls[0].id, offset: 2, width: 3, height: 4, sillHeight: 3, type: 'window_standard', windowStyle: 'single_hung' },
+    { id: 'win_dh', wallId: state.walls[0].id, offset: 7, width: 3, height: 4, sillHeight: 3, type: 'window_standard', windowStyle: 'double_hung' },
+    { id: 'win_aw', wallId: state.walls[0].id, offset: 12, width: 3, height: 2, sillHeight: 5, type: 'window_standard', windowStyle: 'awning' },
+  ];
+
+  const res = measureFloor('floor-qa-b2', state);
+  validateContributionSet(res.rows);
+
+  const lapRow = res.measuredGroups.find(
+    (g) => g.code === 'floor.wall.cladding.vinyl_siding.sf' && g.specification === 'Vinyl Horizontal / Lap Siding'
+  );
+  const bbRow = res.measuredGroups.find(
+    (g) => g.code === 'floor.wall.cladding.vinyl_board_batten.sf' && g.specification === 'Vinyl Board & Batten / Vertical Siding'
+  );
+  assert.ok(lapRow && lapRow.quantity > 0, 'Expected Vinyl Horizontal / Lap Siding row');
+  assert.ok(bbRow && bbRow.quantity > 0, 'Expected Vinyl Board & Batten / Vertical Siding row');
+
+  const winSpecs = res.rows
+    .filter((r) => r.code === 'floor.opening.window.count')
+    .map((r) => r.specification)
+    .sort();
+  assert.deepEqual(winSpecs, [
+    '36" × 24" Awning Window',
+    '36" × 48" Double-Hung Window',
+    '36" × 48" Single-Hung Window',
+  ]);
 });
