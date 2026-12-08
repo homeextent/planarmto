@@ -1597,3 +1597,82 @@ test('FLR-TRIM-R1: Window Interior Trim individual & bulk editing, mixed values,
   await expect(reloadedMeasured.locator('[data-quantity-code="floor.trim.stool.window.lf"]')).toContainText('6.00 LF');
   await expect(reloadedMeasured.locator('[data-quantity-code="floor.trim.apron.window.lf"]')).toContainText('6.00 LF');
 });
+
+test('QA-B1: Floor aperture drag along host wall with Undo/Redo, clearable Width/Height inputs, and non-shifting storageWarning overlay', async ({ page }) => {
+  const inspector = page.getByLabel('Floor workspace inspector');
+
+  // Draw a 10' x 10' room box
+  await page.getByRole('button', { name: '4-Wall Room Box', exact: true }).click();
+  await click(page, 120, 220);
+  await click(page, 360, 460);
+  await exact(page, '10,10');
+
+  // Place a Passage Door (32") on the top wall near the left side
+  await page.getByRole('button', { name: 'APERTURES & DOORS', exact: true }).click();
+  await page.getByRole('button', { name: 'Passage Door (32")', exact: true }).click();
+  await click(page, 180, 220);
+  await expect(inspector.locator('summary').getByText('Passage Door', { exact: true })).toBeVisible();
+
+  const initialOffset: number = floor(await snapshot(page)).apertures[0].offset;
+
+  // Deselect by clicking empty canvas in Select & Move mode, then single-click-and-drag the unselected door rightward
+  await page.getByRole('button', { name: 'Select & Move', exact: true }).click();
+  await click(page, 50, 120);
+  const canvasBox = (await page.locator('canvas').first().boundingBox())!;
+  await page.mouse.move(canvasBox.x + 180, canvasBox.y + 220);
+  await page.mouse.down();
+  await page.mouse.move(canvasBox.x + 280, canvasBox.y + 220, { steps: 10 });
+  await page.mouse.up();
+
+  const draggedOffset: number = floor(await snapshot(page)).apertures[0].offset;
+  expect(draggedOffset).toBeGreaterThan(initialOffset + 0.5);
+
+  // Single-step Undo / Redo restores exact aperture offset
+  await page.keyboard.press('Control+z');
+  expect(Math.abs(floor(await snapshot(page)).apertures[0].offset - initialOffset)).toBeLessThan(0.02);
+
+  await page.keyboard.press('Control+y');
+  expect(Math.abs(floor(await snapshot(page)).apertures[0].offset - draggedOffset)).toBeLessThan(0.02);
+
+  // Clearable Width & Height inputs in FloorOpeningCard
+  await inspector.locator('summary').getByText('Passage Door', { exact: true }).click();
+  const widthInput = inspector.getByLabel('Opening width');
+  const heightInput = inspector.getByLabel('Opening height');
+
+  await widthInput.fill('');
+  await expect(widthInput).toHaveValue('');
+  await widthInput.type('42');
+  await expect(widthInput).toHaveValue('42');
+  await expect(inspector).toContainText('42" × 80"');
+
+  await heightInput.fill('');
+  await expect(heightInput).toHaveValue('');
+  await heightInput.type('84');
+  await expect(heightInput).toHaveValue('84');
+  await expect(inspector).toContainText('42" × 84"');
+
+  // Non-shifting storageWarning overlay: canvas top & height remain unchanged when storageWarning renders
+  const boxBefore = (await page.locator('canvas').first().boundingBox())!;
+  await page.evaluate(() => {
+    const orig = Storage.prototype.setItem;
+    (window as unknown as { __origSetItem?: typeof orig }).__origSetItem = orig;
+    Storage.prototype.setItem = function () {
+      throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+    };
+  });
+  await widthInput.fill('36');
+  const alertBanner = page.locator('[role="alert"]');
+  await expect(alertBanner).toBeVisible({ timeout: 5000 });
+  const boxDuring = (await page.locator('canvas').first().boundingBox())!;
+  expect(Math.abs(boxDuring.y - boxBefore.y)).toBeLessThan(1);
+  expect(Math.abs(boxDuring.height - boxBefore.height)).toBeLessThan(1);
+
+  await page.evaluate(() => {
+    const orig = (window as unknown as { __origSetItem?: typeof Storage.prototype.setItem }).__origSetItem;
+    if (orig) Storage.prototype.setItem = orig;
+  });
+  await alertBanner.getByRole('button', { name: 'Dismiss' }).click();
+  await expect(alertBanner).toHaveCount(0);
+  const boxAfter = (await page.locator('canvas').first().boundingBox())!;
+  expect(Math.abs(boxAfter.y - boxBefore.y)).toBeLessThan(1);
+});

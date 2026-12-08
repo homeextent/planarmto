@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import type {
   Aperture,
   ApertureType,
@@ -69,6 +69,23 @@ export const FloorOpeningCard: React.FC<FloorOpeningCardProps> = ({
   onCloseSelection,
   onDelete,
 }) => {
+  const selectionKey = apertures.map((a) => a.id).join(',');
+  const widthInVal = uniformOrMixed(apertures.map((a) => Math.round(a.width * 12)));
+  const heightInVal = uniformOrMixed(apertures.map((a) => Math.round(a.height * 12)));
+  const committedWidthStr = widthInVal === '__mixed__' ? '' : String(widthInVal);
+  const committedHeightStr = heightInVal === '__mixed__' ? '' : String(heightInVal);
+
+  const [widthDraft, setWidthDraft] = useState<string>(committedWidthStr);
+  const [heightDraft, setHeightDraft] = useState<string>(committedHeightStr);
+
+  useEffect(() => {
+    setWidthDraft(committedWidthStr);
+  }, [selectionKey, committedWidthStr]);
+
+  useEffect(() => {
+    setHeightDraft(committedHeightStr);
+  }, [selectionKey, committedHeightStr]);
+
   if (apertures.length === 0) return null;
 
   const wallById = new Map<string, CadWall>();
@@ -109,8 +126,6 @@ export const FloorOpeningCard: React.FC<FloorOpeningCardProps> = ({
   const doorCount = apertures.length - windowCount;
 
   const typeVal = uniformOrMixed(apertures.map((a) => a.type));
-  const widthInVal = uniformOrMixed(apertures.map((a) => Math.round(a.width * 12)));
-  const heightInVal = uniformOrMixed(apertures.map((a) => Math.round(a.height * 12)));
   const windowStyleVal = uniformOrMixed(apertures.map((a) => a.windowStyle ?? 'slider'));
   const windowInteriorTrimVal = uniformOrMixed(
     apertures
@@ -231,12 +246,33 @@ export const FloorOpeningCard: React.FC<FloorOpeningCardProps> = ({
               min="12"
               max="240"
               placeholder={widthInVal === '__mixed__' ? 'Mixed' : undefined}
-              value={widthInVal === '__mixed__' ? '' : widthInVal}
+              value={widthDraft}
               onChange={(e) => {
-                const parsed = parseFloat(e.target.value);
-                if (!Number.isFinite(parsed) || parsed < 12) return;
+                const raw = e.target.value;
+                setWidthDraft(raw);
+                if (raw.trim() === '') return;
+                const parsed = parseFloat(raw);
+                if (!Number.isFinite(parsed) || parsed < 12 || parsed > 240) return;
                 const width = parsed / 12;
                 updateApertures((a) => ({ ...a, width }));
+              }}
+              onBlur={() => {
+                const parsed = parseFloat(widthDraft);
+                if (widthDraft.trim() !== '' && Number.isFinite(parsed) && parsed >= 12 && parsed <= 240) {
+                  const width = parsed / 12;
+                  updateApertures((a) => ({ ...a, width }));
+                  setWidthDraft(String(Math.round(parsed)));
+                } else {
+                  setWidthDraft(committedWidthStr);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.currentTarget.blur();
+                } else if (e.key === 'Escape') {
+                  setWidthDraft(committedWidthStr);
+                  e.currentTarget.blur();
+                }
               }}
               className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
             />
@@ -252,12 +288,33 @@ export const FloorOpeningCard: React.FC<FloorOpeningCardProps> = ({
               min="12"
               max="144"
               placeholder={heightInVal === '__mixed__' ? 'Mixed' : undefined}
-              value={heightInVal === '__mixed__' ? '' : heightInVal}
+              value={heightDraft}
               onChange={(e) => {
-                const parsed = parseFloat(e.target.value);
-                if (!Number.isFinite(parsed) || parsed < 12) return;
+                const raw = e.target.value;
+                setHeightDraft(raw);
+                if (raw.trim() === '') return;
+                const parsed = parseFloat(raw);
+                if (!Number.isFinite(parsed) || parsed < 12 || parsed > 144) return;
                 const height = parsed / 12;
                 updateApertures((a) => ({ ...a, height }));
+              }}
+              onBlur={() => {
+                const parsed = parseFloat(heightDraft);
+                if (heightDraft.trim() !== '' && Number.isFinite(parsed) && parsed >= 12 && parsed <= 144) {
+                  const height = parsed / 12;
+                  updateApertures((a) => ({ ...a, height }));
+                  setHeightDraft(String(Math.round(parsed)));
+                } else {
+                  setHeightDraft(committedHeightStr);
+                }
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.currentTarget.blur();
+                } else if (e.key === 'Escape') {
+                  setHeightDraft(committedHeightStr);
+                  e.currentTarget.blur();
+                }
               }}
               className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
             />

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import type { Aperture, CadNode, CadWall } from '../src/types';
 import { createBlankProject } from '../src/engine/samplePlans';
 import {
   calculatePolygonPerimeter,
@@ -2213,4 +2214,81 @@ test('FLR-TRIM-R1: mixed window trim configurations roll up casing into one unif
   assert.ok(doorCasing && Math.abs(doorCasing.quantity - (2 * (80 / 12) + 3.0)) < 1e-9);
   assert.equal(res.measuredGroups.find((g) => g.code === 'floor.opening.window.count')?.quantity, 3);
   assert.ok(Math.abs((res.measuredGroups.find((g) => g.code === 'floor.opening.window.area.sf')?.quantity ?? 0) - 36.0) < 1e-9);
+});
+
+test('QA-B1-01: getApertureGeometry uses canonical start-jamb offset across short and long walls', () => {
+  const nodes: CadNode[] = [
+    { id: 'n1', x: 0, y: 0 },
+    { id: 'n2', x: 5, y: 0 },
+  ];
+  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+  const shortWall: CadWall = {
+    id: 'w_short',
+    startNodeId: 'n1',
+    endNodeId: 'n2',
+    thickness: 4.5 / 12,
+    height: 8,
+    wallType: 'interior_2x4',
+    customStudSpacing: 16,
+    finishExterior: 'none',
+    insulationType: 'none',
+  };
+
+  // 3' door on a 5' wall (wallLen < 2 * width) must move freely across [0, 2]
+  const apLeft: Aperture = { id: 'd1', wallId: 'w_short', offset: 0.25, width: 3, height: 80 / 12, type: 'door_passage' };
+  const gLeft = getApertureGeometry(apLeft, shortWall, nodeMap)!;
+  assert.ok(Math.abs(gLeft.start.x - 0.25) < 1e-9);
+  assert.ok(Math.abs(gLeft.center.x - 1.75) < 1e-9);
+  assert.ok(Math.abs(gLeft.end.x - 3.25) < 1e-9);
+
+  const apRight: Aperture = { ...apLeft, offset: 1.75 };
+  const gRight = getApertureGeometry(apRight, shortWall, nodeMap)!;
+  assert.ok(Math.abs(gRight.start.x - 1.75) < 1e-9);
+  assert.ok(Math.abs(gRight.center.x - 3.25) < 1e-9);
+  assert.ok(Math.abs(gRight.end.x - 4.75) < 1e-9);
+
+  // Out-of-bounds offsets clamp cleanly to [0, wallLen - width]
+  const gLow = getApertureGeometry({ ...apLeft, offset: -1 }, shortWall, nodeMap)!;
+  assert.ok(Math.abs(gLow.start.x - 0) < 1e-9 && Math.abs(gLow.end.x - 3) < 1e-9);
+  const gHigh = getApertureGeometry({ ...apLeft, offset: 4 }, shortWall, nodeMap)!;
+  assert.ok(Math.abs(gHigh.start.x - 2) < 1e-9 && Math.abs(gHigh.end.x - 5) < 1e-9);
+});
+
+test('QA-B1-02: healCollinearWallsAtNodes preserves exact world coordinates across normal and reversed wall segments', () => {
+  const nodes: CadNode[] = [
+    { id: 'nA', x: 0, y: 0 },
+    { id: 'm1', x: 5, y: 0 },
+    { id: 'nB', x: 10, y: 0 },
+  ];
+  // Both segments reversed relative to merged nA -> nB
+  const walls: CadWall[] = [
+    { id: 'w1', startNodeId: 'm1', endNodeId: 'nA', thickness: 4.5 / 12, height: 8, wallType: 'interior_2x4', customStudSpacing: 16, finishExterior: 'none', insulationType: 'none' },
+    { id: 'w2', startNodeId: 'nB', endNodeId: 'm1', thickness: 4.5 / 12, height: 8, wallType: 'interior_2x4', customStudSpacing: 16, finishExterior: 'none', insulationType: 'none' },
+  ];
+  const apertures: Aperture[] = [
+    { id: 'ap1', wallId: 'w1', offset: 0.5, width: 3.0, height: 80 / 12, type: 'door_passage' },
+    { id: 'ap2', wallId: 'w2', offset: 0.75, width: 2.5, height: 4.0, sillHeight: 3.0, type: 'window_standard' },
+  ];
+
+  const preMap = new Map(nodes.map((n) => [n.id, n]));
+  const preG1 = getApertureGeometry(apertures[0], walls[0], preMap)!;
+  const preG2 = getApertureGeometry(apertures[1], walls[1], preMap)!;
+
+  const healed = healCollinearWallsAtNodes(nodes, walls, apertures, ['m1']);
+  assert.equal(healed.walls.length, 1);
+  assert.equal(healed.nodes.length, 2);
+
+  const postMap = new Map(healed.nodes.map((n) => [n.id, n]));
+  const healedWall = healed.walls[0];
+  const postG1 = getApertureGeometry(healed.apertures.find((a) => a.id === 'ap1')!, healedWall, postMap)!;
+  const postG2 = getApertureGeometry(healed.apertures.find((a) => a.id === 'ap2')!, healedWall, postMap)!;
+
+  const spanOf = (g: { start: { x: number }; end: { x: number } }) => [Math.min(g.start.x, g.end.x), Math.max(g.start.x, g.end.x)];
+  const [pre1Min, pre1Max] = spanOf(preG1);
+  const [post1Min, post1Max] = spanOf(postG1);
+  assert.ok(Math.abs(post1Min - pre1Min) < 1e-6 && Math.abs(post1Max - pre1Max) < 1e-6);
+
+  const [pre2Min, pre2Max] = spanOf(preG2);
+  const [post2Min, post2Max] = spanOf(postG2);
+  assert.ok(Math.abs(post2Min - pre2Min) < 1e-6 && Math.abs(post2Max - pre2Max) < 1e-6);
 });

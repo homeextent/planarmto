@@ -1229,7 +1229,14 @@ function AppContent() {
       <div className="flex flex-col h-full w-full">
       {/* 1. TOP HEADER BAR */}
       {recovery && <div role="dialog" aria-modal="true" aria-label="Recover previous session" className="fixed inset-0 z-[10000] flex items-center justify-center bg-black/75 p-4"><div className="max-w-md w-full bg-slate-900 border border-slate-600 rounded-xl p-5 space-y-4"><h2 className="text-lg font-semibold">Recover previous session?</h2><p className="text-sm text-slate-300">An automatically saved project was found from your previous session.</p><div className="bg-slate-800 rounded p-3"><strong>{recovery.state?.activeProjectName || 'Recovered project'}</strong><div className="text-xs text-slate-400">{new Date(recovery.timestamp).toLocaleString()}</div></div><div className="flex flex-wrap gap-2"><button className="bg-sky-700 rounded px-3 py-2 text-sm" onClick={() => { try { const restored = normalizeProjectInput(recovery.state); installDocument(restored, true); setRecovery(null); } catch (err) { alert('Recovery failed: ' + (err instanceof Error ? err.message : String(err))); } }}>Recover project</button><button className="bg-slate-700 rounded px-3 py-2 text-sm" onClick={() => { setRecovery(null); }}>Continue with blank project</button></div><p className="text-xs text-slate-400">Continuing leaves the previous recovery record available in the Project Directory until another draft is autosaved.</p></div></div>}
-      {storageWarning && <div role="alert" className="bg-amber-950 text-amber-100 px-3 py-2 text-sm">{storageWarning}</div>}
+      {storageWarning && (
+        <div role="alert" className="fixed top-14 left-1/2 -translate-x-1/2 z-50 max-w-3xl rounded-lg border border-amber-600/80 bg-amber-950/95 text-amber-100 px-4 py-2.5 text-xs shadow-xl flex items-center gap-4">
+          <span>{storageWarning}</span>
+          <button type="button" onClick={() => setStorageWarning('')} className="shrink-0 text-amber-300 hover:text-white font-semibold cursor-pointer">
+            Dismiss
+          </button>
+        </div>
+      )}
       {importBanner && (
         <div role="status" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-3xl rounded-lg border border-sky-600 bg-slate-900/95 text-sky-100 px-4 py-3 text-xs shadow-xl flex items-center gap-4">
           <span>{importBanner}</span>
