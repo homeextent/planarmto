@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 + C.2A–C.2C + UWS-GUI-15 (staging release train)
+## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 + C.2A–C.2C + UWS-GUI-15 + UWS-ANN-01 (staging release train)
+
+### UWS-ANN-01 — Universal Text Label / Note Tool & Properties Popover (`PR #44`)
+
+- **Integrated on `staging` (`PR #44`):** Merged into `staging` on December 8, 2026 at `9b2e64a123256309bfe29754f0ac5d696c14a1bd` (feature branch `feature/uws-ann-01-text-label` @ `d14e049add4daa33723e7bb8cf7d36792b1ced8c` retained). Pre-merge CI ([run `48166389204`](https://github.com/homeextent/planarmto/actions/runs/48166389204), job `147832304326`) and post-merge `staging` CI ([run `48168605724`](https://github.com/homeextent/planarmto/actions/runs/48168605724), job `147840153785`) passed all stages including 15 Node suites (`647` Node tests), `191` Chromium Playwright tests (`838` CI tests total), bundled PDF worker `.js` byte parity, and isolated WordPress integration.
+- **Universal Annotation Popover & Multiline Wrapping (`AnnotationPropertiesPopover.tsx`, `App.tsx`, `FloorInspector.tsx`, `ElevationInspector.tsx`, `InspectorPanel.tsx`, `CadCanvas.tsx`, `docs/universal-workspace-standard.md`):** Extracted the floating `Text Annotation Properties` popover (`45°` rotation, 5 font-size presets, 6 accent colors, multiline `Note Text`, delete) and mounted it universally across Floor, Elevation, Roof, and Foundation; removed duplicate `Plan Note` (Floor) and `Drawing Note` (Elevation) cards; added `280px` max-width word wrapping alongside explicit `\n` breaks on canvas annotation pills; codified `UWS-ANN-01` and added `tests/browser/text-annotations.spec.ts`.
 
 ### UWS-GUI-15 — Platform-Wide Left Canvas Tool Palette Symmetry (`PR #43`)
 
