@@ -1676,3 +1676,44 @@ test('QA-B1: Floor aperture drag along host wall with Undo/Redo, clearable Width
   const boxAfter = (await page.locator('canvas').first().boundingBox())!;
   expect(Math.abs(boxAfter.y - boxBefore.y)).toBeLessThan(1);
 });
+
+test('QA-B2: Vinyl Board & Batten siding and Single-Hung/Double-Hung/Awning window styles in Floor inspector & quantities', async ({ page }) => {
+  const inspector = page.getByLabel('Floor workspace inspector');
+
+  // Draw 10' x 10' exterior room box
+  await page.getByRole('button', { name: '4-Wall Room Box', exact: true }).click();
+  await click(page, 120, 220);
+  await click(page, 360, 460);
+  await exact(page, '10,10');
+
+  // Select top exterior wall and switch cladding to Vinyl Board & Batten / Vertical Siding
+  await page.getByRole('button', { name: 'Select & Move', exact: true }).click();
+  await click(page, 240, 220);
+  await inspector.locator('summary').getByText('Exterior Wall', { exact: true }).click();
+  const claddingSelect = inspector.getByLabel('Exterior cladding');
+  await expect(claddingSelect.locator('option[value="vinyl_siding"]')).toHaveText('Vinyl Horizontal / Lap Siding');
+  await expect(claddingSelect.locator('option[value="vinyl_board_batten"]')).toHaveText('Vinyl Board & Batten / Vertical Siding');
+  await claddingSelect.selectOption('vinyl_board_batten');
+  await expect(claddingSelect).toHaveValue('vinyl_board_batten');
+
+  // Place a Standard Window on top wall and cycle through Single-Hung, Double-Hung, and Awning
+  await page.getByRole('button', { name: 'APERTURES & DOORS', exact: true }).click();
+  await page.getByRole('button', { name: 'Standard Window (36"x48")', exact: true }).click();
+  await click(page, 240, 220);
+  await inspector.locator('summary').getByText('Slider Window', { exact: true }).click();
+  const styleSelect = inspector.getByLabel('Window style');
+  await styleSelect.selectOption('single_hung');
+  await expect(inspector.locator('summary').getByText('Single-Hung Window', { exact: true })).toBeVisible();
+  await styleSelect.selectOption('double_hung');
+  await expect(inspector.locator('summary').getByText('Double-Hung Window', { exact: true })).toBeVisible();
+  await styleSelect.selectOption('awning');
+  await expect(inspector.locator('summary').getByText('Awning Window', { exact: true })).toBeVisible();
+
+  // Verify Quantities tab displays both Vinyl Horizontal / Lap Siding and Vinyl Board & Batten / Vertical Siding separately
+  await inspector.getByRole('tab', { name: 'Quantities' }).click();
+  await inspector.getByLabel('Quantities scope').selectOption('level');
+  await inspector.getByRole('button', { name: 'Expand All' }).click();
+  const measured = inspector.getByLabel('Measured material quantities');
+  await expect(measured).toContainText('Vinyl Horizontal / Lap Siding');
+  await expect(measured).toContainText('Vinyl Board & Batten / Vertical Siding');
+});

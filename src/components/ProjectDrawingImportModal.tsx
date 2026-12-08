@@ -23,6 +23,7 @@ import {
   formatPdfSheetDimensions,
   getScalePresetById,
   type CustomScaleInput,
+  type PdfStorageProfile,
 } from '../engine/pdfScaleCalibration';
 import {
   type ProjectDrawingTarget,
@@ -481,9 +482,11 @@ export function ProjectDrawingImportModal({
     [replacedWorkspaces]
   );
 
+  const [storageProfile, setStorageProfile] = useState<PdfStorageProfile>('balanced');
+
   const budgetPlan = useMemo(
-    () => computeAdaptiveBatchBudgets(originDocument, replacedWorkspaceIdSet, assignments.length),
-    [originDocument, replacedWorkspaceIdSet, assignments.length]
+    () => computeAdaptiveBatchBudgets(originDocument, replacedWorkspaceIdSet, assignments.length, storageProfile),
+    [originDocument, replacedWorkspaceIdSet, assignments.length, storageProfile]
   );
 
   const handleCancel = () => {
@@ -1433,7 +1436,7 @@ export function ProjectDrawingImportModal({
 
               {/* Storage Budget Preflight */}
               <div
-                className={`rounded-xl border p-3.5 text-xs space-y-1 ${
+                className={`rounded-xl border p-3.5 text-xs space-y-2 ${
                   !budgetPlan.ok
                     ? 'border-red-500/60 bg-red-950/30 text-red-200'
                     : budgetPlan.isReducedBudget
@@ -1441,8 +1444,22 @@ export function ProjectDrawingImportModal({
                     : 'border-slate-700 bg-slate-950/60 text-slate-300'
                 }`}
               >
-                <div className="font-semibold">
-                  Project Storage Budget Preflight ({assignments.length} persisted sheet{assignments.length === 1 ? '' : 's'})
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-semibold">
+                    Project Storage Budget Preflight ({assignments.length} persisted sheet{assignments.length === 1 ? '' : 's'})
+                  </div>
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-300">
+                    <span className="font-semibold text-slate-400">Storage Target:</span>
+                    <select
+                      aria-label="PDF storage target"
+                      value={storageProfile}
+                      onChange={(e) => setStorageProfile(e.target.value as PdfStorageProfile)}
+                      className="bg-slate-900 border border-slate-700 rounded-md px-2 py-1 text-[11px] text-slate-100"
+                    >
+                      <option value="balanced">Balanced — Multi-Sheet (Recommended, ≤480k/sheet)</option>
+                      <option value="high_detail">High Detail — Fewer Sheets (≤850k/sheet)</option>
+                    </select>
+                  </label>
                 </div>
                 {budgetPlan.ok ? (
                   <div>
@@ -1453,7 +1470,20 @@ export function ProjectDrawingImportModal({
                     )}
                   </div>
                 ) : (
-                  <div>{budgetPlan.error}</div>
+                  <div className="space-y-1">
+                    <div>{budgetPlan.error}</div>
+                    <div className="text-[11px] text-red-300/90">
+                      Tip: Use <strong>Balanced — Multi-Sheet</strong> for multi-sheet projects, replace an existing workspace sheet, or remove an unused underlay to free space.
+                    </div>
+                  </div>
+                )}
+                {budgetPlan.existingUnderlays.length > 0 && (
+                  <div className="text-[11px] text-slate-400 pt-1 border-t border-slate-800/80">
+                    Existing retained underlays:{' '}
+                    {budgetPlan.existingUnderlays
+                      .map((u) => `${u.workspaceName} (${(u.chars / 1_000_000).toFixed(2)}M)`)
+                      .join(', ')}
+                  </div>
                 )}
               </div>
 

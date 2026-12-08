@@ -45,6 +45,7 @@ export type ExteriorWrbMode =
 
 export type ExteriorCladdingMaterial =
   | 'vinyl_siding'
+  | 'vinyl_board_batten'
   | 'brick_veneer'
   | 'fiber_cement'
   | 'stucco'
@@ -190,7 +191,7 @@ export interface Aperture {
   type: ApertureType;
   label?: string;
   windowFinish?: 'white' | 'black';
-  windowStyle?: 'slider' | 'fixed' | 'casement';
+  windowStyle?: 'slider' | 'fixed' | 'casement' | 'single_hung' | 'double_hung' | 'awning';
   swingSide?: 'left' | 'right' | 'inward' | 'outward';
   hingeSide?: 'left' | 'right';
   pocketDirection?: 'left' | 'right';

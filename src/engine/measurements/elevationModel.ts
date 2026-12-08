@@ -1444,6 +1444,7 @@ const VALID_WRB = new Set<string>(['separate_housewrap', 'integrated', 'none']);
 
 const VALID_CLADDING = new Set<string>([
   'vinyl_siding',
+  'vinyl_board_batten',
   'brick_veneer',
   'fiber_cement',
   'stucco',

@@ -99,7 +99,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       onChange({ ...state, walls: updatedWalls });
     };
 
-    const handleFinishChange = (finish: 'vinyl_siding' | 'brick_veneer' | 'stucco' | 'none') => {
+    const handleFinishChange = (finish: 'vinyl_siding' | 'vinyl_board_batten' | 'brick_veneer' | 'fiber_cement' | 'stucco' | 'none') => {
       const updatedWalls = state.walls.map((w) =>
         w.id === wall.id ? { ...w, finishExterior: finish } : w
       );
@@ -231,8 +231,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               disabled={wall.wallType === 'foundation_wall'}
               className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500 [&>option]:bg-slate-900 [&>option]:text-slate-100 disabled:opacity-50"
             >
-              <option value="vinyl_siding">Standard Vinyl / Lap Siding</option>
+              <option value="vinyl_siding">Vinyl Horizontal / Lap Siding</option>
+              <option value="vinyl_board_batten">Vinyl Board &amp; Batten / Vertical Siding</option>
               <option value="brick_veneer">Architectural Brick / Stone Veneer</option>
+              <option value="fiber_cement">Fiber Cement Siding</option>
               <option value="stucco">Cement Stucco</option>
               <option value="none">None (Interior wall)</option>
             </select>
@@ -945,7 +947,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       handleUpdateAperture({ windowFinish });
     };
 
-    const handleWindowStyleChange = (windowStyle: 'slider' | 'fixed' | 'casement') => {
+    const handleWindowStyleChange = (windowStyle: 'slider' | 'fixed' | 'casement' | 'single_hung' | 'double_hung' | 'awning') => {
       handleUpdateAperture({ windowStyle });
     };
 
@@ -1024,8 +1026,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
                 >
                   <option value="slider">Single / Double Slider</option>
+                  <option value="single_hung">Single-Hung</option>
+                  <option value="double_hung">Double-Hung</option>
+                  <option value="casement">Casement (+25%)</option>
+                  <option value="awning">Awning</option>
                   <option value="fixed">Fixed / Picture (-15%)</option>
-                  <option value="casement">Casement / Awning (+25%)</option>
                 </select>
               </div>
             </>

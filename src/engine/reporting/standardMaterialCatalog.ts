@@ -62,7 +62,8 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   { code: 'floor.wall.sheathing.plywood_1_2.sf', unit: 'SF', specification: '1/2" Plywood Wall Sheathing' },
   { code: 'floor.wall.sheathing.integrated_wrb_sheathing.sf', unit: 'SF', specification: 'Integrated WRB Structural Sheathing' },
   { code: 'floor.wall.wrb.separate_housewrap.sf', unit: 'SF', specification: 'Housewrap / WRB Membrane' },
-  { code: 'floor.wall.cladding.vinyl_siding.sf', unit: 'SF', specification: 'Vinyl Lap Siding' },
+  { code: 'floor.wall.cladding.vinyl_siding.sf', unit: 'SF', specification: 'Vinyl Horizontal / Lap Siding' },
+  { code: 'floor.wall.cladding.vinyl_board_batten.sf', unit: 'SF', specification: 'Vinyl Board & Batten / Vertical Siding' },
   { code: 'floor.wall.cladding.fiber_cement.sf', unit: 'SF', specification: 'Fiber Cement Siding' },
   { code: 'floor.wall.cladding.brick_veneer.sf', unit: 'SF', specification: 'Brick Veneer Cladding' },
   { code: 'floor.wall.cladding.stucco.sf', unit: 'SF', specification: 'Exterior Stucco Cladding' },
@@ -116,6 +117,9 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
 
   // --- 7. WINDOWS & DOORS ---
   { code: 'floor.opening.window.count', unit: 'EA', specification: 'Vinyl Casement / Slider Window' },
+  { code: 'floor.opening.window.count', unit: 'EA', specification: 'Single-Hung Window' },
+  { code: 'floor.opening.window.count', unit: 'EA', specification: 'Double-Hung Window' },
+  { code: 'floor.opening.window.count', unit: 'EA', specification: 'Awning Window' },
   { code: 'floor.opening.door.passage.count', unit: 'EA', specification: 'Pre-Hung Interior Passage Door' },
   { code: 'floor.opening.door.bifold.count', unit: 'EA', specification: 'Bifold Closet Door' },
   { code: 'floor.opening.door.pocket.count', unit: 'EA', specification: 'In-Wall Pocket Door' },

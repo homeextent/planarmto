@@ -161,6 +161,12 @@ test.describe('PDF-ASSIGN-R1 Project-Level Drawing Import & Calibration', () => 
     const level1Opt = await assignSelect.locator('option', { hasText: 'Level 1 · Floor' }).getAttribute('value');
     await assignSelect.selectOption(level1Opt!);
     await dialog.getByRole('button', { name: /Review Assignments \(1\)/ }).click();
+    const storageTarget = dialog.getByLabel('PDF storage target');
+    await expect(storageTarget).toHaveValue('balanced');
+    await expect(dialog.getByText(/480,000 chars/)).toBeVisible();
+    await storageTarget.selectOption('high_detail');
+    await expect(dialog.getByText(/850,000 chars/)).toBeVisible();
+    await storageTarget.selectOption('balanced');
     await dialog.getByRole('button', { name: 'Import 1 Sheet' }).click();
     await expect(dialog).toBeHidden({ timeout: 20000 });
 

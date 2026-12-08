@@ -339,8 +339,11 @@ export const FloorOpeningCard: React.FC<FloorOpeningCardProps> = ({
             >
               {windowStyleVal === '__mixed__' && <option value="__mixed__">Mixed styles</option>}
               <option value="slider">Slider</option>
-              <option value="fixed">Fixed / Picture</option>
+              <option value="single_hung">Single-Hung</option>
+              <option value="double_hung">Double-Hung</option>
               <option value="casement">Casement</option>
+              <option value="awning">Awning</option>
+              <option value="fixed">Fixed / Picture</option>
             </select>
           </div>
         )}

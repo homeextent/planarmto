@@ -345,13 +345,26 @@ export function getUnderlayCalibrationDisplay(
   };
 }
 
+export const BALANCED_UNDERLAY_CHARACTER_BUDGET = 480_000;
+
+export type PdfStorageProfile = 'balanced' | 'high_detail';
+
+export interface ExistingUnderlayBudgetItem {
+  workspaceId: string;
+  workspaceName: string;
+  chars: number;
+}
+
 export interface AdaptiveBatchBudgetPlan {
   ok: boolean;
+  storageProfile: PdfStorageProfile;
+  targetCapPerSheet: number;
   retainedProjectChars: number;
   availableForAssignments: number;
   perUnderlayBudget: number;
   projectedMaxProjectChars: number;
   isReducedBudget: boolean;
+  existingUnderlays: ExistingUnderlayBudgetItem[];
   error?: string;
 }
 
@@ -364,17 +377,34 @@ export interface AdaptiveBatchBudgetPlan {
 export function computeAdaptiveBatchBudgets(
   doc: ProjectDocument,
   replacedWorkspaceIds: ReadonlySet<string>,
-  persistedAssignmentCount: number
+  persistedAssignmentCount: number,
+  storageProfile: PdfStorageProfile = 'high_detail'
 ): AdaptiveBatchBudgetPlan {
+  const targetCapPerSheet =
+    storageProfile === 'balanced'
+      ? BALANCED_UNDERLAY_CHARACTER_BUDGET
+      : UNDERLAY_CHARACTER_BUDGET;
+
+  const existingUnderlays: ExistingUnderlayBudgetItem[] = doc.workspaces
+    .filter((w) => !replacedWorkspaceIds.has(w.id) && !!w.geometry.underlay?.src)
+    .map((w) => ({
+      workspaceId: w.id,
+      workspaceName: w.name,
+      chars: w.geometry.underlay!.src.length,
+    }));
+
   if (persistedAssignmentCount <= 0) {
     const currentChars = JSON.stringify(doc).length;
     return {
       ok: true,
+      storageProfile,
+      targetCapPerSheet,
       retainedProjectChars: currentChars,
       availableForAssignments: Math.max(0, PROJECT_CHARACTER_BUDGET - currentChars - BATCH_BUDGET_HEADROOM_CHARS),
-      perUnderlayBudget: UNDERLAY_CHARACTER_BUDGET,
+      perUnderlayBudget: targetCapPerSheet,
       projectedMaxProjectChars: currentChars,
       isReducedBudget: false,
+      existingUnderlays,
     };
   }
 
@@ -400,37 +430,46 @@ export function computeAdaptiveBatchBudgets(
   if (availableForAssignments <= 0) {
     return {
       ok: false,
+      storageProfile,
+      targetCapPerSheet,
       retainedProjectChars,
       availableForAssignments: 0,
       perUnderlayBudget: 0,
       projectedMaxProjectChars: retainedProjectChars,
       isReducedBudget: true,
+      existingUnderlays,
       error:
         'Existing project data leaves insufficient storage budget for additional blueprints. Remove unused underlays or export a backup first.',
     };
   }
 
   const rawPerUnderlay = Math.floor(availableForAssignments / persistedAssignmentCount);
-  const perUnderlayBudget = Math.min(UNDERLAY_CHARACTER_BUDGET, rawPerUnderlay);
+  const perUnderlayBudget = Math.min(targetCapPerSheet, rawPerUnderlay);
 
   if (perUnderlayBudget < MIN_USABLE_UNDERLAY_CHARS) {
     return {
       ok: false,
+      storageProfile,
+      targetCapPerSheet,
       retainedProjectChars,
       availableForAssignments,
       perUnderlayBudget,
       projectedMaxProjectChars: retainedProjectChars + perUnderlayBudget * persistedAssignmentCount,
       isReducedBudget: true,
+      existingUnderlays,
       error: `Assigning ${persistedAssignmentCount} sheets would leave only ${perUnderlayBudget.toLocaleString()} characters per sheet (minimum usable is ${MIN_USABLE_UNDERLAY_CHARS.toLocaleString()}). Assign fewer sheets or free storage from existing workspaces.`,
     };
   }
 
   return {
     ok: true,
+    storageProfile,
+    targetCapPerSheet,
     retainedProjectChars,
     availableForAssignments,
     perUnderlayBudget,
     projectedMaxProjectChars: retainedProjectChars + perUnderlayBudget * persistedAssignmentCount,
-    isReducedBudget: perUnderlayBudget < UNDERLAY_CHARACTER_BUDGET,
+    isReducedBudget: perUnderlayBudget < targetCapPerSheet,
+    existingUnderlays,
   };
 }

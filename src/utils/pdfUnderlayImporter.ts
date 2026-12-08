@@ -96,7 +96,7 @@ export async function renderBlueprintPage(
           ctx.drawImage(canvas, 0, 0, reduced.width, reduced.height);
           target = reduced;
         }
-        for (const [mime, quality] of [['image/png', 1], ['image/webp', .95], ['image/jpeg', .92], ['image/webp', .85], ['image/jpeg', .85]] as const) {
+        for (const [mime, quality] of [['image/png', 1], ['image/webp', .95], ['image/jpeg', .92], ['image/webp', .85], ['image/jpeg', .85], ['image/webp', .78], ['image/jpeg', .78]] as const) {
           if (!shouldContinue()) throw new Error('Import cancelled.');
           const blob = await new Promise<Blob | null>(resolve => target.toBlob(resolve, mime, quality));
           if (!blob || blob.type !== mime || 4 * Math.ceil(blob.size / 3) + 32 > maxChars) continue;
