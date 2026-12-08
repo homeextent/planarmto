@@ -850,6 +850,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   // Dragging selected elements
   const [isDraggingElement, setIsDraggingElement] = useState(false);
   const dragInitialStateRef = useRef<FloorplanState | null>(null);
+  const draggedApertureIdRef = useRef<string | null>(null);
   const [dragStartPoint, setDragStartPoint] = useState<Point2D>({ x: 0, y: 0 });
   const [activeDragAnchorNodeId, setActiveDragAnchorNodeId] = useState<string | null>(null);
   const [roomSnapFeedback, setRoomSnapFeedback] = useState<{
@@ -5082,6 +5083,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     if (activeTool === 'select') {
       dragInitialStateRef.current = state;
+      draggedApertureIdRef.current = null;
       const hitNode = state.nodes.find((n) => distance(rawWorld, n) < 0.8);
       if (hitNode) { toggleSelection('node', hitNode.id, e); setIsDraggingElement(true); setDragStartPoint(worldPoint); setHasMovedDuringDrag(false); return; }
       const hitAnnotation = (state.annotations || []).find((ann) => distance(rawWorld, { x: ann.x, y: ann.y }) < 2.5);
@@ -5092,7 +5094,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         const geom = getApertureGeometry(ap, wall, nodeMap); if (!geom) return false;
         return distance(rawWorld, geom.center) < geom.width / 2 + 0.5;
       });
-      if (hitAperture) { toggleSelection('aperture', hitAperture.id, e); setIsDraggingElement(true); setDragStartPoint(worldPoint); setHasMovedDuringDrag(false); return; }
+      if (hitAperture) {
+        draggedApertureIdRef.current = !e.shiftKey ? hitAperture.id : null;
+        toggleSelection('aperture', hitAperture.id, e);
+        setIsDraggingElement(true);
+        setDragStartPoint(worldPoint);
+        setHasMovedDuringDrag(false);
+        return;
+      }
       const hitStamp = state.stamps.find((st) => {
         if (st.type === 'beam_segment' || st.type === 'utility_trench') {
           const len = st.length || 12, rad = ((st.rotation || 0) * Math.PI) / 180;
@@ -5365,6 +5374,64 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
     setDraftMousePos(currentPoint);
     if (marqueeStart && !isDraggingElement) { setMarqueeEnd(rawWorld); return; }
+    if (isDraggingElement && draggedApertureIdRef.current) {
+      const ap = state.apertures.find((a) => a.id === draggedApertureIdRef.current);
+      if (ap) {
+        const wall = state.walls.find((w) => w.id === ap.wallId);
+        if (wall) {
+          const n1 = state.nodes.find((n) => n.id === wall.startNodeId);
+          const n2 = state.nodes.find((n) => n.id === wall.endNodeId);
+          if (n1 && n2) {
+            const wallLen = distance(n1, n2);
+            const proj = projectPointOntoSegment(rawWorld, n1, n2);
+            const minJamb = wallLen >= ap.width + 2 / 12 ? 1 / 12 : 0;
+            const maxOffset = Math.max(minJamb, wallLen - ap.width - minJamb);
+            const rawStartOffset = proj.t * wallLen - ap.width / 2;
+            const snapInc = state.settings.gridSnapSize || 0.5;
+            let newOffset = state.settings.gridSnap
+              ? Math.round(rawStartOffset / snapInc) * snapInc
+              : Math.round(rawStartOffset * 100) / 100;
+            newOffset = Math.max(minJamb, Math.min(maxOffset, newOffset));
+
+            const siblings = state.apertures
+              .filter((a) => a.wallId === ap.wallId && a.id !== ap.id)
+              .sort((a, b) => a.offset - b.offset);
+            const overlapsAny = (candidate: number) =>
+              siblings.some((sib) => candidate < sib.offset + sib.width - 1e-4 && candidate + ap.width > sib.offset + 1e-4);
+            if (overlapsAny(newOffset)) {
+              const overlapping = siblings.find(
+                (sib) => newOffset < sib.offset + sib.width - 1e-4 && newOffset + ap.width > sib.offset + 1e-4
+              );
+              if (overlapping) {
+                const leftCand = Math.max(minJamb, Math.min(maxOffset, overlapping.offset - ap.width));
+                const rightCand = Math.max(minJamb, Math.min(maxOffset, overlapping.offset + overlapping.width));
+                const leftValid = !overlapsAny(leftCand);
+                const rightValid = !overlapsAny(rightCand);
+                if (leftValid && rightValid) {
+                  newOffset = Math.abs(newOffset - leftCand) <= Math.abs(newOffset - rightCand) ? leftCand : rightCand;
+                } else if (leftValid) {
+                  newOffset = leftCand;
+                } else if (rightValid) {
+                  newOffset = rightCand;
+                } else {
+                  newOffset = ap.offset;
+                }
+              }
+            }
+
+            const roundedOffset = Math.round(newOffset * 100) / 100;
+            if (Math.abs(roundedOffset - ap.offset) > 0.001) {
+              setHasMovedDuringDrag(true);
+              onChange(
+                { ...state, apertures: state.apertures.map((a) => (a.id === ap.id ? { ...a, offset: roundedOffset } : a)) },
+                false
+              );
+            }
+          }
+        }
+      }
+      return;
+    }
     if (isDraggingElement && selection.type !== 'none') {
       const snapInc = state.settings.gridSnapSize || 0.5;
       const isSnapEnabled = state.settings.gridSnap;
@@ -5575,7 +5642,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       for(const id of hits){if(drag.shift&&selected.has(id))selected.delete(id);else selected.add(id);}
       selectRoofIds([...selected]);return;
     }
-    setIsPanning(false); setIsDraggingElement(false); setActiveDragAnchorNodeId(null); setRoomSnapFeedback(null);
+    setIsPanning(false); setIsDraggingElement(false); draggedApertureIdRef.current = null; setActiveDragAnchorNodeId(null); setRoomSnapFeedback(null);
     if (!hasMovedDuringDrag && pendingSelectionOnMouseUp) onSelect(pendingSelectionOnMouseUp);
     setPendingSelectionOnMouseUp(null); setHasMovedDuringDrag(false);
     lockedSnapNodeRef.current = null;

@@ -796,16 +796,18 @@ export function getApertureGeometry(
   if (!geom) return null;
 
   const halfWidth = aperture.width / 2;
-  const offset = Math.max(halfWidth, Math.min(geom.length - halfWidth, aperture.offset));
+  const maxStartOffset = Math.max(0, geom.length - aperture.width);
+  const startOffset = Math.max(0, Math.min(maxStartOffset, aperture.offset));
+  const centerOffset = startOffset + halfWidth;
 
-  const centerX = geom.start.x + geom.dir.x * offset;
-  const centerY = geom.start.y + geom.dir.y * offset;
+  const centerX = geom.start.x + geom.dir.x * centerOffset;
+  const centerY = geom.start.y + geom.dir.y * centerOffset;
 
-  const startX = centerX - geom.dir.x * halfWidth;
-  const startY = centerY - geom.dir.y * halfWidth;
+  const startX = geom.start.x + geom.dir.x * startOffset;
+  const startY = geom.start.y + geom.dir.y * startOffset;
 
-  const endX = centerX + geom.dir.x * halfWidth;
-  const endY = centerY + geom.dir.y * halfWidth;
+  const endX = startX + geom.dir.x * aperture.width;
+  const endY = startY + geom.dir.y * aperture.width;
 
   return {
     center: { x: centerX, y: centerY },
@@ -1295,18 +1297,16 @@ export function healCollinearWallsAtNodes(
       endNodeId: outerBId,
     };
 
-    // Remap apertures on w1 and w2 so every opening center stays locked at its exact world coordinates
+    // Remap apertures on w1 and w2 using canonical start-jamb offset so every opening stays locked at its exact world coordinates
     nextApertures = nextApertures.map((ap) => {
       if (ap.wallId === w1.id) {
-        const halfW = ap.width / 2;
-        const clamped = Math.max(halfW, Math.min(len1 - halfW, ap.offset));
-        const newOffset = w1Reversed ? len1 - clamped : clamped;
+        const clamped = Math.max(0, Math.min(Math.max(0, len1 - ap.width), ap.offset));
+        const newOffset = w1Reversed ? Math.max(0, len1 - clamped - ap.width) : clamped;
         return { ...ap, wallId: healedWall.id, offset: newOffset };
       }
       if (ap.wallId === w2.id) {
-        const halfW = ap.width / 2;
-        const clamped = Math.max(halfW, Math.min(len2 - halfW, ap.offset));
-        const distFromMid = w2Reversed ? len2 - clamped : clamped;
+        const clamped = Math.max(0, Math.min(Math.max(0, len2 - ap.width), ap.offset));
+        const distFromMid = w2Reversed ? Math.max(0, len2 - clamped - ap.width) : clamped;
         return { ...ap, wallId: healedWall.id, offset: len1 + distFromMid };
       }
       return ap;
