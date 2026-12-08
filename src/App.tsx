@@ -1314,7 +1314,6 @@ function AppContent() {
         onRename={(id, name) => changeWorkspace(doc => renameWorkspace(doc, id, name))}
         onMove={(id, direction) => changeWorkspace(doc => moveWorkspace(doc, id, direction))}
         onDelete={id => changeWorkspace(doc => removeWorkspace(doc, id))}/>
-      {!reportable && <div role="status" className="bg-amber-950 text-amber-100 px-3 py-1.5 text-xs">{foundationEntities?'Foundation measurement preview — raw quantities only. Consolidated pricing and reporting unavailable until C.2.':roofEntities?'Roof measurement preview — raw quantities only. Consolidated pricing and reporting unavailable until C.2.':isElevationWorkspace?'Elevation measurement preview — raw quantities only. Consolidated pricing and reporting unavailable until C.2.':'Workspace editing preview — consolidated project quantities and costs unavailable until C.2.'}</div>}
       {/* 2. MAIN 3-PANEL WORKSPACE */}
       <div className="flex-1 flex overflow-hidden relative">
         {/* Left CAD Tool Palette */}

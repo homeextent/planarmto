@@ -120,11 +120,12 @@ test('wall inspector confirms dimensions and raw concrete quantity',async({page}
 test('foundation geometry remains isolated when switching to floor and back',async({page})=>{
  await place(page,'Slab',{x:250,y:250},{x:550,y:450},'40,30');
  const group=page.getByRole('group',{name:'Select workspace'});
- await group.getByRole('button',{name:/· Floor$/}).first().click();
+ await group.getByRole('button',{name:/^Floor:/}).first().click();
  await expect(page.getByRole('heading',{name:'Foundation Tool Palette'})).toHaveCount(0);
  await group.getByRole('button',{name:/Synthetic foundation/}).click();
  await expect(entities(page)).toHaveCount(2);
- await expect(page.getByRole('status').filter({hasText:/consolidated pricing and reporting unavailable/i})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Foundation Tool Palette'})).toBeVisible();
+ await expect(page.getByText(/unavailable until C\.2/i)).toHaveCount(0);
 });
 
 test('foundation polygon closes at first vertex',async({page})=>{
@@ -645,7 +646,7 @@ test('angled face-reference foundation wall preserves exact length, width, quant
  expect(after[0]).toMatchObject({id:wall.id,heightFt:8,elevationFt:-8,foundation:{centrelineConfirmed:true,baseElevationConfirmed:true}});
  await page.getByTitle('Undo (Ctrl+Z)',{exact:true}).click();expect(await snapshot(page)).toEqual(draft);
  await page.getByTitle('Redo (Ctrl+Y)',{exact:true}).click();expect(await snapshot(page)).toEqual(after);
- const group=page.getByRole('group',{name:'Select workspace'});await group.getByRole('button',{name:/· Floor$/}).first().click();await group.getByRole('button',{name:/Synthetic foundation/}).click();
+ const group=page.getByRole('group',{name:'Select workspace'});await group.getByRole('button',{name:/^Floor:/}).first().click();await group.getByRole('button',{name:/Synthetic foundation/}).click();
  await expectWorkspaceQuantity(page,'15.56 CY');expect(await snapshot(page)).toEqual(after);
 });
 
@@ -1073,7 +1074,7 @@ test('new slab draft retains its geometry and inputs across foundation workspace
  await page.getByLabel('New workspace name').fill('Second foundation');
  await page.getByRole('button',{name:'Create',exact:true}).click();
  await expect(page.getByLabel('Uncommitted foundation trace')).toHaveCount(0);
- await page.getByRole('button',{name:'Synthetic foundation · Foundation',exact:true}).click();
+ await page.getByRole('button',{name:'Foundation: Synthetic foundation',exact:true}).click();
  await expect(page.getByLabel('Uncommitted foundation trace')).toBeVisible();
  await expect(slab.getByLabel('Slab thickness (in)')).toHaveValue('6');
  await panel.getByRole('button',{name:'Preview assembly changes',exact:true}).click();
