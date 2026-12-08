@@ -213,6 +213,21 @@ New workspaces shall adopt the established Floor visual conventions:
 
 Existing protected baselines (Foundation `R5.12` frozen; Roof `C.1S-B1` protected) shall not be restyled without separate explicit authorization.
 
+### UWS-GUI-15 — Universal Left Canvas Tool Palette Standard
+
+Every current and future PlanarMTO canvas workspace (Floor, Exterior Elevation, Roof, Foundation, and future typed workspaces such as Site) shall maintain a symmetric left canvas tool palette governed by the shared styling tokens in `src/components/paletteStyles.ts`:
+
+- **Fixed `w-64` shell & sticky header:** Docked `<aside>` (`w-64 shrink-0 bg-slate-900 border-r border-slate-800`) with an explicit `aria-label` and a sticky top header (`bg-slate-950/60 border-b border-slate-800`) displaying the uppercase `<Workspace> Tool Palette` title (`CAD Tool Palette`, `Elevation Tool Palette`, `Roof Tool Palette`, `Foundation Tool Palette`).
+- **`DRAFTING & GEOMETRY` always first:** Group 1 is always `DRAFTING & GEOMETRY` with the sky accent (`border-l-sky-400 bg-sky-950/35 text-sky-200`), expanded by default.
+- **Canonical internal ordering within `DRAFTING & GEOMETRY`:**
+  1. Primary geometry / creation tools at top (e.g., Floor walls/rooms/polygon; Elevation surface rect/polygon/divide; Roof assembly & rect/polygon planes; Foundation rect/polygon perimeter & wall).
+  2. Inline contextual `Tool Options` dark inset panel immediately below primary tools when the active tool exposes pre-draft options.
+  3. Hairline divider (`border-t border-slate-800/80 my-1`).
+  4. Standard utility tools in consistent order: `Select` / `Select & Move`, `Tape Measure` (universal `[M]` badge), and `Text Label / Note`.
+- **Colour-coded collapsible domain / component & specialist groups:** Secondary workspace component tools (e.g., `APERTURES & DOORS`, `OPENINGS & LINEAR`, `ROOF COMPONENTS`, `FOUNDATION COMPONENTS`) and specialist/advanced drawing tools (`SPECIALIST DRAWING TOOLS`) follow below `DRAFTING & GEOMETRY` as collapsible `<div data-palette-group="...">` sections with `aria-expanded` header buttons, `border-l-4` semantic trade accents, and `ChevronRight` / `ChevronDown` indicators. High-volume, component, and specialist groups default to collapsed; if a collapsed group contains the active tool (such as Roof `Edit vertex`), its header surfaces an explicit active-tool indicator.
+- **Consistent tool button anatomy & honest shortcuts:** Full-width `px-3 py-2 rounded-lg text-xs` rows with `w-4 h-4` semantic Lucide icons, truncated contractor-oriented labels, `aria-label`, `aria-pressed`, active `bg-sky-600 ring-1 ring-sky-400` highlighting, explicit disabled styling when a construction draft blocks drawing, and monospace `<kbd>` badges rendered only for shortcuts actually bound in the active workspace.
+- **Pure presentation boundary:** Left palette styling and grouping changes shall never alter underlying tool IDs, drafting lifecycles, measurement authority, persistence, or right-inspector contracts.
+
 ## 5. UWS-DRF — Common drafting and interaction
 
 ### UWS-DRF-01 — Exact dimensional drafting

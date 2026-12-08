@@ -12,7 +12,8 @@ async function roofWorkspace(page: Page) {
   await page.getByLabel('Workspace type').selectOption('roof');
   await page.getByLabel('New workspace name').fill('Synthetic roof');
   await page.getByRole('button', { name: 'Create', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Roof tools' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Roof Tool Palette' })).toBeVisible();
+  await page.getByRole('button', { name: 'ROOF COMPONENTS', exact: true }).click();
 }
 async function clickCanvas(page: Page, x: number, y: number) {
   const canvas = page.locator('canvas').first();
@@ -119,7 +120,7 @@ test('roof workspace geometry stays independent when switching to floor and back
   await dimensions(page,'40,30');
   const group=page.getByRole('group',{name:'Select workspace'});
   await group.getByRole('button',{name:/· Floor$/}).first().click();
-  await expect(page.getByRole('heading',{name:'Roof tools'})).toHaveCount(0);
+  await expect(page.getByRole('heading',{name:'Roof Tool Palette'})).toHaveCount(0);
   await group.getByRole('button',{name:/Synthetic roof/}).click();
   await expect(entities(page)).toHaveCount(2);
   await page.getByLabel('Select roof entity').selectOption({index:1});
@@ -1456,7 +1457,7 @@ test('C1A traces, previews and applies an off-grid perimeter over a calibrated P
  const calibration=await underlay();
  expect(calibration.feetPerPixel).toBeCloseTo(0.009469871794871795,14);
  await fit.click();
- const panel=await c1aPreview(page,[[333,329],[613,329],[613,540],[333,540]]);
+ const panel=await c1aPreview(page,[[277,329],[557,329],[557,540],[277,540]]);
  await expect(panel.getByRole('status')).toContainText('4 roof planes');
  expect(roofOf(await roofSnapshot(page))).toHaveLength(0);
  await page.screenshot({path:testInfo.outputPath('calibrated-pdf-preview.png')});

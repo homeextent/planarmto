@@ -11,36 +11,182 @@ import {resizeRectangle} from '../engine/precisionDrafting';
 import {displayFoundationDimension,parseFoundationDimension,type FoundationUnit} from '../engine/measurements/foundationUnits';
 import {measureRoof,projectedArea,edgeLength} from '../engine/measurements/roofMeasurements';
 import {formatRoofQuantity,groupRoofQuantities,resolveRoofQuantityScope,roofScopeForSelection} from './roofQuantityPresentation';
+import {
+  ChevronDown,
+  ChevronRight,
+  Grid2x2,
+  Layers,
+  MousePointer,
+  PenTool,
+  Pentagon,
+  Ruler,
+  Scissors,
+  Square,
+  Thermometer,
+  Type,
+} from 'lucide-react';
+import {
+  PALETTE_ACCENTS,
+  PALETTE_BODY_CLASS,
+  PALETTE_DIVIDER_CLASS,
+  PALETTE_HEADER_TITLE_CLASS,
+  PALETTE_HEADER_WRAPPER_CLASS,
+  PALETTE_SHELL_CLASS,
+  paletteGroupHeaderClass,
+  paletteKbdClass,
+  paletteToolButtonClass,
+} from './paletteStyles';
 
 const roofViews = ['Construction', 'Geometry', 'Quantities'] as const;
 type RoofView = typeof roofViews[number];
 
-const tools:[ActiveTool,string][]=[['roof_edge','Classify edge'],['roof_opening','Roof opening'],['roof_soffit','Soffit area'],['roof_insulation','Insulation area']];
-const referenceTools:[ActiveTool,string][]=[['ruler_measure','Tape Measure'],['text_label','Annotation']];
 type PlaneMode = 'rectangle'|'polygon';
+
+interface RoofToolEntry {
+  tool: ActiveTool;
+  label: string;
+  icon: React.ReactNode;
+  mode?: PlaneMode;
+  shortcut?: string;
+}
 
 export function RoofToolbar({activeTool,planeMode,onSelectTool,onPlaneMode}:{
  activeTool:ActiveTool;planeMode:PlaneMode;onSelectTool:(tool:ActiveTool)=>void;onPlaneMode:(mode:PlaneMode)=>void;
 }){
- const toolButton=(tool:ActiveTool,label:string,mode?:PlaneMode)=>{
-  const active=activeTool===tool&&(!mode||planeMode===mode);
-  return <button key={mode??tool} type="button" aria-pressed={active} title={tool==='ruler_measure'?'Tape Measure [M]':undefined}
-   onClick={()=>mode?onPlaneMode(mode):onSelectTool(tool)}
-   className={'block w-full text-left text-xs rounded p-2 mb-1 '+(active?'bg-sky-700 text-white':'bg-slate-800 hover:bg-slate-700')}>{label}</button>;
+ const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({
+  roof_components: true,
+  specialist: true,
+ });
+
+ const toggleGroup = (id: string) =>
+  setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }));
+
+ const primaryDrawingTools: RoofToolEntry[] = [
+  { tool: 'roof_generate', label: 'Create roof assembly', icon: <Layers className="w-4 h-4 text-sky-400" /> },
+  { tool: 'roof_plane', mode: 'rectangle', label: 'Rectangular roof plane', icon: <Square className="w-4 h-4 text-sky-400" /> },
+  { tool: 'roof_plane', mode: 'polygon', label: 'Polygon roof plane', icon: <Pentagon className="w-4 h-4 text-cyan-400" /> },
+ ];
+
+ const utilityTools: RoofToolEntry[] = [
+  { tool: 'select', label: 'Select', icon: <MousePointer className="w-4 h-4" /> },
+  { tool: 'ruler_measure', label: 'Tape Measure', shortcut: 'M', icon: <Ruler className="w-4 h-4 text-amber-400" /> },
+  { tool: 'text_label', label: 'Text Label / Note', icon: <Type className="w-4 h-4 text-violet-400" /> },
+ ];
+
+ const componentTools: RoofToolEntry[] = [
+  { tool: 'roof_edge', label: 'Classify edge', icon: <Scissors className="w-4 h-4 text-emerald-400" /> },
+  { tool: 'roof_opening', label: 'Roof opening', icon: <Grid2x2 className="w-4 h-4 text-amber-400" /> },
+  { tool: 'roof_soffit', label: 'Soffit area', icon: <Layers className="w-4 h-4 text-teal-400" /> },
+  { tool: 'roof_insulation', label: 'Insulation area', icon: <Thermometer className="w-4 h-4 text-purple-400" /> },
+ ];
+
+ const specialistTools: RoofToolEntry[] = [
+  { tool: 'roof_vertex', label: 'Edit vertex', icon: <PenTool className="w-4 h-4 text-violet-400" /> },
+ ];
+
+ const renderToolButton = ({ tool, label, icon, mode, shortcut }: RoofToolEntry) => {
+  const active = activeTool === tool && (!mode || planeMode === mode);
+  return (
+   <button
+    key={mode ? `${tool}_${mode}` : tool}
+    type="button"
+    aria-label={label}
+    aria-pressed={active}
+    title={shortcut ? `${label} [${shortcut}]` : label}
+    onClick={() => (mode ? onPlaneMode(mode) : onSelectTool(tool))}
+    className={paletteToolButtonClass(active)}
+   >
+    <span className="flex items-center gap-2.5 min-w-0">
+     <span className="shrink-0">{icon}</span>
+     <span className="truncate">{label}</span>
+    </span>
+    {shortcut && (
+     <kbd aria-hidden="true" className={paletteKbdClass(active)}>
+      {shortcut}
+     </kbd>
+    )}
+   </button>
+  );
  };
- return <aside className="w-36 shrink-0 bg-slate-900 border-r border-slate-700 p-2 overflow-y-auto">
-  <h2 className="text-xs uppercase text-slate-400 mb-3">Roof tools</h2>
-  {toolButton('select','Select')}
-  {toolButton('roof_generate','Create roof assembly')}
-  {toolButton('roof_plane','Rectangular roof plane','rectangle')}
-  {toolButton('roof_plane','Polygon roof plane','polygon')}
-  {tools.map(([tool,label])=>toolButton(tool,label))}
-  <details className="mb-2 text-xs">
-   <summary className="cursor-pointer text-slate-300">Specialist Drawing Tools{activeTool==='roof_vertex'&&' · Edit vertex active'}</summary>
-   {toolButton('roof_vertex','Edit vertex')}
-  </details>
-  {referenceTools.map(([tool,label])=>toolButton(tool,label))}
- </aside>;
+
+ const draftingCollapsed = !!collapsedGroups['drafting_geometry'];
+ const componentsCollapsed = !!collapsedGroups['roof_components'];
+ const specialistCollapsed = !!collapsedGroups['specialist'];
+
+ return (
+  <aside aria-label="Roof tool palette" className={PALETTE_SHELL_CLASS}>
+   <div className={PALETTE_HEADER_WRAPPER_CLASS}>
+    <h2 className={PALETTE_HEADER_TITLE_CLASS}>Roof Tool Palette</h2>
+   </div>
+
+   <div className={PALETTE_BODY_CLASS}>
+    <div data-palette-group="drafting_geometry" className="space-y-1">
+     <button
+      type="button"
+      aria-expanded={!draftingCollapsed}
+      onClick={() => toggleGroup('drafting_geometry')}
+      className={paletteGroupHeaderClass(PALETTE_ACCENTS.sky)}
+     >
+      <span>DRAFTING &amp; GEOMETRY</span>
+      {draftingCollapsed ? (
+       <ChevronRight className={`w-3 h-3 ${PALETTE_ACCENTS.sky.chevronText} opacity-75 shrink-0`} />
+      ) : (
+       <ChevronDown className={`w-3 h-3 ${PALETTE_ACCENTS.sky.chevronText} shrink-0`} />
+      )}
+     </button>
+     {!draftingCollapsed && (
+      <div className="grid grid-cols-1 gap-1">
+       {primaryDrawingTools.map(renderToolButton)}
+       <div className={PALETTE_DIVIDER_CLASS} />
+       {utilityTools.map(renderToolButton)}
+      </div>
+     )}
+    </div>
+
+    <div data-palette-group="roof_components" className="space-y-1">
+     <button
+      type="button"
+      aria-expanded={!componentsCollapsed}
+      onClick={() => toggleGroup('roof_components')}
+      className={paletteGroupHeaderClass(PALETTE_ACCENTS.amber)}
+     >
+      <span>ROOF COMPONENTS</span>
+      {componentsCollapsed ? (
+       <ChevronRight className={`w-3 h-3 ${PALETTE_ACCENTS.amber.chevronText} opacity-75 shrink-0`} />
+      ) : (
+       <ChevronDown className={`w-3 h-3 ${PALETTE_ACCENTS.amber.chevronText} shrink-0`} />
+      )}
+     </button>
+     {!componentsCollapsed && (
+      <div className="grid grid-cols-1 gap-1">
+       {componentTools.map(renderToolButton)}
+      </div>
+     )}
+    </div>
+
+    <div data-palette-group="specialist" className="space-y-1">
+     <button
+      type="button"
+      aria-expanded={!specialistCollapsed}
+      onClick={() => toggleGroup('specialist')}
+      className={paletteGroupHeaderClass(PALETTE_ACCENTS.violet)}
+     >
+      <span>Specialist Drawing Tools{activeTool === 'roof_vertex' && ' · Edit vertex active'}</span>
+      {specialistCollapsed ? (
+       <ChevronRight className={`w-3 h-3 ${PALETTE_ACCENTS.violet.chevronText} opacity-75 shrink-0`} />
+      ) : (
+       <ChevronDown className={`w-3 h-3 ${PALETTE_ACCENTS.violet.chevronText} shrink-0`} />
+      )}
+     </button>
+     {!specialistCollapsed && (
+      <div className="grid grid-cols-1 gap-1">
+       {specialistTools.map(renderToolButton)}
+      </div>
+     )}
+    </div>
+   </div>
+  </aside>
+ );
 }
 
 const roofAccents={perimeter:'#4ade80',soffit:'#2dd4bf',insulation:'#c084fc'};

@@ -20,6 +20,17 @@ import {
   Grid2x2,
   Minus,
 } from 'lucide-react';
+import {
+  PALETTE_ACCENTS,
+  PALETTE_BODY_CLASS,
+  PALETTE_DIVIDER_CLASS,
+  PALETTE_HEADER_TITLE_CLASS,
+  PALETTE_HEADER_WRAPPER_CLASS,
+  PALETTE_SHELL_CLASS,
+  paletteGroupHeaderClass,
+  paletteKbdClass,
+  paletteToolButtonClass,
+} from './paletteStyles';
 
 export interface ElevationDraftOptions {
   /** Target assembly ID for newly traced surfaces/linear features (empty = auto-create next Elevation N). */
@@ -150,25 +161,14 @@ export const ElevationToolbar: React.FC<ElevationToolbarProps> = ({
         aria-pressed={isActive}
         title={tool.shortcut ? `${tool.label} [${tool.shortcut}]` : tool.label}
         onClick={() => onSelectTool(tool.id)}
-        className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-medium transition-all text-left cursor-pointer ${
-          isActive
-            ? 'bg-sky-600 text-white font-semibold shadow-md shadow-sky-900/30 ring-1 ring-sky-400'
-            : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
-        }`}
+        className={paletteToolButtonClass(isActive)}
       >
         <span className="flex items-center gap-2.5 min-w-0">
           <span className="shrink-0">{tool.icon}</span>
           <span className="truncate">{tool.label}</span>
         </span>
         {tool.shortcut && (
-          <kbd
-            aria-hidden="true"
-            className={`shrink-0 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${
-              isActive
-                ? 'bg-sky-500/40 border-sky-300/60 text-white'
-                : 'bg-slate-950/70 border-slate-700/80 text-slate-400'
-            }`}
-          >
+          <kbd aria-hidden="true" className={paletteKbdClass(isActive)}>
             {tool.shortcut}
           </kbd>
         )}
@@ -203,24 +203,21 @@ export const ElevationToolbar: React.FC<ElevationToolbarProps> = ({
   const openingsCollapsed = !!collapsedGroups['openings_linear'];
 
   return (
-    <aside
-      aria-label="Elevation tool palette"
-      className="w-64 bg-slate-900 border-r border-slate-800 flex flex-col h-full overflow-y-auto select-none shrink-0 scrollbar-thin scrollbar-thumb-slate-800"
-    >
-      <div className="p-3 border-b border-slate-800 bg-slate-950/60 sticky top-0 z-10">
-        <h2 className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
+    <aside aria-label="Elevation tool palette" className={PALETTE_SHELL_CLASS}>
+      <div className={PALETTE_HEADER_WRAPPER_CLASS}>
+        <h2 className={PALETTE_HEADER_TITLE_CLASS}>
           Elevation Tool Palette
         </h2>
       </div>
 
-      <div className="p-2 space-y-2.5">
+      <div className={PALETTE_BODY_CLASS}>
         {/* Group 1: DRAFTING & GEOMETRY (Mirrors Floor Toolbar layout & inline Tool Options) */}
         <div data-palette-group="drafting_geometry" className="space-y-1">
           <button
             type="button"
             aria-expanded={!draftingCollapsed}
             onClick={() => toggleGroup('drafting_geometry')}
-            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md border border-slate-800/80 border-l-4 border-l-sky-400 bg-sky-950/35 hover:bg-sky-950/55 text-[10px] font-bold uppercase tracking-wider text-sky-200 transition-colors cursor-pointer"
+            className={paletteGroupHeaderClass(PALETTE_ACCENTS.sky)}
           >
             <span>DRAFTING &amp; GEOMETRY</span>
             {draftingCollapsed ? (
@@ -284,8 +281,10 @@ export const ElevationToolbar: React.FC<ElevationToolbarProps> = ({
                 </div>
               )}
 
+              <div className={PALETTE_DIVIDER_CLASS} />
+
               {/* 3. Navigation & utility tools directly below */}
-              <div className="grid grid-cols-1 gap-1 pt-0.5">
+              <div className="grid grid-cols-1 gap-1">
                 {navigationTools.map(renderToolButton)}
               </div>
             </div>
@@ -298,7 +297,7 @@ export const ElevationToolbar: React.FC<ElevationToolbarProps> = ({
             type="button"
             aria-expanded={!openingsCollapsed}
             onClick={() => toggleGroup('openings_linear')}
-            className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md border border-slate-800/80 border-l-4 border-l-amber-400 bg-amber-950/35 hover:bg-amber-950/55 text-[10px] font-bold uppercase tracking-wider text-amber-200 transition-colors cursor-pointer"
+            className={paletteGroupHeaderClass(PALETTE_ACCENTS.amber)}
           >
             <span>OPENINGS &amp; LINEAR</span>
             {openingsCollapsed ? (

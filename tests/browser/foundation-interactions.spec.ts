@@ -76,7 +76,7 @@ test.beforeEach(async({page})=>{
  await page.getByLabel('Workspace type').selectOption('foundation');
  await page.getByLabel('New workspace name').fill('Synthetic foundation');
  await page.getByRole('button',{name:'Create',exact:true}).click();
- await expect(page.getByRole('heading',{name:'Foundation tools'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Foundation Tool Palette'})).toBeVisible();
  await page.getByText('Specialist drawing tools',{exact:true}).click();
 });
 test.afterEach(async({page})=>expect(errors.get(page)).toEqual([]));
@@ -121,7 +121,7 @@ test('foundation geometry remains isolated when switching to floor and back',asy
  await place(page,'Slab',{x:250,y:250},{x:550,y:450},'40,30');
  const group=page.getByRole('group',{name:'Select workspace'});
  await group.getByRole('button',{name:/· Floor$/}).first().click();
- await expect(page.getByRole('heading',{name:'Foundation tools'})).toHaveCount(0);
+ await expect(page.getByRole('heading',{name:'Foundation Tool Palette'})).toHaveCount(0);
  await group.getByRole('button',{name:/Synthetic foundation/}).click();
  await expect(entities(page)).toHaveCount(2);
  await expect(page.getByRole('status').filter({hasText:/consolidated pricing and reporting unavailable/i})).toBeVisible();
@@ -844,7 +844,7 @@ test('calibrated graphical rectangle preserves the underlay and original trace t
  expect(foundation(saved).geometry.underlay).toEqual(calibrated);
  await page.reload();
  await page.getByTitle('Import JSON Project').locator('input').setInputFiles({name:'synthetic-foundation.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(saved))});
- await expect(page.getByRole('heading',{name:'Foundation tools'})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Foundation Tool Palette'})).toBeVisible();
  expect(foundation(await projectSnapshot(page))).toEqual(foundation(saved));
 });
 
@@ -893,6 +893,8 @@ test('graphical assembly adopts its traced perimeter, previews strip changes and
  await page.getByTitle('Redo (Ctrl+Y)',{exact:true}).click();
  expect(foundation(await projectSnapshot(page))).toEqual(foundation(applied));
  await page.reload();
+ const blankRecovery=page.getByRole('button',{name:'Continue with blank project',exact:true});
+ if(await blankRecovery.waitFor({state:'visible',timeout:1000}).then(()=>true).catch(()=>false))await blankRecovery.click();
  await page.getByTitle('Import JSON Project').locator('input').setInputFiles({name:'assembly.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(applied))});
  await showTab(page,'Geometry');
  await expect(panel.getByLabel('Foundation assembly')).toBeVisible();
@@ -1031,6 +1033,7 @@ test('standard irregular trace opens coordinated construction, cancels, and appl
 });
 
 test('independent polygon slab uses coordinated construction and atomic Apply',async({page})=>{
+ await page.getByRole('button',{name:'FOUNDATION COMPONENTS',exact:true}).click();
  await page.getByRole('button',{name:'Draw polygon slab',exact:true}).click();
  await expect(page.getByLabel('Foundation drawing mode')).toHaveValue('polygon');
  const canvas=page.locator('canvas').first();
@@ -1056,6 +1059,7 @@ test('independent polygon slab uses coordinated construction and atomic Apply',a
 test('new slab draft retains its geometry and inputs across foundation workspaces',async({page})=>{
  const canvas=page.locator('canvas').first();
  const panel=page.getByRole('region',{name:'Foundation assemblies',exact:true});
+ await page.getByRole('button',{name:'FOUNDATION COMPONENTS',exact:true}).click();
  await page.getByRole('button',{name:'Draw rectangular slab',exact:true}).click();
  await canvas.click({position:{x:200,y:200}});
  await canvas.click({position:{x:500,y:440}});
@@ -1151,6 +1155,7 @@ test('exact standard slab dimensions, footprint correction and confirmed assembl
  const canvas=page.locator('canvas').first();
  const panel=page.getByRole('region',{name:'Foundation assemblies',exact:true});
  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('FOUNDATION COMPONENTS');
  await click('Draw rectangular slab');
  await canvas.click({position:{x:240,y:240}});
  await canvas.click({position:{x:530,y:430}});
@@ -1357,7 +1362,7 @@ test('independent wall construction validates previews and edits source-linked l
    reopened.on('pageerror',error=>reopenErrors.push(error.message));
    await reopened.goto(page.url());
    await reopened.getByTitle('Import JSON Project').locator('input').setInputFiles({name:'wall.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(removed))});
-   await expect(reopened.getByRole('heading',{name:'Foundation tools'})).toBeVisible();
+   await expect(reopened.getByRole('heading',{name:'Foundation Tool Palette'})).toBeVisible();
    expect(await projectSnapshot(reopened)).toEqual(removed);
    expect(reopenErrors).toEqual([]);
  }finally{
@@ -1368,6 +1373,7 @@ test('independent wall construction validates previews and edits source-linked l
 test('standalone slab defaults and applicable layers produce the controlled material totals',async({page})=>{
  const panel=page.getByRole('region',{name:'Foundation assemblies'});
  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
+ await click('FOUNDATION COMPONENTS');
  await click('Draw rectangular slab');
  const canvas=page.locator('canvas').first();
  await canvas.click({position:{x:200,y:200}});
@@ -1491,6 +1497,7 @@ test('standard pad traces preview exact rectangle and actual polygon quantities'
  const canvas=page.locator('canvas').first();
  const click=(name:string)=>page.getByRole('button',{name,exact:true}).click();
  const point=(x:number,y:number)=>canvas.click({position:{x,y}});
+ await click('FOUNDATION COMPONENTS');
  await click('Draw rectangular pad footing');
  await point(240,240);await point(350,350);
  await page.keyboard.type('3,3');await page.keyboard.press('Enter');
@@ -1645,7 +1652,7 @@ test('initial wall coordinates optional layers and regenerates only full-height 
    await reopened.getByTitle('Import JSON Project').locator('input').setInputFiles({
      name:'wall-coverage.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(exported)),
    });
-   await expect(reopened.getByRole('heading',{name:'Foundation tools'})).toBeVisible();
+   await expect(reopened.getByRole('heading',{name:'Foundation Tool Palette'})).toBeVisible();
    expect(await projectSnapshot(reopened)).toEqual(exported);
  }finally{
    await reopened.close();

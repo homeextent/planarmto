@@ -182,6 +182,7 @@ test('UTM-R1: cross-workspace activation (Floor, Roof, Foundation), draft guard,
   // Active Foundation construction draft blocks M shortcut (UTM-D06)
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'FOUNDATION COMPONENTS', exact: true }).click();
   await page.getByRole('button', { name: 'Draw rectangular slab', exact: true }).click();
   await clickCanvas(page, 250, 250);
   await clickCanvas(page, 450, 400);
