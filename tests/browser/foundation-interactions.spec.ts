@@ -230,7 +230,7 @@ test('foundation window and crossing selection distinguish partial and complete 
  await page.getByRole('button',{name:'Foundation wall',exact:true}).click();
  const canvas=page.locator('canvas').first();
  await canvas.click({position:{x:250,y:250}});await canvas.click({position:{x:550,y:250}});
- await page.getByRole('button',{name:'Select',exact:true}).click();
+ await page.getByRole('button',{name:'Select & Move',exact:true}).click();
  const box=await canvas.boundingBox();if(!box)throw Error('Missing canvas');
  const drag=async(x1:number,y1:number,x2:number,y2:number)=>{await page.mouse.move(box.x+x1,box.y+y1);await page.mouse.down();await page.mouse.move(box.x+x2,box.y+y2,{steps:5});await page.mouse.up()};
  await drag(350,210,450,290);await expect(page.getByLabel('Select foundation entity')).toHaveValue('');
@@ -397,7 +397,7 @@ test('manual wall assembly assignment preserves physical identities and undo red
  await canvas.click({position:{x:250,y:250}});await canvas.click({position:{x:250,y:440}});
  await expect(entities(page)).toHaveCount(3);await properties('1','6','-4');
  const before=await snapshot(page);expect(new Set(before.map(e=>e.assemblyId)).size).toBe(2);
- await page.getByRole('button',{name:'Select',exact:true}).click();
+ await page.getByRole('button',{name:'Select & Move',exact:true}).click();
  const box=await canvas.boundingBox();if(!box)throw Error('Missing canvas');
  await page.mouse.move(box.x+190,box.y+190);await page.mouse.down();await page.mouse.move(box.x+600,box.y+480,{steps:5});await page.mouse.up();
  await expect(page.getByRole('region',{name:'Construction selection summary'})).toContainText('Select one construction');
@@ -734,7 +734,7 @@ test('wall endpoint snap continues an independent wall without adopting its sour
  const canvas=page.locator('canvas').first();
  await place(page,'Foundation wall',{x:250,y:250},{x:490,y:250},'10');
  const [first]=await snapshot(page);
- await page.getByRole('button',{name:'Select',exact:true}).click();
+ await page.getByRole('button',{name:'Select & Move',exact:true}).click();
  await page.getByRole('button',{name:'Foundation wall',exact:true}).click();
  await canvas.hover({position:{x:495,y:250}});
  await expect(page.getByText('Wall endpoint snapped',{exact:true})).toBeVisible();
@@ -1588,7 +1588,7 @@ test('initial wall coordinates optional layers and regenerates only full-height 
  await selectFoundationEntity(page,savedWall.id);
  await expect(wall.getByLabel('Wall thickness (in)')).toHaveValue('8');
  await expect(page.getByText('Advanced independent construction',{exact:true}).locator('..')).not.toHaveAttribute('open','');
- await click('Select');
+ await click('Select & Move');
  const bounds=(await canvas.boundingBox())!;
  await page.mouse.move(bounds.x+200,bounds.y+190);await page.mouse.down();
  await page.mouse.move(bounds.x+900,bounds.y+310,{steps:5});await page.mouse.up();

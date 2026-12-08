@@ -38,7 +38,7 @@ test('UWS-GUI-15: Floor, Elevation, Roof, and Foundation share symmetric w-64 le
   await expect(roofPalette.getByRole('button', { name: 'Create roof assembly', exact: true })).toBeVisible();
   await expect(roofPalette.getByRole('button', { name: 'Rectangular roof plane', exact: true })).toBeVisible();
   await expect(roofPalette.getByRole('button', { name: 'Polygon roof plane', exact: true })).toBeVisible();
-  await expect(roofPalette.getByRole('button', { name: 'Select', exact: true })).toBeVisible();
+  await expect(roofPalette.getByRole('button', { name: 'Select & Move', exact: true })).toBeVisible();
   await expect(roofPalette.getByRole('button', { name: 'Tape Measure', exact: true })).toBeVisible();
   await expect(roofPalette.getByRole('button', { name: 'Text Label / Note', exact: true })).toBeVisible();
 
@@ -66,7 +66,7 @@ test('UWS-GUI-15: Floor, Elevation, Roof, and Foundation share symmetric w-64 le
   await expect(foundationPalette.getByRole('button', { name: 'Rectangle foundation', exact: true })).toBeVisible();
   await expect(foundationPalette.getByRole('button', { name: 'Polygon foundation perimeter', exact: true })).toBeVisible();
   await expect(foundationPalette.getByRole('button', { name: 'Draw foundation wall', exact: true })).toBeVisible();
-  await expect(foundationPalette.getByRole('button', { name: 'Select', exact: true })).toBeVisible();
+  await expect(foundationPalette.getByRole('button', { name: 'Select & Move', exact: true })).toBeVisible();
   await expect(foundationPalette.getByRole('button', { name: 'Tape Measure', exact: true })).toBeVisible();
   await expect(foundationPalette.getByRole('button', { name: 'Text Label / Note', exact: true })).toBeVisible();
 
