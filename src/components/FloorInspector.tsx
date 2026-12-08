@@ -115,7 +115,6 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
     selectedApertures,
     selectedStamps,
     selectedDeck,
-    selectedAnnotation,
     selectedElementIds,
     owningShellsInSelection,
   } = useMemo(() => {
@@ -166,10 +165,6 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
       selection.type === 'deck'
         ? state.decks.find((d) => d.id === selection.id)
         : undefined;
-    const annotation =
-      selection.type === 'annotation'
-        ? (state.annotations || []).find((a) => a.id === selection.id)
-        : undefined;
 
     const wallIdSet = new Set(walls.map((w) => w.id));
     const roomIdSet = new Set(rooms.map((r) => r.id));
@@ -187,7 +182,6 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
       selectedApertures: apertures,
       selectedStamps: stamps,
       selectedDeck: deck,
-      selectedAnnotation: annotation,
       selectedElementIds: Array.from(ids),
       owningShellsInSelection: owningShells,
     };
@@ -416,39 +410,6 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
               >
                 <Trash2 className="w-3 h-3" />
                 Delete Deck
-              </button>
-            </div>
-          </div>
-        </details>
-      );
-    }
-
-    if (selectedAnnotation) {
-      return (
-        <details open className="rounded-xl border border-slate-700 border-l-4 border-l-slate-400 bg-slate-900/70">
-          <summary className="cursor-pointer p-2.5 font-semibold text-slate-100">Plan Note</summary>
-          <div className="px-2.5 pb-3 space-y-2 border-t border-slate-800 pt-2.5">
-            <input
-              type="text"
-              value={selectedAnnotation.text}
-              onChange={(e) =>
-                onChange({
-                  ...state,
-                  annotations: (state.annotations || []).map((a) =>
-                    a.id === selectedAnnotation.id ? { ...a, text: e.target.value } : a
-                  ),
-                })
-              }
-              className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
-            />
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={onDelete}
-                className="px-2.5 py-1 bg-red-950/60 hover:bg-red-900 border border-red-500/30 text-red-300 rounded text-xs flex items-center gap-1 cursor-pointer"
-              >
-                <Trash2 className="w-3 h-3" />
-                Delete Note
               </button>
             </div>
           </div>

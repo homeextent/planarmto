@@ -41,6 +41,7 @@ import { Toolbar } from './components/Toolbar';
 import { CadCanvas } from './components/CadCanvas';
 import { MtoMatrixPanel } from './components/MtoMatrixPanel';
 import { InspectorPanel } from './components/InspectorPanel';
+import { AnnotationPropertiesPopover } from './components/AnnotationPropertiesPopover';
 import { FloorInspector } from './components/FloorInspector';
 import { HelpModal } from './components/HelpModal';
 import { PrintReportModal } from './components/PrintReportModal';
@@ -1490,8 +1491,29 @@ function AppContent() {
           />
         )}
 
+        {/* Universal Floating Text Annotation Properties Popover (UWS-ANN-01) */}
+        {selection.type === 'annotation' && (() => {
+          const selectedAnnotation = (state.annotations || []).find((a) => a.id === selection.id);
+          if (!selectedAnnotation) return null;
+          return (
+            <AnnotationPropertiesPopover
+              annotation={selectedAnnotation}
+              onUpdate={(patch) =>
+                handleStateChange({
+                  ...state,
+                  annotations: (state.annotations || []).map((a) =>
+                    a.id === selectedAnnotation.id ? { ...a, ...patch } : a
+                  ),
+                })
+              }
+              onClose={() => setSelection({ type: 'none' })}
+              onDelete={handleDeleteSelected}
+            />
+          );
+        })()}
+
         {/* Blueprint Underlay Options & Legacy Floating Context Inspector */}
-        {(selection.type === 'underlay' || (activeWorkspace.type !== 'floor' && activeWorkspace.type !== 'elevation' && selection.type !== 'roof' && selection.type !== 'foundation')) && <InspectorPanel
+        {(selection.type === 'underlay' || (activeWorkspace.type !== 'floor' && activeWorkspace.type !== 'elevation' && selection.type !== 'roof' && selection.type !== 'foundation' && selection.type !== 'annotation')) && <InspectorPanel
           state={state}
           onChange={handleStateChange}
           selection={selection}

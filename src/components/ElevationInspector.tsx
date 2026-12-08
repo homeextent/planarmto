@@ -176,11 +176,6 @@ export const ElevationInspector: React.FC<ElevationInspectorProps> = ({
     );
   }, [effectiveQuantitiesScope, ledger, workspaceId, assemblies, entities, state.underlay]);
 
-  const selectedAnnotation = useMemo(() => {
-    if (selection.type !== 'annotation' || !selection.id) return undefined;
-    return (state.annotations || []).find((a) => a.id === selection.id);
-  }, [selection, state.annotations]);
-
   const selectedEntity = useMemo(() => {
     if (selection.type !== 'elevation' || !selection.id) return undefined;
     return entities.find((e) => e.id === selection.id);
@@ -1523,44 +1518,6 @@ export const ElevationInspector: React.FC<ElevationInspectorProps> = ({
                     >
                       <Trash2 className="w-3 h-3" />
                       Delete Linear
-                    </button>
-                  </div>
-                </div>
-              </details>
-            )}
-
-            {/* Selected Drawing Note */}
-            {selectedAnnotation && (
-              <details
-                open
-                className="rounded-xl border border-slate-700 border-l-4 border-l-slate-400 bg-slate-900/70"
-              >
-                <summary className="cursor-pointer p-2.5 font-semibold text-slate-100">
-                  Drawing Note
-                </summary>
-                <div className="px-2.5 pb-3 space-y-2 border-t border-slate-800 pt-2.5">
-                  <input
-                    type="text"
-                    aria-label="Drawing note text"
-                    value={selectedAnnotation.text}
-                    onChange={(e) =>
-                      onChange({
-                        ...state,
-                        annotations: (state.annotations || []).map((a) =>
-                          a.id === selectedAnnotation.id ? { ...a, text: e.target.value } : a
-                        ),
-                      })
-                    }
-                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
-                  />
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={onDelete}
-                      className="px-2.5 py-1 bg-red-950/60 hover:bg-red-900 border border-red-500/30 text-red-300 rounded text-xs flex items-center gap-1 cursor-pointer"
-                    >
-                      <Trash2 className="w-3 h-3" />
-                      Delete Note
                     </button>
                   </div>
                 </div>
