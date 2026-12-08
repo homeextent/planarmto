@@ -187,9 +187,9 @@ export function FoundationToolbar({activeTool,onSelectTool,onStandardSlab,onStan
         () => onStandardPrimary('foundation_wall', 'rectangle')
        )}
        <div className={PALETTE_DIVIDER_CLASS} />
-       {renderTool(['select', 'Select'])}
+       {renderTool(['select', 'Select & Move'], 'V')}
        {renderTool(['ruler_measure', 'Tape Measure'], 'M')}
-       {renderTool(['text_label', 'Text Label / Note'])}
+       {renderTool(['text_label', 'Text Label / Note'], 'T')}
       </div>
      )}
     </div>

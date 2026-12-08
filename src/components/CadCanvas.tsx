@@ -23,6 +23,7 @@ import { RoofAssemblyPitch, assemblyPitch } from './RoofAssemblyPitch';
 import { generateRectangularRoof, type RoofConfig } from '../engine/measurements/roofGenerator';
 import {projectedArea, validateRoofTopology, polygonDraftError } from '../engine/measurements/roofMeasurements';
 import { parseDimension, exactEndpoint, exactRectangleCorner, rectanglePoints, orthoPoint, resizeRectangle } from '../engine/precisionDrafting';
+import { hitTestAnnotations, layoutAnnotationPill } from '../engine/annotationGeometry';
 import {
   applyUnderlayCalibration,
   confirmPresetUnderlayCalibration,
@@ -877,8 +878,51 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const roofSelectionIds=():string[]=>selection.type==='roof'?(selection.ids??(selection.id?[selection.id]:[])):[];
 
 
-  // Underlay interaction state
+  // Underlay & universal overlay interaction state (UWS-SEL-01)
   const [isHoveringUnderlay, setIsHoveringUnderlay] = useState(false);
+  const [isHoveringAnnotation, setIsHoveringAnnotation] = useState(false);
+  const [isDraggingOverlay, setIsDraggingOverlay] = useState(false);
+  const overlayDragRef = useRef<{
+    kind: 'annotation' | 'underlay';
+    annotationId?: string;
+    startWorld: Point2D;
+    startScreen: Point2D;
+    initialState: FloorplanState;
+    hasMoved: boolean;
+  } | null>(null);
+
+  const measureAnnotationTextWidth = useCallback((text: string, fontSize: number): number => {
+    const ctx = canvasRef.current?.getContext('2d');
+    if (!ctx) return text.length * fontSize * 0.6;
+    ctx.save();
+    ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
+    const width = ctx.measureText(text).width;
+    ctx.restore();
+    return width;
+  }, []);
+
+  const isPointInUnlockedUnderlay = useCallback((pt: Point2D): boolean => {
+    if (!state.underlay || !state.underlay.isVisible || state.underlay.isLocked || !underlayImageRef.current) {
+      return false;
+    }
+    const uw = underlayImageRef.current.naturalWidth * state.underlay.feetPerPixel;
+    const uh = underlayImageRef.current.naturalHeight * state.underlay.feetPerPixel;
+    return (
+      pt.x >= state.underlay.worldX &&
+      pt.x <= state.underlay.worldX + uw &&
+      pt.y >= state.underlay.worldY &&
+      pt.y <= state.underlay.worldY + uh
+    );
+  }, [state.underlay]);
+
+  const cancelOverlayDrag = useCallback((restoreInitial: boolean) => {
+    const drag = overlayDragRef.current;
+    overlayDragRef.current = null;
+    setIsDraggingOverlay(false);
+    if (drag && restoreInitial && drag.hasMoved) {
+      onChange(drag.initialState, false);
+    }
+  }, [onChange]);
 
   // Track last project and underlay to detect "Load" or "Import" events
   const lastProjectId = useRef<string | undefined>(undefined);
@@ -1500,12 +1544,22 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         e.preventDefault();
         onToolChange('ruler_measure');
         return;
+      } else if ((e.key === 'v' || e.key === 'V') && !e.ctrlKey && !e.metaKey && !e.altKey && !dimensionA && !document.querySelector('[aria-modal="true"]')) {
+        e.preventDefault();
+        onToolChange('select');
+        return;
+      } else if ((e.key === 't' || e.key === 'T') && !e.ctrlKey && !e.metaKey && !e.altKey && !dimensionA && !document.querySelector('[aria-modal="true"]')) {
+        e.preventDefault();
+        onToolChange('text_label');
+        return;
+      } else if (e.key === 'Escape' && overlayDragRef.current) {
+        e.preventDefault();
+        cancelOverlayDrag(true);
+        return;
       } else if (!roofEntities && !foundationEntities && !e.ctrlKey && !e.metaKey && !e.altKey && !dimensionA && !document.querySelector('[aria-modal="true"]')) {
         const lower = e.key.toLowerCase();
         const shortcutMap: Record<string, ActiveTool> = isElevationWorkspace
           ? {
-              v: 'select',
-              t: 'text_label',
               r: 'elevation_surface_rect',
               p: 'elevation_surface_polygon',
               d: 'elevation_divide_surface',
@@ -1517,8 +1571,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               w: 'wall_pen',
               r: 'room_box',
               p: 'floor_polygon',
-              v: 'select',
-              t: 'text_label',
             };
         if (isElevationWorkspace && e.key === 'Enter' && elevationDraftPoints.length >= 2) {
           e.preventDefault();
@@ -1567,6 +1619,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           onToolChange('select');
         }
       } else if (e.key === 'Escape') {
+        if (roofDrag.current || foundationDrag.current) {
+          e.preventDefault();
+          clearRoofDrag();
+          clearFoundationDrag();
+          return;
+        }
         if (activeTool === 'ruler_measure') {
           e.preventDefault();
           const esc = escapeTapeMeasure(tapeMeasure);
@@ -1592,7 +1650,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selection, onDeleteSelected, onSelect, onToolChange, roofEntities, foundationEntities, isElevationWorkspace, elevationDraftPoints, finishElevationMultiPointDraft, polygonAssembly, reportPolygonRoofDraft, dimensionA, activeTool, tapeMeasure, calibrationReview, state.settings.wallJustification]);
+  }, [selection, onDeleteSelected, onSelect, onToolChange, roofEntities, foundationEntities, isElevationWorkspace, elevationDraftPoints, finishElevationMultiPointDraft, polygonAssembly, reportPolygonRoofDraft, dimensionA, activeTool, tapeMeasure, calibrationReview, state.settings.wallJustification, cancelOverlayDrag]);
 
   // Main rendering function
   const renderCanvas = useCallback(() => {
@@ -2851,7 +2909,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       });
     }
 
-    // 6.5 Draw Text Annotations / Notes (UWS-ANN-01 multiline pill renderer)
+    // 6.5 Draw Text Annotations / Notes (UWS-ANN-01 / UWS-SEL-01 shared pill layout)
     (state.annotations || []).forEach((ann) => {
       const isSelected = isEntitySelected('annotation', ann.id);
       const sp = worldToScreen(ann.x, ann.y);
@@ -2863,50 +2921,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
       const fontSize = ann.fontSize || 14;
       ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
-      const maxTextWidth = 280;
-      const lines: string[] = [];
-      for (const paragraph of (ann.text || '').split('\n')) {
-        if (!paragraph) {
-          lines.push('');
-          continue;
-        }
-        const words = paragraph.split(/\s+/);
-        let currentLine = '';
-        for (const word of words) {
-          if (!word) continue;
-          if (ctx.measureText(word).width > maxTextWidth) {
-            if (currentLine) {
-              lines.push(currentLine);
-              currentLine = '';
-            }
-            let chunk = '';
-            for (const ch of word) {
-              if (chunk && ctx.measureText(chunk + ch).width > maxTextWidth) {
-                lines.push(chunk);
-                chunk = ch;
-              } else {
-                chunk += ch;
-              }
-            }
-            currentLine = chunk;
-          } else {
-            const candidate = currentLine ? `${currentLine} ${word}` : word;
-            if (ctx.measureText(candidate).width <= maxTextWidth) {
-              currentLine = candidate;
-            } else {
-              lines.push(currentLine);
-              currentLine = word;
-            }
-          }
-        }
-        lines.push(currentLine);
-      }
-      const lineHeight = fontSize * 1.3;
-      const textWidth = Math.max(
-        fontSize,
-        ...lines.map((line) => ctx.measureText(line).width)
-      );
-      const totalHeight = lines.length * lineHeight;
+      const layout = layoutAnnotationPill(ann, (line) => ctx.measureText(line).width);
 
       // Draw pill background
       ctx.fillStyle = isSelected
@@ -2915,18 +2930,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       ctx.strokeStyle = isSelected ? '#38bdf8' : 'rgba(148, 163, 184, 0.4)';
       ctx.lineWidth = isSelected ? 2 : 1;
 
-      const padX = 8;
-      const padY = 4;
       ctx.beginPath();
-      ctx.roundRect(-padX, -lineHeight + padY, textWidth + padX * 2, totalHeight + padY, 4);
+      ctx.roundRect(layout.rectX, layout.rectY, layout.rectWidth, layout.rectHeight, 4);
       ctx.fill();
       ctx.stroke();
 
-      // Text (supports multiline notes split on '\n')
+      // Text (supports multiline notes and 280px max-width wrapping)
       ctx.fillStyle = ann.color || '#38bdf8';
       ctx.textBaseline = 'alphabetic';
-      lines.forEach((line, idx) => {
-        ctx.fillText(line, 0, idx * lineHeight);
+      layout.lines.forEach((line, idx) => {
+        ctx.fillText(line, 0, idx * layout.lineHeight);
       });
 
       ctx.restore();
@@ -4595,17 +4608,35 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       return;
     }
+    // UWS-SEL-01 Layer 1 (Top — Universal Overlays): Check rotated, word-wrapped Text Label / Note
+    // pills FIRST across all workspaces (even over roof planes, elevation surfaces, foundation slabs,
+    // or active Foundation construction drafts).
+    if (activeTool === 'select') {
+      const hitAnn = hitTestAnnotations(
+        state.annotations || [],
+        { x: clientX, y: clientY },
+        worldToScreen,
+        measureAnnotationTextWidth
+      );
+      if (hitAnn) {
+        onSelect({ type: 'annotation', id: hitAnn.id });
+        overlayDragRef.current = {
+          kind: 'annotation',
+          annotationId: hitAnn.id,
+          startWorld: rawWorld,
+          startScreen: { x: clientX, y: clientY },
+          initialState: state,
+          hasMoved: false,
+        };
+        return;
+      }
+    }
+
     if (isElevationWorkspace && onElevationChange && elevationDraftOptions && (isElevationDrawingTool(activeTool) || activeTool === 'select')) {
       const toleranceWorld = 10 / transform.scale;
       if (activeTool === 'select') {
         const hit = hitTestElevationEntities(rawWorld, elevationEntities, toleranceWorld);
-        const noteHit = (state.annotations || []).find(
-          (a) => Math.hypot(rawWorld.x - a.x, rawWorld.y - a.y) <= toleranceWorld * 1.5
-        );
-        const underlayDraggable = !!state.underlay && state.underlay.isVisible && !state.underlay.isLocked && isHoveringUnderlay;
-        if (!hit && (noteHit || underlayDraggable)) {
-          // Preserve existing shared note/underlay select & drag behaviour.
-        } else if (hit && hit.type === 'elevation' && hit.id) {
+        if (hit && hit.type === 'elevation' && hit.id) {
           // Direct click-and-drag move on hit Elevation entity (or active multi-selection);
           // plain click (< 4px) selects/narrows or Shift+click toggles selection.
           const currentSelectedIds = getSelectedElevationIds(selection);
@@ -4626,16 +4657,26 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             lastScale: transform.scale,
           };
           return;
-        } else {
-          // Empty-canvas directional marquee drag (window L→R, crossing R→L)
-          setElevationError(null);
-          elevationMarqueeRef.current = {
-            start: rawWorld,
-            screen: { x: clientX, y: clientY },
-            hit: null,
+        }
+        if (!e.shiftKey && isPointInUnlockedUnderlay(rawWorld)) {
+          onSelect({ type: 'underlay', id: 'underlay_main' });
+          overlayDragRef.current = {
+            kind: 'underlay',
+            startWorld: rawWorld,
+            startScreen: { x: clientX, y: clientY },
+            initialState: state,
+            hasMoved: false,
           };
           return;
         }
+        // Empty-canvas directional marquee drag (window L→R, crossing R→L)
+        setElevationError(null);
+        elevationMarqueeRef.current = {
+          start: rawWorld,
+          screen: { x: clientX, y: clientY },
+          hit: null,
+        };
+        return;
       } else {
 
       const snapped = resolveElevationPlacementPoint(
@@ -4724,7 +4765,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
     }
 
-    if(foundationEntities&&(foundationTool||activeTool==='select')){if(foundationTool){if(primaryTrace||(perimeterTool||standardSlabRectangle)&&perimeterOutline)return;const p=foundationSnap(rawWorld);if(foundationPolygon)addFoundationVertex(p);else if(!foundationStart)setFoundationStart(p);else placeFoundation(foundationStart,p);}else{const hit=[...(visibleFoundation??[])].reverse().find(q=>{const footprint=foundationFootprint(q);return !!(footprint&&isPointInPolygon(rawWorld,footprint))||('start' in q&&segmentDistance(rawWorld,q.start,q.end).distance<=10/transform.scale)});foundationDrag.current={start:rawWorld,screen:{x:clientX,y:clientY},hitId:hit?.id,shift:e.shiftKey};}return;}
+    if(foundationEntities&&(foundationTool||activeTool==='select')){if(foundationTool){if(primaryTrace||(perimeterTool||standardSlabRectangle)&&perimeterOutline)return;const p=foundationSnap(rawWorld);if(foundationPolygon)addFoundationVertex(p);else if(!foundationStart)setFoundationStart(p);else placeFoundation(foundationStart,p);}else{const hit=[...(visibleFoundation??[])].reverse().find(q=>{const footprint=foundationFootprint(q);return !!(footprint&&isPointInPolygon(rawWorld,footprint))||('start' in q&&segmentDistance(rawWorld,q.start,q.end).distance<=10/transform.scale)});if(!hit&&!e.shiftKey&&isPointInUnlockedUnderlay(rawWorld)){onSelect({type:'underlay',id:'underlay_main'});overlayDragRef.current={kind:'underlay',startWorld:rawWorld,startScreen:{x:clientX,y:clientY},initialState:state,hasMoved:false};return;}foundationDrag.current={start:rawWorld,screen:{x:clientX,y:clientY},hitId:hit?.id,shift:e.shiftKey};}return;}
     if (roofEntities && onRoofChange && (activeTool.startsWith('roof_') || activeTool==='select')) {
       const tolerance=10/transform.scale;
       if(generationOutline||(activeTool==='roof_generate'&&!polygonAssembly&&selection.type==='roof'))return;
@@ -4747,12 +4788,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if(activeTool==='select'){
         const hit=[...roofEntities].reverse().find(q=>q.kind==='roofEdge'&&segmentDistance(rawWorld,q.start,q.end).distance<=tolerance)
           ||[...roofEntities].reverse().find(q=>'polygon' in q&&isPointInPolygon(rawWorld,q.polygon));
-        // Preserve ordinary annotation clicks; roof drags remain separate from floor marquee.
-        const noteHit=!hit&&!e.shiftKey&&(state.annotations||[]).some(a=>distance(rawWorld,{x:a.x,y:a.y})<=tolerance);
-        if(!noteHit){
-          roofDrag.current={start:rawWorld,screen:{x:clientX,y:clientY},hitId:hit?.id,shift:e.shiftKey};
+        if(!hit&&!e.shiftKey&&isPointInUnlockedUnderlay(rawWorld)){
+          onSelect({type:'underlay',id:'underlay_main'});
+          overlayDragRef.current={kind:'underlay',startWorld:rawWorld,startScreen:{x:clientX,y:clientY},initialState:state,hasMoved:false};
           return;
         }
+        roofDrag.current={start:rawWorld,screen:{x:clientX,y:clientY},hitId:hit?.id,shift:e.shiftKey};
+        return;
       }else {
         if(activeTool==='roof_opening'&&!roofEntities.some(q=>q.id===selection.id&&q.kind==='roofPlane')){alert('Select the parent roof plane first.');return;}
         const roofSnapResult=placeRoofPointer(rawWorld);
@@ -5130,8 +5172,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       draggedApertureIdRef.current = null;
       const hitNode = state.nodes.find((n) => distance(rawWorld, n) < 0.8);
       if (hitNode) { toggleSelection('node', hitNode.id, e); setIsDraggingElement(true); setDragStartPoint(worldPoint); setHasMovedDuringDrag(false); return; }
-      const hitAnnotation = (state.annotations || []).find((ann) => distance(rawWorld, { x: ann.x, y: ann.y }) < 2.5);
-      if (hitAnnotation) { toggleSelection('annotation', hitAnnotation.id, e); setIsDraggingElement(true); setDragStartPoint(worldPoint); setHasMovedDuringDrag(false); return; }
       const nodeMap = new Map<string, CadNode>(); state.nodes.forEach((n) => nodeMap.set(n.id, n));
       const hitAperture = state.apertures.find((ap) => {
         const wall = state.walls.find((w) => w.id === ap.wallId); if (!wall) return false;
@@ -5205,18 +5245,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       if (hitDeck) { toggleSelection('deck', hitDeck.id, e); setIsDraggingElement(true); setDragStartPoint(worldPoint); setHasMovedDuringDrag(false); return; }
       const hitHardscape = state.hardscapes.find((h) => isPointInPolygon(rawWorld, h.points));
       if (hitHardscape) { toggleSelection('hardscape', hitHardscape.id, e); setIsDraggingElement(true); setDragStartPoint(worldPoint); setHasMovedDuringDrag(false); return; }
-      if (state.underlay && state.underlay.isVisible && underlayImageRef.current) {
-        const uw = underlayImageRef.current.naturalWidth * state.underlay.feetPerPixel;
-        const uh = underlayImageRef.current.naturalHeight * state.underlay.feetPerPixel;
-        if (rawWorld.x >= state.underlay.worldX && rawWorld.x <= state.underlay.worldX + uw && rawWorld.y >= state.underlay.worldY && rawWorld.y <= state.underlay.worldY + uh) {
-          if (!state.underlay.isLocked) {
-            toggleSelection('underlay', 'underlay_main', e); 
-            setIsDraggingElement(true); 
-            setDragStartPoint(rawWorld); 
-            setHasMovedDuringDrag(false); 
-            return;
-          }
-        }
+      if (!e.shiftKey && isPointInUnlockedUnderlay(rawWorld)) {
+        onSelect({ type: 'underlay', id: 'underlay_main' });
+        overlayDragRef.current = {
+          kind: 'underlay',
+          startWorld: rawWorld,
+          startScreen: { x: clientX, y: clientY },
+          initialState: state,
+          hasMoved: false,
+        };
+        return;
       }
       if (!e.shiftKey && !(e.ctrlKey || e.metaKey)) onSelect({ type: 'none' });
       setMarqueeStart(rawWorld); setMarqueeEnd(rawWorld); setHasMovedDuringDrag(false);
@@ -5233,6 +5271,62 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setPanStart({ x: clientX, y: clientY }); return;
     }
     const rawWorld = screenToWorld(clientX, clientY);
+
+    // UWS-SEL-01: Universal overlay drag (Layer 1 annotations & Layer 3 unlocked underlay)
+    if (overlayDragRef.current) {
+      if (!(e.buttons & 1)) {
+        cancelOverlayDrag(true);
+        return;
+      }
+      const drag = overlayDragRef.current;
+      if (!drag.hasMoved && distance(drag.startScreen, { x: clientX, y: clientY }) < 4) {
+        return;
+      }
+      if (!drag.hasMoved) {
+        drag.hasMoved = true;
+        setIsDraggingOverlay(true);
+      }
+      const dx = rawWorld.x - drag.startWorld.x;
+      const dy = rawWorld.y - drag.startWorld.y;
+      if (drag.kind === 'annotation' && drag.annotationId) {
+        const nextAnnotations = (drag.initialState.annotations || []).map((ann) =>
+          ann.id === drag.annotationId
+            ? {
+                ...ann,
+                x: Math.round((ann.x + dx) * 100) / 100,
+                y: Math.round((ann.y + dy) * 100) / 100,
+              }
+            : ann
+        );
+        onChange({ ...drag.initialState, annotations: nextAnnotations }, false);
+      } else if (drag.kind === 'underlay' && drag.initialState.underlay) {
+        onChange(
+          {
+            ...drag.initialState,
+            underlay: {
+              ...drag.initialState.underlay,
+              worldX: (drag.initialState.underlay.worldX || 0) + dx,
+              worldY: (drag.initialState.underlay.worldY || 0) + dy,
+            },
+          },
+          false
+        );
+      }
+      return;
+    }
+
+    // Hover feedback for Layer 1 universal annotations across all workspaces
+    if (activeTool === 'select' && !isDraggingElement) {
+      const hoveredAnn = !!hitTestAnnotations(
+        state.annotations || [],
+        { x: clientX, y: clientY },
+        worldToScreen,
+        measureAnnotationTextWidth
+      );
+      setIsHoveringAnnotation((prev) => (prev === hoveredAnn ? prev : hoveredAnn));
+    } else if (isHoveringAnnotation) {
+      setIsHoveringAnnotation(false);
+    }
     
     if (elevationMoveRef.current) {
       if (!(e.buttons & 1)) {
@@ -5612,6 +5706,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
   // Handle Mouse Up
   const handleMouseUp = (e: React.MouseEvent) => {
+    if (overlayDragRef.current && e.button === 0) {
+      const drag = overlayDragRef.current;
+      overlayDragRef.current = null;
+      setIsDraggingOverlay(false);
+      if (drag.hasMoved) {
+        onChange(state, true, drag.initialState);
+      }
+      return;
+    }
     if (elevationMoveRef.current && e.button === 0) {
       const drag = elevationMoveRef.current;
       clearElevationMove(false);
@@ -5797,9 +5900,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
   };
 
-  const cursorClass = isPanning || elevationMovePreview
+  const cursorClass = isPanning || elevationMovePreview || isDraggingOverlay
     ? 'cursor-grabbing' 
-    : (isHoveringUnderlay && !state.underlay?.isLocked) ||
+    : (activeTool === 'select' && isHoveringAnnotation) ||
+        (isHoveringUnderlay && !state.underlay?.isLocked) ||
         (isElevationWorkspace && activeTool === 'select' && canvasHoveredElevationId)
       ? 'cursor-move' 
       : 'cursor-crosshair';
@@ -5832,6 +5936,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           if(foundationDrag.current)clearFoundationDrag();
           if(elevationMoveRef.current)clearElevationMove(false);
           if(elevationMarqueeRef.current){elevationMarqueeRef.current=null;setElevationMarquee(null);}
+          if(overlayDragRef.current)cancelOverlayDrag(true);
+          setIsHoveringAnnotation(false);
           setCanvasHoveredElevationId(null);
         }}
         onDoubleClick={handleDoubleClick}

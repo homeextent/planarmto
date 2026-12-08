@@ -68,9 +68,9 @@ export function RoofToolbar({activeTool,planeMode,onSelectTool,onPlaneMode}:{
  ];
 
  const utilityTools: RoofToolEntry[] = [
-  { tool: 'select', label: 'Select', icon: <MousePointer className="w-4 h-4" /> },
+  { tool: 'select', label: 'Select & Move', shortcut: 'V', icon: <MousePointer className="w-4 h-4" /> },
   { tool: 'ruler_measure', label: 'Tape Measure', shortcut: 'M', icon: <Ruler className="w-4 h-4 text-amber-400" /> },
-  { tool: 'text_label', label: 'Text Label / Note', icon: <Type className="w-4 h-4 text-violet-400" /> },
+  { tool: 'text_label', label: 'Text Label / Note', shortcut: 'T', icon: <Type className="w-4 h-4 text-violet-400" /> },
  ];
 
  const componentTools: RoofToolEntry[] = [
