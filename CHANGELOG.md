@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 + C.2A–C.2C (staging release train)
+## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 + C.2A–C.2C + UWS-GUI-15 (staging release train)
+
+### UWS-GUI-15 — Platform-Wide Left Canvas Tool Palette Symmetry (`PR #43`)
+
+- **Integrated on `staging` (`PR #43`):** Merged into `staging` on December 8, 2026 at `7f755da13d7b05621e58d4b914b31015863da6ee` (feature branch `feature/uws-palette-symmetry` @ `19ed6a76a298b1da45edee84501e97e0b26e7077` retained). Pre-merge CI ([run `48154193843`](https://github.com/homeextent/planarmto/actions/runs/48154193843), job `147789036753`) and post-merge `staging` CI ([run `48156415517`](https://github.com/homeextent/planarmto/actions/runs/48156415517), job `147796895397`) passed all stages including 15 Node suites (`647` Node tests), `190` Chromium Playwright tests (`837` CI tests total), bundled PDF worker `.js` byte parity, and isolated WordPress integration.
+- **Universal Left Palette Standard (`docs/universal-workspace-standard.md`, `src/components/paletteStyles.ts`, `RoofWorkspace.tsx`, `FoundationWorkspace.tsx`, `Toolbar.tsx`, `ElevationToolbar.tsx`):** Codified `UWS-GUI-15` and aligned Roof (`Roof Tool Palette`) and Foundation (`Foundation Tool Palette`) to the shared `w-64` left rail with `DRAFTING & GEOMETRY` first, `Annotation` renamed to `Text Label / Note` in Group 1 utilities, and separate collapsed `ROOF COMPONENTS` / `FOUNDATION COMPONENTS` and specialist groups, with zero changes to measurement engines, inspectors, or Schema `v3`. Added `tests/browser/palette-symmetry.spec.ts`.
 
 ### C.2C — Pre-Seeded Master Material Catalogue, 3-Tab Project Settings & Branding, Quick Reference & Native Vector PDF Export (`PR #40`)
 
