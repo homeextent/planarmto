@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 + C.2A–C.2C + UWS-GUI-15 + UWS-ANN-01 (staging release train)
+## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 + C.2A–C.2C + UWS-GUI-15 + UWS-ANN-01 + UWS-SEL-01 (staging release train)
+
+### UWS-SEL-01 — Universal 3-Layer `Select & Move` & `V`/`T` Shortcuts (`PR #45`)
+
+- **Integrated on `staging` (`PR #45`):** Merged into `staging` on December 8, 2026 at `89a9bbaef9759763b60d61f11b10c86fab9911f2` (feature branch `feature/uws-sel-01-select-move` @ `0dbe26a641fd6f79e44d3ab096cc81956fe530e0` retained). Pre-merge CI ([run `48176832983`](https://github.com/homeextent/planarmto/actions/runs/48176832983), job `147868997845`) and post-merge `staging` CI ([run `48178563332`](https://github.com/homeextent/planarmto/actions/runs/48178563332), job `147875052192`) passed all stages including 15 Node suites (`647` Node tests), `194` Chromium Playwright tests (`841` CI tests total), bundled PDF worker `.js` byte parity, and isolated WordPress integration.
+- **3-Layer Universal `Select & Move` & Shared Pill Geometry (`src/engine/annotationGeometry.ts`, `src/components/CadCanvas.tsx`, `RoofWorkspace.tsx`, `FoundationWorkspace.tsx`, `docs/universal-workspace-standard.md`):** Extracted shared pure `280px` multiline pill layout and rotated hit-test geometry; established Layer 1 top-priority annotation select/drag (even over domain geometry or active Foundation drafts), unaltered Layer 2 workspace geometry (Floor/Elevation movable, Roof/Foundation precision-locked), Layer 3 unlocked Blueprint Underlay drag across all four workspaces, universal `Select & Move` (`[V]`) and `Text Label / Note` (`[T]`) labels/shortcuts, `UWS-SEL-01` documentation, and `tests/browser/select-move.spec.ts`.
 
 ### UWS-ANN-01 — Universal Text Label / Note Tool & Properties Popover (`PR #44`)
 
