@@ -119,7 +119,7 @@ test('roof workspace geometry stays independent when switching to floor and back
   await rectangle(page);
   await dimensions(page,'40,30');
   const group=page.getByRole('group',{name:'Select workspace'});
-  await group.getByRole('button',{name:/· Floor$/}).first().click();
+  await group.getByRole('button',{name:/^Floor:/}).first().click();
   await expect(page.getByRole('heading',{name:'Roof Tool Palette'})).toHaveCount(0);
   await group.getByRole('button',{name:/Synthetic roof/}).click();
   await expect(entities(page)).toHaveCount(2);
@@ -239,7 +239,7 @@ test('schema v3 JSON round trip restores roof geometry and blocks consolidated r
   await page.locator('[title="Import JSON Project"] input[type=file]').setInputFiles({name:'synthetic.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(original))});
   await expect(entities(page)).toHaveCount(2);
   expect((await roofSnapshot(page)).workspaces).toEqual(original.workspaces);
-  await expect(page.getByRole('status').filter({hasText:/consolidated pricing and reporting unavailable/i})).toBeVisible();
+  await expect(page.getByText(/unavailable until C\.2/i)).toHaveCount(0);
   const message=page.waitForEvent('dialog');
   const clicked=page.getByTitle('Print Floorplan & MTO Report (Ctrl+P)',{exact:true}).click();
   const dialog=await message;
@@ -479,7 +479,7 @@ test('R4 bulk eaves assignment previews, cancels, applies and undoes atomically'
   await bulk.getByRole('button',{name:'Cancel assignments'}).click();
   await expect(systems[0]).toHaveValue('mixed');
   const workspaces=page.getByRole('group',{name:'Select workspace'});
-  await workspaces.getByRole('button',{name:/· Floor$/}).first().click();
+  await workspaces.getByRole('button',{name:/^Floor:/}).first().click();
   await workspaces.getByRole('button',{name:/Synthetic roof/}).click();
   await selectR4Assembly(page);
   await bulk.getByText('Roof perimeter construction',{exact:true}).click();
@@ -1326,11 +1326,11 @@ test('I3 rejects overlapping preview and confirms workspace interruption',async 
  await expect(panel.getByRole('button',{name:'Apply',exact:true})).toBeDisabled();
  const group=page.getByRole('group',{name:'Select workspace'});
  page.once('dialog',dialog=>dialog.dismiss());
- await group.getByRole('button',{name:/· Floor$/}).first().click();
+ await group.getByRole('button',{name:/^Floor:/}).first().click();
  await expect(panel).toBeVisible();
  expect(roofOf(await roofSnapshot(page))).toEqual(original);
  page.once('dialog',dialog=>dialog.accept());
- await group.getByRole('button',{name:/· Floor$/}).first().click();
+ await group.getByRole('button',{name:/^Floor:/}).first().click();
  await expect(panel).toHaveCount(0);
  await group.getByRole('button',{name:/Synthetic roof/}).click();
  await expect(panel).toHaveCount(0);
@@ -1444,6 +1444,9 @@ test('C1A traces, previews and applies an off-grid perimeter over a calibrated P
  const underlay=async ()=>(await roofSnapshot(page)).workspaces.find(w=>w.type==='roof')!.geometry.underlay!;
  await expect(page.getByTitle('Open Blueprint Underlay Settings')).toBeVisible();
  expect((await underlay()).feetPerPixel).toBe(0.01);
+ // Keep canvas height at the original 869px baseline after removing the obsolete pre-C.2 preview banner so Zoom to Fit hits the exact calibrated PDF fixture coordinates.
+ const box=await page.locator('canvas').first().boundingBox();
+ if(box&&box.height>869)await page.setViewportSize({width:1600,height:Math.round(1000-(box.height-869))});
  const fit=page.getByTitle('Zoom to Fit',{exact:true});
  await fit.click();
  await page.getByRole('button',{name:'Tape Measure',exact:true}).click();
@@ -1892,7 +1895,7 @@ test('UI-R1 quantity scope follows the canvas and inspector through history and 
  await expect(pick.locator('option[value="entity:right"]')).toHaveCount(0);
  await pick.selectOption('entity:left');
  const workspaces=page.getByRole('group',{name:'Select workspace'});
- await workspaces.getByRole('button',{name:/· Floor$/}).first().click();
+ await workspaces.getByRole('button',{name:/^Floor:/}).first().click();
  await workspaces.getByRole('button',{name:/Synthetic roof/}).click();
  await roofView(page,'Quantities').click();
  await assertScope('Entire Roof workspace','200.00','223.61','2.24');

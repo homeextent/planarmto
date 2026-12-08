@@ -38,7 +38,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
 
     // Verify workspace button & Floor-aligned Elevation toolbar / inspector
     const wsGroup = page.getByRole('group', { name: 'Select workspace' });
-    await expect(wsGroup.getByRole('button', { name: /Elevation Page 1 · Elevation/ })).toHaveAttribute(
+    await expect(wsGroup.getByRole('button', { name: /Elevation: Elevation Page 1/ })).toHaveAttribute(
       'aria-pressed',
       'true'
     );
@@ -91,7 +91,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await expect(toolbar.getByRole('button', { name: 'Select & Move' })).toHaveAttribute('aria-pressed', 'true');
 
     // Switching back to Level 1 restores Floor workspace and Dimensions input cleanly
-    await wsGroup.getByRole('button', { name: /Level 1 · Floor/ }).click();
+    await wsGroup.getByRole('button', { name: /Floor: Level 1/ }).click();
     await expect(page.getByRole('complementary', { name: 'Floor workspace inspector' })).toBeVisible();
     await expect(page.getByLabel('Dimensions')).toBeVisible();
   });
@@ -131,10 +131,10 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
 
     // Both Elevation workspaces exist and show independent proposed scale calibration status
     const wsGroup = page.getByRole('group', { name: 'Select workspace' });
-    await expect(wsGroup.getByRole('button', { name: /Exterior Elevations · Elevation/ })).toBeVisible();
-    await expect(wsGroup.getByRole('button', { name: /Garage Elevations · Elevation/ })).toBeVisible();
+    await expect(wsGroup.getByRole('button', { name: /Elevation: Exterior Elevations/ })).toBeVisible();
+    await expect(wsGroup.getByRole('button', { name: /Elevation: Garage Elevations/ })).toBeVisible();
 
-    await wsGroup.getByRole('button', { name: /Exterior Elevations · Elevation/ }).click();
+    await wsGroup.getByRole('button', { name: /Elevation: Exterior Elevations/ }).click();
     const inspector = page.getByRole('complementary', { name: 'Elevation workspace inspector' });
     await expect(inspector.getByText('Proposed: 1/4" = 1\'-0" (Unverified)', { exact: true })).toBeVisible();
 
@@ -144,7 +144,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await expect(toolbar.getByRole('button', { name: 'Tape Measure' })).toHaveAttribute('aria-pressed', 'true');
 
     // Switch to second Elevation workspace and confirm independent 1/8" scale
-    await wsGroup.getByRole('button', { name: /Garage Elevations · Elevation/ }).click();
+    await wsGroup.getByRole('button', { name: /Elevation: Garage Elevations/ }).click();
     await expect(inspector.getByText('Proposed: 1/8" = 1\'-0" (Unverified)', { exact: true })).toBeVisible();
   });
 
@@ -376,7 +376,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
 
     // 2. Trace an Elevation surface so Elevation emits cladding
     const wsGroup = page.getByRole('group', { name: 'Select workspace' });
-    await wsGroup.getByRole('button', { name: /Exterior Elevations · Elevation/ }).click();
+    await wsGroup.getByRole('button', { name: /Elevation: Exterior Elevations/ }).click();
     const canvas = page.locator('canvas').first();
     const box = await canvas.boundingBox();
     if (!box) throw new Error('Canvas bounding box unavailable');
@@ -393,7 +393,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await expect(elevBanner.getByText('Confirmed').first()).toBeVisible();
 
     // 3. Switch to Floor workspace, verify synchronized banner & open Exterior Envelope Authority modal
-    await wsGroup.getByRole('button', { name: /Level 1 · Floor/ }).click();
+    await wsGroup.getByRole('button', { name: /Floor: Level 1/ }).click();
     const floorInspector = page.getByRole('complementary', { name: 'Floor workspace inspector' });
     await floorInspector.getByRole('tab', { name: 'Quantities' }).click();
     const floorBanner = floorInspector.getByLabel('Project Exterior Envelope Authority');
