@@ -7,7 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 + C.2A–C.2C + UWS-GUI-15 + UWS-ANN-01 + UWS-SEL-01 (staging release train)
+## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 + C.2A–C.2C + UWS-GUI-15 + UWS-ANN-01 + UWS-SEL-01 + Workspace Bar Polish (staging release train)
+
+### Workspace Bar Polish & Pre-`v2.16.0` Banner Cleanup (`PR #46`)
+
+- **Integrated on `staging` (`PR #46`):** Merged into `staging` on December 8, 2026 at `ab132a80b022b0bf90b609d859c7bb7d37c6f09f` (feature branch `feature/uws-workspace-bar-polish` @ `11f36d5d9752f6ed5f8f4256486c21435f326e72` retained). Pre-merge CI ([run `48187256831`](https://github.com/homeextent/planarmto/actions/runs/48187256831), job `147905503168`) and post-merge `staging` CI ([run `48188779626`](https://github.com/homeextent/planarmto/actions/runs/48188779626), job `147910797734`) passed all stages including 15 Node suites (`647` Node tests), `195` Chromium Playwright tests (`842` CI tests total), bundled PDF worker `.js` byte parity, and isolated WordPress integration.
+- **Workspace Bar & Banner Cleanup (`WorkspaceBar.tsx`, `App.tsx`, `tests/browser/workspace-bar.spec.ts`):** Reformatted workspace tabs to `Type: Name` (`Floor: Level 1`, `Roof: ...`, `Foundation: ...`, `Elevation: ...`), grouped `Move left/right`, `Rename`, and `Delete` into a right-aligned bordered action cluster with Lucide icons, replaced the inline add form with a centered backdrop-blurred `Add Workspace` modal dialog (`Escape` close, auto-focus), and removed the obsolete pre-`C.2` amber preview banner in `App.tsx` while preserving `canReportProjectEstimate === false` and all legacy guards untouched.
 
 ### UWS-SEL-01 — Universal 3-Layer `Select & Move` & `V`/`T` Shortcuts (`PR #45`)
 
