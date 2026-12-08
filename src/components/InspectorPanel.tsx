@@ -24,7 +24,7 @@ import {
   calculatePolygonPerimeter,
 } from '../engine/cadMath';
 import { DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT } from '../constants/stamps';
-import { Settings2, Trash2, X, Sliders, Box, Layers, RotateCw, Type } from 'lucide-react';
+import { Settings2, Trash2, X, Sliders, Box, Layers, RotateCw } from 'lucide-react';
 
 import { useProject } from '../context/ProjectContext';
 
@@ -1612,146 +1612,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     );
   }
 
-  // 7. ANNOTATION INSPECTOR
-  if (selection.type === 'annotation') {
-    const annotation = (state.annotations || []).find((a) => a.id === selection.id);
-    if (!annotation) return null;
-
-    const handleTextChange = (text: string) => {
-      const updated = (state.annotations || []).map((a) =>
-        a.id === annotation.id ? { ...a, text } : a
-      );
-      onChange({ ...state, annotations: updated });
-    };
-
-    const handleFontSizeChange = (fontSize: number) => {
-      const updated = (state.annotations || []).map((a) =>
-        a.id === annotation.id ? { ...a, fontSize } : a
-      );
-      onChange({ ...state, annotations: updated });
-    };
-
-    const handleColorChange = (color: string) => {
-      const updated = (state.annotations || []).map((a) =>
-        a.id === annotation.id ? { ...a, color } : a
-      );
-      onChange({ ...state, annotations: updated });
-    };
-
-    const handleRotate = () => {
-      const currentRot = annotation.rotation || 0;
-      const nextRot = (currentRot + 90) % 360;
-      const updated = (state.annotations || []).map((a) =>
-        a.id === annotation.id ? { ...a, rotation: nextRot } : a
-      );
-      onChange({ ...state, annotations: updated });
-    };
-
-    const colorOptions = [
-      { label: 'Cyan / Sky', val: '#38bdf8' },
-      { label: 'Violet', val: '#a78bfa' },
-      { label: 'Amber', val: '#fbbf24' },
-      { label: 'Emerald', val: '#34d399' },
-      { label: 'White', val: '#f8fafc' },
-      { label: 'Rose', val: '#fb7185' },
-    ];
-
-    return (
-      <div className="absolute top-16 right-88 w-72 bg-slate-900/95 border border-slate-700/80 backdrop-blur-md rounded-2xl shadow-2xl p-4 text-slate-200 z-20 text-xs">
-        <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-800">
-          <div className="flex items-center gap-2 font-bold text-violet-400">
-            <Type className="w-4 h-4" />
-            <span>Text Annotation Properties</span>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1 text-slate-400 hover:text-white rounded-md cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="space-y-3">
-          <div>
-            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-              Note Text
-            </label>
-            <textarea
-              rows={3}
-              value={annotation.text}
-              onChange={(e) => handleTextChange(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-xs text-slate-200 focus:outline-none focus:border-violet-500 font-sans resize-none"
-              placeholder="Enter note or title..."
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-                Font Size
-              </label>
-              <select
-                value={annotation.fontSize || 14}
-                onChange={(e) => handleFontSizeChange(parseInt(e.target.value, 10) || 14)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              >
-                <option value={11}>11px - Small Spec</option>
-                <option value={14}>14px - Standard Note</option>
-                <option value={18}>18px - Section Subhead</option>
-                <option value={24}>24px - Room/Zone Title</option>
-                <option value={32}>32px - Plan Title</option>
-              </select>
-            </div>
-            <div>
-              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-                Orientation
-              </label>
-              <button
-                onClick={handleRotate}
-                className="w-full px-2 py-1.5 bg-slate-800 hover:bg-slate-700 text-violet-300 font-semibold rounded-lg flex items-center justify-center gap-1 border border-slate-700 cursor-pointer"
-              >
-                <RotateCw className="w-3 h-3" />
-                <span>{annotation.rotation || 0}°</span>
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-              Text Accent Color
-            </label>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {colorOptions.map((opt) => (
-                <button
-                  key={opt.val}
-                  onClick={() => handleColorChange(opt.val)}
-                  title={opt.label}
-                  className={`w-6 h-6 rounded-full border flex items-center justify-center transition-transform ${
-                    (annotation.color || '#38bdf8') === opt.val
-                      ? 'border-white scale-110 shadow-sm'
-                      : 'border-transparent hover:scale-105'
-                  }`}
-                  style={{ backgroundColor: opt.val }}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className="pt-2 border-t border-slate-800 flex justify-end">
-            <button
-              onClick={onDelete}
-              className="px-2.5 py-1 bg-red-950/60 hover:bg-red-900 border border-red-500/30 text-red-300 rounded text-xs flex items-center gap-1 cursor-pointer"
-            >
-              <Trash2 className="w-3 h-3" />
-              Delete Text
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // 8. UNDERLAY INSPECTOR
+  // 7. UNDERLAY INSPECTOR (Text Annotation editing moved to AnnotationPropertiesPopover per UWS-ANN-01)
   if (selection.type === 'underlay') {
     const underlay = state.underlay;
     if (!underlay) return null;

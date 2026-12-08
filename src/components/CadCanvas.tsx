@@ -2851,7 +2851,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       });
     }
 
-    // 6.5 Draw Text Annotations / Notes
+    // 6.5 Draw Text Annotations / Notes (UWS-ANN-01 multiline pill renderer)
     (state.annotations || []).forEach((ann) => {
       const isSelected = isEntitySelected('annotation', ann.id);
       const sp = worldToScreen(ann.x, ann.y);
@@ -2861,10 +2861,52 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       ctx.translate(sp.x, sp.y);
       ctx.rotate(rad);
 
-      ctx.font = `600 ${ann.fontSize || 14}px system-ui, sans-serif`;
-      const textMetrics = ctx.measureText(ann.text);
-      const textWidth = textMetrics.width;
-      const textHeight = (ann.fontSize || 14) * 1.3;
+      const fontSize = ann.fontSize || 14;
+      ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
+      const maxTextWidth = 280;
+      const lines: string[] = [];
+      for (const paragraph of (ann.text || '').split('\n')) {
+        if (!paragraph) {
+          lines.push('');
+          continue;
+        }
+        const words = paragraph.split(/\s+/);
+        let currentLine = '';
+        for (const word of words) {
+          if (!word) continue;
+          if (ctx.measureText(word).width > maxTextWidth) {
+            if (currentLine) {
+              lines.push(currentLine);
+              currentLine = '';
+            }
+            let chunk = '';
+            for (const ch of word) {
+              if (chunk && ctx.measureText(chunk + ch).width > maxTextWidth) {
+                lines.push(chunk);
+                chunk = ch;
+              } else {
+                chunk += ch;
+              }
+            }
+            currentLine = chunk;
+          } else {
+            const candidate = currentLine ? `${currentLine} ${word}` : word;
+            if (ctx.measureText(candidate).width <= maxTextWidth) {
+              currentLine = candidate;
+            } else {
+              lines.push(currentLine);
+              currentLine = word;
+            }
+          }
+        }
+        lines.push(currentLine);
+      }
+      const lineHeight = fontSize * 1.3;
+      const textWidth = Math.max(
+        fontSize,
+        ...lines.map((line) => ctx.measureText(line).width)
+      );
+      const totalHeight = lines.length * lineHeight;
 
       // Draw pill background
       ctx.fillStyle = isSelected
@@ -2876,14 +2918,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const padX = 8;
       const padY = 4;
       ctx.beginPath();
-      ctx.roundRect(-padX, -textHeight + padY, textWidth + padX * 2, textHeight + padY, 4);
+      ctx.roundRect(-padX, -lineHeight + padY, textWidth + padX * 2, totalHeight + padY, 4);
       ctx.fill();
       ctx.stroke();
 
-      // Text
+      // Text (supports multiline notes split on '\n')
       ctx.fillStyle = ann.color || '#38bdf8';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText(ann.text, 0, 0);
+      lines.forEach((line, idx) => {
+        ctx.fillText(line, 0, idx * lineHeight);
+      });
 
       ctx.restore();
     });

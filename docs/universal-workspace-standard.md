@@ -228,6 +228,15 @@ Every current and future PlanarMTO canvas workspace (Floor, Exterior Elevation, 
 - **Consistent tool button anatomy & honest shortcuts:** Full-width `px-3 py-2 rounded-lg text-xs` rows with `w-4 h-4` semantic Lucide icons, truncated contractor-oriented labels, `aria-label`, `aria-pressed`, active `bg-sky-600 ring-1 ring-sky-400` highlighting, explicit disabled styling when a construction draft blocks drawing, and monospace `<kbd>` badges rendered only for shortcuts actually bound in the active workspace.
 - **Pure presentation boundary:** Left palette styling and grouping changes shall never alter underlying tool IDs, drafting lifecycles, measurement authority, persistence, or right-inspector contracts.
 
+### UWS-ANN-01 — Universal Text Label / Note Tool & Properties Popover
+
+Every current and future PlanarMTO canvas workspace (Floor, Exterior Elevation, Roof, Foundation, and future typed workspaces such as Site) shall provide a single, symmetric `Text Label / Note` (`text_label`) creation, editing, and rendering experience backed by Schema `v3` `CadAnnotation` records:
+
+- **Immediate floating properties popover (`AnnotationPropertiesPopover.tsx`):** Selecting or placing a `Text Label / Note` in any workspace opens the shared floating `Text Annotation Properties` dialog (`role="dialog"`, `aria-label="Text annotation properties"`) positioned cleanly to the left of the docked right inspector without duplicating stripped-down per-workspace note cards.
+- **Canonical annotation controls:** Multiline `Note Text` `<textarea>`, five `Font Size` presets (`11px`, `14px`, `18px`, `24px`, `32px`), `45°` incremental `Orientation` rotation aligned with the canvas selection action bar, six-swatch `Text Accent Color` picker (`#38bdf8`, `#a78bfa`, `#fbbf24`, `#34d399`, `#f8fafc`, `#fb7185`), `Delete Text`, and close (`×`).
+- **Multiline pill canvas rendering:** `CadCanvas.tsx` splits `annotation.text` on explicit `\n` breaks and automatically word-wraps long paragraphs within a capped maximum screen-space text width (`280px`, with character-break fallback for unbroken long tokens), sizing the rotated rounded pill around the widest wrapped line and full line-height stack without altering any workspace's measurement engine or persistence schema.
+- **Scope boundary with Phase 2 (`Universal Select & Move`):** `UWS-ANN-01` governs the universal annotation editor and multiline renderer; cross-workspace top-layer hit-testing and drag semantics for re-selecting annotations and unlocked underlays are separately governed under Phase 2 (`Universal Select & Move`).
+
 ## 5. UWS-DRF — Common drafting and interaction
 
 ### UWS-DRF-01 — Exact dimensional drafting
