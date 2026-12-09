@@ -7,7 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + Floor/Gable Polish (#30–#32) + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 + C.2A–C.2C + QA Batch 1–2 (#41–#42) + UWS-GUI-15 + UWS-ANN-01 + UWS-SEL-01 + Workspace Bar Polish (staging release train)
+## [Unreleased]
+
+---
+
+## [2.16.0] - 2026-12-08 — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + Floor/Gable Polish (#30–#32) + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 + C.2A–C.2C + QA Batch 1–2 (#41–#42) + UWS-GUI-15 + UWS-ANN-01 + UWS-SEL-01 + Workspace Bar Polish
 
 ### Workspace Bar Polish & Pre-`v2.16.0` Banner Cleanup (`PR #46`)
 
