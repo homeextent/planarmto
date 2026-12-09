@@ -485,34 +485,39 @@ Legend:
 - F — Future Site applicability, subject to specialist scope.
 - S — Shared project-level capability.
 
-| Requirement or group | Foundation | Roof | Floor | Site | Governing evidence or gate |
-|---|---|---|---|---|---|
-| Existing PDF import and manual calibration | S | S | S | F | Existing shared project infrastructure; protected |
-| UWS-PRJ batch assignment and architectural presets | S | S | S | S | Integrated on `staging` via [PR #23](https://github.com/homeextent/planarmto/pull/23) (`PDF-ASSIGN-R1`, Issue #14, `49b25933235676ed1e9736de10dcfb49c467fc6d`); Site container only (drafting deferred) |
-| GUI-02, 03, 05 — Graphical cards, accents and summaries | A | A | A | F | Foundation R5.12; ROOF-UI-14; Floor C.1S-B2 (PR #19) & C.1E (PR #20) |
-| GUI-01, 06 — Organization and visual consistency | P | A | A | F | C.1S interface alignment; Floor C.1S-B2 (PR #19) & C.1E (PR #20) |
-| GUI-04, 07, 08 — Applicability and contextual controls | A | A | A | F | Foundation R5.12; DER-D/F; Floor C.1S-B2 & C.1E modular inspector |
-| GUI-09 — Graphical geometry identification | P | A | P | F | DER-F; applicable workspace reconciliation |
-| GUI-10, 11, 12 — Drafts, navigation and feedback | P | A | P | F | DER-D/F; applicable workspace reconciliation |
-| GUI-13 — Creation and editing consistency | A | A | P | F | System Bible; accepted construction workflows |
-| DRF-01 — Exact dimensional drafting | P | A | P | F | C1A; C1B-R1/D09; C2A-P-R1/F01; Floor tape measure defect open |
-| DRF-02 — Dimension presentation | P | A | A | F | ROOF-UI-03; Floor C.1E exact dimensional presentation |
-| DRF-03 — Object Snap Tracking | D | A | A | F | OST-A accepted; OST-B accepted (PR #18); OST-C gated |
-| DRF-04 — Temporary hold-S override | P | A | A | F | Accepted optional snapping/tracking contract (OST-A & OST-B) |
-| DRF-05 — Selection and editing | A | A | A | F | Accepted workspace behavior; Floor C.1S-B2 & C.1E |
-| DRF-06 — History selection retention | D | A | A | F | UX-HIST-01; Foundation exclusion preserved |
-| CON-01, 02 — Geometry reuse and supported relationships | A | A | A | F | Foundation R5.12; DER-B through DER-F; Floor C.1E shell & rooms |
-| CON-03, 04, 05 — Defaults, independence and exceptions | A | A | A | F | Foundation R5.12; Roof acceptance; Floor C.1E defaults & overrides |
-| CON-06, 07, 08 — Reviewed changes and lifecycle | A | A | P | F | Existing specialist transaction and measurement authority |
-| MEA-01 — Authoritative material measurement | A | A | A | F | Foundation R5.12; Roof C.1S-B1; Floor C.1E (PR #20) |
-| MEA-02, 03 — Precision and provenance | A | A | A | F | Existing engine authority; Floor C.1E (PR #20) |
-| MEA-04, 05, 06 — Applicability, ownership and grouping | A | A | A | F | Specialist measurement contracts; Floor C.1E; C.2 boundary preserved |
-| MEA-07 — Informational equivalents | A | A | A | F | Accepted quantity reporting conventions; Floor C.1E spray foam BF |
-| MEA-08 — Financial separation | P | A | A | F | Original C.1S product decisions; Floor C.1E zero-pricing ledger |
-| MEA-09 — Floor material measurement boundary | Not applicable | Not applicable | A | Not applicable | Floor C.1E (PR #20) — 23 implemented numbered FMTO-R1 families |
-| INT-01, 07, 08 — Isolation, persistence and architecture | A | A | A | F | Schema v3 and existing project architecture |
-| INT-02, 03, 04 — Reviewed transactions and validity | A | A | P | F | Existing workspace transaction contracts |
-| INT-05, 06 — Direct editing and unrelated scope protection | A | A | P | F | Existing workspace-specific transaction contracts |
+| Requirement or group | Foundation | Roof | Floor | Elevation | Site | Governing evidence or gate |
+|---|---|---|---|---|---|---|
+| Existing PDF import and manual calibration | S | S | S | S | F | Existing shared project infrastructure; protected |
+| UWS-PRJ batch assignment and architectural presets | S | S | S | S | S | Integrated on `staging` via [PR #23](https://github.com/homeextent/planarmto/pull/23) (`PDF-ASSIGN-R1`, Issue #14, `49b25933235676ed1e9736de10dcfb49c467fc6d`) & [PR #37](https://github.com/homeextent/planarmto/pull/37) (`UX-POLISH-R1`); Site container only (drafting deferred) |
+| GUI-02, 03, 05 — Graphical cards, accents and summaries | A | A | A | A | F | Foundation R5.12; ROOF-UI-14; Floor C.1S-B2 (PR #19) & C.1E (PR #20); Elevation ELEV-R1-A–B (PR #33–#34) |
+| GUI-01, 06 — Organization and visual consistency | P | A | A | A | F | C.1S interface alignment; Floor C.1S-B2 (PR #19) & C.1E (PR #20); Elevation ELEV-R1-A–C |
+| GUI-04, 07, 08 — Applicability and contextual controls | A | A | A | A | F | Foundation R5.12; DER-D/F; Floor C.1S-B2 & C.1E modular inspector; Elevation ELEV-R1-B |
+| GUI-09 — Graphical geometry identification | P | A | P | A | F | DER-F; Elevation surface/region/opening highlights; applicable workspace reconciliation |
+| GUI-10, 11, 12 — Drafts, navigation and feedback | P | A | P | A | F | DER-D/F; Elevation ELEV-R1-B; applicable workspace reconciliation |
+| GUI-13 — Creation and editing consistency | A | A | P | A | F | System Bible; accepted construction workflows |
+| GUI-14 — Platform-wide Floor workspace styling baseline | D | D | A | A | F | Floor C.1E (PR #20); Elevation ELEV-R1-A–C (PR #33–#35); Roof/Foundation inspector restyling deferred |
+| GUI-15 — Universal left canvas tool palette standard | A | A | A | A | F | Integrated across all 4 active workspaces via [PR #43](https://github.com/homeextent/planarmto/pull/43) (`7f755da13d7b05621e58d4b914b31015863da6ee`) |
+| ANN-01 — Universal Text Label / Note tool & properties popover | A | A | A | A | F | Integrated across all 4 active workspaces via [PR #44](https://github.com/homeextent/planarmto/pull/44) (`9b2e64a123256309bfe29754f0ac5d696c14a1bd`) |
+| SEL-01 — Universal 3-layer Select & Move & `V`/`T` shortcuts | A | A | A | A | F | Integrated across all 4 active workspaces via [PR #45](https://github.com/homeextent/planarmto/pull/45) (`89a9bbaef9759763b60d61f11b10c86fab9911f2`) |
+| DRF-01 — Exact dimensional drafting | P | A | A | D | F | C1A; C1B-R1/D09; C2A-P-R1/F01; Floor Tape Measure restored (`UTM-R1`, PR #21); Elevation keyboard drafting separately gated |
+| DRF-02 — Dimension presentation | P | A | A | A | F | ROOF-UI-03; Floor C.1E exact dimensional presentation; Elevation ELEV-R1-B |
+| DRF-03 — Object Snap Tracking | D | A | A | A | F | OST-A accepted; OST-B accepted (PR #18); Elevation OST (PR #34); OST-C gated |
+| DRF-04 — Temporary hold-S override | P | A | A | A | F | Accepted optional snapping/tracking contract (OST-A, OST-B, ELEV-R1-B/C) |
+| DRF-05 — Selection and editing | A | A | A | A | F | Accepted workspace behavior; Floor C.1S-B2 & C.1E; Elevation ELEV-R1-C (PR #35); UWS-SEL-01 (PR #45) |
+| DRF-06 — History selection retention | D | A | A | A | F | UX-HIST-01; Elevation ELEV-R1-B/C; Foundation exclusion preserved |
+| DRF-07 — Primitive drawing tool geometry & snapping contracts | A | A | A | A | F | Codified in `UX-POLISH-R1` ([PR #37](https://github.com/homeextent/planarmto/pull/37), `fd5ae9e8f68137be722828c4c1c64de62c04fe04`) |
+| CON-01, 02 — Geometry reuse and supported relationships | A | A | A | A | F | Foundation R5.12; DER-B through DER-F; Floor C.1E shell & rooms; Elevation host/region/division |
+| CON-03, 04, 05 — Defaults, independence and exceptions | A | A | A | A | F | Foundation R5.12; Roof acceptance; Floor C.1E defaults & overrides; Elevation assembly defaults |
+| CON-06, 07, 08 — Reviewed changes and lifecycle | A | A | P | A | F | Existing specialist transaction and measurement authority |
+| MEA-01 — Authoritative material measurement | A | A | A | A | F | Foundation R5.12; Roof C.1S-B1; Floor C.1E (PR #20); Elevation ELEV-R1-B (PR #34); EXT-AUTH-R1-A (PR #36) |
+| MEA-02, 03 — Precision and provenance | A | A | A | A | F | Existing engine authority; Floor C.1E (PR #20); Elevation ELEV-R1-B; C.2A–C.2C reporting |
+| MEA-04, 05, 06 — Applicability, ownership and grouping | A | A | A | A | F | Specialist measurement contracts; Floor C.1E; EXT-AUTH-R1-A; C.2A–C.2C integrated |
+| MEA-07 — Informational equivalents | A | A | A | A | F | Accepted quantity reporting conventions; Floor C.1E spray foam BF; C.2A non-additive routing |
+| MEA-08 — Financial separation | P | A | A | A | F | Original C.1S product decisions; Floor C.1E & Elevation zero-pricing ledgers; C.2B–C.2C independent Material Catalogue |
+| MEA-09 — Floor material measurement boundary | Not applicable | Not applicable | A | Not applicable | Not applicable | Floor C.1E (PR #20) — 23 implemented numbered FMTO-R1 families |
+| INT-01, 07, 08 — Isolation, persistence and architecture | A | A | A | A | F | Schema v3 and existing project architecture |
+| INT-02, 03, 04 — Reviewed transactions and validity | A | A | P | A | F | Existing workspace transaction contracts |
+| INT-05, 06 — Direct editing and unrelated scope protection | A | A | P | A | F | Existing workspace-specific transaction contracts |
 
 Accepted classifications refer to applicable supported functionality, not universal conformance across every possible tool or specialist construction condition.
 
@@ -545,6 +550,10 @@ Floor `C.1E` is the accepted, qualified and protected staging baseline (integrat
 Preserve accepted Floor drafting, authoritative material measurement (`23` implemented numbered `FMTO-R1` families), construction specifications, modular inspector interface, closed exterior shells, fixture schedules, history and persistence.
 
 Future Floor enhancements or corrective changes require separate authorization.
+
+### Exterior Elevation — `ELEV-R1-A`–`C`
+
+Exterior Elevation (`ELEV-R1-A` [PR #33](https://github.com/homeextent/planarmto/pull/33), `ELEV-R1-B` [PR #34](https://github.com/homeextent/planarmto/pull/34), `ELEV-R1-C` [PR #35](https://github.com/homeextent/planarmto/pull/35)) is integrated on `staging` alongside Cross-Workspace Exterior Envelope Measurement Authority (`EXT-AUTH-R1-A`, [PR #36](https://github.com/homeextent/planarmto/pull/36)). `ELEV-R1-D` (Confirmed Derived Siding Accessories) and Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`) remain separately gated.
 
 ### Site
 
@@ -580,4 +589,4 @@ A roadmap entry, adoption register entry or universal requirement is not authori
 - docs/c1s-b-cross-workspace-interface-alignment.md — Coordinated workspace interface requirements.
 - docs/c1s-b1-r4-integration.md — Roof integration requirements.
 - docs/coding-agent-transition.md — Development continuity and accepted checkpoints.
-- GitHub Issue #14 — Deferred multi-page PDF workspace assignment and architectural scale presets.
+- GitHub Issue #14 — Multi-page PDF workspace assignment and architectural scale presets (**Completed** via `PDF-ASSIGN-R1`, [PR #23](https://github.com/homeextent/planarmto/pull/23)).

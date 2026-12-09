@@ -2,7 +2,25 @@
 
 The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) govern current scope and milestone sequencing. Earlier transition and validation records follow the current handoff.
 
-## Current staging checkpoint (`C.2A`–`C.2C` closeout)
+## Current staging checkpoint (Pre-release governance & UWS polish closeout)
+
+Following `C.2A`–`C.2C` ([PR #38](https://github.com/homeextent/planarmto/pull/38)–[PR #40](https://github.com/homeextent/planarmto/pull/40)), **Pre-Production QA Batch 1 & 2** ([PR #41](https://github.com/homeextent/planarmto/pull/41), [PR #42](https://github.com/homeextent/planarmto/pull/42)) and **Platform-Wide UWS Standardization & Workspace Bar Polish** (`UWS-GUI-15` [PR #43](https://github.com/homeextent/planarmto/pull/43), `UWS-ANN-01` [PR #44](https://github.com/homeextent/planarmto/pull/44), `UWS-SEL-01` [PR #45](https://github.com/homeextent/planarmto/pull/45), and Workspace Bar Polish & Pre-`v2.16.0` Banner Cleanup [PR #46](https://github.com/homeextent/planarmto/pull/46)) are integrated and verified on `staging`. Zero unmerged local or remote branches exist.
+
+| Reference | Identity |
+| --- | --- |
+| Integrated staging application baseline (`PR #46` merge) | `ab132a80b022b0bf90b609d859c7bb7d37c6f09f` |
+| Retained `QA Batch 1–2` branches (`PR #41` → `040601e`, `PR #42` → `10e436d`) | `fix/qa-batch1-aperture-drag-viewport-inputs` @ `8532c615a8dffdeb7a22eeaa1d56535f82707937` · `feature/qa-batch2-materials-and-pdf-budget` @ `525fd242f2e39262682dcd5234a43f37ace3c701` |
+| Retained `UWS-GUI-15` feature branch (`feature/uws-palette-symmetry`, PR #43 → `7f755da13d7b05621e58d4b914b31015863da6ee`) | `19ed6a76a298b1da45edee84501e97e0b26e7077` · CI [`48154193843`](https://github.com/homeextent/planarmto/actions/runs/48154193843) & [`48156415517`](https://github.com/homeextent/planarmto/actions/runs/48156415517) (647 Node + 190 Chromium = 837/837 + WP) |
+| Retained `UWS-ANN-01` feature branch (`feature/uws-ann-01-text-label`, PR #44 → `9b2e64a123256309bfe29754f0ac5d696c14a1bd`) | `d14e049add4daa33723e7bb8cf7d36792b1ced8c` · CI [`48166389204`](https://github.com/homeextent/planarmto/actions/runs/48166389204) & [`48168605724`](https://github.com/homeextent/planarmto/actions/runs/48168605724) (647 Node + 191 Chromium = 838/838 + WP) |
+| Retained `UWS-SEL-01` feature branch (`feature/uws-sel-01-select-move`, PR #45 → `89a9bbaef9759763b60d61f11b10c86fab9911f2`) | `0dbe26a641fd6f79e44d3ab096cc81956fe530e0` · CI [`48176832983`](https://github.com/homeextent/planarmto/actions/runs/48176832983) & [`48178563332`](https://github.com/homeextent/planarmto/actions/runs/48178563332) (647 Node + 194 Chromium = 841/841 + WP) |
+| Retained `Workspace Bar Polish` branch (`feature/uws-workspace-bar-polish`, PR #46 → `ab132a80b022b0bf90b609d859c7bb7d37c6f09f`) | `11f36d5d9752f6ed5f8f4256486c21435f326e72` |
+| Pre-merge CI (`PR #46`, `Validate PlanarMTO`) | Run [`48187256831`](https://github.com/homeextent/planarmto/actions/runs/48187256831) · Job `147905503168` · 647 Node (15 suites) + 195 Chromium = 842/842 + isolated WP integration |
+| Post-merge `staging` CI (`PR #46`, `Validate PlanarMTO`) | Run [`48188779626`](https://github.com/homeextent/planarmto/actions/runs/48188779626) · Job `147910797734` · 647 Node (15 suites) + 195 Chromium = 842/842 + isolated WP integration |
+| Next active priority gate | **Integrated acceptance and separately authorized production promotion (`v2.16.0`)** |
+| Owner-deferred / separately gated enhancements | `EXT-AUTH-R1-B` (ID-backed `Hybrid` physical coverage allocation), external supplier sync / HD Price Scraper adaptation, `ELEV-R1-D` (Confirmed Derived Siding Accessories), Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`), `OST-C`, `ROOF-DER-03`, and Site `C.1D` |
+| Protected production `main` | `0423cb605d99d32b6a537f01e7115157388b9ccd` (`v2.15.1`, schema `v3`) |
+
+## Prior staging checkpoint (`C.2A`–`C.2C` closeout)
 
 Following `C.1E` Floor closeout (V13), `UTM-R1` ([PR #21](https://github.com/homeextent/planarmto/pull/21)), `PDF-ASSIGN-R1` ([PR #23](https://github.com/homeextent/planarmto/pull/23)), `RIM-ENV-R1` ([PR #25](https://github.com/homeextent/planarmto/pull/25)), `GABLE-ENV-R1` ([PR #28](https://github.com/homeextent/planarmto/pull/28)), `ELEV-R1-A`–`C` ([PR #33](https://github.com/homeextent/planarmto/pull/33), [PR #34](https://github.com/homeextent/planarmto/pull/34), [PR #35](https://github.com/homeextent/planarmto/pull/35)), `EXT-AUTH-R1-A` ([PR #36](https://github.com/homeextent/planarmto/pull/36)), and `UX-POLISH-R1` ([PR #37](https://github.com/homeextent/planarmto/pull/37)), the complete **`C.2` Dedicated Consolidated Material Takeoff Reporting, Material Catalogue & Optional Pricing** programme is integrated on `staging` across **`C.2A`** ([PR #38](https://github.com/homeextent/planarmto/pull/38)), **`C.2B`** ([PR #39](https://github.com/homeextent/planarmto/pull/39)), and **`C.2C`** ([PR #40](https://github.com/homeextent/planarmto/pull/40)).
 

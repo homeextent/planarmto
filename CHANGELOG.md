@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 + C.2A–C.2C + UWS-GUI-15 + UWS-ANN-01 + UWS-SEL-01 + Workspace Bar Polish (staging release train)
+## [Unreleased] — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + Floor/Gable Polish (#30–#32) + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 + C.2A–C.2C + QA Batch 1–2 (#41–#42) + UWS-GUI-15 + UWS-ANN-01 + UWS-SEL-01 + Workspace Bar Polish (staging release train)
 
 ### Workspace Bar Polish & Pre-`v2.16.0` Banner Cleanup (`PR #46`)
 
@@ -28,6 +28,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Integrated on `staging` (`PR #43`):** Merged into `staging` on December 8, 2026 at `7f755da13d7b05621e58d4b914b31015863da6ee` (feature branch `feature/uws-palette-symmetry` @ `19ed6a76a298b1da45edee84501e97e0b26e7077` retained). Pre-merge CI ([run `48154193843`](https://github.com/homeextent/planarmto/actions/runs/48154193843), job `147789036753`) and post-merge `staging` CI ([run `48156415517`](https://github.com/homeextent/planarmto/actions/runs/48156415517), job `147796895397`) passed all stages including 15 Node suites (`647` Node tests), `190` Chromium Playwright tests (`837` CI tests total), bundled PDF worker `.js` byte parity, and isolated WordPress integration.
 - **Universal Left Palette Standard (`docs/universal-workspace-standard.md`, `src/components/paletteStyles.ts`, `RoofWorkspace.tsx`, `FoundationWorkspace.tsx`, `Toolbar.tsx`, `ElevationToolbar.tsx`):** Codified `UWS-GUI-15` and aligned Roof (`Roof Tool Palette`) and Foundation (`Foundation Tool Palette`) to the shared `w-64` left rail with `DRAFTING & GEOMETRY` first, `Annotation` renamed to `Text Label / Note` in Group 1 utilities, and separate collapsed `ROOF COMPONENTS` / `FOUNDATION COMPONENTS` and specialist groups, with zero changes to measurement engines, inspectors, or Schema `v3`. Added `tests/browser/palette-symmetry.spec.ts`.
+
+### Pre-Production QA Batch 2 — Siding Profiles, Window Styles & Balanced PDF Storage Target (`PR #42`)
+
+- **Integrated on `staging` (`PR #42`):** Merged into `staging` on December 8, 2026 at `10e436d87e030e0f7d64febc99903a9aae8c6ce5` (feature branch `feature/qa-batch2-materials-and-pdf-budget` @ `525fd242f2e39262682dcd5234a43f37ace3c701` retained).
+- **Materials & PDF Storage Budget (`types.ts`, `exteriorEnvelope.ts`, `openingMeasurements.ts`, `elevationModel.ts`, `standardMaterialCatalog.ts`, `pdfScaleCalibration.ts`, `ProjectDrawingImportModal.tsx`, `pdfUnderlayImporter.ts`):** Split vinyl siding into distinct `Vinyl Siding (Horizontal)` vs. `Vinyl Siding (Board & Batten)` options across Floor, Elevation, and the pre-seeded Master Material Catalogue; added `Single-Hung`, `Double-Hung`, and `Awning` window styles with deterministic schedule/catalogue parity; and added a `Balanced` PDF storage target budget in multi-page drawing import with unit, catalogue, and Chromium E2E coverage.
+
+### Pre-Production QA Batch 1 — Aperture Drag Alignment, Non-Shifting Storage Warning & Clearable Opening Inputs (`PR #41`)
+
+- **Integrated on `staging` (`PR #41`):** Merged into `staging` on December 8, 2026 at `040601e036992954a45db41fb30316c80e4b4e18` (feature branch `fix/qa-batch1-aperture-drag-viewport-inputs` @ `8532c615a8dffdeb7a22eeaa1d56535f82707937` retained).
+- **Floor Drafting & UI Ergonomics (`CadCanvas.tsx`, `cadMath.ts`, `App.tsx`, `FloorOpeningCard.tsx`):** Fixed Floor aperture drag alignment along host walls, converted the `storageWarning` banner to a non-shifting overlay so canvas coordinates stay stable, made Floor opening width/height numeric inputs cleanly clearable while typing, and added Floor unit and Chromium E2E regression tests.
 
 ### C.2C — Pre-Seeded Master Material Catalogue, 3-Tab Project Settings & Branding, Quick Reference & Native Vector PDF Export (`PR #40`)
 
@@ -72,6 +82,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Integrated on `staging` (`PR #33`):** Merged into `staging` on December 4, 2026 at `df56d3a7a8e7f9dda8c1e6b509821bede14066c9` (feature branch `feature/elev-r1-a` @ `5062283ce4b95a5cf4e568320695bc4ce1a9b16c` retained). Pre-merge CI ([run `47403287741`](https://github.com/homeextent/planarmto/actions/runs/47403287741)) and post-merge `staging` CI ([run `47405756864`](https://github.com/homeextent/planarmto/actions/runs/47405756864), job `145295739809`) passed all stages including 10 Node suites (`606` Node tests), `181` Chromium Playwright tests (`787` CI tests total), bundled PDF worker `.js` byte parity, and isolated WordPress integration.
 - **Typed Elevation Workspace Shell:** Added the generic typed `elevation` workspace in Schema `v3` with full-page PDF assignment and `UTM-R1` scale calibration, minimal `ElevationAssemblyRecord` contract, strict tool/entity isolation, Floor-aligned `ElevationToolbar` / `ElevationInspector` shell (`UWS-GUI-14`), and `tests/elevation-workspace.test.ts` in mandatory CI.
+
+### Floor & Gable Targeted Polish (`PR #30`, `PR #31`, `PR #32`)
+
+- **FLR-TRIM-R1 — Bounded Window Interior Trim (`PR #32`):** Merged into `staging` on December 3, 2026 at `2bc0238307dcf1e6ba47c16c3502dcb5bf6b5798` (`feature/floor-window-interior-trim` @ `c08cabede4da2aa5c1906255ea83340da730c8da` retained). Added additive Schema `v3` window interior trim configuration (`types.ts`, `projectDocument.ts`, `openingMeasurements.ts`, `FloorOpeningCard.tsx`) with unit, persistence, and Chromium E2E tests.
+- **Interior Wall Presets & Cavity Insulation Polish (`PR #31`):** Merged into `staging` on December 3, 2026 at `099ad65384c8a1346eb3c6037349f3471a9f9935` (`feature/floor-interior-wall-polish` @ `cf16415c9cb1b64ae004a85cca0da9dccf757a4d` retained). Removed redundant partition/garage wall presets in favor of structural-only presets, unified the Cavity Insulation dropdown on interior partitions, and simplified drywall notes (`FloorWallCard.tsx`, `InspectorPanel.tsx`).
+- **Gable Canvas Indicators & Addition Tie-In Classification (`PR #30`):** Merged into `staging` on December 3, 2026 at `c88fb4fe95bb53a4bedaa54db3e596d1051c884a` (`feature/gable-ux-polish` @ `f90fd1536071bf6ffd80f12e93f09ef8795fcb1b` retained). Added canvas gable indicators, collapsible multi-gable cards, 2-decimal wall lengths, and addition tie-in interior wall classification (`CadCanvas.tsx`, `FloorGableSection.tsx`, `gableMeasurements.ts`, `wallMeasurements.ts`).
 
 ### GABLE-ENV-R1 — Floor-Derived Exterior Gable Envelope Measurement (`PR #28`)
 
