@@ -1,4 +1,10 @@
 import React from 'react';
+import {parseDimension} from '../engine/precisionDrafting';
+import {resizeWallSegment} from '../engine/floorPrecision';
+import {
+  formatPdfSheetDimensions,
+  getUnderlayCalibrationDisplay,
+} from '../engine/pdfScaleCalibration';
 import {
   FloorplanState,
   SelectionState,
@@ -18,7 +24,7 @@ import {
   calculatePolygonPerimeter,
 } from '../engine/cadMath';
 import { DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT } from '../constants/stamps';
-import { Settings2, Trash2, X, Sliders, Box, Layers, RotateCw, Type } from 'lucide-react';
+import { Settings2, Trash2, X, Sliders, Box, Layers, RotateCw } from 'lucide-react';
 
 import { useProject } from '../context/ProjectContext';
 
@@ -93,7 +99,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       onChange({ ...state, walls: updatedWalls });
     };
 
-    const handleFinishChange = (finish: 'vinyl_siding' | 'brick_veneer' | 'stucco' | 'none') => {
+    const handleFinishChange = (finish: 'vinyl_siding' | 'vinyl_board_batten' | 'brick_veneer' | 'fiber_cement' | 'stucco' | 'none') => {
       const updatedWalls = state.walls.map((w) =>
         w.id === wall.id ? { ...w, finishExterior: finish } : w
       );
@@ -126,8 +132,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
             >
               <option value="exterior_2x6">Exterior 2x6 (Insulated + Sheathing)</option>
-              <option value="interior_2x4">Interior 2x4 (Double Drywall)</option>
-              <option value="partition_2x4">Partition 2x4</option>
+              <option value="interior_2x4">Interior 2x4 Partition</option>
               <option value="plumbing_2x6">Plumbing Wet Wall 2x6</option>
               <option value="bearing_2x6">Load Bearing 2x6</option>
               <option value="foundation_wall">Foundation Wall</option>
@@ -137,14 +142,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-                Length (Derived)
+                Length (centerline)
               </label>
-              <input
-                type="text"
-                disabled
-                value={geom ? `${geom.length.toFixed(2)} ft` : '-'}
-                className="w-full bg-slate-950/60 border border-slate-800/80 rounded-lg px-2 py-1 text-xs text-slate-400 font-mono"
-              />
+              <input key={wall.id+'-'+geom?.length} aria-label="Wall centerline length" defaultValue={geom?String(Number((state.settings.unitSystem==='metric'?geom.length*.3048:geom.length).toFixed(6))):''} className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2 py-1 text-xs" onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur()}} onBlur={e=>{const n=parseDimension(e.target.value,state.settings.unitSystem==='metric');if(n!==null&&geom&&Math.abs(n-geom.length)<1e-6)return;try{if(n===null)throw Error('Enter a positive dimension.');onChange(resizeWallSegment(state,wall.id,n));}catch(err){e.target.value=geom?String(Number((state.settings.unitSystem==='metric'?geom.length*.3048:geom.length).toFixed(6))):'';alert(err instanceof Error?err.message:String(err));}}}/>
+              <p className="text-[10px] text-slate-400">Start fixed; free end only.</p>
             </div>
             <div>
               <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
@@ -230,8 +231,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               disabled={wall.wallType === 'foundation_wall'}
               className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500 [&>option]:bg-slate-900 [&>option]:text-slate-100 disabled:opacity-50"
             >
-              <option value="vinyl_siding">Standard Vinyl / Lap Siding</option>
+              <option value="vinyl_siding">Vinyl Horizontal / Lap Siding</option>
+              <option value="vinyl_board_batten">Vinyl Board &amp; Batten / Vertical Siding</option>
               <option value="brick_veneer">Architectural Brick / Stone Veneer</option>
+              <option value="fiber_cement">Fiber Cement Siding</option>
               <option value="stucco">Cement Stucco</option>
               <option value="none">None (Interior wall)</option>
             </select>
@@ -944,7 +947,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       handleUpdateAperture({ windowFinish });
     };
 
-    const handleWindowStyleChange = (windowStyle: 'slider' | 'fixed' | 'casement') => {
+    const handleWindowStyleChange = (windowStyle: 'slider' | 'fixed' | 'casement' | 'single_hung' | 'double_hung' | 'awning') => {
       handleUpdateAperture({ windowStyle });
     };
 
@@ -1023,8 +1026,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
                 >
                   <option value="slider">Single / Double Slider</option>
+                  <option value="single_hung">Single-Hung</option>
+                  <option value="double_hung">Double-Hung</option>
+                  <option value="casement">Casement (+25%)</option>
+                  <option value="awning">Awning</option>
                   <option value="fixed">Fixed / Picture (-15%)</option>
-                  <option value="casement">Casement / Awning (+25%)</option>
                 </select>
               </div>
             </>
@@ -1606,146 +1612,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     );
   }
 
-  // 7. ANNOTATION INSPECTOR
-  if (selection.type === 'annotation') {
-    const annotation = (state.annotations || []).find((a) => a.id === selection.id);
-    if (!annotation) return null;
-
-    const handleTextChange = (text: string) => {
-      const updated = (state.annotations || []).map((a) =>
-        a.id === annotation.id ? { ...a, text } : a
-      );
-      onChange({ ...state, annotations: updated });
-    };
-
-    const handleFontSizeChange = (fontSize: number) => {
-      const updated = (state.annotations || []).map((a) =>
-        a.id === annotation.id ? { ...a, fontSize } : a
-      );
-      onChange({ ...state, annotations: updated });
-    };
-
-    const handleColorChange = (color: string) => {
-      const updated = (state.annotations || []).map((a) =>
-        a.id === annotation.id ? { ...a, color } : a
-      );
-      onChange({ ...state, annotations: updated });
-    };
-
-    const handleRotate = () => {
-      const currentRot = annotation.rotation || 0;
-      const nextRot = (currentRot + 90) % 360;
-      const updated = (state.annotations || []).map((a) =>
-        a.id === annotation.id ? { ...a, rotation: nextRot } : a
-      );
-      onChange({ ...state, annotations: updated });
-    };
-
-    const colorOptions = [
-      { label: 'Cyan / Sky', val: '#38bdf8' },
-      { label: 'Violet', val: '#a78bfa' },
-      { label: 'Amber', val: '#fbbf24' },
-      { label: 'Emerald', val: '#34d399' },
-      { label: 'White', val: '#f8fafc' },
-      { label: 'Rose', val: '#fb7185' },
-    ];
-
-    return (
-      <div className="absolute top-16 right-88 w-72 bg-slate-900/95 border border-slate-700/80 backdrop-blur-md rounded-2xl shadow-2xl p-4 text-slate-200 z-20 text-xs">
-        <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-800">
-          <div className="flex items-center gap-2 font-bold text-violet-400">
-            <Type className="w-4 h-4" />
-            <span>Text Annotation Properties</span>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-1 text-slate-400 hover:text-white rounded-md cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="space-y-3">
-          <div>
-            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-              Note Text
-            </label>
-            <textarea
-              rows={3}
-              value={annotation.text}
-              onChange={(e) => handleTextChange(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-xs text-slate-200 focus:outline-none focus:border-violet-500 font-sans resize-none"
-              placeholder="Enter note or title..."
-            />
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-                Font Size
-              </label>
-              <select
-                value={annotation.fontSize || 14}
-                onChange={(e) => handleFontSizeChange(parseInt(e.target.value, 10) || 14)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-violet-500"
-              >
-                <option value={11}>11px - Small Spec</option>
-                <option value={14}>14px - Standard Note</option>
-                <option value={18}>18px - Section Subhead</option>
-                <option value={24}>24px - Room/Zone Title</option>
-                <option value={32}>32px - Plan Title</option>
-              </select>
-            </div>
-            <div>
-              <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-                Orientation
-              </label>
-              <button
-                onClick={handleRotate}
-                className="w-full px-2 py-1.5 bg-slate-800 hover:bg-slate-700 text-violet-300 font-semibold rounded-lg flex items-center justify-center gap-1 border border-slate-700 cursor-pointer"
-              >
-                <RotateCw className="w-3 h-3" />
-                <span>{annotation.rotation || 0}°</span>
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
-              Text Accent Color
-            </label>
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {colorOptions.map((opt) => (
-                <button
-                  key={opt.val}
-                  onClick={() => handleColorChange(opt.val)}
-                  title={opt.label}
-                  className={`w-6 h-6 rounded-full border flex items-center justify-center transition-transform ${
-                    (annotation.color || '#38bdf8') === opt.val
-                      ? 'border-white scale-110 shadow-sm'
-                      : 'border-transparent hover:scale-105'
-                  }`}
-                  style={{ backgroundColor: opt.val }}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className="pt-2 border-t border-slate-800 flex justify-end">
-            <button
-              onClick={onDelete}
-              className="px-2.5 py-1 bg-red-950/60 hover:bg-red-900 border border-red-500/30 text-red-300 rounded text-xs flex items-center gap-1 cursor-pointer"
-            >
-              <Trash2 className="w-3 h-3" />
-              Delete Text
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // 8. UNDERLAY INSPECTOR
+  // 7. UNDERLAY INSPECTOR (Text Annotation editing moved to AnnotationPropertiesPopover per UWS-ANN-01)
   if (selection.type === 'underlay') {
     const underlay = state.underlay;
     if (!underlay) return null;
@@ -1817,6 +1684,46 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         <div className="space-y-4">
+          {(() => {
+            const calDisplay = getUnderlayCalibrationDisplay(underlay);
+            const src = underlay.pdfSource;
+            return (
+              <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-2.5 space-y-1.5 text-[11px]">
+                {src && (
+                  <div className="text-slate-300">
+                    <div className="font-semibold text-white truncate" title={src.filename}>
+                      {src.filename} · Page {src.page}
+                    </div>
+                    <div className="text-slate-400">
+                      {src.width} × {src.height} px
+                      {src.pageWidthPoints && src.pageHeightPoints
+                        ? ` · ${formatPdfSheetDimensions(src.pageWidthPoints, src.pageHeightPoints, state.settings.unitSystem)}`
+                        : ''}
+                      {src.rotation ? ` · ${src.rotation}°` : ''}
+                    </div>
+                  </div>
+                )}
+                {calDisplay && (
+                  <div
+                    className={`rounded px-2 py-1 border ${
+                      calDisplay.needsVerification
+                        ? 'bg-amber-950/50 border-amber-600/50 text-amber-200'
+                        : 'bg-emerald-950/40 border-emerald-600/40 text-emerald-200'
+                    }`}
+                  >
+                    <div className="font-semibold">{calDisplay.shortLabel}</div>
+                    <div className="text-[10px] opacity-90">{calDisplay.detailLabel}</div>
+                  </div>
+                )}
+                {underlay.calibration?.mixedScaleAdvisory && (
+                  <div className="text-[10px] text-amber-300">
+                    Mixed-scale/scanned sheet: verify against the chosen reference region.
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="text-[10px] uppercase font-bold text-slate-400">
@@ -1889,11 +1796,6 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
             <button
               onClick={() => {
-                saveSnapSetting({ enabled: state.settings.gridSnap, size: state.settings.gridSnapSize });
-                onChange({
-                  ...state,
-                  settings: { ...state.settings, gridSnap: false }
-                });
                 if (onToolChange) onToolChange('calibrate_scale');
                 onClose();
               }}

@@ -23,7 +23,133 @@ export type UnitSystem = 'imperial' | 'metric'; // imperial: feet/inches & SF, m
 export type CanvasTheme = 'dark' | 'light' | 'blueprint';
 export type WallJustification = 'interior_face' | 'centerline' | 'exterior_face';
 
-export type WallType = 'exterior_2x6' | 'interior_2x4' | 'partition_2x4' | 'plumbing_2x6' | 'bearing_2x6' | 'foundation_wall';
+export type WallType = 'exterior_2x6' | 'interior_2x4' | 'partition_2x4' | 'plumbing_2x6' | 'bearing_2x6' | 'garage_separation' | 'foundation_wall';
+
+export type FloorPlatformSystem = '2x10_spf' | '2x12_spf' | 'i_joist' | 'floor_truss' | 'slab_on_grade';
+export type FloorSubfloorMaterial = 'osb_34_tg' | 'osb_58_tg' | 'plywood_34_tg' | 'plywood_58_tg';
+export type FloorJoistSpacing = 12 | 16 | 19.2 | 24;
+
+export type ExteriorSheathingMaterial =
+  | 'osb_7_16'
+  | 'osb_1_2'
+  | 'plywood_1_2'
+  | 'plywood_5_8'
+  | 'integrated_wrb_sheathing'
+  | 'integrated_wrb_insulated_sheathing'
+  | 'none';
+
+export type ExteriorWrbMode =
+  | 'separate_housewrap'
+  | 'integrated'
+  | 'none';
+
+export type ExteriorCladdingMaterial =
+  | 'vinyl_siding'
+  | 'vinyl_board_batten'
+  | 'brick_veneer'
+  | 'fiber_cement'
+  | 'stucco'
+  | 'none';
+
+export interface ExteriorEnvelopeSpec {
+  sheathing?: ExteriorSheathingMaterial;
+  sheathingProduct?: string;
+  wrb?: ExteriorWrbMode;
+  wrbProduct?: string;
+  cladding?: ExteriorCladdingMaterial;
+  claddingProduct?: string;
+}
+
+export interface ExteriorEnvelopeLayerOverride {
+  /** Optional layer overrides; omitted layers inherit from adjoining exterior walls. */
+  sheathing?: ExteriorSheathingMaterial;
+  sheathingProduct?: string;
+  wrb?: ExteriorWrbMode;
+  wrbProduct?: string;
+  cladding?: ExteriorCladdingMaterial;
+  claddingProduct?: string;
+}
+
+export interface FloorRimEnvelopeOverride extends ExteriorEnvelopeLayerOverride {
+  /** Explicitly exclude the rim-band exterior envelope for this platform assembly. */
+  excluded?: boolean;
+  /** Optional exceptional rim-band height override in inches (omitted = confirmed framing depth). */
+  bandHeightInches?: number;
+}
+
+export type FloorGableOpening =
+  | {
+      id: string;
+      label?: string;
+      widthFt: number;
+      heightFt: number;
+      customAreaSf?: undefined;
+    }
+  | {
+      id: string;
+      label?: string;
+      customAreaSf: number;
+      widthFt?: undefined;
+      heightFt?: undefined;
+    };
+
+export interface FloorGableSpec {
+  id: string;
+  label?: string;
+  /** Ordered collinear exterior wall IDs forming the supporting gable run. */
+  wallIds: string[];
+  /** Confirmed roof pitch expressed as rise per 12 (positive finite number). */
+  pitchRise: number;
+  /** Optional confirmed partial-span physical coverage along the collinear run (feet). */
+  spanOverrideFt?: number;
+  /** Start offset along canonical run orientation when partial-span coverage is used (feet, default 0). */
+  startOffsetFt?: number;
+  /** Confirmed canonical run start point at creation/confirmation to detect movement on partial-span gables. */
+  anchorStart?: { x: number; y: number };
+  /** Confirmed canonical run unit direction vector to detect rotation/orientation shifts. */
+  anchorDirection?: { x: number; y: number };
+  /** Gable-only openings/exclusions above wall top plate (never Floor apertures; never schedule items). */
+  openings?: FloorGableOpening[];
+  /** Optional per-layer exterior envelope overrides; omitted layers inherit from covered exterior walls. */
+  envelopeOverride?: ExteriorEnvelopeLayerOverride;
+  /** Explicit contractor exclusion. */
+  excluded?: boolean;
+}
+
+export const DEFAULT_EXTERIOR_ENVELOPE: Required<
+  Pick<ExteriorEnvelopeSpec, 'sheathing' | 'wrb' | 'cladding'>
+> = {
+  sheathing: 'osb_7_16',
+  wrb: 'separate_housewrap',
+  cladding: 'vinyl_siding',
+};
+
+export interface FloorPlatformSpec {
+  system: FloorPlatformSystem;
+  subfloor?: FloorSubfloorMaterial;
+  joistSpacingInches?: FloorJoistSpacing;
+  rimBoard?: boolean;
+  /** Contractor-confirmed framing depth in inches (required for i_joist and floor_truss). */
+  framingDepthInches?: number;
+  /** Optional advanced rim-band exterior envelope exceptions and overrides. */
+  rimEnvelope?: FloorRimEnvelopeOverride;
+}
+
+export interface FloorPlatformAssemblyOverride {
+  id: string;
+  name?: string;
+  anchorNodeIds: string[];
+  platform: FloorPlatformSpec;
+}
+
+export const DEFAULT_FLOOR_PLATFORM: FloorPlatformSpec = {
+  system: '2x10_spf',
+  subfloor: 'osb_34_tg',
+  joistSpacingInches: 16,
+  rimBoard: true,
+};
+
+export type FloorLayerVisibility = 'all' | 'framing_finishes' | 'electrical_lighting' | 'plumbing';
 
 export type WallPreset = 'interior_2x4' | 'exterior_2x6' | 'foundation_10';
 
@@ -46,6 +172,15 @@ export type ApertureType =
   | 'door_bifold_double'
   | 'cased_opening';
 
+export type FloorOpeningHeaderSpec =
+  | '2ply_2x6'
+  | '2ply_2x8'
+  | '2ply_2x10'
+  | '2ply_2x12'
+  | '2ply_lvl'
+  | '3ply_lvl'
+  | 'span_only';
+
 export interface Aperture {
   id: string;
   wallId: string;
@@ -56,13 +191,15 @@ export interface Aperture {
   type: ApertureType;
   label?: string;
   windowFinish?: 'white' | 'black';
-  windowStyle?: 'slider' | 'fixed' | 'casement';
+  windowStyle?: 'slider' | 'fixed' | 'casement' | 'single_hung' | 'double_hung' | 'awning';
   swingSide?: 'left' | 'right' | 'inward' | 'outward';
   hingeSide?: 'left' | 'right';
   pocketDirection?: 'left' | 'right';
   casingSides?: 1 | 2; // 2 for interior passage doors, 1 for exterior doors
+  windowInteriorTrim?: 'picture_frame' | 'stool_apron' | 'none';
   rotation?: number;
   exteriorTrim?: 'fin' | 'brickmold' | 'capping' | 'brickmold_subsill';
+  headerSpec?: FloorOpeningHeaderSpec;
 }
 
 export type StampCategory =
@@ -110,11 +247,32 @@ export type StampType =
   | 'plumbing_tub'
   | 'plumbing_hose_bib'
   | 'plumbing_water_heater'
+  // HVAC & Mechanical
+  | 'hvac_furnace'
+  | 'hvac_ac_condenser'
+  | 'hvac_heat_pump_outdoor'
+  | 'hvac_heat_pump_head'
+  | 'hvac_air_handler'
+  | 'hvac_hrv_erv'
+  | 'hvac_baseboard_heater'
+  | 'hvac_thermostat'
+  | 'hvac_gas_fireplace'
+  | 'hvac_dryer_vent'
   // Civil / Trenching
   | 'utility_trench'
   // Site
   | 'deck_point'
   | 'hardscape_point';
+
+export type FloorColumnSpec = 'telepost_steel' | 'wood_4x4' | 'wood_6x6';
+export type FloorBeamSpec =
+  | 'unspecified'
+  | '3ply_2x10'
+  | '3ply_2x12'
+  | '2ply_lvl'
+  | '3ply_lvl'
+  | 'steel_w8'
+  | 'glulam';
 
 export interface CadStamp {
   id: string;
@@ -127,9 +285,13 @@ export interface CadStamp {
   label?: string;
   // Specific attributes:
   length?: number; // For beam or trench (in feet)
+  columnSpec?: FloorColumnSpec;
+  columnHeight?: number; // Post height in feet (default 9.0)
+  beamSpec?: FloorBeamSpec;
   points?: Array<{ x: number; y: number }>; // For multi-point paths like trenching or stair run
   stairRisers?: number; // Calculated or custom stair risers
-  stairWidth?: number;
+  stairWidth?: number; // Stair width in feet (default 3.0 = 36")
+  stairTreadRunInches?: number; // Tread run in inches (default 10" per 2024 OBC)
   panelType?: 'main' | 'subpanel';
   panelAmperage?: '60A' | '100A' | '125A' | '200A' | '400A';
   heaterType?: 'tank_40' | 'tank_50' | 'tankless' | 'hybrid';
@@ -144,7 +306,9 @@ export interface CadWall {
   wallType: WallType;
   isExteriorManualOverride?: boolean; // optional override
   customStudSpacing?: 16 | 24; // inches on center (default 16)
-  finishExterior?: 'vinyl_siding' | 'brick_veneer' | 'stucco' | 'none';
+  studLengthOverride?: string; // optional override (e.g., '92-5/8" Precut', "12' Stock", custom); omitted = Auto
+  finishExterior?: ExteriorCladdingMaterial;
+  exteriorEnvelope?: ExteriorEnvelopeSpec;
   soundInsulated?: boolean;
   insulationType?: string;
   insulationDepthInches?: number;
@@ -188,6 +352,7 @@ export interface RoomPolygon {
   centroid: { x: number; y: number };
   floorFinish: FloorFinish;
   ceilingHeight: number; // in feet (defaults to project default)
+  ceilingHeightMode?: 'match_walls' | 'custom';
   includeCeilingDrywall?: boolean;
   includeResilientChannel?: boolean;
   ceilingType?: CeilingType;
@@ -466,6 +631,8 @@ export interface CompanyBranding {
   logoUrl?: string; // Data URL or Image URL
   estimatorName?: string;
   projectNumber?: string;
+  clientName?: string;
+  jobsiteAddress?: string;
 }
 
 export interface ProjectSettings {
@@ -483,6 +650,7 @@ export interface ProjectSettings {
   roofPitchScale: number; // e.g. 4 (for 4:12 pitch -> sqrt(1 + (4/12)^2) = 1.054)
   roofOverhangInches: number; // e.g. 18 inches
   studSpacingInches: 16 | 24; // 16" or 24" O.C.
+  gridSnap?: boolean; // Optional for legacy projects
   gridSnapSize: number; // 0.5 ft (6") or 1.0 ft
   angleSnapIncrement: number; // 15, 45, or 90 degrees
   orthoMode: boolean;
@@ -501,10 +669,14 @@ export interface ProjectSettings {
 }
 
 export type ActiveTool =
+  | 'foundation_rectangle' | 'foundation_perimeter' | 'foundation_wall' | 'foundation_strip' | 'foundation_pad' | 'foundation_slab' | 'foundation_trench' | 'foundation_excavation' | 'foundation_backfill' | 'foundation_granular' | 'foundation_insulation' | 'foundation_vertical_insulation' | 'foundation_waterproofing' | 'foundation_drainage'
+  | 'roof_generate' | 'roof_plane' | 'roof_edge' | 'roof_opening' | 'roof_soffit' | 'roof_insulation' | 'roof_vertex'
+  | 'elevation_surface_polygon' | 'elevation_surface_rect' | 'elevation_divide_surface' | 'elevation_opening_rect' | 'elevation_opening_polygon' | 'elevation_linear'
   | 'select'
   | 'wall_pen'
   | 'wall_rect'
   | 'room_box'
+  | 'floor_polygon'
   | 'text_label'
   | 'aperture_window'
   | 'aperture_door'
@@ -542,6 +714,16 @@ export type ActiveTool =
   | 'stamp_plumbing_hose_bib'
   | 'stamp_plumbing_water_heater'
   | 'stamp_plumbing_fixture'
+  | 'stamp_hvac_furnace'
+  | 'stamp_hvac_ac_condenser'
+  | 'stamp_hvac_heat_pump_outdoor'
+  | 'stamp_hvac_heat_pump_head'
+  | 'stamp_hvac_air_handler'
+  | 'stamp_hvac_hrv_erv'
+  | 'stamp_hvac_baseboard_heater'
+  | 'stamp_hvac_thermostat'
+  | 'stamp_hvac_gas_fireplace'
+  | 'stamp_hvac_dryer_vent'
   | 'stamp_utility_trench'
   | 'polygon_deck'
   | 'polygon_hardscape'
@@ -549,9 +731,11 @@ export type ActiveTool =
   | 'calibrate_scale';
 
 export interface SelectionState {
-  type: 'none' | 'node' | 'wall' | 'aperture' | 'stamp' | 'room' | 'deck' | 'hardscape' | 'annotation' | 'underlay' | 'multiple';
+  type: 'foundation' | 'roof' | 'elevation' | 'none' | 'node' | 'wall' | 'aperture' | 'stamp' | 'room' | 'deck' | 'hardscape' | 'annotation' | 'underlay' | 'multiple';
   id?: string;
   ids?: string[];
+  /** Optional selected material region ID when `type === 'elevation'` selects a surface region. */
+  regionId?: string;
 }
 
 export interface InsulationTakeoffItem {
@@ -701,8 +885,48 @@ export interface MTOReport {
   }>;
 }
 
+export type PdfPageRotation = 0 | 90 | 180 | 270;
+
+export interface PdfSourceMetadata {
+  filename: string;
+  page: number;
+  width: number;
+  height: number;
+  sourceDocumentId?: string;
+  pageWidthPoints?: number;
+  pageHeightPoints?: number;
+  rotation?: PdfPageRotation;
+  userUnit?: number;
+  renderScale?: number;
+  downsampleRatio?: number;
+  pdfTransform?: [number, number, number, number, number, number];
+}
+
+export type UnderlayCalibrationStatus = 'uncalibrated' | 'preset_unverified' | 'verified';
+
+export type UnderlayCalibrationMethod =
+  | 'none'
+  | 'preset'
+  | 'custom_scale'
+  | 'preset_confirmed'
+  | 'two_point';
+
+export interface UnderlayCalibrationMetadata {
+  status: UnderlayCalibrationStatus;
+  method: UnderlayCalibrationMethod;
+  presetId?: string;
+  scaleLabel?: string;
+  worldFeetPerPaperInch?: number;
+  verifiedAt?: number;
+  referenceDistanceFeet?: number;
+  measuredDistanceFeet?: number;
+  discrepancyRatio?: number;
+  mixedScaleAdvisory?: boolean;
+}
+
 export interface UnderlayImage {
-  pdfSource?: { filename: string; page: number; width: number; height: number };
+  pdfSource?: PdfSourceMetadata;
+  calibration?: UnderlayCalibrationMetadata;
   src: string;
   url?: string;
   worldX: number; // Top-left corner X in World Feet relative to CAD (0,0)
@@ -711,6 +935,7 @@ export interface UnderlayImage {
   opacity: number;
   isVisible: boolean;
   isLocked: boolean;
+  lastCenteredAt?: number;
 }
 
 export interface ClipboardState {
@@ -733,6 +958,9 @@ export interface FloorplanState {
   rooms: RoomPolygon[];
   decks: DeckArea[];
   hardscapes: HardscapeArea[];
+  floorPlatform?: FloorPlatformSpec;
+  floorPlatformAssemblies?: FloorPlatformAssemblyOverride[];
+  floorGables?: FloorGableSpec[];
   settings: ProjectSettings;
   underlay?: UnderlayImage;
 }

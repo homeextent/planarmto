@@ -1,0 +1,189 @@
+/**
+ * C.2C — Pre-Seeded Canonical Master Material Catalogue Variants.
+ *
+ * Provides standard residential PlanarMTO material variants across Floor (C.1E),
+ * Roof (C.1S-B1), Foundation (R5.12), and Exterior Elevation (ELEV-R1), grouped
+ * under their real Trade Packages and keyed by the exact `buildMaterialVariantKey`
+ * contract used by `projectTakeoffEngine.ts`.
+ *
+ * Enables contractors to configure or CSV-import Master rates once upfront before
+ * drafting any geometry, without creating generic "Saved Catalogue Variants" buckets.
+ */
+
+import type { QuantityUnit } from '../measurements/measurementTypes';
+import {
+  TAKEOFF_TRADE_PACKAGE_LABELS,
+  type TakeoffTradePackageId,
+} from '../models/takeoffReporting';
+import {
+  buildMaterialVariantKey,
+  resolveMaterialCatalogueDefinition,
+} from './materialCatalogue';
+
+export interface StandardCatalogueVariant {
+  materialVariantKey: string;
+  catalogueKey: string;
+  tradePackageId: TakeoffTradePackageId;
+  tradePackageLabel: string;
+  specification: string;
+  constructionUse: string;
+  unit: QuantityUnit;
+  specialistCode: string;
+}
+
+interface StandardSeedSpec {
+  code: string;
+  unit: QuantityUnit;
+  specification: string;
+  purchasingAttributes?: string;
+}
+
+const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
+  // --- 1. LUMBER & FRAMING ---
+  { code: 'floor.platform.subfloor.osb_34_tg.sf', unit: 'SF', specification: '3/4" T&G OSB Subfloor' },
+  { code: 'floor.platform.subfloor.plywood_34_tg.sf', unit: 'SF', specification: '3/4" T&G Plywood Subfloor' },
+  { code: 'floor.platform.joists.2x10_spf.count', unit: 'EA', specification: '2x10 SPF Floor Joists' },
+  { code: 'floor.platform.joists.2x12_spf.count', unit: 'EA', specification: '2x12 SPF Floor Joists' },
+  { code: 'floor.platform.joists.i_joist.count', unit: 'EA', specification: 'Engineered I-Joists' },
+  { code: 'floor.platform.rim_board.2x10.lf', unit: 'LF', specification: '2x10 SPF Rim Board' },
+  { code: 'floor.wall.exterior.2x6.plates.lf', unit: 'LF', specification: '2x6 SPF Wall Plates' },
+  { code: 'floor.wall.interior.2x4.plates.lf', unit: 'LF', specification: '2x4 SPF Wall Plates' },
+  { code: 'floor.wall.exterior.2x6.studs.count', unit: 'EA', specification: '2x6 SPF Wall Studs' },
+  { code: 'floor.wall.interior.2x4.studs.count', unit: 'EA', specification: '2x4 SPF Wall Studs' },
+  { code: 'floor.structural.header.2x8.lf', unit: 'LF', specification: '2-Ply 2x8 SPF Header' },
+  { code: 'floor.structural.header.2x10.lf', unit: 'LF', specification: '2-Ply 2x10 SPF Header' },
+  { code: 'floor.structural.header.lvl.lf', unit: 'LF', specification: 'Engineered LVL Header' },
+  { code: 'floor.structural.beam.lvl.lf', unit: 'LF', specification: 'Engineered LVL Structural Beam' },
+  { code: 'floor.structural.column.post.count', unit: 'EA', specification: 'Structural Support Column / Post' },
+  { code: 'floor.stairs.risers.count', unit: 'EA', specification: 'Stair Risers' },
+
+  // --- 2. EXTERIOR ENVELOPE / SIDING ---
+  { code: 'floor.wall.sheathing.osb_7_16.sf', unit: 'SF', specification: '7/16" OSB Wall Sheathing' },
+  { code: 'floor.wall.sheathing.plywood_1_2.sf', unit: 'SF', specification: '1/2" Plywood Wall Sheathing' },
+  { code: 'floor.wall.sheathing.integrated_wrb_sheathing.sf', unit: 'SF', specification: 'Integrated WRB Structural Sheathing' },
+  { code: 'floor.wall.wrb.separate_housewrap.sf', unit: 'SF', specification: 'Housewrap / WRB Membrane' },
+  { code: 'floor.wall.cladding.vinyl_siding.sf', unit: 'SF', specification: 'Vinyl Horizontal / Lap Siding' },
+  { code: 'floor.wall.cladding.vinyl_board_batten.sf', unit: 'SF', specification: 'Vinyl Board & Batten / Vertical Siding' },
+  { code: 'floor.wall.cladding.fiber_cement.sf', unit: 'SF', specification: 'Fiber Cement Siding' },
+  { code: 'floor.wall.cladding.brick_veneer.sf', unit: 'SF', specification: 'Brick Veneer Cladding' },
+  { code: 'floor.wall.cladding.stucco.sf', unit: 'SF', specification: 'Exterior Stucco Cladding' },
+  { code: 'floor.opening.exterior_trim.brickmold.lf', unit: 'LF', specification: 'Exterior Vinyl Brickmold Trim' },
+  { code: 'floor.opening.exterior_trim.capping.lf', unit: 'LF', specification: 'Aluminum Brake-Metal Capping' },
+  { code: 'elevation.linear.flashing', unit: 'LF', specification: 'Exterior Transition / Drip Flashing' },
+
+  // --- 3. ROOFING ---
+  { code: 'roof.covering', unit: 'SF', specification: 'Sloped Roof Covering (Net)' },
+  { code: 'roof.edge.eave', unit: 'LF', specification: 'Roof Eave Edge' },
+  { code: 'roof.edge.rake', unit: 'LF', specification: 'Roof Rake Edge' },
+  { code: 'roof.edge.ridge', unit: 'LF', specification: 'Roof Ridge Edge' },
+  { code: 'roof.edge.hip', unit: 'LF', specification: 'Roof Hip Edge' },
+  { code: 'roof.edge.valley', unit: 'LF', specification: 'Roof Valley Edge' },
+  { code: 'roof.fascia', unit: 'LF', specification: 'Roof Perimeter Fascia' },
+  { code: 'roof.gutter', unit: 'LF', specification: 'Roof Perimeter Eavestrough / Gutter' },
+  { code: 'roof.soffit.run', unit: 'LF', specification: 'Roof Perimeter Soffit Run' },
+  { code: 'roof.soffit.area', unit: 'SF', specification: 'Roof Finished Soffit Area' },
+
+  // --- 4. FOUNDATION & CONCRETE ---
+  { code: 'foundation.wall.concrete', unit: 'CY', specification: 'Poured Concrete — Foundation Walls' },
+  { code: 'foundation.footing.strip.concrete', unit: 'CY', specification: 'Poured Concrete — Strip Footings' },
+  { code: 'foundation.slab.concrete', unit: 'CY', specification: 'Poured Concrete — Interior Slab' },
+  { code: 'foundation.footing.pad.count', unit: 'EA', specification: 'Concrete Pad Footings' },
+  { code: 'foundation.granular.base', unit: 'CY', specification: '3/4" Clear Granular Base' },
+  { code: 'foundation.waterproofing.membrane', unit: 'SF', specification: 'Foundation Exterior Waterproofing Membrane' },
+  { code: 'foundation.drainage.perimeter', unit: 'LF', specification: '4" Perforated Perimeter Weeping Tile' },
+
+  // --- 5. INSULATION & THERMAL ---
+  { code: 'floor.wall.insulation.fiberglass_batt_r20.sf', unit: 'SF', specification: 'R-20 Fiberglass Batt Wall Insulation' },
+  { code: 'floor.wall.insulation.mineral_wool_r22.sf', unit: 'SF', specification: 'R-22 Mineral Wool Batt Wall Insulation' },
+  { code: 'floor.wall.acoustic_insulation.sound_batt.sf', unit: 'SF', specification: 'R-14 Interior Sound Attenuation Batts' },
+  { code: 'floor.platform.insulation.fiberglass_r30.sf', unit: 'SF', specification: 'R-30 Floor Cavity Insulation' },
+  { code: 'roof.insulation.horizontal', unit: 'SF', specification: 'Roof Insulation (horizontal)' },
+  { code: 'roof.insulation.sloped', unit: 'SF', specification: 'Roof Insulation (sloped)' },
+  { code: 'foundation.insulation.rigid', unit: 'SF', specification: 'Foundation Rigid Foam Insulation (XPS)' },
+
+  // --- 6. DRYWALL & INTERIOR FINISHES ---
+  { code: 'floor.wall.drywall.12.sf', unit: 'SF', specification: '1/2" Standard Drywall (Walls)' },
+  { code: 'floor.wall.drywall.58_type_x.sf', unit: 'SF', specification: '5/8" Type X Fire-Rated Drywall (Walls)' },
+  { code: 'floor.wall.drywall.greenboard_12.sf', unit: 'SF', specification: '1/2" Moisture-Resistant Greenboard (Walls)' },
+  { code: 'floor.ceiling.drywall.12.sf', unit: 'SF', specification: '1/2" Standard Drywall (Ceilings)' },
+  { code: 'floor.ceiling.drywall.58_type_x.sf', unit: 'SF', specification: '5/8" Type X Fire-Rated Drywall (Ceilings)' },
+  { code: 'floor.ceiling.resilient_channel.lf', unit: 'LF', specification: 'Resilient Sound Channel (RC-1)' },
+  { code: 'floor.room.paint.wall.sf', unit: 'SF', specification: 'Interior Latex Paint (Primer + 2 Coats)' },
+  { code: 'floor.room.flooring.hardwood.sf', unit: 'SF', specification: 'Hardwood Finish Flooring' },
+  { code: 'floor.room.flooring.lvp.sf', unit: 'SF', specification: 'Luxury Vinyl Plank (LVP) Flooring' },
+  { code: 'floor.room.flooring.tile.sf', unit: 'SF', specification: 'Porcelain / Ceramic Tile Flooring' },
+  { code: 'floor.room.baseboard.lf', unit: 'LF', specification: 'Interior Primed Baseboard Trim' },
+  { code: 'floor.opening.casing.lf', unit: 'LF', specification: 'Interior Door & Window Casing' },
+
+  // --- 7. WINDOWS & DOORS ---
+  { code: 'floor.opening.window.count', unit: 'EA', specification: 'Vinyl Casement / Slider Window' },
+  { code: 'floor.opening.window.count', unit: 'EA', specification: 'Single-Hung Window' },
+  { code: 'floor.opening.window.count', unit: 'EA', specification: 'Double-Hung Window' },
+  { code: 'floor.opening.window.count', unit: 'EA', specification: 'Awning Window' },
+  { code: 'floor.opening.door.passage.count', unit: 'EA', specification: 'Pre-Hung Interior Passage Door' },
+  { code: 'floor.opening.door.bifold.count', unit: 'EA', specification: 'Bifold Closet Door' },
+  { code: 'floor.opening.door.pocket.count', unit: 'EA', specification: 'In-Wall Pocket Door' },
+  { code: 'floor.opening.door.exterior.count', unit: 'EA', specification: 'Insulated Exterior Entry Door' },
+  { code: 'floor.opening.door.patio_slider.count', unit: 'EA', specification: 'Sliding Glass Patio Door' },
+  { code: 'floor.opening.door.garage.count', unit: 'EA', specification: 'Insulated Overhead Garage Door' },
+  { code: 'floor.opening.hardware.lockset.count', unit: 'EA', specification: 'Door Lockset & Handleset Hardware' },
+
+  // --- 8. ELECTRICAL ---
+  { code: 'floor.mep.electrical.panel_200a.count', unit: 'EA', specification: '200A Main Electrical Panel' },
+  { code: 'floor.mep.electrical.switch_std.count', unit: 'EA', specification: 'Standard Light Switch (Decora)' },
+  { code: 'floor.mep.electrical.switch_dimmer.count', unit: 'EA', specification: 'Dimmer Switch' },
+  { code: 'floor.mep.electrical.outlet_std.count', unit: 'EA', specification: '120V Duplex Receptacle' },
+  { code: 'floor.mep.electrical.outlet_gfci.count', unit: 'EA', specification: 'GFCI Wet-Location Receptacle' },
+  { code: 'floor.mep.electrical.outlet_240v.count', unit: 'EA', specification: '240V Dedicated Appliance Outlet' },
+  { code: 'floor.mep.electrical.outlet_ev.count', unit: 'EA', specification: 'Level 2 EV Charger Outlet' },
+  { code: 'floor.mep.electrical.light_potlight.count', unit: 'EA', specification: 'Recessed LED Potlight' },
+  { code: 'floor.mep.electrical.light_fixture.count', unit: 'EA', specification: 'Interior Light Fixture / Sconce' },
+  { code: 'floor.mep.electrical.alarm_smoke_co.count', unit: 'EA', specification: 'Hardwired Smoke / CO Alarm' },
+
+  // --- 9. PLUMBING ---
+  { code: 'floor.mep.plumbing.toilet.count', unit: 'EA', specification: 'Toilet Fixture' },
+  { code: 'floor.mep.plumbing.sink.count', unit: 'EA', specification: 'Vanity / Kitchen Sink Fixture' },
+  { code: 'floor.mep.plumbing.shower.count', unit: 'EA', specification: 'Shower Valve & Trim' },
+  { code: 'floor.mep.plumbing.tub.count', unit: 'EA', specification: 'Bathtub Fixture' },
+  { code: 'floor.mep.plumbing.water_heater_tankless.count', unit: 'EA', specification: 'Tankless Water Heater' },
+
+  // --- 10. HVAC & MECHANICAL ---
+  { code: 'floor.mep.hvac.furnace.count', unit: 'EA', specification: 'High-Efficiency Gas Furnace' },
+  { code: 'floor.mep.hvac.ac_condenser.count', unit: 'EA', specification: 'Central A/C Condenser Unit' },
+  { code: 'floor.mep.hvac.heat_pump_outdoor.count', unit: 'EA', specification: 'Air-Source Heat Pump' },
+  { code: 'floor.mep.hvac.hrv_erv.count', unit: 'EA', specification: 'HRV / ERV Fresh Air Ventilator' },
+  { code: 'floor.mep.hvac.gas_fireplace.count', unit: 'EA', specification: 'Direct-Vent Gas Fireplace' },
+];
+
+export const STANDARD_MATERIAL_CATALOGUE_VARIANTS: readonly StandardCatalogueVariant[] =
+  STANDARD_SEED_SPECS.map((seed) => {
+    const def = resolveMaterialCatalogueDefinition(seed.code, seed.unit, false);
+    const purchasingAttributesKey = (seed.purchasingAttributes ?? '').trim() || 'Standard';
+    const materialVariantKey = buildMaterialVariantKey({
+      catalogueKey: def.catalogueKey,
+      specification: seed.specification,
+      purchasingAttributesKey,
+      constructionUse: def.constructionUse,
+      unit: seed.unit,
+    });
+    return {
+      materialVariantKey,
+      catalogueKey: def.catalogueKey,
+      tradePackageId: def.tradePackageId,
+      tradePackageLabel: TAKEOFF_TRADE_PACKAGE_LABELS[def.tradePackageId],
+      specification: seed.specification,
+      constructionUse: def.constructionUse,
+      unit: def.pricingBasisUnit,
+      specialistCode: seed.code,
+    };
+  });
+
+const STANDARD_BY_VARIANT_KEY = new Map<string, StandardCatalogueVariant>(
+  STANDARD_MATERIAL_CATALOGUE_VARIANTS.map((v) => [v.materialVariantKey, v])
+);
+
+export function findStandardCatalogueVariant(
+  materialVariantKey: string
+): StandardCatalogueVariant | undefined {
+  return STANDARD_BY_VARIANT_KEY.get(materialVariantKey);
+}

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { MTOReport, UnitCostRates, FloorplanState, CategoryInclusions, ItemInclusions } from '../types';
 import { calculateEstimatedCost } from '../engine/estimator';
+import { formatWindowStyleLabel } from '../engine/measurements/floor/openingMeasurements';
 import { DEFAULT_UNIT_COST_RATES } from '../constants/rates';
 import {
   Layers,
@@ -1312,7 +1313,7 @@ export const MtoMatrixPanel: React.FC<MtoMatrixPanelProps> = ({
                   if (ap.type.startsWith('window_')) {
                     const wIn = Math.round(ap.width * 12);
                     const hIn = Math.round(ap.height * 12);
-                    const style = ap.windowStyle ? ap.windowStyle.charAt(0).toUpperCase() + ap.windowStyle.slice(1) : 'Slider';
+                    const style = formatWindowStyleLabel(ap.windowStyle);
                     const finish = ap.windowFinish ? ap.windowFinish.charAt(0).toUpperCase() + ap.windowFinish.slice(1) : 'White';
                     const label = `${wIn}" x ${hIn}" ${style} (${finish})`;
                     windowBreakdown[label] = (windowBreakdown[label] || 0) + 1;

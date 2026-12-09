@@ -2,6 +2,274 @@
 
 ---
 
+## Governing Product Design Philosophy
+
+The [Universal Workspace Design & Interaction Standard (UWS-R1)](docs/universal-workspace-standard.md) supplements this System Bible with detailed common workspace requirements and an adoption register. Foundation `R5.12` (frozen), Roof `C.1S-B1` (protected), and Floor `C.1E` (protected) are the three protected accepted staging baselines. Existing specialist engines retain measurement authority, and adoption requires its applicable scope and owner authorization. [Protected Roof staging baseline](docs/c1s-b1-roof-interface-evidence.md#development-v12-coordinated-c1s-b1-final-acceptance-and-protected-staging-baseline)
+
+### 1. Product identity and purpose
+
+PlanarMTO is a standalone, drawing-driven precision material takeoff and reporting application for residential construction professionals. It translates architectural drawings and confirmed construction specifications into accurate, traceable, material-specific quantities.
+
+Its purpose is to enable contractors to interpret architectural and structural drawings, establish construction geometry, specify applicable materials and construction systems, and produce accurate, traceable material quantities efficiently.
+
+PlanarMTO is not intended to replace architectural drafting software, structural engineering software, general-purpose CAD applications or detailed digital building modelling platforms.
+
+### 2. Governing design principle
+
+**Expose the inputs that determine material quantities. Automate conventional geometric relationships. Request additional information only when it affects measurement accuracy, scope or the physical interpretation of the construction.**
+
+Technical sophistication shall reduce contractor workload rather than increase it.
+
+### 3. Layered construction model
+
+The primary contractor interaction model is:
+
+**Trace once. Build in construction layers. Automate relationships. Specify exceptions. Quantify continuously.**
+
+The contractor establishes the primary construction geometry from calibrated drawings or explicitly confirmed dimensions.
+
+Applicable construction systems are then added to that geometry through familiar material and construction specifications.
+
+Each construction system is independently configurable, with its geometry derived from confirmed source geometry or an appropriate dependent construction footprint wherever supported.
+
+Construction systems shall be presented according to how contractors describe and build residential construction rather than according to the internal organization of the measurement engine.
+
+The layered construction model is dependency-driven. It does not impose an artificial requirement to configure unrelated or inapplicable construction systems in a fixed sequence.
+
+Independent geometry remains available wherever construction cannot appropriately be derived from an existing reference.
+
+### 4. Three levels of functionality
+
+#### Level 1 — Standard contractor workflow
+
+Prioritize efficient, intuitive residential construction estimating.
+
+Expose only the information ordinarily required to specify construction materials, dimensions, coverage and applicable scope.
+
+Automatically establish confirmed conventional geometric relationships.
+
+Provide consistent construction specification workflows for primary construction objects.
+
+Routine estimating shall not require the contractor to manage internal coordinates, elevation references, mathematical offsets, component identities, geometric topology or calculation dependencies.
+
+#### Level 2 — Advanced construction controls
+
+Retain supported advanced capabilities for nonstandard geometry, engineered construction details, custom coverage, explicitly specified elevations, offsets, local overrides and unusual physical relationships.
+
+Make advanced functionality discoverable without unnecessarily complicating the standard workflow.
+
+Request exceptional inputs when they materially affect measurement validity, construction scope or the resulting quantities.
+
+Advanced functionality remains subject to approved technical capabilities and development scope.
+
+#### Level 3 — Measurement and calculation engine
+
+Preserve the sophistication, precision and integrity of the underlying measurement architecture.
+
+The engine remains responsible for:
+
+- Geometric calculations and construction relationships.
+- Source geometry and dependency management.
+- Component ownership and stable identities.
+- Quantity generation and reconciliation.
+- Duplicate and overlap protection.
+- Applicability and unresolved specification tracking.
+- Historical provenance and persistence.
+- Validated atomic transactions.
+- Undo and redo.
+
+A simplified contractor interface shall not justify reducing mathematical accuracy, weakening validation or discarding supported technical capabilities.
+
+### 5. Standard construction workflow
+
+**Trace → Confirm geometry → Specify construction → Preview → Apply.** This is the interface standard for current and future primary construction drawing tools. Confirm the reference and permit supported exact corrections before construction commitment. Keep geometry and specifications in a draft until validated Apply.
+
+Where applicable, the contractor workflow shall follow this model:
+
+1. Import and calibrate architectural drawings.
+2. Trace or identify primary construction geometry.
+3. Include the applicable construction systems.
+4. Specify the materials, dimensions, coverage and scope.
+5. Automatically establish supported conventional relationships.
+6. Review traceable quantities and disclosed estimating assumptions.
+7. Apply validated construction specifications.
+8. Modify existing construction without unnecessary redrafting or duplicate quantities.
+
+Uncommitted geometry shall remain visible throughout specification entry and review.
+
+Primary Preview, Apply and Cancel actions shall remain accessible while construction specifications are being edited.
+
+Confirmed changes shall be applied atomically using the existing validated transaction architecture.
+
+Construction assemblies follow a complete lifecycle. Create and specify the primary geometry, add or remove applicable systems, edit geometry and specifications, review quantities, delete with validated ownership checks, and support undo and redo. The same lifecycle guides future workspaces within their approved technical scope.
+
+#### Standard workspace interface
+
+Use the drawing toolbar for geometry creation and specialist drawing. Organize specifications and dependent construction around the selected geometry in the inspector. Progressively disclose construction layers and show only inputs relevant to the material, measurement basis, scope or a necessary physical relationship. Use distinct Construction, Geometry and Quantities views where applicable. Keep material totals and completeness separately reviewable, and preserve drafts and previews while navigating. Keep Preview, Apply and Cancel available during construction editing. Automate supported conventional relationships and retain discoverable advanced controls. The standard workflow requires no knowledge of internal ownership or record identifiers. **Equivalent construction operations must use consistent terminology, interface presentation, transaction controls and lifecycle behaviour, regardless of how the original geometry was created.** This requirement applies across current and future measurement workspaces. **The interface used to specify and create a construction component or assembly is also its standard editor after commitment.** Creation and editing are states of the same editor. Keep advanced measurement and geometry controls accessible through progressive disclosure and collapsed by default. The lifecycle is **Trace → Specify → Preview → Apply → Select → Modify**. Geometry confirmation remains part of tracing and specifying.
+
+### 6. Construction system dependencies
+
+Dependent construction systems shall use the appropriate confirmed source geometry.
+
+For foundation construction, examples include:
+
+- Foundation walls derived from the confirmed perimeter trace.
+- Strip footings derived from applicable foundation wall geometry.
+- Exterior waterproofing and insulation derived from applicable exterior wall faces.
+- Perimeter drainage derived from a supported confirmed route.
+- Interior slabs derived from confirmed inside-wall geometry.
+- Under-slab insulation and granular base derived from the applicable slab footprint.
+
+These examples establish the interaction and dependency model, not automatic authorization to implement unsupported construction systems.
+
+Optional systems shall not be silently included.
+
+Independent or locally modified construction shall remain available where the drawings specify conditions that cannot be represented by common assembly specifications.
+
+### 7. Conventional relationships and estimating assumptions
+
+Automatically establish supported conventional construction relationships after the contractor confirms their applicability.
+
+Do not require routine manual elevations or offsets where an internal reference and confirmed construction convention are sufficient.
+
+Distinguish internal computational references from actual surveyed, architectural or structural elevations.
+
+Use clearly disclosed estimating conventions where they provide an appropriate material takeoff basis.
+
+For example, supported conventional slab assemblies may use confirmed full-footprint estimating coverage for under-slab materials without requiring detailed vertical modelling of every footing projection.
+
+Do not represent an estimating coverage convention as an independently verified exact net installed quantity.
+
+Do not infer structural dimensions, material specifications, excavation, imported fill, backfill or other unconfirmed construction requirements.
+
+Retain advanced relationships and coverage adjustments where required and supported.
+
+Known conflicts and materially unresolved physical relationships must remain subject to the existing measurement safeguards.
+
+### 8. Measurement integrity
+
+Preserve architect-specified geometry, confirmed dimensions, applicable construction scope, material specifications, estimating assumptions and independent measurements.
+
+Preserve source geometry, canonical units, full internal precision, historical compatibility, stable physical identities and measurement provenance.
+
+Missing information shall not be treated as zero.
+
+Pending, excluded and included scope shall remain distinguishable.
+
+Automatically regenerate dependent quantities when confirmed construction specifications change.
+
+Prevent duplicate material contributions and unsupported overlap reconciliation.
+
+Preserve independently valid quantities wherever possible when another construction relationship remains unresolved.
+
+Unsupported conditions shall be identified explicitly rather than silently approximated.
+
+Workspace takeoff groups authoritative net measurement rows by actual material specification, purchasing attributes and applicable construction use. Preserve the link to component and specification evidence. Group compatible units at full precision and identify absent attributes as unspecified. Keep known partial quantities and outstanding requirements visible.
+
+Routine contractor-facing quantities show at most two decimal places. Display concrete and granular volume to two places and counts as whole numbers. Display areas, lengths and informational board feet to up to two places. Compute compatible-unit subtotals from authoritative unrounded values and round only for presentation. Category subtotals summarize detail rows of compatible units and contribute no additional quantity. Concrete volume remains subtotalled when supplementary construction counts are available. Reference figures and informational derivatives such as eligible insulation board feet remain separate from purchasing totals. Dedicated material takeoff reporting, purchasing adjustments and optional material pricing belong to separately authorized C.2 scope.
+
+### 9. Application across all workspaces
+
+The layered construction philosophy governs all current and future PlanarMTO measurement workspaces and subsequent material reporting functionality.
+
+Examples include foundation assemblies, floor systems, wall systems, roof assemblies and interior finishes derived from their appropriate source geometry.
+
+Each workspace remains subject to its approved specialist measurement authority, technical scope and release gates.
+
+This philosophy does not independently authorize new measurement systems, structural design functionality or changes to the approved roadmap.
+
+### 10. Mandatory design review criteria
+
+Before authorizing a new measurement capability or interface change, evaluate:
+
+- Whether the contractor routinely needs the proposed input or control.
+- Whether it materially affects material quantities or construction scope.
+- Whether the existing engine can establish it automatically from confirmed information.
+- Whether it belongs in the standard workflow or advanced construction tools.
+- Whether it reduces unnecessary contractor interaction.
+- Whether it preserves existing measurement accuracy, provenance and safeguards.
+- Whether the capability can reuse existing geometry, calculation and transaction architecture.
+
+A feature shall not be introduced into the standard workflow solely because the underlying engine is capable of exposing it.
+
+### 11. Documentation authority
+
+This section is the authoritative PlanarMTO product design contract.
+
+All active governing documents, technical specifications, development instructions and future workspace designs shall conform to it.
+
+Earlier contradictory interaction requirements are superseded and shall be reconciled rather than retained as competing active instructions.
+
+Historical proposals, technical evidence and previously accepted mathematical contracts may be preserved for traceability, provided their current authority and limitations are explicitly identified.
+
+Technical implementation, scope expansion, acceptance, integration and release remain subject to the established owner authorization process.
+
+**Powerful underneath. Simple on the surface. Advanced when necessary.**
+
+## Development review authority
+
+The product owner decides construction requirements, commercial objectives, product direction and development scope, gives practical acceptance and authorizes production releases. ChatGPT coordinates architecture, prepares specifications and independently reviews implementation. Codex performs authorized local implementation, testing, evidence preparation and repository operations. GitHub is authoritative for published source, accepted documentation and published development evidence. Identify local, unpublished evidence explicitly. [Independent local review](DEVELOPER.md#independent-local-review).
+
+## Universal Object Snap Tracking
+
+Object Snap Tracking applies to relevant geometric placement tools. Temporary snap override is mandatory. The owner accepted the shared tracker and its Roof-first integration at local application checkpoint `625466d3036c0678f2d878160c19bcd5751506d7`. The tracker accepts eligible workspace endpoint references, acquires a single reference after a 250 ms hover, and displays an acquired marker and dashed horizontal or vertical guide. Roof endpoint capture and breakout are 15 and 30 screen pixels. Tracking guide capture and release are 12 and 18 screen pixels. Direct endpoints and edges have priority over tracking, and tracking has priority over grid placement.
+
+Hold unmodified **S** to bypass optional endpoint, edge, grid and tracking snaps. Mandatory orthogonal constraints and explicit dimensions retain authority. Key release restores snapping. Browser blur and hidden-document transitions clear tracking feedback and release the override while preserving the last valid drafting direction. Acquisition is transient and scoped to the active placement context.
+
+Preview and click placement use the same resolver for supported Roof assembly, manual plane, opening, soffit, insulation and specialist vertex destinations. Tracking alone cannot close a polygon. Direct endpoint capture, grid-assisted closure and explicit closure continue through existing validation. Existing selection, calibration, derivation, topology and history controls remain authoritative.
+
+Exact polygon drafts record tracking as a transient step that copies the exact ordinate along the direction of travel from an earlier vertex in the same draft. The perpendicular ordinate comes from the preceding vertex. Strict snapshot admission, immutable detachment, independent backward replay and Preview freshness preserve this evidence. A draft with tracking and pointer evidence alone uses world-only generation. Confirmed dimensional evidence continues to select exact dimensional generation. Existing Apply, Undo/Redo, persisted representations and ledger calculations retain authority. [Acceptance evidence](docs/coding-agent-transition.md#ost-a-acceptance-evidence).
+
+Floor adoption is integrated on `staging` via PR #18 (`OST-B`). Foundation adoption requires a separate specification and authorization. [Future work](ROADMAP.md#subsequent-roof-and-tracking-work).
+
+## Material takeoff, reporting and pricing boundaries
+
+These are governing requirements for later, separately authorized specifications. Existing production and staging capabilities retain their current behavior.
+
+- **Drafting workspaces** own geometry, confirmed construction specifications, material selection, assembly lifecycle and measurement review. Standard canvas and inspector views exclude financial totals. Valid committed changes update quantities automatically. Temporary geometry and previews remain distinguishable from committed measurement authority. Avoid full takeoff recalculation during pointer movement.
+- **Measurement engines** own authoritative net material quantities at full precision, classification, scope, completeness and source provenance. C.1E coordinates cross-workspace identities, compatible material specifications and units, and duplicate prevention. Rates, waste and purchasing adjustments cannot change authoritative measurements.
+- **Dedicated Reporting (`C.2A`–`C.2C`, integrated on `staging` via [PR #38](https://github.com/homeextent/planarmto/pull/38), [PR #39](https://github.com/homeextent/planarmto/pull/39), and [PR #40](https://github.com/homeextent/planarmto/pull/40)):** Supports individual/selected workspaces and consolidated project takeoff via the top-bar `Drafting | Takeoff Report` mode switch, trade-package grouping, 4-stage purchasing/waste conversions (`1. Net Measured` → `2. Waste %` with per-trade & per-row overrides → `3. Adjusted Qty` → `4. Final Purchase` including 16' plate stock snapping and independent wall `4'×8'` / ceiling `4'×10'` drywall sheet sizes), sourced manual quantities, workspace provenance breakdowns, completeness/unresolved/exclusion disclosures, independent optional material pricing (`materialVariantKey`-keyed pre-seeded Master Material Catalogue with project-snapshot isolation and offline canonical Material CSV exchange; missing rates remain explicitly `Unpriced`), and trade/row-scoped CSV and native vector `jsPDF` / `@media print` exports. Purchasing adjustments apply once; measured quantities, adjusted purchasing quantities, non-additive informational equivalents (`window.area.sf`, `joists.lf`, spray foam `BF`), and optional financial calculations remain strictly separated. Unpriced reports remain usable offline and independently of external systems. Legacy `settings.costRates`, `src/constants/rates.ts`, `src/engine/estimator.ts`, `RateCustomizerModal.tsx`, `MtoMatrixPanel.tsx`, `PrintReportModal.tsx`, `GlobalProjectSettingsModal.tsx`, and `canReportProjectEstimate === false` remain preserved and isolated; external supplier sync / HD Price Scraper adaptation is deferred post-`C.2`.
+- **Release boundary.** Labour pricing and productivity, crew modelling, equipment costs, subcontractor financial quotations, financial allowances, overhead, profit and comprehensive budgeting are deferred. Preserve historical code, rate profiles and project data until a separately authorized dependency and compatibility assessment supports safe adaptation or retirement. The old Live MTO Matrix requires assessment of its quantity-review capability separately from pricing and labour.
+
+### Existing supplier pricing and future rate integrity
+
+Production v2.15.1 retains the Contractor Cost Model and Unit Rate Customizer, default rates, master and project-specific profiles, global adjustments, material and labour CSV exchange, **Open HD Price Scraper** and **Sync Live Ontario Rates**. The PlanarMTO-side integration is in `src/components/RateCustomizerModal.tsx` with defaults in `src/constants/rates.ts`. The live synchronization code consumes Google Sheets web application CSV with material and labour fields. The owner confirms the existing external HD Price Scraper converts Home Depot Ontario shelf prices to PlanarMTO estimating-unit rates upstream before CSV export. External operation, prices and conversion accuracy were not independently verified. Home Depot is the first optional supplier source with partial market coverage.
+
+C.2 should assess safe adaptation of the existing UI into **Material Catalogue & Pricing**, retaining specifications, units, manual and global material adjustments, material CSV exchange, master/project profiles, supplier synchronization and the scraper access point. The future active workflow excludes labour controls and preserves historical labour data and profiles. C.1S must assess legacy catalogue mappings across Floor, Roof and Foundation, rate persistence, Google Sheets/CSV and historical labour dependencies, and whether an adapter or revised material-only contract is needed. Verify normalized estimating-unit semantics using existing documentation or sanitized fixtures. Preserve current mappings pending assessment.
+
+Future imports validate material identity, specification, currency and compatible units. Treat provider rates as already normalized. Apply any justified downstream conversion explicitly and exactly once. Retain available supplier/product reference, selling and measuring/purchasing units, verified conversion, retrieved price, normalized rate, market, retrieval date, source and override approval. Preserve calculation precision. Represent stale, unavailable, fallback, unmatched and overridden prices explicitly. Missing prices never become zero or silently replace saved rates. Review imports before applying and protect existing project snapshots from master updates. Future specifications must address historical reproducibility and supplier permitted use, availability and reliability. Manual and supplier-specific rates remain available options, with additional providers separately authorized.
+
+### Future estimating interoperability
+
+PlanarMTO remains the material measurement authority. TIG Estimating is the prospective comprehensive estimating authority. Future optional exchange may carry project/workspace IDs, stable material and measurement identities, specifications, units, net quantities, purchasing adjustments and adjusted quantities, source geometry/drawing references, completeness, exclusions and unresolved requirements. Priced schedules may include optional rates, material costs, date/source and pricing gaps. A receiving estimator may reconcile or replace rates while preserving measured quantities and preventing duplicate quantities, waste, pricing and other adjustments. Direct connectivity, APIs, shared data models or infrastructure, and platform consolidation require separate review and authorization. Interoperability carries no binding milestone or release dependency.
+
+## Architectural direction and governing principles — C.1C staging
+
+This section governs all subsequent development and takes precedence over older engine descriptions below. Production v2.15.1 is a separate baseline. Preserve valid historical floor formulas as regression references; do not infer roof, foundation or site quantities from floor gross area. Roof-specific measurement is integrated; generic CAD tools in foundation/site workspaces do not establish specialist measurement authority.
+
+- Five optional typed workspaces (`floor`, `roof`, `foundation`, `elevation`, `site`), each with independent geometry, calibration and source evidence; project-level settings and rates shared. No automatic cross-sheet spatial registration. Project-level multi-PDF/multi-page drawing import and proposed architectural scale calibration (`PDF-ASSIGN-R1`, [PR #23](https://github.com/homeextent/planarmto/pull/23), Issue #14) extend Schema `v3` additively with optional `pdfSource` provenance and `underlay.calibration` metadata (`uncalibrated`, `preset_unverified`, `verified`), preserving independent workspace ownership, `UTM-R1` Tape Measure verification authority, and `4,000,000`-character project storage limits without introducing a persistent shared-document library. Automatic rim joist exterior envelope derivation and unified exterior wall construction specifications (`RIM-ENV-R1`, [PR #25](https://github.com/homeextent/planarmto/pull/25)) extend Schema `v3` additively with optional `FloorPlatformSpec.framingDepthInches`, `FloorPlatformSpec.rimEnvelope`, and `CadWall.exteriorEnvelope` contracts, enforcing integrated-WRB duplicate suppression and explicit cladding exclusion in the measurement engine while preserving distinct wall vs. rim-band provenance for future `C.2` reporting and Exterior Elevations. Floor-derived exterior gable envelope measurement (`GABLE-ENV-R1`, [PR #28](https://github.com/homeextent/planarmto/pull/28)) extends Schema `v3` additively with optional Floor-level `FloorplanState.floorGables` records anchored to closed collinear exterior wall runs (supporting full-run and partial-span coverage with overlap prevention, mutually exclusive gable-only opening deductions with explicit confirmed-zero support, covered-wall material inheritance/overrides, and distinct `floor.gable.envelope.*` provenance above wall top plates without inferring structural gable framing or duplicating Floor window/door schedules). Typed Exterior Elevation workspace infrastructure (`ELEV-R1-A`, [PR #33](https://github.com/homeextent/planarmto/pull/33)) extends Schema `v3` additively with the vertical-plane `elevation` workspace type and optional `EstimatingWorkspace.elevationAssemblies` (`{ id, name, note?, defaultEnvelope? }`) records while keeping `ScopeKind` (`roof | foundation | site`) unchanged and reusing `PDF-ASSIGN-R1` full-page assignment and `UTM-R1` calibration untouched. Elevation surface tracing, division, openings, linear measurements, and authoritative ledger (`ELEV-R1-B`, [PR #34](https://github.com/homeextent/planarmto/pull/34)) extends Schema `v3` additively with optional `EstimatingWorkspace.elevationEntities` (`ElevationSurfaceEntity` with coherent partitioned `regions` and deterministic `divisions`, host-owned `ElevationOpeningEntity` with per-layer deductions and opt-in exterior trim, and `ElevationLinearEntity`), reusing Floor's `ExteriorEnvelopeSpec` and `resolveExteriorEnvelope()` with assembly-level `Cladding Only`/`Full Envelope` defaults, integrated-WRB suppression, qualified ear-clipping geometry math, shared `ObjectSnapTracking`, and strict local-only workspace totals (`EXT-AUTH-R1` cross-workspace authority remains separately gated). Elevation `Select & Move` unification (`ELEV-R1-C`, [PR #35](https://github.com/homeextent/planarmto/pull/35)) adds direct click-and-drag translation for Elevation host surfaces (atomically moving regions, divisions, hosted openings, and hosted linear features without multi-select double-translation), independent openings (enforcing strict original-host containment and unconditional same-host geometric overlap blocking while recomputing multi-region deductions), and independent linear features (reconciling same-assembly `hostSurfaceId`, detaching in empty space, and atomically blocking foreign-assembly drops) with stationary-only snapping, Hold-`S` override, `Shift+click` multi-selection, single atomic Undo/Redo, and Floor-aligned `UWS-GUI-14` canvas hygiene without altering Schema `v3` or measurement formulas (`ELEV-R1-D` derived siding accessories remains deferred and separately gated). Cross-workspace exterior envelope measurement authority (`EXT-AUTH-R1-A`, [PR #36](https://github.com/homeextent/planarmto/pull/36)) extends Schema `v3` additively with optional `ProjectDocument.exteriorEnvelopeAuthority` (`layers` map for `cladding`, `sheathing`, `wrb`, `openingTrim` plus `elevationCoverage`), separating policy model (`src/engine/models/exteriorEnvelopeAuthority.ts`) from pure reconciliation (`src/engine/measurements/exteriorEnvelopeAuthority.ts`), aggregating all applicable workspaces per authoritative family, distinguishing `Automatic` vs. `Confirmed` origin and `measuredSubtotal` vs. `authoritativeTotal` (`null` unless fully `eligible`), enforcing `UWS-PRJ-08` scale-verification ineligibility and Elevation coverage invalidation on drawing-set changes, conservatively flagging project-level integrated-WRB construction-specification conflicts, and routing `openingTrim` strictly separately from Elevation-exclusive non-opening linear features (`EXT-AUTH-R1-A` is the integrated and completed exterior-envelope authority milestone; `EXT-AUTH-R1-B` ID-backed `Hybrid` physical coverage allocation is deferred by explicit owner decision, not completed or implemented in the application, and not a prerequisite for `C.2` — `C.2` proceeds using the integrated `EXT-AUTH-R1-A` authority and reconciliation contracts). Drafting & drawing-import UX polish (`UX-POLISH-R1`, [PR #37](https://github.com/homeextent/planarmto/pull/37)) establishes free-form opposite-corner Elevation rectangles without diagonal `Ortho`/`snapAngle` locking, defaults newly imported blueprints to locked (`isLocked: true`) across all import entry points, scopes the PDF-import Exterior Envelope Authority card to batches targeting Floor or Elevation (or unconfigured projects), auto-opens Underlay Scale Calibration Review on Point 2 during `UTM-R1` scale verification while keeping normal Tape Measure (`M`) non-blocking, and codifies `UWS-DRF-07`, `UWS-PRJ-07`, and `UWS-PRJ-11` without altering Schema `v3` or measurement formulas. Dedicated consolidated material takeoff reporting, Material Catalogue & optional pricing (`C.2A` [PR #38](https://github.com/homeextent/planarmto/pull/38), `C.2B` [PR #39](https://github.com/homeextent/planarmto/pull/39), `C.2C` [PR #40](https://github.com/homeextent/planarmto/pull/40)) extends Schema `v3` additively with optional `ProjectDocument.takeoffReport` (`purchasingRules`, `manualItems`, `materialCatalogue`, `pricingDisplay`), consolidates Floor/Roof/Foundation/Elevation and `EXT-AUTH-R1-A` outputs into Trade Packages with 4-stage purchasing/waste conversions, adds an independent pre-seeded Master Material Catalogue with project-snapshot isolation and offline canonical Material CSV exchange, provides trade/row-scoped CSV and native vector `jsPDF` exports, replaces the legacy 5-tab settings modal with a 3-tab `Project Settings & Branding` modal and updated `Quick Reference & Shortcuts` modal, and leaves legacy `settings.costRates`, `estimator.ts`, `canReportProjectEstimate === false`, and external supplier sync / HD Price Scraper adaptation untouched and isolated. Targeted Floor/Gable polish ([PR #30](https://github.com/homeextent/planarmto/pull/30)–[PR #32](https://github.com/homeextent/planarmto/pull/32): canvas gable indicators, structural-only interior wall presets, and `FLR-TRIM-R1` bounded window interior trim) and Pre-Production QA Batch 1 & 2 ([PR #41](https://github.com/homeextent/planarmto/pull/41) `040601e` & [PR #42](https://github.com/homeextent/planarmto/pull/42) `10e436d`: aperture drag alignment, non-shifting `storageWarning` overlay, clearable opening inputs, Vinyl Horizontal vs. Board & Batten siding split, Single-Hung/Double-Hung/Awning windows, and Balanced PDF storage target) refine Floor, Elevation, Catalogue, and PDF import ergonomics without weakening measurement authority. Platform-wide left canvas tool palette symmetry (`UWS-GUI-15`, [PR #43](https://github.com/homeextent/planarmto/pull/43)) standardizes the `w-64` left rail, sticky `<Workspace> Tool Palette` header, `DRAFTING & GEOMETRY`-first hierarchy with `Text Label / Note`, and collapsed component/specialist groups across Floor, Exterior Elevation, Roof, and Foundation via `src/components/paletteStyles.ts` without altering measurement engines, inspectors, or Schema `v3`. Universal Text Label / Note editing and rendering (`UWS-ANN-01`, [PR #44](https://github.com/homeextent/planarmto/pull/44)) mounts a single floating `AnnotationPropertiesPopover` (`45°` rotation, 5 font-size presets, 6 accent colors, multiline `Note Text`, delete) across all four workspaces, removes duplicate Floor `Plan Note` and Elevation `Drawing Note` cards, and adds `280px` max-width multiline canvas pill wrapping in `CadCanvas.tsx` without altering measurement engines, pointer/drag state machines (Phase 2), or Schema `v3`. Universal 3-Layer `Select & Move` (`UWS-SEL-01`, [PR #45](https://github.com/homeextent/planarmto/pull/45)) extracts shared pure pill layout and rotated hit-test geometry (`src/engine/annotationGeometry.ts`), establishes top-layer universal annotation select/drag (even over domain geometry or active Foundation drafts), preserves Layer 2 workspace-governed geometry (Floor/Elevation movable, Roof/Foundation precision-locked), adds Layer 3 unlocked Blueprint Underlay drag across all four workspaces, and binds universal `Select & Move` (`[V]`) and `Text Label / Note` (`[T]`) shortcuts without altering measurement engines, inspectors, or Schema `v3`. Workspace Bar Polish & Pre-`v2.16.0` Banner Cleanup ([PR #46](https://github.com/homeextent/planarmto/pull/46)) upgrades `WorkspaceBar.tsx` to `Type: Name` tabs, a right-aligned bordered action cluster, and a centered `Add Workspace` modal dialog, and removes the obsolete pre-`C.2` amber preview banner in `App.tsx` while keeping `canReportProjectEstimate === false` and all legacy estimator/reporting guards intact.
+- Floor retains existing valid framing, finishes, apertures, MEP and siding inputs. Roof owns independently drafted planes, classified edges, openings, soffit/fascia/eavestrough and roof thermal envelope quantities. Foundation owns explicit walls, footings, pads, slabs, building excavation, insulation, drainage and waterproofing. Site owns grading, hardscape, decks and site features. These are ownership boundaries; roof engine is integrated, foundation is owner accepted at R5.12 and staging integrated, dedicated site engine deferred.
+- Persist source geometry and identities rather than authoritative derived totals. Canonical feet; pitch rise per 12. Quantities carry code, unit, basis, source and stable physical/assembly identity. Missing inputs remain unquantified; exclusions require reason; assignment is not completeness. Distinct layers may share physical features but duplicate contributions to the same assembly/code must be prevented. No structural design, automatic topographic modeling or unsupported geometric assumptions.
+- Specialist engines must identify unsupported topology or incomplete inputs rather than invent quantities. Integrated cross-workspace ownership and completeness are C.1E; compatible material identities, specifications and units are part of C.1E. Purchasing adjustments, applied once, optional rates and dedicated reporting are C.2.
+- Historical unsupported projects remain preserved. Rate synchronization and historical labour compatibility require read-only assessment before any separately authorized adaptation. Preserve data safeguards. Legacy `canReportProjectEstimate === false` guards remain intact while dedicated consolidated material takeoff reporting is delivered through `C.2A`–`C.2C` on `staging`.
+- Development follows [DEVELOPER.md](DEVELOPER.md); documentation and tests are part of every accepted increment.
+
+The authoritative milestone sequence and release gates are in [ROADMAP.md](ROADMAP.md). Owner approved deferral of C.1D specialist site drafting beyond v2.16.0; retain optional site schema, existing records and existing floor/deck functionality. Do not require a site workspace for completeness. C.1C includes building-specific excavation/backfill, granular materials, drainage and waterproofing where explicitly measured and specified; detailed design remains subject to scope approval. C.1E must reconcile ownership and completeness including applicable non-drafted site scope. C.2 supports explicitly sourced manual site material quantities, pending requirements and exclusions with reasons. Deferred financial allowances never substitute for material quantities. Site UI visibility is a future release-design decision, not a current code change. See ROADMAP.md.
+
+C.1B staging integration: owner accepted `fb60747f83183016694f4c54ac2dbc609087f5e5` (10/10 local checks; CI #129, 127/127 tests). Documentation-only head `8d707902adbf7365ef6e78a64bdab90ce634732e` passed [CI #132](https://github.com/homeextent/planarmto/actions/runs/45544873706) (127/127, job 138971962757). [PR #10](https://github.com/homeextent/planarmto/pull/10) merged into staging at `3649f546cbf0a6e19b831753181cc8616330c22c`; owner confirmed clean synchronized local staging and successful post-merge CI #133. Merge and branch identity independently verified; CI #133 is owner-reported, with exact run ID/job logs not independently retrieved because the commit lookup omits push runs. No production promotion; main remains v2.15.1 at `0423cb6`.
+
+PR #8 merged into staging at `c1a0bf7` after documentation-only candidate `3d0830e` passed CI #40 ([run 45462442984](https://github.com/homeextent/planarmto/actions/runs/45462442984)). Post-merge staging push [run 45462698052](https://github.com/homeextent/planarmto/actions/runs/45462698052), job 138689310248, completed successfully; owner CLI and job details verified. C.1A formally complete. Production `main` remains v2.15.1 at `0423cb6`.
+
+## C.1C foundation authority and integration boundary
+
+The owner accepted C.1C at R5.12. The existing specialist measurement engines, canonical feet, source-linked ownership, optional v3 assembly records, and atomic history remain authoritative. R5.6A separates non-owning detachment audit from live ownership and records trace corrections independently of specifications. The product and interface rules above govern all subsequent work. [formal acceptance and deferred-refinement register](docs/c1c-local-acceptance.md#formal-owner-acceptance). [PR #12](https://github.com/homeextent/planarmto/pull/12) merged into staging at `b4457da23c1e1aa9b899218d7b375b2af8520180`. Exact post-merge [staging CI #206](https://github.com/homeextent/planarmto/actions/runs/45928716470) passed all required stages, including isolated WordPress integration.
+
+## Typed project architecture — C.1A
+
+Canonical ProjectDocument schema v3 supersedes B schema v2 and removes legacy calculation mode. Project owns identity, settings and rates; workspaces own calibrated geometry, annotations and typed specialist measurement entities. Existing floor CAD adapter retains immutable structural sharing, independent histories and committed geometry checks. Specialist contracts use feet, stable entity/physical/assembly identifiers and source references; contributions carry quantity code, unit, basis and measured or unquantified status. Explicit scope assignments are unquantified, assigned (matching workspace IDs), or excluded with reason. Assignment never establishes completeness. Duplicate physical contribution keys and same-workspace specialist identities are rejected by validation; geometry topology, cross-workspace ownership enforcement and specialist calculations are subsequent increments. No authoritative project cost/print output until C.2. Existing floor calculation formulas remain available internally; mathematical descriptions below document existing engine formulas, not active consolidated estimates.
+
+Historical unversioned and legacy-mode records are unsupported for active estimation; explicit v2 previews may migrate only within bounded validation (no generic specialist geometry interpretation, old exclusions reset to unquantified). Retain original historical records and recovery slot; v3 recovery uses a separate key. Saved directory writes preserve unrelated raw entries; unsupported records cannot be opened, renamed or duplicated. Application overwrite safeguards are not a new server-side security boundary. Full document validation at persistence; provisional 850,000-character blueprint and 4,000,000-character document limits remain. Historical export UI testing waived; cursor performance investigated independently by owner, not established as an application regression. See [C.1A acceptance](docs/c1a-measurement-architecture.md). Production v2.15.1 unchanged; B/C release separately gated.
+
 ## 1. Graph Data Model & Planar Topology
 
 PlanarMTO models an architectural floorplan as an embedded **Planar Straight Line Graph (PSLG)** $G = (V, E)$, where:
@@ -262,8 +530,8 @@ The engine supports a 3-tier drywall thickness matrix for wall and ceiling surfa
 - **Walls**: `1/2" Standard`, `5/8" Type X Fire-Rated`, `1/2" Moisture Board / Greenboard`.
 - **Ceilings**: `1/2" Standard`, `5/8" Type X Fire-Rated`.
 
-### 4.5 Division 03 — Concrete Foundations
-Foundation estimation relies on explicit volumetric variables assigned per-room or per-wall:
+### 4.5 Division 03 — Historical floor concrete regression reference
+These formulas document the historical floor estimator. The [specialist foundation specification](docs/c1c-foundation-measurement.md) governs current foundation takeoff. Preserve the historical formulas for regression coverage. Unrelated floor rooms and walls are outside the specialist quantity basis.
 - **Slab Volume**: $V_{\text{slab}} = A_{\text{room}} \times T_{\text{slab}}$
 - **Foundation Wall Volume**: $V_{\text{fnd}} = \sum (L_i \times T_i \times H_i)$
 - **Footing Volume**: $V_{\text{ftg}} = \sum (L_i \times W_{\text{ftg}} \times T_{\text{ftg}})$
@@ -514,6 +782,94 @@ A dedicated context menu provides rapid access to clipboard operations:
 
 ## PDF blueprint import — Increment A (v2.15.1 production accepted)
 
-The import adapter (`src/utils/pdfUnderlayImporter.ts`) lazy-loads a bundled PDF.js worker and renders only the chosen sheet at full resolution. Thumbnail batches contain at most 12 pages. Targets are 3,400/5,000/6,000 px with a 24-million-pixel raster cap, 80 MiB input cap and adaptive compression/downsampling to an 850,000-character data URI budget. The serialized project cap is 2,000,000 characters; browser quota preflight is not a persistence guarantee. New PDF underlays use canonical `src` and retain filename/page/raster dimensions; legacy URL fallback remains supported. New imports start at 50% opacity, and existing saved values are preserved. Existing world-coordinate calibration and MTO formulas are unchanged. Authenticated WordPress writes require server acknowledgement; guest/local saves surface quota errors. Increment B will introduce independent level states; no multi-level schema or quantity aggregation is implemented here. Isolated WordPress/MariaDB integration passed in GitHub Actions run 45398914590 at ce10256, including authenticated REST round trip, guest isolation, forced database write failure and PDF worker JavaScript MIME and byte equality. Eight persistence regression tests also passed. This establishes isolated server-side persistence and HTTP asset delivery, not actual browser worker execution on SiteGround. SiteGround browser import and authenticated save/reload remain mandatory smoke tests following separately authorized production deployment.
+The import adapter (`src/utils/pdfUnderlayImporter.ts`) lazy-loads a bundled PDF.js worker and renders only the chosen sheet at full resolution. Thumbnail batches contain at most 12 pages. Targets are 3,400/5,000/6,000 px with a 24-million-pixel raster cap, 80 MiB input cap and adaptive compression/downsampling to an 850,000-character data URI budget. At Increment A, the serialized project cap was 2,000,000 characters; the current staging cap is 4,000,000; browser quota preflight is not a persistence guarantee. New PDF underlays use canonical `src` and retain filename/page/raster dimensions; legacy URL fallback remains supported. New imports start at 50% opacity, and existing saved values are preserved. Existing world-coordinate calibration and MTO formulas are unchanged. Authenticated WordPress writes require server acknowledgement; guest/local saves surface quota errors. This Increment A description is historical; B and C.1A now supply independent workspace states and schema v3 on staging, while consolidation remains pending. Isolated WordPress/MariaDB integration passed in GitHub Actions run 45398914590 at ce10256, including authenticated REST round trip, guest isolation, forced database write failure and PDF worker JavaScript MIME and byte equality. Eight persistence regression tests also passed. This establishes isolated server-side persistence and HTTP asset delivery, not actual browser worker execution on SiteGround. SiteGround browser import and authenticated save/reload remain mandatory smoke tests following separately authorized production deployment.
 
-Staging integration at 7ab225a was validated by post-merge CI run 45400095850. Owner authorized v2.15.0 production promotion on 2026-11-24. Production v2.15.0 merged at 6aa3734; live PDF import failed with a missing worker Content-Type response header. The v2.15.1 release retains PDF.js module semantics and changes only the emitted worker asset extension to .js. All new import requests clear earlier errors/notices and invalidate superseded asynchronous callbacks. Hotfix CI 45402796354, staging CI 45410797506 and production PR CI 45428422202 passed. PR #4 merged to main at 25cf167. Owner confirmed seven local and nine live production tests passed on 2026-11-24, including single/multi-page PDF execution, error clearance, calibration/MTO, authenticated and guest persistence, and existing project compatibility. The independent deployment workflow result and direct corrected-worker HTTP GET headers were not captured; live functional acceptance is owner-reported. Increment A is functionally complete. Increment B and C remain separate future work.
+Staging integration at 7ab225a was validated by post-merge CI run 45400095850. Owner authorized v2.15.0 production promotion on 2026-11-24. Production v2.15.0 merged at 6aa3734; live PDF import failed with a missing worker Content-Type response header. The v2.15.1 release retains PDF.js module semantics and changes only the emitted worker asset extension to .js. All new import requests clear earlier errors/notices and invalidate superseded asynchronous callbacks. Hotfix CI 45402796354, staging CI 45410797506 and production PR CI 45428422202 passed. PR #4 merged to main at 25cf167. Owner confirmed seven local and nine live production tests passed on 2026-11-24, including single/multi-page PDF execution, error clearance, calibration/MTO, authenticated and guest persistence, and existing project compatibility. The independent deployment workflow result and direct corrected-worker HTTP GET headers were not captured; live functional acceptance is owner-reported. Increment A is functionally complete. Increment B and C.1A are complete on staging; subsequent C increments remain pending.
+
+## Evidence-driven interaction validation — governing standard
+
+For all subsequent increments, browser interaction correctness is a distinct validation layer alongside mathematical, topology, persistence and server integration contracts. Follow the evidence-driven debugging and browser regression protocol in DEVELOPER.md. Reproduce defects, inspect actual traces/screenshots/state, identify evidence-supported causes, make bounded corrections, preserve regression assertions and verify exact-commit results before claiming resolution. Never substitute speculative edits or weakened assertions for demonstrated correctness. Use synthetic fixtures and isolated browser contexts; protect real project records.
+
+C.1B-R3.8 established a verified feature baseline at f5d8bef (CI #78, run 45515709731, 9/9 Chromium tests and all existing validation stages passed). A delayed viewport auto-fit displaced an in-progress polygon's displayed starting vertex; removing the delay resolved the original unchanged closure test. This baseline does not establish full R3.8 coverage, staging integration, production acceptance or release authorization. Owner visual acceptance remains mandatory for interactive changes.
+
+### C.1B roof engine — owner accepted and staging integrated
+
+The roof engine on draft PR #10 uses canonical projected polygon geometry, optional pitch/direction/elevation, classified single physical edges, explicit opening deductions and separate soffit/insulation quantities. Rectangular generators are deterministic and preview-only until atomic apply; general irregular automatic skeleton generation is deferred. The shared precision command preserves anchor/quadrant and replaces the most recent eligible history transaction; unsafe connected edits are refused. Specialist quantities remain raw, without consolidated rates or reports. R4 derives disjoint horizontal soffit strips and explicitly confirmed horizontal/sloped insulation footprints from reconciled rectangular source boundaries, with bounded thermal exclusions. Pending strips persist without measured quantity; source references and reconstructed geometry are validated on mutation/import/history restore. Derived groups are revised atomically; invalid dependency changes are refused. Roof-only selection and confirmed deletion use a dependency closure that preserves unrelated geometry and other workspaces. Additive v3 metadata separates roof group IDs, derivation group IDs and quantity IDs; legacy groups are not inferred. Nonfoam CF is informational only. Owner reported all ten R4-L01–L10 local acceptance checks passed on candidate `fb60747f83183016694f4c54ac2dbc609087f5e5` (2026-11-24 Toronto local date); zero failures or deferred checks reported. A07 and A08 remediation accepted. [CI #129](https://github.com/homeextent/planarmto/actions/runs/45542671356), job 138964708488, passed 127/127 tests (87 engine/contract, 40 Chromium) and all validation stages on that exact commit. Owner authorized documentation-only closeout, staging integration and post-merge CI, subject to final exact-head CI and applicable protections. Production main/v2.15.1 remains separately gated. No application changes after owner-tested source are authorized. See docs/c1b-r4-specialist-usability.md. Staging integration completed; see ROADMAP.md for final evidence.
+
+## C.1S-B1 R4-I3.1 C2A production-code integration (historical checkpoint)
+
+The owner technically accepted C2A-P-R1 and F01 at application checkpoint `8e3a51a0a369b4d7392a2a492bc7d877be68bd7c`. Polygon Roof Preview admits and detaches an immutable snapshot of the closed draft, including any exact confirmed segment or closing dimensions. The snapshot is transient and stays outside saved entities, serialized history and exports. Pointer-only inputs keep world-only generation. Confirmed dimensions dispatch to bounded exact reconstruction and generation. Invalid evidence, a mismatch with the traced ring, or verification failure rejects Preview without falling back to pointer-only generation.
+
+Independent backward replay verifies dimensional support identities and event ordering while sharing the arithmetic and entry grammar. Existing geometric and topology checks still apply. The engine uses private runtime issuance of verified geometry and associates dimensional results with independently reconstructed support correspondence. Preview freshness checks project and workspace identity, entity state, calibration, revision, pitch, ring and exact evidence. The existing App Apply path consumes fresh verified geometry through the existing atomic transaction, with its established Undo/Redo and persistence behaviour.
+
+The existing adapter and authoritative Roof ledger remain the measurement path. Schema v3, Floor functionality and Foundation R5.12 remain protected. F01 removed experimental arithmetic counters and observation state. Arithmetic operations, 32,768-bit bounds, pre-allocation guards and controlled rejection semantics were preserved.
+
+The pointer-only symmetric L retains the near-distinct event rejection. OBS-20C is open and deferred. C2B remains deferred unless demonstrated practical need warrants it. I4 and P1B are deferred, and prior mathematical qualification remains closed. At the C2A-P checkpoint, coordinated V practical contractor acceptance and isolated WordPress integration were outstanding. Technical acceptance applied to that local candidate. The subsequent coordinated Roof integration passed staging qualification. Production promotion remains separately gated. [Subsequent OST-A acceptance](docs/coding-agent-transition.md#ost-a-acceptance-evidence).
+
+## Roof construction specifications and dependent surfaces
+
+R1–R3 and R3-F01 are owner accepted at the local Roof interface checkpoint. Rectangular and polygon assembly workflows share a pitch control. Roof quantity scopes project the complete authoritative ledger using explicit selection and recorded relationships. Shared physical construction is counted once when the scope contains its source planes. A directly selected physical edge shows its own quantity. Opening deduction rows remain aggregated at the parent-plane level.
+
+Bulk perimeter controls display committed or mixed assignments for the current edge classification. Proposed updates and explicit exclusions on other classified edges are reviewed before Apply. R3-F01 reconciles affected derived soffit groups through recorded edge IDs. A mixed-applicability proposal requests corner confirmation when applicable. Apply validates the complete reviewed candidate and records the edge and surface updates in one undoable transaction.
+
+Physical overhang depths govern soffit geometry. Finished soffit applicability governs included and pending finished quantities. The technically accepted local DER-B checkpoint stores optional physical depths in canonical feet on classified exterior edges. Explicit zero is a specified dimension. Missing entries leave the specification incomplete. All-excluded finished soffit retains the physical depths without creating finished surfaces. Subsequent inclusion after complete exclusion requires a fresh reviewed soffit Apply to create finished quantities.
+
+Automatic horizontal soffit supports V1 rectangular records and V2 segment-associated records for supported generated orthogonal Roof assemblies. The orthogonal source requires a complete classified exterior loop and verified source-plane coverage. Deterministic strips partition the inset ring, with applicable mixed corner allocation reviewed before Apply. DER-B-F01 independently validates complete physical specifications at committed edit and persistence boundaries, including physical-only records. Unsupported geometry requires deliberate resolution or manual drafting.
+
+Automatic thermal derivation supports V1 rectangles and V2 supported irregular orthogonal Roof assemblies. Both use independent uniform and individual thermal insets, including explicit zero, regardless of finished soffit applicability. Complete eligible physical depths may initialize an untouched draft or be copied deliberately for review. Incomplete physical dimensions remain unspecified. Confirmed thermal boundaries, geometry, material and quantities are preserved when soffit applicability or physical depth changes.
+
+Rectangular thermal exclusions must lie within the actual confirmed footprint. Roof openings remain separate. Horizontal insulation measures the net projected footprint. Sloped insulation clips that footprint to source Roof planes and uses their actual pitches. The Roof ledger supplies authoritative quantities. DER-C-F01 retains boolean corner confirmation for V1 rectangular records and V2 soffit. V2 irregular insulation uses independent thermal boundary confirmation. [DER-C technical acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v8-der-c-technical-acceptance) · [Derivation roadmap](ROADMAP.md#subsequent-roof-and-tracking-work)
+
+The technically accepted local DER-D inspector presents applicable construction sections in inches or millimetres and thermal exclusion geometry in feet or metres. Canonical feet and unedited precision are preserved. Blank, invalid and explicit zero remain distinct, and Roof unit preference changes add no history entry. Manual insulation thickness requires explicit confirmation.
+
+The DER-D contract established an eligible untouched `16 / 12` canonical-foot soffit draft where finished soffit was explicitly included. DER-F extends initialization to eligible reviewable residential proposals. Committed values and partial records, deliberate overrides, cleared fields and zero retain precedence. Roof perimeter construction governs fascia, eavestrough and finished soffit run applicability. Soffit and Thermal insulation retain independent construction specifications and reviewed Apply transactions. The cards distinguish committed specifications, incomplete physical overhangs and pending drafts, with review and validation feedback kept visible. [DER-D technical acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v9-der-d-technical-acceptance)
+
+### DER-E practical acceptance and refinement boundaries
+
+The owner accepted principal DER-E construction functionality, with coordinated milestone closeout pending. Physical overhang, finished soffit applicability and thermal specifications stay independent. Complete committed physical depths may initialize an eligible untouched thermal draft. Confirmed thermal specifications change only through deliberate reviewed actions. Retain canonical feet, exact drafting, OST, the Roof solver and independent verifier, authoritative ledger, normalization, V1 and V2 compatibility, schema v3, workspace isolation, history and save/reopen behavior.
+
+The DER-E product direction called for contextual perimeter assignment, graphical identification of the edges behind individual inputs, disclosure navigation during incomplete input, coordinated perimeter and Soffit construction, and eligible default exclusions with exception protection. Selected assignment targets must preserve the full transaction and validation context. DER-F completed the approved Roof refinements under separate technical and implementation authorization. Preserve Floor, frozen Foundation R5.12, PDF import and calibration, supplier synchronization, rates and historical labour data, authentication and production infrastructure. [Owner acceptance and observations](docs/c1s-b1-roof-interface-evidence.md#development-v9-der-e-practical-acceptance)
+
+### Accepted DER-F Roof construction methodology
+
+Trace the rectangular or supported irregular perimeter, specify pitch and review geometry Preview and Apply. Successful geometry Apply commits geometry only, selects the committed structural assembly and activates Construction with the applicable perimeter and Soffit controls. Review eligible residential defaults, specify exceptions, then Preview and Apply coordinated construction. Specify thermal insulation independently. Existing or otherwise ineligible construction retains the reviewed sequential route.
+
+Eligible untouched conventional generated hip assemblies propose included exterior-eave fascia, eavestrough and finished soffit, an eligible editable 16-inch overhang and exclusions on eligible interior hips, ridges and valleys. The physical dimension is `16 / 12` canonical feet (406.4 mm). Eligibility is evaluated by system against supported classified geometry. Confirmed applicability, physical depths, derived construction, deliberate exceptions, explicit zero, incomplete drafts and deliberately unspecified choices retain precedence. Reviewed Apply commits through the complete workspace transaction and preserves unrelated assemblies and workspaces.
+
+Ordinary Soffit follows effective finished soffit inclusion. **Enclosed / Finished soffit**, **Open eaves / No finished soffit** and **Unspecified** map to the existing included, excluded and unspecified applicability values. Open eaves and unspecified finish retain deliberate access to the same editor through **Advanced physical overhang**. Confirmed excluded finish creates no finished soffit quantity. Fascia, eavestrough and thermal construction remain independent. Confirmed thermal specifications survive physical depth and finished soffit changes. Schema remains v3.
+
+Assembly selection supports successful generation Apply, ordinary canvas bounding-box selection and the existing **Select entire roof assembly** action. Construction scope resolves persistent structural members and verified associated derived soffit, thermal and opening records. Partial selections retain conservative assignment limits and unrelated or unowned geometry prevents ambiguous bulk scope. Actual canvas selection and deletion behavior retain their own contracts. Individual edge identification is transient, and incomplete draft feedback supports disclosure navigation without relaxing stale-preview or reviewed Apply safeguards. [Accepted decisions and practical evidence](docs/c1s-b1-roof-interface-evidence.md#development-v10-der-f-final-acceptance)
+
+### Accepted Roof and Floor working context through Undo and Redo
+
+After successful restoration, reconcile the current selection against persistent identities in the active workspace. Retain valid individual selections and valid complete multi-entity selections. Clear invalid and partially invalid selections in full. An existing complete Roof assembly must still represent the same applicable structural plane membership. Roof retains its active inspector view and resolves construction controls and quantities from restored committed records. Floor property controls continue to read restored values. Foundation R5.12 retains selection clearing.
+
+The shared restoration path keeps the existing authoritative snapshot, history and Redo stacks, transaction cardinality, workspace isolation, schema v3 and save/recovery contract. Selection state stays transient and historical selections are never replayed. A transient history revision resets affected source-dependent editors and previews, so a Roof disclosure can return to its initial state and an obsolete review requires fresh Preview. [UX-HIST-01 technical and practical acceptance](docs/c1s-b1-roof-interface-evidence.md#development-v11-ux-hist-01-final-acceptance)
+
+---
+
+## C.1E Authoritative Floor Measurement Ledger & Modular Workspace Architecture (`FLR-01`–`FLR-07C`) — Protected Staging Baseline
+
+Stage `C.1E` is integrated on `staging` via PR #18 (`OST-B`), PR #19 (`C.1S-B2`), and [PR #20](https://github.com/homeextent/planarmto/pull/20) (`3c7dda9110e1e1f2fb93f689d26fee57cc6dfe8e`; tree `b5acd63dbbfb41db9c8653f23b45bfa6fe3267ec`; CI #226 `46797669242` & CI #227 `46798601671`, 532 Node + 170 Chromium = 702/702 + isolated WordPress integration) and is designated a **protected accepted staging baseline** alongside **Foundation `R5.12` (frozen)** and **Roof `C.1S-B1` (protected)**. It establishes the authoritative, full-precision physical Floor measurement ledger across **23 implemented numbered `FMTO-R1` families** (`01`–`23`, preserving historical 22-family traceability; see [FMTO-R1](docs/floor-material-takeoff-requirements.md)) in canonical feet (`EA`, `LF`, `SF`, plus explicitly tagged non-additive informational `BF` for spray foam), strictly separated from legacy financial rates, waste factors, and `src/engine/estimator.ts` (which remain protected until `C.2`).
+
+### Modular Floor Measurement Engine (`src/engine/measurements/floor/`)
+- **`measureFloor.ts`**: Orchestrator computing connected-component closed exterior shells (`floorShell.ts`), invoking all domain engines, enforcing deterministic `FAMILY_ORDER` rollup grouping (keyed strictly by product/sizing rule), and providing `filterFloorMeasurementResult()` for `Entire Level`, `Assembly`, and live `Selection` scoping (with automatic corner-node stud, room-facing drywall, wall-hosted opening, and point-in-polygon room/shell fixture attribution).
+- **`platformMeasurements.ts`** (Families `01`, `02`, `11`): Bounded short-span platform convention (not an engineered framing layout) emitting bounded joist piece counts (`floor.platform.joists.count`, `EA`, snapped to 2-ft commercial stock lengths with stock-length specs), net joist linear footage (`floor.platform.joists.lf`, `LF`), subfloor `SF`, rim board `LF`, elevated floor cavity insulation (`SF` + explicitly non-additive informational `BF`), and explicit `Foundation R5.12` exclusion for Slab-on-Grade.
+- **`wallMeasurements.ts`** (Families `03`, `04`, `06`–`10`, `12`): True physical face separation (mitered exterior face length for sheathing/WRB/cladding, T-junction-deducted clear framing length for primary measured plates `LF` and primary measured studs `EA` plus cavity insulation `SF` / non-additive spray foam `BF`, shared `computeRoomNetInteriorWallFaces()` for per-room drywall face precedence with zero double-counting), commercial precut/stock stud length resolution (`4.5"` plate deduction), and node-aware corner/junction studs.
+- **`roomFinishMeasurements.ts`** (Families `13`–`16`): Ceiling drywall (`CEILING_MULTIPLIERS`), primary measured opt-in board-tied resilient channel (`LF`, `16" O.C.` for `1/2"`, `24" O.C.` for `5/8"` Type X), net wall & ceiling paintable `SF` (1:1 with drywall), net finish flooring `SF`, and net baseboard `LF` deducting floor-level openings (with miter-spike protection via `computeSafeMiterOffset` in `cadMath.ts`).
+- **`openingMeasurements.ts`** (Families `05` headers, `16` casing, `17_windows`, `18_doors_cased_openings`, `19_exterior_opening_trim`): Ply-multiplied structural headers (`FloorOpeningHeaderSpec`, `3"` dual jack-stud bearing, strictly exterior/load-bearing/garage-separation walls), window schedule (`17_windows`, `EA` + exact physical `SF`, zero `6.0 SF` billing floor), door/cased-opening schedule (`18_doors_cased_openings`, `EA`) with deterministic North American `LH`/`RH` + `Inswing`/`Outswing` handing (`resolveDoorHanding`) and functional hardware sets, interior door/window casing `LF`, and exterior-only opening trim (`19_exterior_opening_trim`, `LF`).
+- **`fixtureMeasurements.ts`** (Families `05` beams/columns, `20_stairs_railings`, `21_electrical_lighting`, `22_plumbing_fixtures`, `23_hvac_mechanical`): Support columns (`EA` with height in spec), ply-multiplied structural beams (`3-Ply 2x10/2x12 SPF`, `2-Ply/3-Ply LVL`, `W8 Steel`, `Glulam`), true-scale stair flights (`EA`; guard/handrail `LF` deferred), 16 Electrical & Lighting devices across 4 unit-safe sub-categories, 5 Plumbing fixtures, and 10 `HVAC & Mechanical` units (`23_hvac_mechanical`, `EA`) with point-in-polygon room/shell attribution (`<= 0.75'` interior wall and `<= 1.0'` exterior wall fallbacks).
+- **`floorCategoryRegistry.ts`**: Declarative two-level Master Trade (`FLOOR_MASTER_TRADES`, 9 color-coded trades) → Category (`FLOOR_CATEGORY_REGISTRY`) registry with unit-safe subtotal aggregation (`aggregateCategorySubtotals`).
+
+### Modular Floor Inspector & Additive Schema `v3` Contract
+- **Modular Cards (`src/components/floor/`):** `FloorAssembliesOverviewCard`, `FloorPlatformCard`, `FloorWallCard` (split Exterior vs. Interior), `FloorRoomCard` (Multi-Room Target Switcher + 18-preset Room Name dropdown + `Match Walls` ceiling sync), `FloorOpeningCard` (context-aware Header/Lintel & Exterior Trim + `Flip Swing`/`Flip Hinge` + live Handing pill), `FloorFixtureCard`, and `FloorQuantitiesPanel` (two-level Master Trade accordions). All Construction cards default to collapsed with 1-line `<summary>` headers.
+- **Additive Schema `v3` Fields (`src/types.ts`):** All `C.1E` fields (`CadWall.studLengthOverride`, `CadWall.insulationDepthInches`, `RoomPolygon.ceilingHeightMode`, `RoomPolygon.includeResilientChannel`, `RoomPolygon.floorInsulationDepthInches`, `Aperture.headerSpec`, `CadStamp.columnSpec`, `CadStamp.columnHeight`, `CadStamp.beamSpec`, `CadStamp.stairTreadRunInches`, `FloorplanState.floorPlatformAssemblies`) are strictly optional and additive; `src/engine/projectDocument.ts`, `src/engine/estimator.ts`, Foundation `R5.12`, and Roof `C.1S-B1` remain protected baselines.
+
+---
+
+## UTM-R1 Unified Tape Measure & Non-Blocking Underlay Calibration
+
+Integrated on `staging` via [PR #21](https://github.com/homeextent/planarmto/pull/21) (`ab5cacd960d5c2efb08f6d14e062a0dd1c487ef3`; pre-merge [CI #46914852485](https://github.com/homeextent/planarmto/actions/runs/46914852485) & post-merge [CI #46939133597](https://github.com/homeextent/planarmto/actions/runs/46939133597)).
+
+- **Unified Utility & State Machine (`src/engine/tapeMeasure.ts`, `src/components/CadCanvas.tsx`):** One contractor-facing **`Tape Measure`** utility (`M` shortcut) across Floor, Roof, and Foundation with an explicit 3-state lifecycle (`idle` → `measuring` → `measured`), live dashed preview, start/end markers, high-contrast midpoint label (`1/16"` imperial fractions with carry; `0.001 m` metric; diagonal `ΔX`/`ΔY`), repeated measurement on Click 3, and 2-stage `Escape`. Preserves full canonical feet precision, active construction draft guards, existing selection, and read-only cross-workspace snapping (Floor/Roof OST + `Hold S`, read-only Foundation snap anchors without OST-C). Measuring causes zero geometry, history, construction, or quantity mutations.
+- **Explicit Underlay Calibration Review (`UTM-D02`–`UTM-D04`):** Replaces legacy blocking `window.prompt()` calibration with a deliberate **`Underlay Reference (Unsnapped)`** acquisition mode and non-blocking **Underlay Scale Calibration Review** reusing `parseDimension`. Rejects missing/unavailable underlays, geometry/grid-snapped reference points, degenerate segments, invalid inputs, and stale reviews whose workspace/underlay/transform/scale context changed. Displays the governing non-rescaling notice when committed geometry exists, updates only the active workspace underlay via existing history/Undo/Redo, preserves `pdfSource` provenance and Roof I3 calibration freshness, and exposes a transient `CalibrationReviewProposal` (`source: 'manual_measurement' | 'preset_verification'`) ready for future Issue #14 integration with zero Schema `v3` changes.

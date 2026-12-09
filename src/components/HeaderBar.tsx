@@ -1,26 +1,17 @@
-import React, { useState, useRef, useEffect, lazy, Suspense } from 'react';
+import React, { useState, useRef } from 'react';
 import { FloorplanState, ProjectSettings, UnitSystem, SelectionState } from '../types';
-import {
-  createBlankProject,
-  createModernTwoBedroomRancher,
-  createStudioSuite,
-  createGarageWorkshop,
-} from '../engine/samplePlans';
-import { hydrateSettingsWithBranding } from '../utils/storage';
 import {
   DraftingCompass,
   RotateCcw,
   RotateCw,
   FolderOpen,
   Save,
-  Trash2,
   HelpCircle,
   Settings,
   Grid,
   Magnet,
   Compass,
   Layers,
-  ChevronDown,
   Printer,
   Palette,
   SlidersHorizontal,
@@ -29,14 +20,21 @@ import {
   FileCode,
   Plus,
   LogIn,
+  ClipboardList,
 } from 'lucide-react';
-
-import type { BlueprintPdf } from '../utils/pdfUnderlayImporter';
-const PdfSheetPickerModal = lazy(() => import('./PdfSheetPickerModal').then(m => ({ default: m.PdfSheetPickerModal })));
 
 interface HeaderBarProps {
   state: FloorplanState;
+  appMode?: 'drafting' | 'report';
+  onAppModeChange?: (mode: 'drafting' | 'report') => void;
+  reportHasAttention?: boolean;
+  projectJson: () => string;
+  onLoadDocument: (value: unknown) => void;
+  validateBlueprint: (next: FloorplanState) => void;
   onChange: (newState: FloorplanState) => void;
+  onRoofUnitChange?: (newState: FloorplanState) => void;
+  onOpenPdfImport?: (files: File[]) => void;
+  pdfImportOpen?: boolean;
   canUndo: boolean;
   canRedo: boolean;
   isDirty?: boolean;
@@ -56,7 +54,16 @@ interface HeaderBarProps {
 
 export const HeaderBar: React.FC<HeaderBarProps> = ({
   state,
+  appMode = 'drafting',
+  onAppModeChange,
+  reportHasAttention = false,
+  projectJson,
+  onLoadDocument,
+  validateBlueprint,
   onChange,
+  onRoofUnitChange,
+  onOpenPdfImport,
+  pdfImportOpen,
   canUndo,
   canRedo,
   isDirty,
@@ -73,51 +80,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   onSelectUnderlay,
   selection,
 }) => {
-  const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
-
   const latestState = useRef(state);
   latestState.current = state;
   const request = useRef(0);
-  const [pdfImport, setPdfImport] = useState<{ pdf: BlueprintPdf; filename: string; origin: FloorplanState } | null>(null);
-  const [pdfBusy, setPdfBusy] = useState(false);
-  const [pdfError, setPdfError] = useState('');
-  const [pdfNotice, setPdfNotice] = useState('');
-  const pdfRef = useRef<BlueprintPdf | null>(null);
-  useEffect(() => () => { request.current++; void pdfRef.current?.destroy(); }, []);
-  const cancelPdf = () => {
-    request.current++;
-    void pdfRef.current?.destroy();
-    pdfRef.current = null;
-    setPdfImport(null); setPdfBusy(false); setPdfError('');
-  };
-  const importPage = async (pdf: BlueprintPdf, filename: string, origin: FloorplanState, page: number, edge: number, token: number) => {
-    setPdfBusy(true); setPdfError(''); setPdfNotice('');
-    try {
-      const { renderBlueprintPage } = await import('../utils/pdfUnderlayImporter');
-      const result = await renderBlueprintPage(pdf, page, edge, 850_000, () => token === request.current);
-      if (token !== request.current) return;
-      if (latestState.current !== origin) throw new Error('Project changed during import. Cancel and import again.');
-      // PDF underlays store the raster once; legacy image imports remain unchanged.
-      const next: FloorplanState = { ...origin, underlay: {
-        src: result.src, worldX: 0, worldY: 0,
-        feetPerPixel: 50 / result.width, opacity: .5, isLocked: false, isVisible: true,
-        pdfSource: { filename, page, width: result.width, height: result.height },
-      }};
-      const encoded = JSON.stringify(next);
-      if (encoded.length > 2_000_000) throw new Error('Project exceeds the conservative import storage budget. Try a lower resolution.');
-      const probe = '__planarmto_pdf_import_probe__';
-      try { localStorage.setItem(probe, encoded); } catch { throw new Error('Insufficient local storage for this blueprint. Free storage or try a lower resolution.'); }
-      finally { localStorage.removeItem(probe); }
-      onChange(next);
-      cancelPdf();
-      setPdfNotice('PDF page ' + page + ' imported at ' + result.width + ' × ' + result.height + ' px' + (Math.max(result.width, result.height) < edge - 1 ? ' (optimized to fit storage or pixel limits).' : '.'));
-    } catch (err) {
-      if (token === request.current) setPdfError(err instanceof Error ? err.message : 'Unable to render PDF.');
-    } finally { if (token === request.current) setPdfBusy(false); }
-  };
+  const [importError, setImportError] = useState('');
 
   const handleUnitToggle = (unit: UnitSystem) => {
-    onChange({
+    if (onRoofUnitChange && unit === state.settings.unitSystem) return;
+    (onRoofUnitChange ?? onChange)({
       ...state,
       settings: {
         ...state.settings,
@@ -139,34 +109,8 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     });
   };
 
-  const handleLoadTemplate = async (templateName: string) => {
-    setTemplateMenuOpen(false);
-    let baseState: FloorplanState;
-    if (templateName === 'rancher') {
-      baseState = createModernTwoBedroomRancher();
-    } else if (templateName === 'studio') {
-      baseState = createStudioSuite();
-    } else if (templateName === 'garage') {
-      baseState = createGarageWorkshop();
-    } else {
-      baseState = createBlankProject();
-    }
-
-    const hydratedSettings = await hydrateSettingsWithBranding(
-      baseState.settings,
-      templateName === 'blank'
-        ? `PRJ-${new Date().getFullYear()}-MTO-${Math.floor(100 + Math.random() * 900)}`
-        : undefined
-    );
-
-    onChange({
-      ...baseState,
-      settings: hydratedSettings,
-    });
-  };
-
   const handleSaveJson = () => {
-    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(state, null, 2));
+    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(projectJson());
     const downloadAnchor = document.createElement('a');
     downloadAnchor.setAttribute('href', dataStr);
     downloadAnchor.setAttribute('download', `${state.activeProjectName || 'Project'}_${Date.now()}.json`);
@@ -178,48 +122,54 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   const handleLoadJson = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    e.target.value = '';
+    const token = ++request.current;
+    const origin = latestState.current;
     const reader = new FileReader();
     reader.onload = (event) => {
+      if (token !== request.current || latestState.current !== origin) return;
       try {
         const parsed = JSON.parse(event.target?.result as string);
-        if (parsed.nodes && parsed.walls) {
-          onChange(parsed);
-        }
+        onLoadDocument(parsed);
       } catch (err) {
-        console.error('Failed to parse floorplan JSON', err);
+        alert('Project import failed: ' + (err instanceof Error ? err.message : String(err)));
       }
     };
     reader.readAsText(file);
   };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files: File[] = e.target.files ? Array.from<File>(e.target.files) : [];
     e.target.value = '';
-    if (!file) return;
-    // A new import supersedes any previous PDF or image request and notification.
-    cancelPdf();
-    setPdfNotice('');
-    const token = request.current;
+    if (!files.length) return;
+    setImportError('');
+    const token = ++request.current;
     const origin = latestState.current;
-    if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
-      setPdfBusy(true);
-      try {
-        const { openBlueprintPdf } = await import('../utils/pdfUnderlayImporter');
-        const pdf = await openBlueprintPdf(file);
-        if (token !== request.current) { await pdf.destroy(); return; }
-        pdfRef.current = pdf;
-        if (pdf.numPages === 1) {
-          await importPage(pdf, file.name, origin, 1, 5000, token);
-          if (token === request.current) setPdfImport({ pdf, filename: file.name, origin });
-        } else setPdfImport({ pdf, filename: file.name, origin });
-      } catch (err) {
-        if (token === request.current) setPdfError(err instanceof Error ? err.message : 'Unable to open PDF.');
-      } finally { if (token === request.current) setPdfBusy(false); }
+
+    const pdfFiles = files.filter(
+      (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)
+    );
+    if (pdfFiles.length > 0) {
+      if (onOpenPdfImport) {
+        onOpenPdfImport(pdfFiles);
+      }
+      return;
+    }
+
+    const file = files[0];
+    if (
+      origin.underlay &&
+      !window.confirm(
+        'Replace the existing blueprint underlay and calibration in the active workspace? Existing drafted geometry will be preserved.'
+      )
+    ) {
       return;
     }
 
     const reportImageError = () => {
-      if (token === request.current) setPdfError('Unable to import image. Choose a valid image file and retry.');
+      if (token === request.current) {
+        setImportError('Unable to import image. Choose a valid image file and retry.');
+      }
     };
     const reader = new FileReader();
     reader.onerror = reportImageError;
@@ -231,25 +181,33 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
       img.onload = () => {
         if (token !== request.current) return;
         if (latestState.current !== origin) {
-          setPdfError('Project changed during import. Import again.');
+          setImportError('Project changed during import. Import again.');
           return;
         }
         const defaultFpp = 50 / img.naturalWidth;
-        setPdfError('');
-        setPdfNotice('');
-        onChange({
+        setImportError('');
+        const next: FloorplanState = {
           ...origin,
           underlay: {
             src,
-            url: src,
             worldX: 0,
             worldY: 0,
             feetPerPixel: defaultFpp,
             opacity: 0.5,
-            isLocked: false,
+            isLocked: true,
             isVisible: true,
+            calibration: {
+              status: 'uncalibrated',
+              method: 'none',
+            },
           },
-        });
+        };
+        try {
+          validateBlueprint(next);
+          onChange(next);
+        } catch (err) {
+          setImportError(err instanceof Error ? err.message : String(err));
+        }
       };
       img.src = src;
     };
@@ -257,7 +215,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   };
 
   return (
-    <header className="h-14 bg-slate-900/95 border-b border-slate-800 px-4 flex items-center justify-between select-none shrink-0 z-30">
+    <header className="h-14 bg-slate-900/95 border-b border-slate-800 px-4 flex items-center justify-between select-none shrink-0 z-30 print:hidden">
       {/* App Branding & Project Info */}
       <div className="flex items-center gap-4">
         <div className="flex items-center gap-3">
@@ -304,6 +262,50 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
       {/* Center Drafting Settings & Toggles */}
       <div className="flex items-center gap-2 text-xs">
+        {/* Top-Bar Mode Switch: Drafting | Takeoff Report (C.2A) */}
+        {onAppModeChange && (
+          <div
+            className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-700/80 mr-1"
+            role="group"
+            aria-label="Application mode"
+          >
+            <button
+              type="button"
+              aria-pressed={appMode === 'drafting'}
+              data-testid="mode-switch-drafting"
+              onClick={() => onAppModeChange('drafting')}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+                appMode === 'drafting'
+                  ? 'bg-sky-600 text-white shadow'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <DraftingCompass className="w-3.5 h-3.5" />
+              <span>Drafting</span>
+            </button>
+            <button
+              type="button"
+              aria-pressed={appMode === 'report'}
+              data-testid="mode-switch-report"
+              onClick={() => onAppModeChange('report')}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors relative ${
+                appMode === 'report'
+                  ? 'bg-sky-600 text-white shadow'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <ClipboardList className="w-3.5 h-3.5" />
+              <span>Takeoff Report</span>
+              {reportHasAttention && (
+                <span
+                  className="w-2 h-2 rounded-full bg-amber-400 shrink-0"
+                  title="Unresolved authority conflicts or unverified sheet scales"
+                />
+              )}
+            </button>
+          </div>
+        )}
+
         {/* Save Controls */}
         <div className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-800 mr-2">
           {onNewProject && (
@@ -334,52 +336,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
         </div>
 
-        {/* Templates Selector */}
-        <div className="relative">
-          <button
-            onClick={() => setTemplateMenuOpen(!templateMenuOpen)}
-            className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors border border-slate-700/60"
-          >
-            <FolderOpen className="w-3.5 h-3.5 text-sky-400" />
-            <span>Templates</span>
-            <ChevronDown className="w-3 h-3 text-slate-400" />
-          </button>
-
-          {templateMenuOpen && (
-            <div className="absolute top-full left-0 mt-1 w-52 bg-slate-900 border border-slate-800 rounded-xl shadow-2xl py-1 z-50 text-xs">
-              <button
-                onClick={() => handleLoadTemplate('rancher')}
-                className="w-full px-3 py-2 text-left hover:bg-slate-800 text-slate-200 flex flex-col cursor-pointer"
-              >
-                <span className="font-semibold text-sky-400">2-Bedroom Rancher</span>
-                <span className="text-[10px] text-slate-400">40'x24' Full Suite w/ Deck</span>
-              </button>
-              <button
-                onClick={() => handleLoadTemplate('studio')}
-                className="w-full px-3 py-2 text-left hover:bg-slate-800 text-slate-200 flex flex-col cursor-pointer"
-              >
-                <span className="font-semibold text-emerald-400">Studio Living Suite</span>
-                <span className="text-[10px] text-slate-400">24'x20' Compact Studio + Bath</span>
-              </button>
-              <button
-                onClick={() => handleLoadTemplate('garage')}
-                className="w-full px-3 py-2 text-left hover:bg-slate-800 text-slate-200 flex flex-col cursor-pointer"
-              >
-                <span className="font-semibold text-amber-400">2-Bay Garage & Workshop</span>
-                <span className="text-[10px] text-slate-400">24'x28' Slab & Heavy 240V</span>
-              </button>
-              <div className="border-t border-slate-800 my-1" />
-              <button
-                onClick={() => handleLoadTemplate('blank')}
-                className="w-full px-3 py-1.5 text-left hover:bg-red-950/40 text-red-300 flex items-center gap-2 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Clear / Blank Canvas</span>
-              </button>
-            </div>
-          )}
-        </div>
-
         {/* Blueprint Underlay Import */}
         <label
           className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors border border-slate-700/60"
@@ -390,19 +346,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <input
             type="file"
             accept=".png, .jpg, .jpeg, .webp, .svg, .pdf, application/pdf"
-            disabled={pdfBusy || !!pdfImport}
+            multiple
+            disabled={!!pdfImportOpen}
             onChange={handleImageUpload}
             className="hidden"
           />
         </label>
-        
-        {pdfBusy && !pdfImport && <button onClick={cancelPdf} className="text-xs text-sky-300">Processing PDF… Cancel</button>}
-        {pdfNotice && <div role="status" className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 rounded-lg border border-sky-600 bg-slate-900 text-sky-100 px-4 py-3 text-sm shadow-xl flex items-center gap-4">{pdfNotice}<button onClick={() => setPdfNotice('')} aria-label="Dismiss import notification">Dismiss</button></div>}
-        {pdfError && !pdfImport && <span role="alert" className="text-xs text-red-300">{pdfError}</span>}
-        {pdfImport && <Suspense fallback={<span>Loading sheet picker…</span>}>
-          <PdfSheetPickerModal pdf={pdfImport.pdf} filename={pdfImport.filename} busy={pdfBusy} error={pdfError}
-            onCancel={cancelPdf} onSelect={(page, edge) => void importPage(pdfImport.pdf, pdfImport.filename, pdfImport.origin, page, edge, request.current)} />
-        </Suspense>}
+
+        {importError && <span role="alert" className="text-xs text-red-300">{importError}</span>}
         {state.underlay && (
           <button
             onClick={onSelectUnderlay}
@@ -441,20 +392,6 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
             Metric (m)
           </button>
         </div>
-
-        {/* Ortho Lock Toggle */}
-        <button
-          onClick={() => handleSettingChange('orthoMode', !state.settings.orthoMode)}
-          className={`px-2.5 py-1.5 rounded-lg border flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors ${
-            state.settings.orthoMode
-              ? 'bg-sky-950/80 border-sky-500 text-sky-300'
-              : 'bg-slate-800/80 border-slate-700/60 text-slate-300 hover:bg-slate-700'
-          }`}
-          title="Ortho Mode (Lock 90° angles)"
-        >
-          <Compass className="w-3.5 h-3.5" />
-          <span>Ortho 90°</span>
-        </button>
 
         {/* Theme Selector */}
         <div className="flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-lg px-2 py-1">
@@ -542,7 +479,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <button
             onClick={onOpenRateModal}
             className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-400 hover:text-amber-300 rounded-lg transition-colors cursor-pointer"
-            title="Project Unit Rates (Cost Model)"
+            title="Material Catalogue & Optional Pricing"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
           </button>
@@ -572,7 +509,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <button
           onClick={onOpenHelpModal}
           className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 rounded-lg transition-colors cursor-pointer ml-1"
-          title="Quick Guide & Math Legend"
+          title="Quick Reference & Shortcuts"
         >
           <HelpCircle className="w-3.5 h-3.5" />
         </button>

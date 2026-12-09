@@ -1,6 +1,8 @@
 import { CompanyBranding, FloorplanState, ProjectSettings, UnitCostRates } from '../types';
-import { calculateMTO, calculateEstimatedCost, safeMergeRates } from '../engine/estimator';
-import { DEFAULT_UNIT_COST_RATES } from '../constants/rates';
+import { safeMergeRates } from '../engine/estimator';
+import type { ProjectDocument } from '../engine/projectDocument';
+import { normalizeProjectInput, validateProjectBudget } from '../engine/workspaceController';
+export type StoredProjectState = FloorplanState | ProjectDocument;
 
 const BRANDING_STORAGE_KEY = 'planarmto_company_branding_v1';
 const PROJECTS_DIRECTORY_KEY = 'PLANAR_MTO_PROJECTS_LIST';
@@ -31,7 +33,8 @@ export async function getProjectPayload(id: string | number): Promise<SavedProje
     return null;
   }
 }
-const AUTOSAVE_STORAGE_KEY = 'planarmto_autosave_state_v1';
+const AUTOSAVE_STORAGE_KEY = 'planarmto_autosave_state_v3';
+const HISTORICAL_AUTOSAVE_KEY = 'planarmto_autosave_state_v1';
 const GLOBAL_RATES_STORAGE_KEY = 'planarmto_global_rates';
 
 export interface SavedProjectEntry {
@@ -45,7 +48,7 @@ export interface SavedProjectEntry {
   grossSf: number;
   netSf: number;
   estimatedTotal: number;
-  state: FloorplanState;
+  state: StoredProjectState;
 }
 
 /**
@@ -213,53 +216,12 @@ export async function getSavedProjects(): Promise<SavedProjectEntry[]> {
           state: (() => {
             const parsedState = typeof p.state === 'string' ? JSON.parse(p.state) : p.state || (p.project_state ? (typeof p.project_state === 'string' ? JSON.parse(p.project_state) : p.project_state) : {});
             
-            // Rehydrate blueprint data for backward compatibility and completeness
-            if (parsedState?.underlay) {
-              const u = parsedState.underlay;
-              u.src = u.src || u.url || u.blueprintUrl || '';
-              if (u.pdfSource && (!u.url || u.url === u.src)) delete u.url;
-              else u.url = u.url || u.src;
-              u.isVisible = u.isVisible !== undefined ? u.isVisible : true;
-              u.isLocked = u.isLocked !== undefined ? u.isLocked : false;
-              u.opacity = u.opacity !== undefined ? u.opacity : 0.5;
-              
-              // Map World Coordinates
-              u.worldX = u.worldX !== undefined ? u.worldX : (u.x !== undefined ? u.x : 0);
-              u.worldY = u.worldY !== undefined ? u.worldY : (u.y !== undefined ? u.y : 0);
-              
-              // Map Scale Factor
-              const savedFpp = u.feetPerPixel ?? u.scaleFactor;
-              u.feetPerPixel = typeof savedFpp === 'number' && savedFpp > 0 
-                ? savedFpp 
-                : (u.scale !== undefined ? (1 / u.scale) : 0.05);
-              
-              // Final fallback to ensure feetPerPixel is NEVER invalid
-              if (!Number.isFinite(u.feetPerPixel) || u.feetPerPixel <= 0) {
-                u.feetPerPixel = 0.05;
-              }
-
-              // Cleanup legacy fields if they exist
-              delete u.id;
-              delete u.width;
-              delete u.height;
-              delete u.scaleFactor;
-              delete u.rotation;
-              delete u.lastCenteredAt;
-              delete u.blueprintUrl;
-              delete u.x;
-              delete u.y;
-              delete u.scale;
-            }
-
-            if (parsedState?.settings?.costRates) {
-              parsedState.settings.costRates = safeMergeRates(parsedState.settings.costRates);
-            }
             return parsedState;
           })(),
         }))
         .sort((a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0));
     } catch (err) {
-      console.warn('WP Projects fetch failed, falling back to local:', err);
+      throw new Error('Unable to read authenticated projects. ' + (err instanceof Error ? err.message : String(err)));
     }
   }
 
@@ -275,19 +237,16 @@ export async function getSavedProjects(): Promise<SavedProjectEntry[]> {
         if (!p.state) {
           const full = await getProjectPayload(p.id);
           if (full) return full;
+          throw new Error('Missing project payload: ' + p.id);
         }
 
-        if (p.state?.settings?.costRates) {
-          p.state.settings.costRates = safeMergeRates(p.state.settings.costRates);
-        }
         return p;
       }));
       return entries.sort((a, b) => b.updatedAt - a.updatedAt);
     }
-    return [];
+    throw new Error('Invalid directory index.');
   } catch (err) {
-    console.warn('Unable to read saved projects directory:', err);
-    return [];
+    throw new Error('Unable to read saved projects directory. Existing data has not been replaced.');
   }
 }
 
@@ -296,44 +255,35 @@ export async function getSavedProjects(): Promise<SavedProjectEntry[]> {
  */
 export async function saveProjectToDirectory(
   name: string,
-  state: FloorplanState,
+  state: StoredProjectState,
   options?: {
     id?: string | number;
     description?: string;
     projectNumber?: string;
   }
 ): Promise<SavedProjectEntry> {
-  // Compute metrics
-  const mto = calculateMTO(state);
-  const cost = calculateEstimatedCost(
-    mto,
-    state.settings.costRates || DEFAULT_UNIT_COST_RATES,
-    state.settings.categoryInclusions,
-    state.settings.itemInclusions
-  );
-
+  const doc = normalizeProjectInput(state);
+  const id = options?.id || doc.activeProjectId || crypto.randomUUID();
+  const nameToSave = name.trim() || 'Untitled Architectural Project';
+  const persistedState = { ...doc, activeProjectId: String(id), activeProjectName: nameToSave };
+  validateProjectBudget(persistedState);
+  // Reject replacing a retired record, even if a caller supplied its ID explicitly.
+  const projects = await getSavedProjects();
+  const existing = projects.find(p => String(p.id) === String(id));
+  if (existing) {
+    try { normalizeProjectInput(existing.state); }
+    catch { throw new Error('Historical project is retained for export only. Save as a new project.'); }
+  }
   const payload = {
-    id: options?.id || state.activeProjectId || `proj_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    id,
     name: name.trim() || 'Untitled Architectural Project',
-    projectNumber: options?.projectNumber || state.settings.companyBranding?.projectNumber || `PRJ-${new Date().getFullYear()}-MTO`,
+    projectNumber: options?.projectNumber || doc.settings.companyBranding?.projectNumber || `PRJ-${new Date().getFullYear()}-MTO`,
     description: options?.description || '',
-    roomCount: mto.roomDetails.length,
-    grossSf: mto.grossFootprintSf || mto.flooringPackageSf || 0,
-    netSf: mto.netFloorAreaSf || mto.flooringPackageSf || 0,
-    estimatedTotal: cost.totalCost,
-    state: {
-      ...state,
-      underlay: state.underlay ? {
-        ...state.underlay,
-      } : undefined,
-      settings: {
-        ...state.settings,
-        costRates: state.settings.costRates ? {
-          ...state.settings.costRates,
-          // No longer using global lastUpdated
-        } : undefined,
-      },
-    },
+    roomCount: doc.workspaces.filter(w => w.type === 'floor').reduce((n,w) => n + w.geometry.rooms.length, 0),
+    grossSf: 0,
+    netSf: 0,
+    estimatedTotal: 0,
+    state: persistedState,
   };
 
   if (isWP()) {
@@ -351,12 +301,12 @@ export async function saveProjectToDirectory(
   }
 
   // Fallback to LocalStorage
-  const projects = await getSavedProjects();
+  const originalIndex = JSON.parse(localStorage.getItem(PROJECTS_DIRECTORY_KEY) || '[]') as SavedProjectEntry[];
   const now = Date.now();
   const targetId = payload.id;
   const entryId = targetId || `proj_${now}_${Math.random().toString(36).substr(2, 6)}`;
   
-  const existingIndex = projects.findIndex((p) => p.id === entryId);
+  const existingIndex = projects.findIndex((p) => String(p.id) === String(entryId));
   const entryCreatedAt = existingIndex >= 0 ? projects[existingIndex].createdAt : now;
 
   const newEntry: SavedProjectEntry = {
@@ -367,9 +317,33 @@ export async function saveProjectToDirectory(
   };
 
   // 1. Save the full payload, retaining the previous value for rollback if the index write fails.
+  // If browser localStorage (~5 MB) is tight because an active v3 autosave copy is holding
+  // redundant draft space, temporarily reclaim AUTOSAVE_STORAGE_KEY and retry (with rollback on failure).
   const payloadKey = `${PROJECT_PREFIX}${entryId}`;
   const previousPayload = localStorage.getItem(payloadKey);
-  await saveProjectPayload(entryId, newEntry);
+  let reclaimedAutosave: string | null = null;
+  try {
+    await saveProjectPayload(entryId, newEntry);
+  } catch (initialErr) {
+    const existingAutosave = localStorage.getItem(AUTOSAVE_STORAGE_KEY);
+    if (existingAutosave === null) {
+      throw initialErr;
+    }
+    localStorage.removeItem(AUTOSAVE_STORAGE_KEY);
+    try {
+      await saveProjectPayload(entryId, newEntry);
+      reclaimedAutosave = existingAutosave;
+    } catch {
+      try {
+        localStorage.setItem(AUTOSAVE_STORAGE_KEY, existingAutosave);
+      } catch {
+        // Best-effort autosave restoration when storage is completely exhausted.
+      }
+      throw new Error(
+        'Unable to save project to browser storage. Browser local storage (~5 MB) is full—delete older local projects in Project Directory or export a JSON backup before leaving.'
+      );
+    }
+  }
 
   // 2. Update the master index (strip state for the index list to keep it light)
   const indexEntry = { ...newEntry };
@@ -381,12 +355,43 @@ export async function saveProjectToDirectory(
     projects.unshift(indexEntry as any);
   }
 
+  const nextDirectoryJson = JSON.stringify(
+    projects.map((p) =>
+      String(p.id) === String(entryId)
+        ? indexEntry
+        : originalIndex.find((old) => String(old.id) === String(p.id)) ?? p
+    )
+  );
+
   try {
-    localStorage.setItem(PROJECTS_DIRECTORY_KEY, JSON.stringify(projects));
-  } catch (err) {
-    if (previousPayload === null) localStorage.removeItem(payloadKey);
-    else localStorage.setItem(payloadKey, previousPayload);
-    throw new Error('Unable to update the project directory. Browser storage may be full. Export a JSON backup.');
+    localStorage.setItem(PROJECTS_DIRECTORY_KEY, nextDirectoryJson);
+  } catch {
+    let indexSaved = false;
+    if (reclaimedAutosave === null) {
+      const existingAutosave = localStorage.getItem(AUTOSAVE_STORAGE_KEY);
+      if (existingAutosave !== null) {
+        localStorage.removeItem(AUTOSAVE_STORAGE_KEY);
+        try {
+          localStorage.setItem(PROJECTS_DIRECTORY_KEY, nextDirectoryJson);
+          reclaimedAutosave = existingAutosave;
+          indexSaved = true;
+        } catch {
+          reclaimedAutosave = existingAutosave;
+        }
+      }
+    }
+    if (!indexSaved) {
+      if (previousPayload === null) localStorage.removeItem(payloadKey);
+      else localStorage.setItem(payloadKey, previousPayload);
+      if (reclaimedAutosave !== null) {
+        try {
+          localStorage.setItem(AUTOSAVE_STORAGE_KEY, reclaimedAutosave);
+        } catch {
+          // Best-effort autosave restoration.
+        }
+      }
+      throw new Error('Unable to update the project directory. Browser storage may be full. Export a JSON backup.');
+    }
   }
 
   return newEntry;
@@ -397,65 +402,26 @@ export async function saveProjectToDirectory(
  */
 export async function deleteProjectFromDirectory(id: string | number): Promise<SavedProjectEntry[]> {
   if (isWP()) {
-    try {
-      await wpFetch(`projects/${id}`, { method: 'DELETE' });
-    } catch (err) {
-      console.warn('WP Project delete failed, falling back to local:', err);
-    }
+    await wpFetch(`projects/${encodeURIComponent(String(id))}`, { method: 'DELETE' });
+    return getSavedProjects();
   }
 
-  const projects = (await getSavedProjects()).filter((p) => p.id !== id);
-  try {
-    localStorage.setItem(PROJECTS_DIRECTORY_KEY, JSON.stringify(projects));
-    localStorage.removeItem(`${PROJECT_PREFIX}${id}`);
-  } catch (err) {
-    console.warn('Unable to update project directory after delete:', err);
-  }
-  return projects;
+  await getSavedProjects(); // Validate directory before changing it.
+  const index = JSON.parse(localStorage.getItem(PROJECTS_DIRECTORY_KEY) || '[]') as SavedProjectEntry[];
+  localStorage.setItem(PROJECTS_DIRECTORY_KEY, JSON.stringify(index.filter(p => String(p.id) !== String(id))));
+  localStorage.removeItem(`${PROJECT_PREFIX}${id}`);
+  return getSavedProjects();
 }
 
 /**
  * Renames a project in the directory.
  */
 export async function renameProjectInDirectory(id: string | number, newName: string): Promise<SavedProjectEntry[]> {
-  // If WP, we can just use saveProjectToDirectory with the ID and new name
-  // But for simplicity of this refactor, let's just update local for now or handle WP if ID is number
-  if (isWP() && typeof id === 'number') {
-    try {
-      // Find the project to get its state
-      const projects = await getSavedProjects();
-      const project = projects.find(p => p.id === id);
-      if (project) {
-        await saveProjectToDirectory(newName, project.state, { id });
-        return getSavedProjects();
-      }
-    } catch (err) {
-      console.warn('WP Project rename failed, falling back to local:', err);
-    }
-  }
-
   const projects = await getSavedProjects();
-  const index = projects.findIndex((p) => p.id === id);
-  if (index >= 0) {
-    const project = projects[index];
-    project.name = newName.trim() || 'Untitled Project';
-    project.updatedAt = Date.now();
-    
-    // Update individual payload as well if it exists
-    const fullProject = await getProjectPayload(id);
-    if (fullProject) {
-      fullProject.name = project.name;
-      fullProject.updatedAt = project.updatedAt;
-      await saveProjectPayload(id, fullProject);
-    }
-
-    try {
-      localStorage.setItem(PROJECTS_DIRECTORY_KEY, JSON.stringify(projects));
-    } catch (err) {
-      console.warn('Unable to update project name in localStorage:', err);
-    }
-  }
-  return projects;
+  const project = projects.find(p => String(p.id) === String(id));
+  if (!project) throw new Error('Project not found.');
+  await saveProjectToDirectory(newName, project.state, { id: project.id, projectNumber: project.projectNumber, description: project.description });
+  return getSavedProjects();
 }
 
 /**
@@ -485,11 +451,13 @@ export async function hydrateSettingsWithBranding(
 /**
  * Saves current active draft for auto-recovery.
  */
-export function saveAutoSaveState(state: FloorplanState): void {
+export function saveAutoSaveState(state: StoredProjectState): void {
   try {
+    const document = normalizeProjectInput(state);
+    validateProjectBudget(document);
     const payload = {
       timestamp: Date.now(),
-      state,
+      state: document,
     };
     localStorage.setItem(AUTOSAVE_STORAGE_KEY, JSON.stringify(payload));
   } catch (err) {
@@ -500,7 +468,7 @@ export function saveAutoSaveState(state: FloorplanState): void {
 /**
  * Reads the last auto-saved state.
  */
-export function getAutoSaveState(): { timestamp: number; state: FloorplanState } | null {
+export function getAutoSaveState(): { timestamp: number; state: StoredProjectState } | null {
   try {
     const raw = localStorage.getItem(AUTOSAVE_STORAGE_KEY);
     if (!raw) return null;
@@ -519,4 +487,9 @@ export function clearAutoSaveState(): void {
   } catch (err) {
     // Ignore
   }
+}
+
+/** Historical recovery is deliberately separate from the new active recovery slot. */
+export function getHistoricalAutoSaveRaw(): string | null {
+  try { return localStorage.getItem(HISTORICAL_AUTOSAVE_KEY); } catch { return null; }
 }

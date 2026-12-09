@@ -17,26 +17,134 @@ concurrency:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: Detect documentation-only change
+        id: scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "Manual dispatch: running full validation suite."
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          else
+            BASE_SHA="${{ github.event.before }}"
+            HEAD_SHA="${{ github.sha }}"
+          fi
+
+          if [ -z "$BASE_SHA" ] || [ "$BASE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "No prior base SHA: running full validation suite."
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+          if [ -z "$CHANGED" ]; then
+            echo "Empty diff: running full validation suite."
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          NON_DOCS="$(printf '%s\n' "$CHANGED" | grep -Ev '\.md$' || true)"
+          if [ -z "$NON_DOCS" ]; then
+            echo "Documentation-only Markdown change detected; running whitespace check and skipping application suites."
+            printf '%s\n' "$CHANGED"
+            git diff --check "$BASE_SHA" "$HEAD_SHA"
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Non-Markdown paths changed; running full validation suite."
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@v5
+        if: steps.scope.outputs.docs_only != 'true'
         with:
           node-version: '22'
           cache: npm
       - name: Install locked dependencies
+        if: steps.scope.outputs.docs_only != 'true'
         run: npm ci
       - name: TypeScript validation
+        if: steps.scope.outputs.docs_only != 'true'
         run: npm run lint
       - name: Persistence regression tests
+        if: steps.scope.outputs.docs_only != 'true'
         run: npx --no-install tsx --test tests/persistence.test.ts
+      - name: Typed workspace architecture regression tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/project-document.test.ts
+      - name: Workspace lifecycle regression tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/workspace-controller.test.ts
+      - name: Specialist measurement contract tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/measurement-contracts.test.ts
+      - name: Roof measurement regression tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/roof-measurements.test.ts
+      - name: Foundation measurement regression tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/foundation-measurements.test.ts
+      - name: Floor measurement regression tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/floor-measurements.test.ts
+      - name: Tape Measure and calibration regression tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/tape-measure.test.ts
+      - name: PDF scale and project drawing assignment tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/pdf-scale-calibration.test.ts
+      - name: Exterior Elevation workspace regression tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/elevation-workspace.test.ts
+      - name: Exterior Elevation measurement regression tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/elevation-measurements.test.ts
+      - name: Cross-workspace exterior envelope authority tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/exterior-envelope-authority.test.ts
+      - name: Consolidated material takeoff reporting tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/project-takeoff-reporting.test.ts
+      - name: Material catalogue, optional pricing and CSV export tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/material-catalogue-pricing.test.ts
+      - name: Pre-seeded catalogue and project settings tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/project-settings-and-catalog.test.ts
       - name: Production build
+        if: steps.scope.outputs.docs_only != 'true'
         run: npm run build
       - name: Dependency audit
+        if: steps.scope.outputs.docs_only != 'true'
         run: npm audit --audit-level=high
+      - name: Install Chromium test browser
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install playwright install --with-deps chromium
+      - name: Browser interaction regression tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install playwright test
+      - name: Upload browser failure diagnostics
+        if: failure() && steps.scope.outputs.docs_only != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-failure-diagnostics
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: PHP syntax validation
+        if: steps.scope.outputs.docs_only != 'true'
         run: php -l planar-mto.php
       - name: Verify bundled PDF worker
+        if: steps.scope.outputs.docs_only != 'true'
         run: |
           worker=$(find dist/assets -type f -name 'pdf.worker*.js' -print -quit)
           test -n "$worker"
@@ -44,4 +152,5 @@ jobs:
           grep -lF "$(basename "$worker")" dist/assets/pdfUnderlayImporter-*.js
           cmp node_modules/pdfjs-dist/build/pdf.worker.min.mjs "$worker"
       - name: Isolated WordPress integration
+        if: steps.scope.outputs.docs_only != 'true'
         run: bash tests/wordpress-integration.sh
