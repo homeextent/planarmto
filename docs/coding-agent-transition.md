@@ -2,7 +2,20 @@
 
 The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) govern current scope and milestone sequencing. Earlier transition and validation records follow the current handoff.
 
-## Current staging checkpoint (Pre-release governance & UWS polish closeout)
+## Current staging checkpoint (`v2.16.0` production release closeout)
+
+**PlanarMTO `v2.16.0`** is live in production on `main` (`a958ef6c8da41d195801584fd8e2106fe54ded9e`, tag `v2.16.0`) following version bump [PR #47](https://github.com/homeextent/planarmto/pull/47) (`11cfa3d9f0f479fc8504fe760cfc0c0633afc633`) and production promotion [PR #48](https://github.com/homeextent/planarmto/pull/48). Owner confirmed live smoke tests passed on `https://theinnovativegroup.ca/planarmto/`. Zero unmerged local or remote branches exist.
+
+| Reference | Identity |
+| --- | --- |
+| Live production `main` (`PR #48` merge, tag `v2.16.0`) | `a958ef6c8da41d195801584fd8e2106fe54ded9e` (`v2.16.0`, schema `v3`) |
+| SiteGround deployment (`Deploy Production Plugin`) | Run [`48205565892`](https://github.com/homeextent/planarmto/actions/runs/48205565892) · Job `147968477893` · succeeded in 35s + Dynamic Cache flush |
+| Release `staging` application baseline (`PR #47` merge) | `11cfa3d9f0f479fc8504fe760cfc0c0633afc633` (retained `release/v2.16.0` @ `15e491963055ac9f051952ab4af160fcb6a60e66`) |
+| Release qualification CI (`Validate PlanarMTO`) | PR #47 [`48193222609`](https://github.com/homeextent/planarmto/actions/runs/48193222609), `staging` [`48204096231`](https://github.com/homeextent/planarmto/actions/runs/48204096231), PR #48 [`48204198523`](https://github.com/homeextent/planarmto/actions/runs/48204198523) · 647 Node (15 suites) + 195 Chromium = 842/842 + isolated WP integration |
+| Owner live production acceptance | Live smoke tests PASSED on `https://theinnovativegroup.ca/planarmto/` (December 8, 2026) |
+| Owner-deferred / separately gated future enhancements | `EXT-AUTH-R1-B` (ID-backed `Hybrid` physical coverage allocation), external supplier sync / HD Price Scraper adaptation, `ELEV-R1-D` (Confirmed Derived Siding Accessories), Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`), `OST-C`, `ROOF-DER-03`, and Site `C.1D` |
+
+## Prior staging checkpoint (Pre-release governance & UWS polish closeout)
 
 Following `C.2A`–`C.2C` ([PR #38](https://github.com/homeextent/planarmto/pull/38)–[PR #40](https://github.com/homeextent/planarmto/pull/40)), **Pre-Production QA Batch 1 & 2** ([PR #41](https://github.com/homeextent/planarmto/pull/41), [PR #42](https://github.com/homeextent/planarmto/pull/42)) and **Platform-Wide UWS Standardization & Workspace Bar Polish** (`UWS-GUI-15` [PR #43](https://github.com/homeextent/planarmto/pull/43), `UWS-ANN-01` [PR #44](https://github.com/homeextent/planarmto/pull/44), `UWS-SEL-01` [PR #45](https://github.com/homeextent/planarmto/pull/45), and Workspace Bar Polish & Pre-`v2.16.0` Banner Cleanup [PR #46](https://github.com/homeextent/planarmto/pull/46)) are integrated and verified on `staging`. Zero unmerged local or remote branches exist.
 

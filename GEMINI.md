@@ -3,7 +3,7 @@
 ## 1. Standing Authority & Coexistence
 - `AGENTS.md` remains active and authoritative alongside this file. Obey all standing rules in `AGENTS.md`, `DEVELOPER.md`, `SYSTEM_BIBLE.md`, `ROADMAP.md`, and `docs/universal-workspace-standard.md` (UWS-R1).
 - Do not infer implementation authorization from roadmap entries, UWS-R1 adoption registers, or historical documentation.
-- Never perform application development directly on `staging` or `main`. Never commit directly to `main`. Never force-push, reset, clean, discard user work, or deploy to production (`v2.15.1` on SiteGround) without explicit owner authorization.
+- Never perform application development directly on `staging` or `main`. Never commit directly to `main`. Never force-push, reset, clean, discard user work, or deploy to production (`v2.16.0` on SiteGround) without explicit owner authorization.
 
 ## 2. Risk-Based Execution Tiers
 Classify every **owner-authorized** task before editing files (no tier grants preauthorization to modify unrequested files or bypass `AGENTS.md` / `DEVELOPER.md`):
