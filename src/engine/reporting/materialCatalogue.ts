@@ -437,7 +437,9 @@ const CATALOGUE_RULES: readonly CatalogueRule[] = [
     }),
   },
   {
-    match: (c) => c.includes('.insulation.') && c.startsWith('floor.'),
+    match: (c) =>
+      (c.includes('.insulation.') || c.includes('.acoustic_insulation.')) &&
+      c.startsWith('floor.'),
     build: (c) => ({
       catalogueKey: c.includes('acoustic')
         ? 'insulation.interior_acoustic'
