@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### C.2C Material Catalogue Seed Alignment (`PR #49`)
+
+- **Fixed:** `R-14 Interior Sound Attenuation Batts` pre-seed now uses the emitted Floor code `floor.wall.insulation.acoustic.sf` and resolves to canonical `insulation.interior_acoustic` under `Insulation & Thermal` (previously fell through to `unmapped::` under `Site & Manual`). The Floor insulation catalogue rule also defensively accepts `.acoustic_insulation.` codes.
+- **Changed:** Pre-seeded Standard Material Catalogue expanded from 95 to 114 variants with zero `unmapped::` / `Site & Manual` rows, adding emitted Floor `C.1E` variants: closed-cell spray foam (wall R-22, floor R-31), `Brickmold + Subsill`, `Bifold Single` / `Bifold Double` closet doors (replacing the single bifold seed), `Cased Opening (Trim & Jamb)`, 100A/400A main panels, 60A/100A/125A subpanels, 3-way switch, exterior coach light, soffit/eaves light, ceiling fan, spot exhaust fan, range hood vent, and 40-gal / 50-gal / hybrid heat pump water heaters.
+- **Preserved:** `Stair Risers` (`EA`) and the roof covering variant key (`::SF`, `SQ` pricing unit); no measurement engine, schema `v3`, `rates.ts` or `estimator.ts` changes.
+- **Tests:** Added catalogue alignment regression and a full 114-row Material CSV export → import round-trip (0 unit mismatches, 0 skipped) in `tests/project-settings-and-catalog.test.ts`.
+- **Evidence:** Merged into `staging` December 10, 2026 at `de1f2750a6a75a9d85dab9b28d2ea4e1ef066b0b`; pre-merge [CI #48630708662](https://github.com/homeextent/planarmto/actions/runs/48630708662) / job `149453565993` and post-merge [CI #48633806638](https://github.com/homeextent/planarmto/actions/runs/48633806638) / job `149464567869` passed 648 Node + 195 Chromium = 843/843 + isolated WordPress integration. `feature/c2c-catalogue-seed-alignment` @ `922c1b1` retained.
+
 ---
 
 ## [2.16.0] - 2026-12-08 — Increments B and C.1A–C.1E + UTM-R1 + PDF-ASSIGN-R1 + RIM-ENV-R1 + GABLE-ENV-R1 + Floor/Gable Polish (#30–#32) + ELEV-R1-A–C + EXT-AUTH-R1-A + UX-POLISH-R1 + C.2A–C.2C + QA Batch 1–2 (#41–#42) + UWS-GUI-15 + UWS-ANN-01 + UWS-SEL-01 + Workspace Bar Polish

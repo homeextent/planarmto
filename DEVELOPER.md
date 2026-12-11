@@ -135,7 +135,7 @@ Open http://127.0.0.1:4173 (or port shown by Vite). Local browser storage is dis
 
 ## CI and exact-commit verification
 
-.github/workflows/validate.yml runs on PRs targeting staging/main, staging pushes, and manual dispatch. It uses Node 22, npm ci, TypeScript lint, all 15 mandatory Node test suites (`647` tests), production build, `npm audit --audit-level=high`, Playwright Chromium browser tests (`195` tests), PHP lint, PDF worker naming/reference/byte checks and isolated WordPress integration (`842` CI tests total). Keep tests synchronized with the active milestone and `.github/workflows/validate.yml` as the exact command authority.
+.github/workflows/validate.yml runs on PRs targeting staging/main, staging pushes, and manual dispatch. It uses Node 22, npm ci, TypeScript lint, all 15 mandatory Node test suites (`648` tests), production build, `npm audit --audit-level=high`, Playwright Chromium browser tests (`195` tests), PHP lint, PDF worker naming/reference/byte checks and isolated WordPress integration (`843` CI tests total). Keep tests synchronized with the active milestone and `.github/workflows/validate.yml` as the exact command authority.
 
 ```bash
 npm run lint
