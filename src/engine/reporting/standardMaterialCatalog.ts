@@ -69,6 +69,7 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   { code: 'floor.wall.cladding.stucco.sf', unit: 'SF', specification: 'Exterior Stucco Cladding' },
   { code: 'floor.opening.exterior_trim.brickmold.lf', unit: 'LF', specification: 'Exterior Vinyl Brickmold Trim' },
   { code: 'floor.opening.exterior_trim.capping.lf', unit: 'LF', specification: 'Aluminum Brake-Metal Capping' },
+  { code: 'floor.opening.exterior_trim.brickmold_subsill.lf', unit: 'LF', specification: 'Brickmold + Subsill' },
   { code: 'elevation.linear.flashing', unit: 'LF', specification: 'Exterior Transition / Drip Flashing' },
 
   // --- 3. ROOFING ---
@@ -95,8 +96,10 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   // --- 5. INSULATION & THERMAL ---
   { code: 'floor.wall.insulation.fiberglass_batt_r20.sf', unit: 'SF', specification: 'R-20 Fiberglass Batt Wall Insulation' },
   { code: 'floor.wall.insulation.mineral_wool_r22.sf', unit: 'SF', specification: 'R-22 Mineral Wool Batt Wall Insulation' },
-  { code: 'floor.wall.acoustic_insulation.sound_batt.sf', unit: 'SF', specification: 'R-14 Interior Sound Attenuation Batts' },
+  { code: 'floor.wall.insulation.closed_cell_foam_wall_r22.sf', unit: 'SF', specification: 'Closed-Cell Spray Foam (R-22)' },
+  { code: 'floor.wall.insulation.acoustic.sf', unit: 'SF', specification: 'R-14 Interior Sound Attenuation Batts' },
   { code: 'floor.platform.insulation.fiberglass_r30.sf', unit: 'SF', specification: 'R-30 Floor Cavity Insulation' },
+  { code: 'floor.platform.insulation.closed_cell_foam_floor_r31.sf', unit: 'SF', specification: 'Closed-Cell Spray Foam Floor (R-31)' },
   { code: 'roof.insulation.horizontal', unit: 'SF', specification: 'Roof Insulation (horizontal)' },
   { code: 'roof.insulation.sloped', unit: 'SF', specification: 'Roof Insulation (sloped)' },
   { code: 'foundation.insulation.rigid', unit: 'SF', specification: 'Foundation Rigid Foam Insulation (XPS)' },
@@ -121,23 +124,36 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   { code: 'floor.opening.window.count', unit: 'EA', specification: 'Double-Hung Window' },
   { code: 'floor.opening.window.count', unit: 'EA', specification: 'Awning Window' },
   { code: 'floor.opening.door.passage.count', unit: 'EA', specification: 'Pre-Hung Interior Passage Door' },
-  { code: 'floor.opening.door.bifold.count', unit: 'EA', specification: 'Bifold Closet Door' },
+  { code: 'floor.opening.door.bifold_single.count', unit: 'EA', specification: 'Bifold Single Closet Door' },
+  { code: 'floor.opening.door.bifold_double.count', unit: 'EA', specification: 'Bifold Double Closet Door' },
   { code: 'floor.opening.door.pocket.count', unit: 'EA', specification: 'In-Wall Pocket Door' },
+  { code: 'floor.opening.cased_opening.count', unit: 'EA', specification: 'Cased Opening (Trim & Jamb)' },
   { code: 'floor.opening.door.exterior.count', unit: 'EA', specification: 'Insulated Exterior Entry Door' },
   { code: 'floor.opening.door.patio_slider.count', unit: 'EA', specification: 'Sliding Glass Patio Door' },
   { code: 'floor.opening.door.garage.count', unit: 'EA', specification: 'Insulated Overhead Garage Door' },
   { code: 'floor.opening.hardware.lockset.count', unit: 'EA', specification: 'Door Lockset & Handleset Hardware' },
 
   // --- 8. ELECTRICAL ---
+  { code: 'floor.mep.electrical.panel.count', unit: 'EA', specification: '100A Main Panel' },
   { code: 'floor.mep.electrical.panel_200a.count', unit: 'EA', specification: '200A Main Electrical Panel' },
+  { code: 'floor.mep.electrical.panel.count', unit: 'EA', specification: '400A Main Panel' },
+  { code: 'floor.mep.electrical.panel.count', unit: 'EA', specification: '60A Subpanel' },
+  { code: 'floor.mep.electrical.panel.count', unit: 'EA', specification: '100A Subpanel' },
+  { code: 'floor.mep.electrical.panel.count', unit: 'EA', specification: '125A Subpanel' },
   { code: 'floor.mep.electrical.switch_std.count', unit: 'EA', specification: 'Standard Light Switch (Decora)' },
   { code: 'floor.mep.electrical.switch_dimmer.count', unit: 'EA', specification: 'Dimmer Switch' },
+  { code: 'floor.mep.electrical.switch_3way.count', unit: 'EA', specification: '3-Way Switch ($3W)' },
   { code: 'floor.mep.electrical.outlet_std.count', unit: 'EA', specification: '120V Duplex Receptacle' },
   { code: 'floor.mep.electrical.outlet_gfci.count', unit: 'EA', specification: 'GFCI Wet-Location Receptacle' },
   { code: 'floor.mep.electrical.outlet_240v.count', unit: 'EA', specification: '240V Dedicated Appliance Outlet' },
   { code: 'floor.mep.electrical.outlet_ev.count', unit: 'EA', specification: 'Level 2 EV Charger Outlet' },
   { code: 'floor.mep.electrical.light_potlight.count', unit: 'EA', specification: 'Recessed LED Potlight' },
   { code: 'floor.mep.electrical.light_fixture.count', unit: 'EA', specification: 'Interior Light Fixture / Sconce' },
+  { code: 'floor.mep.electrical.light_coach.count', unit: 'EA', specification: 'Exterior Coach Light' },
+  { code: 'floor.mep.electrical.light_soffit.count', unit: 'EA', specification: 'Soffit / Eaves Recessed Light' },
+  { code: 'floor.mep.electrical.fan_ceiling.count', unit: 'EA', specification: 'Ceiling Fan' },
+  { code: 'floor.mep.electrical.fan_exhaust.count', unit: 'EA', specification: 'Spot Exhaust Fan' },
+  { code: 'floor.mep.electrical.fan_rangehood.count', unit: 'EA', specification: 'Range Hood Vent' },
   { code: 'floor.mep.electrical.alarm_smoke_co.count', unit: 'EA', specification: 'Hardwired Smoke / CO Alarm' },
 
   // --- 9. PLUMBING ---
@@ -145,6 +161,9 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   { code: 'floor.mep.plumbing.sink.count', unit: 'EA', specification: 'Vanity / Kitchen Sink Fixture' },
   { code: 'floor.mep.plumbing.shower.count', unit: 'EA', specification: 'Shower Valve & Trim' },
   { code: 'floor.mep.plumbing.tub.count', unit: 'EA', specification: 'Bathtub Fixture' },
+  { code: 'floor.mep.plumbing.water_heater.count', unit: 'EA', specification: 'Water Heater / Boiler (40 Gal Tank)' },
+  { code: 'floor.mep.plumbing.water_heater.count', unit: 'EA', specification: 'Water Heater / Boiler (50 Gal Tank)' },
+  { code: 'floor.mep.plumbing.water_heater.count', unit: 'EA', specification: 'Water Heater / Boiler (Hybrid Heat Pump)' },
   { code: 'floor.mep.plumbing.water_heater_tankless.count', unit: 'EA', specification: 'Tankless Water Heater' },
 
   // --- 10. HVAC & MECHANICAL ---

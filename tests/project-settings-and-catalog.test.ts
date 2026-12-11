@@ -22,6 +22,11 @@ import {
   saveMasterMaterialCatalogue,
 } from '../src/engine/reporting/masterCatalogueStorage';
 import { buildProjectTakeoffReport } from '../src/engine/reporting/projectTakeoffEngine';
+import { resolveMaterialCatalogueDefinition } from '../src/engine/reporting/materialCatalogue';
+import {
+  exportMaterialCatalogueCsv,
+  previewMaterialCatalogueCsvImport,
+} from '../src/engine/reporting/materialCsvExchange';
 import { generateTakeoffCsv } from '../src/utils/takeoffCsvExport';
 
 test('C.2C pre-seeded standard material catalogue covers all 10 specialist trade packages with unique variant keys', () => {
@@ -212,4 +217,108 @@ test('QA-B2-02: Vinyl Horizontal vs Board & Batten siding and Single-Hung/Double
     '36" × 48" Double-Hung Window',
     '36" × 48" Single-Hung Window',
   ]);
+});
+
+test('C.2C standard catalogue alignment: 114 mapped rows, zero unmapped/site_manual entries, Floor C.1E additions, and full CSV round-trip', () => {
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 114);
+
+  for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
+    assert.ok(
+      !v.catalogueKey.startsWith('unmapped::'),
+      `Unexpected unmapped catalogueKey in standard seed: ${v.catalogueKey}`
+    );
+    assert.notEqual(
+      v.tradePackageId,
+      'site_manual',
+      `Unexpected site_manual trade package in standard seed: ${v.specification}`
+    );
+  }
+
+  // Acoustic insulation maps canonically to insulation.interior_acoustic under insulation_thermal
+  const acoustic = STANDARD_MATERIAL_CATALOGUE_VARIANTS.find(
+    (v) => v.specification === 'R-14 Interior Sound Attenuation Batts'
+  );
+  assert.ok(acoustic);
+  assert.equal(acoustic.catalogueKey, 'insulation.interior_acoustic');
+  assert.equal(acoustic.tradePackageId, 'insulation_thermal');
+  assert.equal(acoustic.specialistCode, 'floor.wall.insulation.acoustic.sf');
+
+  // Defensive matcher check for legacy `.acoustic_insulation.` code shape
+  const defensiveAcoustic = resolveMaterialCatalogueDefinition(
+    'floor.wall.acoustic_insulation.sound_batt.sf',
+    'SF',
+    false
+  );
+  assert.equal(defensiveAcoustic.isMapped, true);
+  assert.equal(defensiveAcoustic.catalogueKey, 'insulation.interior_acoustic');
+  assert.equal(defensiveAcoustic.tradePackageId, 'insulation_thermal');
+
+  // Stair Risers preserved as-is in EA
+  const stairs = STANDARD_MATERIAL_CATALOGUE_VARIANTS.find(
+    (v) => v.specification === 'Stair Risers'
+  );
+  assert.ok(stairs);
+  assert.equal(stairs.unit, 'EA');
+  assert.equal(stairs.specialistCode, 'floor.stairs.risers.count');
+
+  // Newly added Floor C.1E variants present with expected units & trade packages
+  const expectedNewSpecs: Array<{ spec: string; trade: string; unit: string }> = [
+    { spec: 'Closed-Cell Spray Foam (R-22)', trade: 'insulation_thermal', unit: 'SF' },
+    { spec: 'Closed-Cell Spray Foam Floor (R-31)', trade: 'insulation_thermal', unit: 'SF' },
+    { spec: 'Brickmold + Subsill', trade: 'exterior_envelope', unit: 'LF' },
+    { spec: 'Bifold Single Closet Door', trade: 'windows_doors', unit: 'EA' },
+    { spec: 'Bifold Double Closet Door', trade: 'windows_doors', unit: 'EA' },
+    { spec: 'Cased Opening (Trim & Jamb)', trade: 'windows_doors', unit: 'EA' },
+    { spec: '100A Main Panel', trade: 'electrical', unit: 'EA' },
+    { spec: '400A Main Panel', trade: 'electrical', unit: 'EA' },
+    { spec: '60A Subpanel', trade: 'electrical', unit: 'EA' },
+    { spec: '100A Subpanel', trade: 'electrical', unit: 'EA' },
+    { spec: '125A Subpanel', trade: 'electrical', unit: 'EA' },
+    { spec: '3-Way Switch ($3W)', trade: 'electrical', unit: 'EA' },
+    { spec: 'Exterior Coach Light', trade: 'electrical', unit: 'EA' },
+    { spec: 'Soffit / Eaves Recessed Light', trade: 'electrical', unit: 'EA' },
+    { spec: 'Ceiling Fan', trade: 'electrical', unit: 'EA' },
+    { spec: 'Spot Exhaust Fan', trade: 'electrical', unit: 'EA' },
+    { spec: 'Range Hood Vent', trade: 'electrical', unit: 'EA' },
+    { spec: 'Water Heater / Boiler (40 Gal Tank)', trade: 'plumbing', unit: 'EA' },
+    { spec: 'Water Heater / Boiler (50 Gal Tank)', trade: 'plumbing', unit: 'EA' },
+    { spec: 'Water Heater / Boiler (Hybrid Heat Pump)', trade: 'plumbing', unit: 'EA' },
+  ];
+
+  for (const exp of expectedNewSpecs) {
+    const found = STANDARD_MATERIAL_CATALOGUE_VARIANTS.find((v) => v.specification === exp.spec);
+    assert.ok(found, `Expected standard variant: ${exp.spec}`);
+    assert.equal(found.tradePackageId, exp.trade);
+    assert.equal(found.unit, exp.unit);
+  }
+
+  // Full 114-row CSV export -> preview import round-trip (including roof.covering_sloped ::SF / Unit SQ)
+  const csv = exportMaterialCatalogueCsv(
+    STANDARD_MATERIAL_CATALOGUE_VARIANTS.map((v, idx) => ({
+      materialVariantKey: v.materialVariantKey,
+      catalogueKey: v.catalogueKey,
+      tradePackageLabel: v.tradePackageLabel,
+      specification: v.specification,
+      unit: v.unit,
+      entry: {
+        materialRate: Number((10 + idx * 0.25).toFixed(2)),
+        unit: v.unit,
+        source: 'csv_import',
+        updatedAt: '2026-12-10',
+        supplierName: 'Retail Sync',
+        supplierSku: `SKU-${idx + 1}`,
+      },
+    }))
+  );
+
+  const expectedUnits: Record<string, (typeof STANDARD_MATERIAL_CATALOGUE_VARIANTS)[number]['unit']> = {};
+  for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
+    expectedUnits[v.materialVariantKey] = v.unit;
+  }
+
+  const preview = previewMaterialCatalogueCsvImport(csv, {}, expectedUnits, '2026-12-10T12:00:00Z');
+  assert.equal(preview.counts.newEntries, 114);
+  assert.equal(preview.counts.unitMismatches, 0);
+  assert.equal(preview.counts.skipped, 0);
+  assert.equal(Object.keys(preview.applicableEntries).length, 114);
 });
