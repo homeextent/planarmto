@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+---
+
+## [2.16.1] - 2026-12-11 — C.2C Material Catalogue Seed Alignment
+
 ### C.2C Material Catalogue Seed Alignment (`PR #49`)
 
 - **Fixed:** `R-14 Interior Sound Attenuation Batts` pre-seed now uses the emitted Floor code `floor.wall.insulation.acoustic.sf` and resolves to canonical `insulation.interior_acoustic` under `Insulation & Thermal` (previously fell through to `unmapped::` under `Site & Manual`). The Floor insulation catalogue rule also defensively accepts `.acoustic_insulation.` codes.
