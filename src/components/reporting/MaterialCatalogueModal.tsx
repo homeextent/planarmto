@@ -26,6 +26,7 @@ import {
 } from '../../engine/reporting/masterCatalogueStorage';
 import {
   findStandardCatalogueVariant,
+  resolveStandardCatalogueVariantForRow,
   STANDARD_MATERIAL_CATALOGUE_VARIANTS,
 } from '../../engine/reporting/standardMaterialCatalog';
 import {
@@ -54,6 +55,8 @@ interface CatalogueDisplayRow {
   constructionUse: string;
   unit: QuantityUnit;
   inCurrentProject: boolean;
+  /** Canonical 114-row standard variant key inherited when no direct row override exists. */
+  canonicalVariantKey?: string;
 }
 
 export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
@@ -105,6 +108,7 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
     if (projectReport) {
       for (const r of projectReport.rows) {
         if (!map.has(r.materialVariantKey)) {
+          const canonical = resolveStandardCatalogueVariantForRow(r);
           map.set(r.materialVariantKey, {
             materialVariantKey: r.materialVariantKey,
             catalogueKey: r.catalogueKey,
@@ -114,6 +118,10 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
             constructionUse: r.constructionUse,
             unit: r.pricingBasisUnit,
             inCurrentProject: true,
+            canonicalVariantKey:
+              canonical && canonical.materialVariantKey !== r.materialVariantKey
+                ? canonical.materialVariantKey
+                : undefined,
           });
         }
       }
@@ -321,7 +329,9 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
         tradePackageLabel: row.tradePackageLabel,
         specification: row.specification,
         unit: row.unit,
-        entry: localEntries[row.materialVariantKey],
+        entry:
+          localEntries[row.materialVariantKey] ??
+          (row.canonicalVariantKey ? localEntries[row.canonicalVariantKey] : undefined),
       }))
     );
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -613,7 +623,13 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-800/70">
                   {filteredRows.map((row) => {
-                    const entry = localEntries[row.materialVariantKey];
+                    const directEntry = localEntries[row.materialVariantKey];
+                    const inheritedEntry =
+                      !directEntry && row.canonicalVariantKey
+                        ? localEntries[row.canonicalVariantKey]
+                        : undefined;
+                    const entry = directEntry ?? inheritedEntry;
+                    const isInherited = Boolean(inheritedEntry);
                     return (
                       <tr key={row.materialVariantKey} className="hover:bg-slate-800/40">
                         <td className="py-2 px-3 align-top">
@@ -649,17 +665,36 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
                         <td className="py-2 px-2.5 align-top">
                           <input
                             type="text"
-                            disabled={!entry}
+                            disabled={!directEntry}
                             value={entry?.supplierName ?? ''}
-                            placeholder={entry ? 'Optional supplier' : '—'}
+                            placeholder={directEntry ? 'Optional supplier' : entry ? '' : '—'}
+                            title={
+                              isInherited
+                                ? 'Supplier inherited from Standard Catalogue (enter a rate to override for this project)'
+                                : undefined
+                            }
                             onChange={(e) => handleMetaChange(row, 'supplierName', e.target.value)}
-                            className="w-full rounded bg-slate-950 border border-slate-800 focus:border-sky-500 px-2 py-1 text-[11px] text-slate-200 disabled:opacity-40 focus:outline-none"
+                            className="w-full rounded bg-slate-950 border border-slate-800 focus:border-sky-500 px-2 py-1 text-[11px] text-slate-200 disabled:opacity-50 focus:outline-none"
                           />
                         </td>
                         <td className="py-2 px-3 align-top text-[10px]">
-                          {entry ? (
+                          {isInherited ? (
+                            <span
+                              className="inline-flex px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 font-medium"
+                              title="Rate inherited from canonical 114-row Standard Catalogue"
+                            >
+                              standard rate
+                            </span>
+                          ) : directEntry && row.canonicalVariantKey ? (
+                            <span
+                              className="inline-flex px-1.5 py-0.5 rounded bg-sky-950/70 border border-sky-500/40 text-sky-300 font-medium"
+                              title="Direct project-level override (takes precedence over Standard Catalogue)"
+                            >
+                              project override
+                            </span>
+                          ) : directEntry ? (
                             <span className="inline-flex px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 font-medium">
-                              {entry.source.replace('_', ' ')}
+                              {directEntry.source.replace('_', ' ')}
                             </span>
                           ) : (
                             <span className="text-slate-500 italic">Unpriced</span>

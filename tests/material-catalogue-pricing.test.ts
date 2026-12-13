@@ -24,7 +24,10 @@ import {
   exportMaterialCatalogueCsv,
   previewMaterialCatalogueCsvImport,
 } from '../src/engine/reporting/materialCsvExchange';
-import { STANDARD_MATERIAL_CATALOGUE_VARIANTS } from '../src/engine/reporting/standardMaterialCatalog';
+import {
+  resolveStandardCatalogueVariantForRow,
+  STANDARD_MATERIAL_CATALOGUE_VARIANTS,
+} from '../src/engine/reporting/standardMaterialCatalog';
 import {
   buildTakeoffExportFilename,
   buildTakeoffExportTitle,
@@ -456,4 +459,193 @@ test('RETAIL-SYNC-R1: 114-row real Ontario retail CSV sample structure (10 HD pr
   assert.equal(preview.applicableEntries[osbKey]?.supplierSku, '1000427607');
   assert.equal(preview.applicableEntries[osbKey]?.updatedAt, '2026-12-13');
   assert.equal(preview.applicableEntries[roofKey], undefined, 'Blank roof rate must stay unpriced, never $0');
+});
+
+test('RETAIL-SYNC-R1: 4-wall Floor C.1E box prices all 15 drafted rows automatically from 114 canonical keys while Tier 1 overrides take precedence', () => {
+  const blank = createBlankProject();
+  let doc = createProjectDocument(blank, 'floor-1');
+  const floor = workspaceFloorplan(doc, 'floor-1');
+  doc = updateWorkspaceView(doc, 'floor-1', {
+    ...floor,
+    nodes: [
+      { id: 'n1', x: 0, y: 0 },
+      { id: 'n2', x: 24, y: 0 },
+      { id: 'n3', x: 24, y: 20 },
+      { id: 'n4', x: 0, y: 20 },
+    ],
+    walls: [
+      { id: 'w1', startNodeId: 'n1', endNodeId: 'n2', thickness: 6.5 / 12, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16 },
+      { id: 'w2', startNodeId: 'n2', endNodeId: 'n3', thickness: 6.5 / 12, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16 },
+      { id: 'w3', startNodeId: 'n3', endNodeId: 'n4', thickness: 6.5 / 12, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16 },
+      { id: 'w4', startNodeId: 'n4', endNodeId: 'n1', thickness: 6.5 / 12, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16 },
+    ],
+    rooms: [
+      {
+        id: 'r1',
+        name: 'Main',
+        nodeIds: ['n1', 'n2', 'n3', 'n4'],
+        wallIds: ['w1', 'w2', 'w3', 'w4'],
+        points: [
+          { x: 0, y: 0 },
+          { x: 24, y: 0 },
+          { x: 24, y: 20 },
+          { x: 0, y: 20 },
+        ],
+        centroid: { x: 12, y: 10 },
+        area: 480,
+        perimeter: 88,
+        ceilingHeight: 9,
+        floorFinish: 'hardwood',
+      },
+    ],
+  });
+
+  const report = buildProjectTakeoffReport(doc, { scopeMode: 'project' });
+  assert.equal(report.rows.length, 15, 'Expected 15 drafted rows on a standard 4-wall Floor C.1E box');
+
+  // Populate snapshot strictly with the 114 canonical STANDARD_MATERIAL_CATALOGUE_VARIANTS keys
+  const canonicalEntries: Record<string, { materialRate: number; unit: (typeof STANDARD_MATERIAL_CATALOGUE_VARIANTS)[number]['unit']; source: 'csv_import'; updatedAt: string }> = {};
+  for (let i = 0; i < STANDARD_MATERIAL_CATALOGUE_VARIANTS.length; i++) {
+    const v = STANDARD_MATERIAL_CATALOGUE_VARIANTS[i];
+    canonicalEntries[v.materialVariantKey] = {
+      materialRate: Number((2 + (i % 10) * 0.5).toFixed(2)),
+      unit: v.unit,
+      source: 'csv_import',
+      updatedAt: '2026-12-13',
+    };
+  }
+
+  const priced = evaluateTakeoffMaterialPricing(report.rows, {
+    currency: 'CAD',
+    entries: canonicalEntries,
+  });
+
+  assert.equal(priced.completeness, 'complete');
+  assert.equal(priced.pricedRowCount, 15);
+  assert.equal(priced.unpricedRowCount, 0);
+  assert.equal(priced.unitMismatchRowCount, 0);
+  assert.ok(priced.estimatedMaterialTotal > 0);
+
+  // Verify Tier 1 exact row-level override takes precedence over Tier 2 canonical rate for that row only
+  const wallDrywallRow = report.rows.find((r) => r.catalogueKey === 'finishes.wall_drywall')!;
+  const osbSubfloorRow = report.rows.find((r) => r.catalogueKey === 'lumber.subfloor_sheathing')!;
+  assert.ok(priced.byVariantKey[wallDrywallRow.materialVariantKey]?.resolvedFromVariantKey);
+
+  const overridden = evaluateTakeoffMaterialPricing(report.rows, {
+    currency: 'CAD',
+    entries: {
+      ...canonicalEntries,
+      [wallDrywallRow.materialVariantKey]: {
+        materialRate: 9.99,
+        unit: 'SF',
+        source: 'manual_override',
+        updatedAt: '2026-12-13',
+      },
+    },
+  });
+  assert.equal(overridden.byVariantKey[wallDrywallRow.materialVariantKey]?.materialRate, 9.99);
+  assert.equal(overridden.byVariantKey[wallDrywallRow.materialVariantKey]?.resolvedFromVariantKey, undefined);
+  assert.equal(
+    overridden.byVariantKey[osbSubfloorRow.materialVariantKey]?.materialRate,
+    priced.byVariantKey[osbSubfloorRow.materialVariantKey]?.materialRate
+  );
+
+  // Verify strict pricingBasisUnit guard still blocks mismatched canonical units
+  const canonicalDrywallKey = priced.byVariantKey[wallDrywallRow.materialVariantKey]!.resolvedFromVariantKey!;
+  const unitMismatchCheck = evaluateTakeoffMaterialPricing([wallDrywallRow], {
+    currency: 'CAD',
+    entries: {
+      [canonicalDrywallKey]: {
+        materialRate: 1.25,
+        unit: 'LF',
+        source: 'csv_import',
+      },
+    },
+  });
+  assert.equal(unitMismatchCheck.unitMismatchRowCount, 1);
+  assert.equal(unitMismatchCheck.byVariantKey[wallDrywallRow.materialVariantKey]?.pricingStatus, 'unit_mismatch');
+});
+
+test('RETAIL-SYNC-R1: resolveStandardCatalogueVariantForRow deterministically resolves parameterized openings, MEP, roof, and foundation rows and leaves unseeded specs unpriced', () => {
+  const cases: Array<{
+    row: Parameters<typeof resolveStandardCatalogueVariantForRow>[0];
+    expectedSpec: string | undefined;
+  }> = [
+    {
+      row: {
+        materialVariantKey: 'openings.windows_count::36" × 48" single-hung window::standard::windows::EA',
+        catalogueKey: 'openings.windows_count',
+        specification: '36" × 48" Single-Hung Window',
+        pricingBasisUnit: 'EA',
+        sourceProvenance: [{ specialistCode: 'floor.opening.window.count' }],
+      },
+      expectedSpec: 'Single-Hung Window',
+    },
+    {
+      row: {
+        materialVariantKey: 'openings.doors::bifold double · 48" × 80"::standard::doors & cased openings::EA',
+        catalogueKey: 'openings.doors',
+        specification: 'Bifold Double · 48" × 80"',
+        pricingBasisUnit: 'EA',
+        sourceProvenance: [{ specialistCode: 'floor.opening.door.count' }],
+      },
+      expectedSpec: 'Bifold Double Closet Door',
+    },
+    {
+      row: {
+        materialVariantKey: 'mep.electrical_fixtures::100a subpanel::standard::electrical::EA',
+        catalogueKey: 'mep.electrical_fixtures',
+        specification: '100A Subpanel',
+        pricingBasisUnit: 'EA',
+        sourceProvenance: [{ specialistCode: 'floor.mep.electrical.panel.count' }],
+      },
+      expectedSpec: '100A Subpanel',
+    },
+    {
+      row: {
+        materialVariantKey: 'mep.plumbing_fixtures::water heater / boiler (50 gal tank)::standard::plumbing::EA',
+        catalogueKey: 'mep.plumbing_fixtures',
+        specification: 'Water Heater / Boiler (50 Gal Tank)',
+        pricingBasisUnit: 'EA',
+        sourceProvenance: [{ specialistCode: 'floor.mep.plumbing.water_heater.count' }],
+      },
+      expectedSpec: 'Water Heater / Boiler (50 Gal Tank)',
+    },
+    {
+      row: {
+        materialVariantKey: 'roof.covering_sloped::sloped roof covering (net)::standard::net sloped roof covering::SF',
+        catalogueKey: 'roof.covering_sloped',
+        specification: 'Sloped Roof Covering (Net)',
+        pricingBasisUnit: 'SQ',
+        sourceProvenance: [{ specialistCode: 'roof.covering' }],
+      },
+      expectedSpec: 'Sloped Roof Covering (Net)',
+    },
+    {
+      row: {
+        materialVariantKey: 'foundation.concrete::poured concrete wall 8"::standard::foundation poured concrete::CY',
+        catalogueKey: 'foundation.concrete',
+        specification: 'Poured Concrete Wall 8"',
+        pricingBasisUnit: 'CY',
+        sourceProvenance: [{ specialistCode: 'foundation.wall.concrete' }],
+      },
+      expectedSpec: 'Poured Concrete — Foundation Walls',
+    },
+    {
+      // Unseeded custom header (2x6) must remain undefined/unpriced, never guessed as 2x8
+      row: {
+        materialVariantKey: 'lumber.opening_headers::2x6 spf header lumber (2-ply)::standard::structural opening headers::LF',
+        catalogueKey: 'lumber.opening_headers',
+        specification: '2x6 SPF Header Lumber (2-Ply)',
+        pricingBasisUnit: 'LF',
+        sourceProvenance: [{ specialistCode: 'floor.structural.header.2x6.lf' }],
+      },
+      expectedSpec: undefined,
+    },
+  ];
+
+  for (const c of cases) {
+    const resolved = resolveStandardCatalogueVariantForRow(c.row);
+    assert.equal(resolved?.specification, c.expectedSpec, `Mismatch for ${c.row.specification}`);
+  }
 });
