@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.16.1] - 2026-12-11 — C.2C Material Catalogue Seed Alignment
 
+### Production Release (`PR #50` & `PR #51`, Tag `v2.16.1`)
+
+- **Released to Production `main`:** Version bump ([PR #50](https://github.com/homeextent/planarmto/pull/50), `staging` `994611f792594d051dbc7f55f20d067a109b7a09`, `release/v2.16.1` @ `a48881d` retained, pre-merge CI [Run `48790932452`](https://github.com/homeextent/planarmto/actions/runs/48790932452) & post-merge `staging` CI [Run `48857630157`](https://github.com/homeextent/planarmto/actions/runs/48857630157)) and production promotion ([PR #51](https://github.com/homeextent/planarmto/pull/51), `main` `437f79cf3f8ec447adcfe4141bfc9db189673da2`, tag `v2.16.1`, pre-merge CI [Run `48857669672`](https://github.com/homeextent/planarmto/actions/runs/48857669672), 15 Node suites = `648` Node + `195` Chromium = `843/843` + isolated WordPress integration). SiteGround deployment (`Deploy Production Plugin`, [Run `48863939483`](https://github.com/homeextent/planarmto/actions/runs/48863939483)) succeeded, and owner verified the live 114-row Material Catalogue CSV export on `https://theinnovativegroup.ca/planarmto/` (December 13, 2026).
+
 ### C.2C Material Catalogue Seed Alignment (`PR #49`)
 
 - **Fixed:** `R-14 Interior Sound Attenuation Batts` pre-seed now uses the emitted Floor code `floor.wall.insulation.acoustic.sf` and resolves to canonical `insulation.interior_acoustic` under `Insulation & Thermal` (previously fell through to `unmapped::` under `Site & Manual`). The Floor insulation catalogue rule also defensively accepts `.acoustic_insulation.` codes.

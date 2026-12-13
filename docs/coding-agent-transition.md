@@ -2,7 +2,20 @@
 
 The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) govern current scope and milestone sequencing. Earlier transition and validation records follow the current handoff.
 
-## Current staging checkpoint (`v2.16.0` production release closeout)
+## Current staging checkpoint (`v2.16.1` production release closeout)
+
+**PlanarMTO `v2.16.1`** is live in production on `main` (`437f79cf3f8ec447adcfe4141bfc9db189673da2`, tag `v2.16.1`) following C.2C Material Catalogue Seed Alignment [PR #49](https://github.com/homeextent/planarmto/pull/49) (`de1f2750a6a75a9d85dab9b28d2ea4e1ef066b0b`), version bump [PR #50](https://github.com/homeextent/planarmto/pull/50) (`994611f792594d051dbc7f55f20d067a109b7a09`), and production promotion [PR #51](https://github.com/homeextent/planarmto/pull/51). SiteGround deployment succeeded and owner verified the live 114-row Material Catalogue CSV export on `https://theinnovativegroup.ca/planarmto/`. Zero unmerged local or remote branches exist.
+
+| Reference | Identity |
+| --- | --- |
+| Live production `main` (`PR #51` merge, tag `v2.16.1`) | `437f79cf3f8ec447adcfe4141bfc9db189673da2` (`v2.16.1`, schema `v3`) |
+| SiteGround deployment (`Deploy Production Plugin`) | Run [`48863939483`](https://github.com/homeextent/planarmto/actions/runs/48863939483) · succeeded |
+| Release `staging` application baseline (`PR #50` merge) | `994611f792594d051dbc7f55f20d067a109b7a09` (retained `feature/c2c-catalogue-seed-alignment` @ `922c1b16f20c9da895a043755d09df2f3b292fe9`, `release/v2.16.1` @ `a48881d2a150e9d450d1def9d5e256fef7b5bf5c`) |
+| Release qualification CI (`Validate PlanarMTO`) | PR #49 [`48630708662`](https://github.com/homeextent/planarmto/actions/runs/48630708662) / [`48633806638`](https://github.com/homeextent/planarmto/actions/runs/48633806638), PR #50 [`48790932452`](https://github.com/homeextent/planarmto/actions/runs/48790932452), `staging` [`48857630157`](https://github.com/homeextent/planarmto/actions/runs/48857630157), PR #51 [`48857669672`](https://github.com/homeextent/planarmto/actions/runs/48857669672) · 648 Node (15 suites) + 195 Chromium = 843/843 + isolated WP integration |
+| Owner live production acceptance | Live 114-row Material Catalogue CSV export verified on `https://theinnovativegroup.ca/planarmto/` (December 13, 2026; 0 `unmapped::` / `Site & Manual` rows) |
+| Owner-deferred / separately gated future enhancements | `EXT-AUTH-R1-B` (ID-backed `Hybrid` physical coverage allocation), external supplier sync / HD Price Scraper adaptation, `ELEV-R1-D` (Confirmed Derived Siding Accessories), Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`), `OST-C`, `ROOF-DER-03`, and Site `C.1D` |
+
+## Prior production checkpoint (`v2.16.0` production release closeout)
 
 **PlanarMTO `v2.16.0`** is live in production on `main` (`a958ef6c8da41d195801584fd8e2106fe54ded9e`, tag `v2.16.0`) following version bump [PR #47](https://github.com/homeextent/planarmto/pull/47) (`11cfa3d9f0f479fc8504fe760cfc0c0633afc633`) and production promotion [PR #48](https://github.com/homeextent/planarmto/pull/48). Owner confirmed live smoke tests passed on `https://theinnovativegroup.ca/planarmto/`. Zero unmerged local or remote branches exist.
 
