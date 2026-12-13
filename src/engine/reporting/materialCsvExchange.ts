@@ -25,6 +25,7 @@ export type MaterialCsvDiffKind =
   | 'updated'
   | 'unchanged'
   | 'new_entry'
+  | 'preserved_manual_override'
   | 'skipped_blank_or_invalid'
   | 'unit_mismatch';
 
@@ -50,9 +51,18 @@ export interface MaterialCsvImportPreview {
     updated: number;
     newEntries: number;
     unchanged: number;
+    preservedManualOverrides: number;
     skipped: number;
     unitMismatches: number;
   };
+}
+
+export interface MaterialCsvImportOptions {
+  /**
+   * When true, incoming rows matching an existing entry whose `source === 'manual_override'`
+   * are protected from being overwritten and reported under `preserved_manual_override`.
+   */
+  preserveManualOverrides?: boolean;
 }
 
 const VALID_UNITS = new Set<string>(['SF', 'LF', 'CY', 'EA', 'SQ', 'BF']);
@@ -150,8 +160,10 @@ export function previewMaterialCatalogueCsvImport(
   csvText: string,
   existingEntries: Record<string, MaterialRateEntry>,
   expectedUnitByVariantKey?: Record<string, QuantityUnit>,
-  nowIso = new Date().toISOString()
+  nowIso = new Date().toISOString(),
+  options?: MaterialCsvImportOptions
 ): MaterialCsvImportPreview {
+  const preserveManualOverrides = options?.preserveManualOverrides === true;
   const records = parseCsvRecords(csvText);
   if (records.length < 2) {
     throw new Error('CSV file must include a header row and at least one material row.');
@@ -181,6 +193,7 @@ export function previewMaterialCatalogueCsvImport(
     updated: 0,
     newEntries: 0,
     unchanged: 0,
+    preservedManualOverrides: 0,
     skipped: 0,
     unitMismatches: 0,
   };
@@ -286,6 +299,24 @@ export function previewMaterialCatalogueCsvImport(
         csvUnit: rawUnit,
         previousRate: prev.materialRate,
         incomingRate: parsedRate,
+      });
+      continue;
+    }
+
+    if (preserveManualOverrides && prev?.source === 'manual_override') {
+      counts.preservedManualOverrides += 1;
+      items.push({
+        rowNumber,
+        kind: 'preserved_manual_override',
+        materialVariantKey: variantKey,
+        specification: spec,
+        csvUnit: rawUnit,
+        previousRate: prev.materialRate,
+        incomingRate: parsedRate,
+        supplierName: supplierName || undefined,
+        supplierSku: supplierSku || undefined,
+        updatedAt: nextEntry.updatedAt,
+        reason: 'Existing manual override preserved',
       });
       continue;
     }

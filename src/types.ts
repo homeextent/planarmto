@@ -5,6 +5,7 @@ declare global {
       nonce: string;
       currentUserId: number;
       loginUrl?: string;
+      retailFeedConfigured?: boolean;
     };
   }
 

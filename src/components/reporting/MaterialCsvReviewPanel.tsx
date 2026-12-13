@@ -1,10 +1,12 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, ShieldCheck, X } from 'lucide-react';
 import type { MaterialCsvImportPreview } from '../../engine/reporting/materialCsvExchange';
 
 interface MaterialCsvReviewPanelProps {
   preview: MaterialCsvImportPreview;
   fileName: string;
+  preserveManualOverrides?: boolean;
+  onTogglePreserveManualOverrides?: (next: boolean) => void;
   onCancel: () => void;
   onApply: () => void;
 }
@@ -12,6 +14,8 @@ interface MaterialCsvReviewPanelProps {
 export const MaterialCsvReviewPanel: React.FC<MaterialCsvReviewPanelProps> = ({
   preview,
   fileName,
+  preserveManualOverrides = false,
+  onTogglePreserveManualOverrides,
   onCancel,
   onApply,
 }) => {
@@ -41,26 +45,51 @@ export const MaterialCsvReviewPanel: React.FC<MaterialCsvReviewPanelProps> = ({
         </button>
       </div>
 
-      {/* Summary Counts */}
-      <div className="flex flex-wrap items-center gap-2 text-[11px]">
-        <span className="px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-500/40 text-emerald-300 font-semibold">
-          {preview.counts.updated} Updated
-        </span>
-        <span className="px-2 py-0.5 rounded-full bg-sky-950 border border-sky-500/40 text-sky-300 font-semibold">
-          {preview.counts.newEntries} New
-        </span>
-        <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
-          {preview.counts.unchanged} Unchanged
-        </span>
-        {preview.counts.skipped > 0 && (
-          <span className="px-2 py-0.5 rounded-full bg-amber-950 border border-amber-500/40 text-amber-300 font-semibold">
-            {preview.counts.skipped} Skipped (Blank/Invalid)
+      {/* Summary Counts & Manual Override Protection Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="px-2 py-0.5 rounded-full bg-emerald-950 border border-emerald-500/40 text-emerald-300 font-semibold">
+            {preview.counts.updated} Updated
           </span>
-        )}
-        {preview.counts.unitMismatches > 0 && (
-          <span className="px-2 py-0.5 rounded-full bg-rose-950 border border-rose-500/40 text-rose-300 font-semibold">
-            {preview.counts.unitMismatches} Unit Mismatch
+          <span className="px-2 py-0.5 rounded-full bg-sky-950 border border-sky-500/40 text-sky-300 font-semibold">
+            {preview.counts.newEntries} New
           </span>
+          <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-300">
+            {preview.counts.unchanged} Unchanged
+          </span>
+          {preview.counts.preservedManualOverrides > 0 && (
+            <span
+              className="px-2 py-0.5 rounded-full bg-violet-950 border border-violet-500/40 text-violet-300 font-semibold"
+              data-testid="preserved-manual-overrides-badge"
+            >
+              {preview.counts.preservedManualOverrides} Manual{' '}
+              {preview.counts.preservedManualOverrides === 1 ? 'Override' : 'Overrides'} Protected
+            </span>
+          )}
+          {preview.counts.skipped > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-950 border border-amber-500/40 text-amber-300 font-semibold">
+              {preview.counts.skipped} Skipped (Blank/Invalid)
+            </span>
+          )}
+          {preview.counts.unitMismatches > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-rose-950 border border-rose-500/40 text-rose-300 font-semibold">
+              {preview.counts.unitMismatches} Unit Mismatch
+            </span>
+          )}
+        </div>
+
+        {onTogglePreserveManualOverrides && (
+          <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={preserveManualOverrides}
+              onChange={(e) => onTogglePreserveManualOverrides(e.target.checked)}
+              data-testid="preserve-manual-overrides-checkbox"
+              className="rounded border-slate-600 bg-slate-950 text-violet-500"
+            />
+            <ShieldCheck className="w-3.5 h-3.5 text-violet-400" />
+            <span>Preserve my manual overrides</span>
+          </label>
         )}
       </div>
 
@@ -94,6 +123,17 @@ export const MaterialCsvReviewPanel: React.FC<MaterialCsvReviewPanelProps> = ({
                         ${item.incomingRate.toFixed(2)}
                       </span>
                     </span>
+                  ) : item.kind === 'preserved_manual_override' && item.previousRate !== undefined ? (
+                    <span>
+                      <span className="text-violet-300 font-semibold">
+                        ${item.previousRate.toFixed(2)}
+                      </span>
+                      {item.incomingRate !== undefined && (
+                        <span className="text-slate-500 ml-1">
+                          (feed ${item.incomingRate.toFixed(2)})
+                        </span>
+                      )}
+                    </span>
                   ) : item.incomingRate !== undefined ? (
                     <span className="text-sky-300 font-semibold">${item.incomingRate.toFixed(2)}</span>
                   ) : (
@@ -114,6 +154,14 @@ export const MaterialCsvReviewPanel: React.FC<MaterialCsvReviewPanelProps> = ({
                   {item.kind === 'unchanged' && (
                     <span className="inline-flex items-center gap-1 text-slate-400">
                       <Info className="w-3 h-3" /> Unchanged
+                    </span>
+                  )}
+                  {item.kind === 'preserved_manual_override' && (
+                    <span
+                      className="inline-flex items-center gap-1 text-violet-300"
+                      title={item.reason}
+                    >
+                      <ShieldCheck className="w-3 h-3 shrink-0" /> Protected (Manual)
                     </span>
                   )}
                   {(item.kind === 'skipped_blank_or_invalid' || item.kind === 'unit_mismatch') && (

@@ -24,6 +24,7 @@ import {
   exportMaterialCatalogueCsv,
   previewMaterialCatalogueCsvImport,
 } from '../src/engine/reporting/materialCsvExchange';
+import { STANDARD_MATERIAL_CATALOGUE_VARIANTS } from '../src/engine/reporting/standardMaterialCatalog';
 import {
   buildTakeoffExportFilename,
   buildTakeoffExportTitle,
@@ -328,4 +329,131 @@ test('C.2B Trade-Scoped & Row-Selection-Scoped Takeoff CSV export includes Filte
   );
   assert.ok(csvText.includes('Estimated Material Value Total (CAD)'));
   assert.ok(csvText.includes(pricing.estimatedMaterialTotal.toFixed(2)));
+});
+
+test('RETAIL-SYNC-R1: preserveManualOverrides protects manual_override entries while updating csv_import/master_profile and adding new entries', () => {
+  const keyManual = 'lumber.subfloor_sheathing::3/4" t&g osb subfloor::standard::floor subfloor decking::SF';
+  const keyCsv = 'lumber.wall_studs::2x6 spf wall studs::standard::wall framing studs::EA';
+  const keyMaster = 'lumber.wall_studs::2x4 spf wall studs::standard::wall framing studs::EA';
+  const keyNew = 'lumber.wall_plates::2x6 spf wall plates::standard::wall framing top & bottom plates::LF';
+
+  const incomingCsv = [
+    'Material Variant Key,Catalogue Key,Trade Package,Material & Specification,Unit,Material Rate (CAD),Supplier,SKU,Updated Date',
+    `"lumber.subfloor_sheathing::3/4"" t&g osb subfloor::standard::floor subfloor decking::SF",lumber.subfloor_sheathing,Lumber & Framing,"3/4"" T&G OSB Subfloor",SF,0.98,Home Depot Canada,1000427607,2026-12-13`,
+    `${keyCsv},lumber.wall_studs,Lumber & Framing,2x6 SPF Wall Studs,EA,7.11,Home Depot Canada,1000112113,2026-12-13`,
+    `${keyMaster},lumber.wall_studs,Lumber & Framing,2x4 SPF Wall Studs,EA,3.93,Home Depot Canada,1000112105,2026-12-13`,
+    `${keyNew},lumber.wall_plates,Lumber & Framing,2x6 SPF Wall Plates,LF,0.89,Home Depot Canada,1000117995,2026-12-13`,
+  ].join('\n');
+
+  const existing = {
+    [keyManual]: { materialRate: 1.45, unit: 'SF' as const, source: 'manual_override' as const },
+    [keyCsv]: { materialRate: 6.5, unit: 'EA' as const, source: 'csv_import' as const },
+    [keyMaster]: { materialRate: 3.5, unit: 'EA' as const, source: 'master_profile' as const },
+  };
+  const expectedUnits = {
+    [keyManual]: 'SF' as const,
+    [keyCsv]: 'EA' as const,
+    [keyMaster]: 'EA' as const,
+    [keyNew]: 'LF' as const,
+  };
+
+  // With preserveManualOverrides: true -> manual_override is protected, csv_import & master_profile update, new adds
+  const protectedPreview = previewMaterialCatalogueCsvImport(
+    incomingCsv,
+    existing,
+    expectedUnits,
+    '2026-12-13T12:00:00Z',
+    { preserveManualOverrides: true }
+  );
+  assert.equal(protectedPreview.counts.preservedManualOverrides, 1);
+  assert.equal(protectedPreview.counts.updated, 2);
+  assert.equal(protectedPreview.counts.newEntries, 1);
+  assert.equal(protectedPreview.counts.unitMismatches, 0);
+  assert.equal(protectedPreview.counts.skipped, 0);
+  assert.equal(protectedPreview.applicableEntries[keyManual], undefined);
+  assert.equal(protectedPreview.applicableEntries[keyCsv]?.materialRate, 7.11);
+  assert.equal(protectedPreview.applicableEntries[keyMaster]?.materialRate, 3.93);
+  assert.equal(protectedPreview.applicableEntries[keyNew]?.materialRate, 0.89);
+
+  // With preserveManualOverrides: false -> manual_override is updated
+  const overwritePreview = previewMaterialCatalogueCsvImport(
+    incomingCsv,
+    existing,
+    expectedUnits,
+    '2026-12-13T12:00:00Z',
+    { preserveManualOverrides: false }
+  );
+  assert.equal(overwritePreview.counts.preservedManualOverrides, 0);
+  assert.equal(overwritePreview.counts.updated, 3);
+  assert.equal(overwritePreview.counts.newEntries, 1);
+  assert.equal(overwritePreview.applicableEntries[keyManual]?.materialRate, 0.98);
+});
+
+test('RETAIL-SYNC-R1: 114-row real Ontario retail CSV sample structure (10 HD priced + 104 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
+  const hdSampleRates: Record<string, { rate: number; sku: string }> = {
+    'lumber.subfloor_sheathing::3/4" t&g osb subfloor::standard::floor subfloor decking::SF': { rate: 0.98, sku: '1000427607' },
+    'lumber.subfloor_sheathing::3/4" t&g plywood subfloor::standard::floor subfloor decking::SF': { rate: 1.92, sku: '1000404057' },
+    'lumber.floor_joists_count::2x10 spf floor joists::standard::floor platform joists (pre-counted pieces)::EA': { rate: 31.98, sku: '1000100175' },
+    'lumber.floor_joists_count::2x12 spf floor joists::standard::floor platform joists (pre-counted pieces)::EA': { rate: 50.23, sku: '1000100180' },
+    'lumber.rim_joist_board::2x10 spf rim board::standard::floor platform rim joist framing::LF': { rate: 2.67, sku: '1000100175' },
+    'lumber.wall_plates::2x6 spf wall plates::standard::wall framing top & bottom plates::LF': { rate: 0.89, sku: '1000117995' },
+    'lumber.wall_plates::2x4 spf wall plates::standard::wall framing top & bottom plates::LF': { rate: 0.5, sku: '1000112108' },
+    'lumber.wall_studs::2x6 spf wall studs::standard::wall framing studs::EA': { rate: 7.11, sku: '1000112113' },
+    'lumber.wall_studs::2x4 spf wall studs::standard::wall framing studs::EA': { rate: 3.93, sku: '1000112105' },
+    'lumber.opening_headers::2-ply 2x8 spf header::standard::structural opening headers::LF': { rate: 4.81, sku: '1000100168' },
+  };
+
+  const sampleCsv = exportMaterialCatalogueCsv(
+    STANDARD_MATERIAL_CATALOGUE_VARIANTS.map((v) => {
+      const hit = hdSampleRates[v.materialVariantKey];
+      return {
+        materialVariantKey: v.materialVariantKey,
+        catalogueKey: v.catalogueKey,
+        tradePackageLabel: v.tradePackageLabel,
+        specification: v.specification,
+        unit: v.unit,
+        entry: hit
+          ? {
+              materialRate: hit.rate,
+              unit: v.unit,
+              source: 'csv_import',
+              supplierName: 'Home Depot Canada',
+              supplierSku: hit.sku,
+              updatedAt: '2026-12-13',
+            }
+          : undefined,
+      };
+    })
+  );
+
+  const expectedUnits: Record<string, (typeof STANDARD_MATERIAL_CATALOGUE_VARIANTS)[number]['unit']> = {};
+  for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
+    expectedUnits[v.materialVariantKey] = v.unit;
+  }
+
+  // Verify roof.covering_sloped ::SF key retains SQ pricing basis unit in expectedUnits
+  const roofKey = 'roof.covering_sloped::sloped roof covering (net)::standard::net sloped roof covering::SF';
+  assert.equal(expectedUnits[roofKey], 'SQ');
+
+  const preview = previewMaterialCatalogueCsvImport(
+    sampleCsv,
+    {},
+    expectedUnits,
+    '2026-12-13T12:00:00Z',
+    { preserveManualOverrides: true }
+  );
+
+  assert.equal(preview.counts.newEntries, 10);
+  assert.equal(preview.counts.skipped, 104);
+  assert.equal(preview.counts.unitMismatches, 0);
+  assert.equal(preview.counts.preservedManualOverrides, 0);
+  assert.equal(Object.keys(preview.applicableEntries).length, 10);
+
+  // Confirm quoted 3/4" OSB key parsed verbatim with YYYY-MM-DD date and zero $0 coercions
+  const osbKey = 'lumber.subfloor_sheathing::3/4" t&g osb subfloor::standard::floor subfloor decking::SF';
+  assert.equal(preview.applicableEntries[osbKey]?.materialRate, 0.98);
+  assert.equal(preview.applicableEntries[osbKey]?.supplierName, 'Home Depot Canada');
+  assert.equal(preview.applicableEntries[osbKey]?.supplierSku, '1000427607');
+  assert.equal(preview.applicableEntries[osbKey]?.updatedAt, '2026-12-13');
+  assert.equal(preview.applicableEntries[roofKey], undefined, 'Blank roof rate must stay unpriced, never $0');
 });

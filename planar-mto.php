@@ -15,6 +15,69 @@ if (!defined('ABSPATH')) {
 define('PLANARMTO_BETA_PASSCODE', 'PlanarBeta2026');
 
 /**
+ * Retail Price Feed Configuration (RETAIL-SYNC-R1)
+ */
+define('PLANARMTO_RETAIL_FEED_OPTION', 'planarmto_retail_feed_url');
+define(
+    'PLANARMTO_DEFAULT_RETAIL_FEED_URL',
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vRIuIgur7DCDVUmvatVy9As6QfGrNsvH-vU1al4RfNBnR-NfIfnT_k4rxLfbNl0TOrEfZJINXsQa2_j/pub?gid=1149785804&single=true&output=csv'
+);
+
+/**
+ * Returns the configured Retail Price Feed URL.
+ * Defaults to the verified Ontario retail CSV feed until explicitly edited or cleared in wp-admin.
+ */
+function planarmto_get_retail_feed_url() {
+    $saved = get_option(PLANARMTO_RETAIL_FEED_OPTION, null);
+    if ($saved === null || $saved === false) {
+        return PLANARMTO_DEFAULT_RETAIL_FEED_URL;
+    }
+    return trim((string) $saved);
+}
+
+/**
+ * Strict SSRF & host/path allowlist validator for the Retail Price Feed URL.
+ * Only permits HTTPS Google Sheets published CSV exports under /spreadsheets/d/e/... with output=csv.
+ */
+function planarmto_validate_retail_feed_url($url) {
+    $url = trim((string) $url);
+    if ($url === '') {
+        return false;
+    }
+
+    $parts = function_exists('wp_parse_url') ? wp_parse_url($url) : parse_url($url);
+    if (!is_array($parts)) {
+        return false;
+    }
+
+    $scheme = isset($parts['scheme']) ? strtolower((string) $parts['scheme']) : '';
+    $host   = isset($parts['host']) ? strtolower((string) $parts['host']) : '';
+    $path   = isset($parts['path']) ? (string) $parts['path'] : '';
+    $query  = isset($parts['query']) ? (string) $parts['query'] : '';
+
+    if ($scheme !== 'https' || $host !== 'docs.google.com') {
+        return false;
+    }
+    if (isset($parts['user']) || isset($parts['pass'])) {
+        return false;
+    }
+    if (isset($parts['port']) && (int) $parts['port'] !== 443) {
+        return false;
+    }
+    if (strpos($path, '/spreadsheets/d/e/') !== 0 || strpos($path, '..') !== false) {
+        return false;
+    }
+
+    $query_params = [];
+    parse_str($query, $query_params);
+    if (!isset($query_params['output']) || strtolower((string) $query_params['output']) !== 'csv') {
+        return false;
+    }
+
+    return true;
+}
+
+/**
  * Register custom rewrite rule for the full-page route
  */
 function planarmto_add_rewrite_rules() {
@@ -75,13 +138,15 @@ function planarmto_template_redirect() {
             $html = str_replace('="assets/', '="' . $dist_url . 'assets/', $html);
             $html = str_replace('="/assets/', '="' . $dist_url . 'assets/', $html);
 
-            // Inject Authentication Config
+            // Inject Authentication & Feature Config (never expose raw feed URL to browser)
+            $retail_feed_configured = planarmto_validate_retail_feed_url(planarmto_get_retail_feed_url()) ? 'true' : 'false';
             $config_script = '<script>
               window.planarMTOConfig = {
                 restUrl: "' . esc_url_raw(rest_url('planarmto/v1/')) . '",
                 nonce: "' . wp_create_nonce('wp_rest') . '",
                 currentUserId: ' . get_current_user_id() . ',
-                loginUrl: "' . esc_url_raw(wp_login_url(home_url('/planarmto/'))) . '"
+                loginUrl: "' . esc_url_raw(wp_login_url(home_url('/planarmto/'))) . '",
+                retailFeedConfigured: ' . $retail_feed_configured . '
               };
             </script>';
             $html = str_replace('</head>', $config_script . '</head>', $html);
@@ -267,18 +332,101 @@ function planarmto_admin_menu() {
 add_action('admin_menu', 'planarmto_admin_menu');
 
 function planarmto_admin_page() {
+    if (!current_user_can('manage_options')) {
+        wp_die('You do not have sufficient permissions to access this page.');
+    }
+
+    $feed_notice = '';
+    $feed_notice_type = 'success';
+
+    if (isset($_POST['planarmto_save_retail_feed'])) {
+        check_admin_referer('planarmto_save_retail_feed');
+        $raw_url = isset($_POST['planarmto_retail_feed_url'])
+            ? trim((string) wp_unslash($_POST['planarmto_retail_feed_url']))
+            : '';
+
+        if ($raw_url === '') {
+            update_option(PLANARMTO_RETAIL_FEED_OPTION, '', false);
+            $feed_notice = 'Retail Price Feed URL cleared. The "Sync Retail Prices" button is now disabled in PlanarMTO.';
+            $feed_notice_type = 'info';
+        } elseif (planarmto_validate_retail_feed_url($raw_url)) {
+            update_option(PLANARMTO_RETAIL_FEED_OPTION, esc_url_raw($raw_url), false);
+            $feed_notice = 'Retail Price Feed URL saved.';
+            $feed_notice_type = 'success';
+        } else {
+            $feed_notice = 'Invalid Retail Price Feed URL. Must be an HTTPS Google Sheets published CSV link (https://docs.google.com/spreadsheets/d/e/... with output=csv).';
+            $feed_notice_type = 'error';
+        }
+    }
+
+    $current_feed_url = planarmto_get_retail_feed_url();
+    $feed_active = planarmto_validate_retail_feed_url($current_feed_url);
     ?>
     <div class="wrap">
         <h1>PlanarMTO Dashboard</h1>
-        <div class="card" style="max-width: 500px; padding: 20px; margin-top: 20px;">
+
+        <?php if ($feed_notice !== ''): ?>
+            <div class="notice notice-<?php echo esc_attr($feed_notice_type); ?> is-dismissible">
+                <p><?php echo esc_html($feed_notice); ?></p>
+            </div>
+        <?php endif; ?>
+
+        <div class="card" style="max-width: 640px; padding: 20px; margin-top: 20px;">
             <h2>Launch Tool</h2>
             <p>Click the button below to open the PlanarMTO tool in full-screen mode.</p>
             <p>
-                <a href="<?php echo home_url('/planarmto'); ?>" target="_blank" class="button button-primary button-large">
+                <a href="<?php echo esc_url(home_url('/planarmto')); ?>" target="_blank" class="button button-primary button-large">
                     Launch PlanarMTO
                 </a>
             </p>
-            <p><small>Route: <code><?php echo home_url('/planarmto'); ?></code></small></p>
+            <p><small>Route: <code><?php echo esc_html(home_url('/planarmto')); ?></code></small></p>
+        </div>
+
+        <div class="card" style="max-width: 640px; padding: 20px; margin-top: 20px;">
+            <h2>Retail Price Feed (PlanarMTO Retail Takeoff)</h2>
+            <p>
+                Configure the published 9-column Google Sheets CSV URL used by the
+                <strong>Sync Retail Prices</strong> button inside PlanarMTO&apos;s Material Catalogue.
+                Clear this field and save to disable retail sync cleanly.
+            </p>
+            <p>
+                Status:
+                <?php if ($feed_active): ?>
+                    <strong style="color: #047857;">Configured &amp; Active</strong>
+                <?php else: ?>
+                    <strong style="color: #b45309;">Disabled (not configured)</strong>
+                <?php endif; ?>
+            </p>
+            <form method="post">
+                <?php wp_nonce_field('planarmto_save_retail_feed'); ?>
+                <table class="form-table" role="presentation">
+                    <tr>
+                        <th scope="row">
+                            <label for="planarmto_retail_feed_url">Published CSV URL</label>
+                        </th>
+                        <td>
+                            <input
+                                type="url"
+                                name="planarmto_retail_feed_url"
+                                id="planarmto_retail_feed_url"
+                                value="<?php echo esc_attr($current_feed_url); ?>"
+                                class="regular-text code"
+                                style="width: 100%;"
+                                placeholder="https://docs.google.com/spreadsheets/d/e/.../pub?gid=...&single=true&output=csv"
+                            />
+                            <p class="description">
+                                Allowlisted format: <code>https://docs.google.com/spreadsheets/d/e/...output=csv</code>.
+                                Fetched server-side through the authenticated WordPress proxy; raw URL is never exposed to browsers.
+                            </p>
+                        </td>
+                    </tr>
+                </table>
+                <p class="submit">
+                    <button type="submit" name="planarmto_save_retail_feed" value="1" class="button button-primary">
+                        Save Retail Feed URL
+                    </button>
+                </p>
+            </form>
         </div>
     </div>
     <?php
@@ -336,6 +484,13 @@ add_action('rest_api_init', function () {
         'callback' => 'planarmto_update_rates',
         'permission_callback' => 'planarmto_rest_permission_check',
     ]);
+
+    // GET Retail Price Feed (Allowlisted Server-Side CSV Proxy — RETAIL-SYNC-R1)
+    register_rest_route('planarmto/v1', '/retail-feed', [
+        'methods'  => 'GET',
+        'callback' => 'planarmto_get_retail_feed',
+        'permission_callback' => 'planarmto_retail_feed_permission_check',
+    ]);
 });
 
 /**
@@ -343,6 +498,88 @@ add_action('rest_api_init', function () {
  */
 function planarmto_rest_permission_check() {
     return is_user_logged_in();
+}
+
+/**
+ * Permission Callback for Read-Only Retail Price Feed Proxy.
+ * Matches planarmto_template_redirect(): allows logged-in WordPress users
+ * and valid Beta Passcode guest cookie holders.
+ */
+function planarmto_retail_feed_permission_check() {
+    if (is_user_logged_in()) {
+        return true;
+    }
+    return isset($_COOKIE['planarmto_guest_access']) && $_COOKIE['planarmto_guest_access'] === '1';
+}
+
+/**
+ * Server-side SSRF-hardened proxy for the admin-configured 9-column retail CSV feed.
+ */
+function planarmto_get_retail_feed() {
+    $url = planarmto_get_retail_feed_url();
+    if (!planarmto_validate_retail_feed_url($url)) {
+        return new WP_Error(
+            'planarmto_retail_feed_not_configured',
+            'Retail price feed URL is not configured or is invalid.',
+            ['status' => 404]
+        );
+    }
+
+    $response = wp_safe_remote_get($url, [
+        'timeout'             => 15,
+        'redirection'         => 5,
+        'limit_response_size' => 2 * 1024 * 1024,
+        'headers'             => [
+            'Accept' => 'text/csv, text/plain;q=0.9',
+        ],
+    ]);
+
+    if (is_wp_error($response)) {
+        return new WP_Error(
+            'planarmto_retail_feed_unreachable',
+            'Unable to reach the configured retail price feed. Please try again later or import a CSV manually.',
+            ['status' => 502]
+        );
+    }
+
+    $status_code = (int) wp_remote_retrieve_response_code($response);
+    if ($status_code !== 200) {
+        return new WP_Error(
+            'planarmto_retail_feed_bad_status',
+            'The retail price feed returned an unexpected response. Please try again later or import a CSV manually.',
+            ['status' => 502]
+        );
+    }
+
+    $body = (string) wp_remote_retrieve_body($response);
+    // Strip UTF-8 BOM if present
+    if (strncmp($body, "\xEF\xBB\xBF", 3) === 0) {
+        $body = substr($body, 3);
+    }
+
+    $trimmed = trim($body);
+    if ($trimmed === '' || preg_match('/^\s*<(!doctype|html|head|body)/i', $trimmed)) {
+        return new WP_Error(
+            'planarmto_retail_feed_invalid_body',
+            'The retail price feed did not return a valid CSV document.',
+            ['status' => 502]
+        );
+    }
+
+    $first_line = strtok($trimmed, "\r\n");
+    if ($first_line === false || stripos($first_line, 'Material Variant Key') === false) {
+        return new WP_Error(
+            'planarmto_retail_feed_missing_header',
+            'The retail price feed is missing the required "Material Variant Key" CSV header.',
+            ['status' => 502]
+        );
+    }
+
+    return rest_ensure_response([
+        'csv'         => $body,
+        'fetchedAt'   => gmdate('c'),
+        'sourceLabel' => 'Published Retail Feed',
+    ]);
 }
 
 /**
