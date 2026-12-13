@@ -11,6 +11,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.16.3] - 2026-12-13 — Canonical Retail Pricing Resolution & Updated Default Feed URL
+
+### 2-Tier Canonical Retail Pricing Resolution & Default Retail Feed Update (`PR #55`)
+
+- **Fixed (Pricing Resolution):** Added deterministic 2-tier canonical pricing resolution (`resolveStandardCatalogueVariantForRow` in `src/engine/reporting/standardMaterialCatalog.ts` + Tier 1 / Tier 2 lookup in `src/engine/reporting/materialPricing.ts`) so drafted Floor `C.1E`, Roof, Foundation, and Exterior Elevation rows with parameterized `specification` strings automatically inherit their matching 114-row `STANDARD_MATERIAL_CATALOGUE_VARIANTS` rate (strictly `pricingBasisUnit`-guarded) while Tier 1 exact `row.materialVariantKey` overrides always win. Zero changes to the 114-row CSV keys or `planarmto-retail-takeoff`.
+- **Improved (Catalogue UI):** Updated `MaterialCatalogueModal.tsx` so drafted project rows inheriting a canonical rate display that rate and supplier cleanly with a `standard rate` badge instead of appearing blank/unpriced in **Show Project Items Only**; editing a project row writes a Tier 1 `project override` without mutating the standard entry.
+- **Updated (Default Retail Feed URL):** Updated `PLANARMTO_DEFAULT_RETAIL_FEED_URL` in `planar-mto.php` to the latest published 9-column Ontario Google Sheets `CSV_EXPORT` URL (`gid=1378142829`).
+- **Tests & Acceptance:** Added 4-wall Floor `C.1E` box end-to-end pricing test (`15/15` priced automatically, Tier 1 override precedence, unit-mismatch blocking) and cross-workspace resolution test in `tests/material-catalogue-pricing.test.ts` (`652` Node + `196` Chromium = `848/848` + isolated WordPress integration). Owner staging preview test passed (`Complete (15/15 priced)` at `$24,717.78`).
+- **Evidence:** [PR #55](https://github.com/homeextent/planarmto/pull/55) merged into `staging` at `6def06682131975a352b103a3753c540dacc3a7f` (`feature/canonical-pricing-resolution` @ `abed551` retained; pre-merge [CI `49154844793`](https://github.com/homeextent/planarmto/actions/runs/49154844793) & post-merge `staging` [CI `49163411700`](https://github.com/homeextent/planarmto/actions/runs/49163411700)).
+
+---
+
 ## [2.16.2] - 2026-12-13 — `Sync Retail Prices` (`RETAIL-SYNC-R1`)
 
 ### `Sync Retail Prices` Allowlisted WP Proxy & Manual-Override Protection (`PR #52`)
