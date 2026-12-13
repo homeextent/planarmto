@@ -20,7 +20,7 @@ define('PLANARMTO_BETA_PASSCODE', 'PlanarBeta2026');
 define('PLANARMTO_RETAIL_FEED_OPTION', 'planarmto_retail_feed_url');
 define(
     'PLANARMTO_DEFAULT_RETAIL_FEED_URL',
-    'https://docs.google.com/spreadsheets/d/e/2PACX-1vRIuIgur7DCDVUmvatVy9As6QfGrNsvH-vU1al4RfNBnR-NfIfnT_k4rxLfbNl0TOrEfZJINXsQa2_j/pub?gid=1149785804&single=true&output=csv'
+    'https://docs.google.com/spreadsheets/d/e/2PACX-1vRuXXvDh6b86QRjh6m_KoulRWuJB20unjY50AYEcBKZd4GsdYWrAFUU1LQ_xfyc2zJjFiR3zfYveE8E/pub?gid=1378142829&single=true&output=csv'
 );
 
 /**

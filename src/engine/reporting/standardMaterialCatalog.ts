@@ -206,3 +206,302 @@ export function findStandardCatalogueVariant(
 ): StandardCatalogueVariant | undefined {
   return STANDARD_BY_VARIANT_KEY.get(materialVariantKey);
 }
+
+export interface CanonicalPricingLookupRow {
+  materialVariantKey: string;
+  catalogueKey: string;
+  specification: string;
+  pricingBasisUnit: QuantityUnit;
+  sourceProvenance?: ReadonlyArray<{ specialistCode: string }>;
+}
+
+const STANDARD_BY_CATALOGUE_AND_UNIT = new Map<string, StandardCatalogueVariant[]>();
+for (const variant of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
+  const bucketKey = `${variant.catalogueKey}::${variant.unit}`;
+  const bucket = STANDARD_BY_CATALOGUE_AND_UNIT.get(bucketKey);
+  if (bucket) {
+    bucket.push(variant);
+  } else {
+    STANDARD_BY_CATALOGUE_AND_UNIT.set(bucketKey, [variant]);
+  }
+}
+
+function findCandidateBySpec(
+  candidates: readonly StandardCatalogueVariant[],
+  predicate: (specLower: string, codeLower: string) => boolean
+): StandardCatalogueVariant | undefined {
+  const matches = candidates.filter((c) =>
+    predicate(c.specification.toLowerCase(), c.specialistCode.toLowerCase())
+  );
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+/**
+ * Deterministic Tier 2 resolver that maps a drafted Floor / Roof / Foundation / Elevation
+ * consolidated takeoff row to its canonical 114-row `STANDARD_MATERIAL_CATALOGUE_VARIANTS`
+ * entry when no exact row-level override exists.
+ *
+ * Guarantees:
+ * - Strictly enforces `v.catalogueKey === row.catalogueKey && v.unit === row.pricingBasisUnit`.
+ * - Never guesses across unrelated trade families, incompatible units, or unseeded specs.
+ */
+export function resolveStandardCatalogueVariantForRow(
+  row: CanonicalPricingLookupRow
+): StandardCatalogueVariant | undefined {
+  const exact = STANDARD_BY_VARIANT_KEY.get(row.materialVariantKey);
+  if (exact && exact.unit === row.pricingBasisUnit) {
+    return exact;
+  }
+
+  const candidates = STANDARD_BY_CATALOGUE_AND_UNIT.get(
+    `${row.catalogueKey}::${row.pricingBasisUnit}`
+  );
+  if (!candidates || candidates.length === 0) {
+    return undefined;
+  }
+
+  // Unambiguous single-variant canonical family (strictly same catalogueKey + pricingBasisUnit)
+  if (candidates.length === 1) {
+    return candidates[0];
+  }
+
+  const codes = (row.sourceProvenance ?? [])
+    .map((p) => p.specialistCode.trim().toLowerCase())
+    .filter(Boolean);
+
+  // Step 2a: Unique exact specialistCode match
+  if (codes.length > 0) {
+    const codeSet = new Set(codes);
+    const codeMatches = candidates.filter((c) => codeSet.has(c.specialistCode.toLowerCase()));
+    if (codeMatches.length === 1) {
+      return codeMatches[0];
+    }
+  }
+
+  // Step 2b: Deterministic per-catalogueKey attribute matching on normalized spec + codes
+  const haystack = `${row.specification} ${codes.join(' ')}`.toLowerCase();
+
+  switch (row.catalogueKey) {
+    case 'lumber.subfloor_sheathing':
+      if (haystack.includes('plywood')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('plywood'));
+      }
+      if (haystack.includes('osb')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('osb'));
+      }
+      return undefined;
+
+    case 'lumber.floor_joists_count':
+      if (haystack.includes('i-joist') || haystack.includes('i_joist') || haystack.includes('engineered')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('i-joist'));
+      }
+      if (haystack.includes('2x12')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2x12'));
+      }
+      if (haystack.includes('2x10')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2x10'));
+      }
+      return undefined;
+
+    case 'lumber.wall_plates':
+    case 'lumber.wall_studs':
+      if (haystack.includes('2x6')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2x6'));
+      }
+      if (haystack.includes('2x4')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2x4'));
+      }
+      return undefined;
+
+    case 'lumber.opening_headers':
+      if (haystack.includes('lvl')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('lvl'));
+      }
+      if (haystack.includes('2x10')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2x10'));
+      }
+      if (haystack.includes('2x8')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2x8'));
+      }
+      return undefined;
+
+    case 'envelope.exterior_sheathing':
+      if (haystack.includes('integrated') || haystack.includes('wrb') || haystack.includes('zip')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('integrated'));
+      }
+      if (haystack.includes('plywood') || haystack.includes('1/2')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('plywood'));
+      }
+      if (haystack.includes('osb') || haystack.includes('7/16')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('osb'));
+      }
+      return undefined;
+
+    case 'envelope.exterior_cladding':
+      if (
+        haystack.includes('board & batten') ||
+        haystack.includes('board_batten') ||
+        haystack.includes('vertical')
+      ) {
+        return findCandidateBySpec(candidates, (s) => s.includes('board & batten'));
+      }
+      if (haystack.includes('vinyl')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('horizontal'));
+      }
+      if (haystack.includes('fiber cement') || haystack.includes('fiber_cement')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('fiber cement'));
+      }
+      if (haystack.includes('brick')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('brick'));
+      }
+      if (haystack.includes('stucco')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('stucco'));
+      }
+      return undefined;
+
+    case 'envelope.opening_exterior_trim':
+      if (haystack.includes('subsill') || haystack.includes('brickmold_subsill')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('subsill'));
+      }
+      if (haystack.includes('capping') || haystack.includes('aluminum')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('capping'));
+      }
+      if (haystack.includes('brickmold')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('brickmold') && !s.includes('subsill'));
+      }
+      return undefined;
+
+    case 'insulation.wall_cavity':
+      if (haystack.includes('spray foam') || haystack.includes('closed_cell')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('spray foam'));
+      }
+      if (haystack.includes('mineral wool') || haystack.includes('mineral_wool') || haystack.includes('r-22')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('mineral wool'));
+      }
+      if (haystack.includes('fiberglass') || haystack.includes('r-20')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('fiberglass'));
+      }
+      return undefined;
+
+    case 'insulation.floor_cavity':
+      if (haystack.includes('spray foam') || haystack.includes('closed_cell') || haystack.includes('r-31')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('spray foam'));
+      }
+      if (haystack.includes('fiberglass') || haystack.includes('r-30')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('r-30'));
+      }
+      return undefined;
+
+    case 'finishes.wall_drywall':
+      if (haystack.includes('greenboard') || haystack.includes('moisture')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('greenboard'));
+      }
+      if (haystack.includes('type x') || haystack.includes('5/8') || haystack.includes('58_type_x')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('type x'));
+      }
+      if (haystack.includes('1/2') || haystack.includes('standard')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('standard drywall'));
+      }
+      return undefined;
+
+    case 'finishes.ceiling_drywall':
+      if (haystack.includes('type x') || haystack.includes('5/8') || haystack.includes('58_type_x')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('type x'));
+      }
+      if (haystack.includes('1/2') || haystack.includes('standard') || haystack.includes('sag-resistant')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('standard drywall'));
+      }
+      return undefined;
+
+    case 'finishes.finish_flooring':
+      if (haystack.includes('hardwood')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('hardwood'));
+      }
+      if (haystack.includes('lvp') || haystack.includes('vinyl')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('lvp'));
+      }
+      if (haystack.includes('tile') || haystack.includes('porcelain') || haystack.includes('ceramic')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('tile'));
+      }
+      return undefined;
+
+    case 'openings.windows_count':
+      if (haystack.includes('awning')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('awning'));
+      }
+      if (haystack.includes('double-hung') || haystack.includes('double_hung')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('double-hung'));
+      }
+      if (haystack.includes('single-hung') || haystack.includes('single_hung')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('single-hung'));
+      }
+      if (haystack.includes('casement') || haystack.includes('slider') || haystack.includes('standard') || haystack.includes('picture')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('casement'));
+      }
+      return undefined;
+
+    case 'openings.doors':
+      if (haystack.includes('bifold double') || haystack.includes('bifold_double')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('bifold double'));
+      }
+      if (haystack.includes('bifold single') || haystack.includes('bifold_single')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('bifold single'));
+      }
+      if (haystack.includes('pocket')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('pocket'));
+      }
+      if (haystack.includes('cased opening') || haystack.includes('cased_opening')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('cased opening'));
+      }
+      if (haystack.includes('patio') || haystack.includes('slider')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('patio'));
+      }
+      if (haystack.includes('garage')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('garage'));
+      }
+      if (haystack.includes('exterior')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('exterior'));
+      }
+      if (haystack.includes('passage')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('passage'));
+      }
+      return undefined;
+
+    case 'mep.electrical_fixtures':
+      if (haystack.includes('subpanel')) {
+        if (haystack.includes('125a')) return findCandidateBySpec(candidates, (s) => s.includes('125a') && s.includes('subpanel'));
+        if (haystack.includes('100a')) return findCandidateBySpec(candidates, (s) => s.includes('100a') && s.includes('subpanel'));
+        if (haystack.includes('60a')) return findCandidateBySpec(candidates, (s) => s.includes('60a') && s.includes('subpanel'));
+      }
+      if (haystack.includes('main panel') || haystack.includes('panel')) {
+        if (haystack.includes('400a')) return findCandidateBySpec(candidates, (s) => s.includes('400a') && s.includes('main'));
+        if (haystack.includes('200a')) return findCandidateBySpec(candidates, (s) => s.includes('200a') && s.includes('main'));
+        if (haystack.includes('100a')) return findCandidateBySpec(candidates, (s) => s.includes('100a') && s.includes('main'));
+      }
+      return undefined;
+
+    case 'mep.plumbing_fixtures':
+      if (haystack.includes('water heater') || haystack.includes('water_heater') || haystack.includes('boiler')) {
+        if (haystack.includes('tankless')) return findCandidateBySpec(candidates, (s) => s.includes('tankless'));
+        if (haystack.includes('hybrid')) return findCandidateBySpec(candidates, (s) => s.includes('hybrid'));
+        if (haystack.includes('40 gal')) return findCandidateBySpec(candidates, (s) => s.includes('40 gal'));
+        if (haystack.includes('50 gal')) return findCandidateBySpec(candidates, (s) => s.includes('50 gal'));
+      }
+      return undefined;
+
+    case 'foundation.concrete':
+      if (haystack.includes('strip') || haystack.includes('footing')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('strip'));
+      }
+      if (haystack.includes('slab')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('slab'));
+      }
+      if (haystack.includes('wall')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('wall'));
+      }
+      return undefined;
+
+    default:
+      return undefined;
+  }
+}
