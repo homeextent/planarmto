@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  CloudDownload,
   Download,
   Percent,
   RefreshCw,
@@ -30,8 +31,11 @@ import {
 import {
   exportMaterialCatalogueCsv,
   previewMaterialCatalogueCsvImport,
-  type MaterialCsvImportPreview,
 } from '../../engine/reporting/materialCsvExchange';
+import {
+  fetchRetailCatalogueFeed,
+  isRetailFeedSyncAvailable,
+} from '../../utils/retailFeedSync';
 import { MaterialCsvReviewPanel } from './MaterialCsvReviewPanel';
 
 interface MaterialCatalogueModalProps {
@@ -66,10 +70,14 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
   const [autoSeedNewProjects, setAutoSeedNewProjects] = useState(true);
   const [globalAdjustPct, setGlobalAdjustPct] = useState('');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [csvPreview, setCsvPreview] = useState<{
+  const [isSyncingRetail, setIsSyncingRetail] = useState(false);
+  const [preserveManualOverrides, setPreserveManualOverrides] = useState(true);
+  const [pendingCsvImport, setPendingCsvImport] = useState<{
     fileName: string;
-    preview: MaterialCsvImportPreview;
+    csvText: string;
+    isRetailSync: boolean;
   } | null>(null);
+  const retailSyncAvailable = isRetailFeedSyncAvailable();
 
   // Build canonical project variants from C.2A report so every material in the project is immediately priceable
   const projectReport = useMemo(
@@ -85,7 +93,9 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
     // When opening on a blank project with no drafted items yet, show the full pre-seeded standard catalogue immediately
     setProjectOnly((projectReport?.rows.length ?? 0) > 0);
     setStatusMessage(null);
-    setCsvPreview(null);
+    setPendingCsvImport(null);
+    setPreserveManualOverrides(true);
+    setIsSyncingRetail(false);
     setGlobalAdjustPct('');
   }, [isOpen, document.takeoffReporting?.pricingSnapshot, projectReport?.rows.length]);
 
@@ -186,6 +196,27 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
       return true;
     });
   }, [catalogueRows, projectOnly, selectedTrade, searchQuery]);
+
+  const csvPreview = useMemo(() => {
+    if (!isOpen || !pendingCsvImport) return null;
+    const expectedUnits: Record<string, QuantityUnit> = {};
+    for (const r of catalogueRows) expectedUnits[r.materialVariantKey] = r.unit;
+    try {
+      const preview = previewMaterialCatalogueCsvImport(
+        pendingCsvImport.csvText,
+        localEntries,
+        expectedUnits,
+        undefined,
+        { preserveManualOverrides }
+      );
+      return {
+        fileName: pendingCsvImport.fileName,
+        preview,
+      };
+    } catch {
+      return null;
+    }
+  }, [isOpen, pendingCsvImport, catalogueRows, localEntries, preserveManualOverrides]);
 
   if (!isOpen) return null;
 
@@ -314,13 +345,42 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
         const text = String(ev.target?.result ?? '');
         const expectedUnits: Record<string, QuantityUnit> = {};
         for (const r of catalogueRows) expectedUnits[r.materialVariantKey] = r.unit;
-        const preview = previewMaterialCatalogueCsvImport(text, localEntries, expectedUnits);
-        setCsvPreview({ fileName: file.name, preview });
+        // Validate eagerly so malformed CSVs show an immediate error banner
+        previewMaterialCatalogueCsvImport(text, localEntries, expectedUnits, undefined, {
+          preserveManualOverrides: false,
+        });
+        setPreserveManualOverrides(false);
+        setPendingCsvImport({ fileName: file.name, csvText: text, isRetailSync: false });
       } catch (err) {
         setBanner(`CSV import error: ${err instanceof Error ? err.message : String(err)}`);
       }
     };
     reader.readAsText(file);
+  };
+
+  const handleSyncRetailPrices = async () => {
+    if (isSyncingRetail) return;
+    setIsSyncingRetail(true);
+    setStatusMessage(null);
+    try {
+      const res = await fetchRetailCatalogueFeed();
+      const expectedUnits: Record<string, QuantityUnit> = {};
+      for (const r of catalogueRows) expectedUnits[r.materialVariantKey] = r.unit;
+      // Validate eagerly before opening diff review
+      previewMaterialCatalogueCsvImport(res.csv, localEntries, expectedUnits, undefined, {
+        preserveManualOverrides: true,
+      });
+      setPreserveManualOverrides(true);
+      setPendingCsvImport({
+        fileName: res.sourceLabel,
+        csvText: res.csv,
+        isRetailSync: true,
+      });
+    } catch (err) {
+      setBanner(`Retail price sync failed: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setIsSyncingRetail(false);
+    }
   };
 
   const handleApplyCsvPreview = () => {
@@ -330,7 +390,7 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
       ...prev,
       ...csvPreview.preview.applicableEntries,
     }));
-    setCsvPreview(null);
+    setPendingCsvImport(null);
     setBanner(`Applied ${applied} reviewed CSV rate(s). Click "Save to Project" to persist.`);
   };
 
@@ -458,6 +518,30 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
 
             <button
               type="button"
+              onClick={handleSyncRetailPrices}
+              disabled={!retailSyncAvailable || isSyncingRetail}
+              data-testid="sync-retail-prices-btn"
+              title={
+                retailSyncAvailable
+                  ? 'Fetch latest Ontario retail prices from configured WordPress feed'
+                  : 'Configure Retail Feed URL in WordPress Admin → PlanarMTO'
+              }
+              className={`px-2.5 py-1.5 rounded-lg border font-medium flex items-center gap-1.5 ${
+                retailSyncAvailable && !isSyncingRetail
+                  ? 'bg-emerald-950/60 hover:bg-emerald-900/70 border-emerald-500/40 text-emerald-200 cursor-pointer'
+                  : 'bg-slate-900 border-slate-800 text-slate-500 cursor-not-allowed'
+              }`}
+            >
+              {isSyncingRetail ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+              ) : (
+                <CloudDownload className="w-3.5 h-3.5 text-emerald-400" />
+              )}
+              <span>{isSyncingRetail ? 'Syncing...' : 'Sync Retail Prices'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={handleExportCsv}
               className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium flex items-center gap-1.5 cursor-pointer"
             >
@@ -495,7 +579,9 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
             <MaterialCsvReviewPanel
               preview={csvPreview.preview}
               fileName={csvPreview.fileName}
-              onCancel={() => setCsvPreview(null)}
+              preserveManualOverrides={preserveManualOverrides}
+              onTogglePreserveManualOverrides={setPreserveManualOverrides}
+              onCancel={() => setPendingCsvImport(null)}
               onApply={handleApplyCsvPreview}
             />
           )}

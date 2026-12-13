@@ -11,7 +11,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.16.2] - 2026-12-13 — `Sync Retail Prices` (`RETAIL-SYNC-R1`)
+
+### `Sync Retail Prices` Allowlisted WP Proxy & Manual-Override Protection (`PR #52`)
+
+- **Added (WordPress Proxy & Admin Setting):** Added `planarmto_retail_feed_url` (`wp_options`, defaulting to the verified 9-column Ontario Google Sheets `CSV_EXPORT` URL; editable/clearable in **WordPress Admin → PlanarMTO**), strict SSRF allowlisting (`https://docs.google.com/spreadsheets/d/e/...output=csv`), server-side REST proxy `GET /wp-json/planarmto/v1/retail-feed` (logged-in WP users & Beta Passcode guest cookie holders; `wp_safe_remote_get`, 15 s timeout, 2 MB cap, non-HTML & `Material Variant Key` validation), and boolean `retailFeedConfigured` in `window.planarMTOConfig` (never exposing the raw feed URL).
+- **Added (Manual-Override Protection & Sync UI):** Added `preserveManualOverrides` to `previewMaterialCatalogueCsvImport()` (`preserved_manual_override` disposition + badge), `src/utils/retailFeedSync.ts`, and **`Sync Retail Prices`** button in `MaterialCatalogueModal.tsx` opening the pre-apply Diff Review panel with **`[✓] Preserve my manual overrides`** checked by default and reactive when toggled.
+- **Added (Documentation & Tests):** Added `docs/RETAIL_PRICE_SYNC_GUIDE.md` runbook, 2 Node unit tests in `tests/material-catalogue-pricing.test.ts` (`preserveManualOverrides` + 114-row Ontario sample CSV), and a Playwright Chromium test in `tests/browser/takeoff-reporting.spec.ts` (`15` Node suites = `650` Node + `196` Chromium = `846/846` + isolated WordPress integration).
+- **Evidence:** [PR #52](https://github.com/homeextent/planarmto/pull/52) merged into `staging` at `d79345ee8736d3e4fd12dd2cf5905e64c2cf8ce0` (`feature/retail-sync-r1` @ `5cc7ba9` retained; pre-merge [CI `49137355471`](https://github.com/homeextent/planarmto/actions/runs/49137355471) & post-merge `staging` [CI `49138543123`](https://github.com/homeextent/planarmto/actions/runs/49138543123)). Zero changes to Schema `v3`, Foundation `R5.12`, Roof `C.1S-B1`, Floor `C.1E`, `materialPricing.ts`, `rates.ts`, or `estimator.ts`.
+
+---
+
 ## [2.16.1] - 2026-12-11 — C.2C Material Catalogue Seed Alignment
+
+### Production Release (`PR #50` & `PR #51`, Tag `v2.16.1`)
+
+- **Released to Production `main`:** Version bump ([PR #50](https://github.com/homeextent/planarmto/pull/50), `staging` `994611f792594d051dbc7f55f20d067a109b7a09`, `release/v2.16.1` @ `a48881d` retained, pre-merge CI [Run `48790932452`](https://github.com/homeextent/planarmto/actions/runs/48790932452) & post-merge `staging` CI [Run `48857630157`](https://github.com/homeextent/planarmto/actions/runs/48857630157)) and production promotion ([PR #51](https://github.com/homeextent/planarmto/pull/51), `main` `437f79cf3f8ec447adcfe4141bfc9db189673da2`, tag `v2.16.1`, pre-merge CI [Run `48857669672`](https://github.com/homeextent/planarmto/actions/runs/48857669672), 15 Node suites = `648` Node + `195` Chromium = `843/843` + isolated WordPress integration). SiteGround deployment (`Deploy Production Plugin`, [Run `48863939483`](https://github.com/homeextent/planarmto/actions/runs/48863939483)) succeeded, and owner verified the live 114-row Material Catalogue CSV export on `https://theinnovativegroup.ca/planarmto/` (December 13, 2026).
 
 ### C.2C Material Catalogue Seed Alignment (`PR #49`)
 

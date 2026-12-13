@@ -179,4 +179,96 @@ test.describe('C.2A Consolidated Material Takeoff Reporting', () => {
     await expect(page.getByTestId('help-quick-reference-modal')).toContainText('Multi-Workspace Measurement Model');
     await expect(page.getByTestId('help-quick-reference-modal')).toContainText('EXT-AUTH-R1-A');
   });
+
+  test('RETAIL-SYNC-R1: Sync Retail Prices fetches allowlisted WP proxy, protects manual overrides by default, toggles reactively, and handles errors safely', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { planarMTOConfig?: Record<string, unknown> }).planarMTOConfig = {
+        restUrl: '/wp-json/planarmto/v1/',
+        nonce: 'test-wp-nonce',
+        currentUserId: 1,
+        retailFeedConfigured: true,
+      };
+    });
+
+    const mockedCsv = [
+      'Material Variant Key,Catalogue Key,Trade Package,Material & Specification,Unit,Material Rate (CAD),Supplier,SKU,Updated Date',
+      '"lumber.subfloor_sheathing::3/4"" t&g osb subfloor::standard::floor subfloor decking::SF",lumber.subfloor_sheathing,Lumber & Framing,"3/4"" T&G OSB Subfloor",SF,0.98,Home Depot Canada,1000427607,2026-12-13',
+      'lumber.wall_studs::2x6 spf wall studs::standard::wall framing studs::EA,lumber.wall_studs,Lumber & Framing,2x6 SPF Wall Studs,EA,7.11,Home Depot Canada,1000112113,2026-12-13',
+      'roof.covering_sloped::sloped roof covering (net)::standard::net sloped roof covering::SF,roof.covering_sloped,Roofing,Sloped Roof Covering (Net),SQ,,,,',
+    ].join('\n');
+
+    let failNextRequest = false;
+    await page.route('**/wp-json/planarmto/v1/retail-feed', async (route) => {
+      if (failNextRequest) {
+        await route.fulfill({
+          status: 502,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            code: 'planarmto_retail_feed_unreachable',
+            message: 'Unable to reach the configured retail price feed.',
+          }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          csv: mockedCsv,
+          fetchedAt: '2026-12-13T12:00:00Z',
+          sourceLabel: 'Published Retail Feed',
+        }),
+      });
+    });
+
+    await page.goto('/');
+    await page.waitForSelector('canvas');
+
+    await page.getByTestId('mode-switch-report').click();
+    await expect(page.getByTestId('takeoff-report-view')).toBeVisible();
+    await page.getByTestId('open-material-catalogue-btn').click();
+    await expect(page.getByTestId('material-catalogue-modal')).toBeVisible();
+
+    // Enter a hand-typed manual override for 3/4" T&G OSB Subfloor ($1.55)
+    const osbInput = page.getByLabel('Material rate for 3/4" T&G OSB Subfloor');
+    await osbInput.fill('1.55');
+
+    // Click Sync Retail Prices -> Diff Review opens with Preserve Manual Overrides checked by default
+    const syncBtn = page.getByTestId('sync-retail-prices-btn');
+    await expect(syncBtn).toBeEnabled();
+    await syncBtn.click();
+
+    const reviewPanel = page.getByTestId('material-csv-review-panel');
+    await expect(reviewPanel).toBeVisible();
+    const preserveCheckbox = page.getByTestId('preserve-manual-overrides-checkbox');
+    await expect(preserveCheckbox).toBeChecked();
+    await expect(page.getByTestId('preserved-manual-overrides-badge')).toContainText(
+      '1 Manual Override Protected'
+    );
+    await expect(reviewPanel).toContainText('Protected (Manual)');
+    await expect(reviewPanel).toContainText('Apply 1 Reviewed Rate');
+
+    // Uncheck Preserve Manual Overrides -> reactively switches OSB row to Update (2 applicable rates)
+    await preserveCheckbox.uncheck();
+    await expect(page.getByTestId('preserved-manual-overrides-badge')).toBeHidden();
+    await expect(reviewPanel).toContainText('Apply 2 Reviewed Rates');
+
+    // Re-check and Apply -> 2x6 SPF Wall Studs updates to 7.11 while manual OSB stays at 1.55
+    await preserveCheckbox.check();
+    await reviewPanel.getByRole('button', { name: 'Apply 1 Reviewed Rate' }).click();
+    await expect(reviewPanel).toBeHidden();
+    await expect(osbInput).toHaveValue('1.55');
+    await expect(page.getByLabel('Material rate for 2x6 SPF Wall Studs')).toHaveValue('7.11');
+
+    // Simulate proxy 502 error -> clean error banner shown without mutating existing rates
+    failNextRequest = true;
+    await syncBtn.click();
+    await expect(page.getByTestId('material-catalogue-modal')).toContainText(
+      'Retail price sync failed: Unable to reach the configured retail price feed.'
+    );
+    await expect(osbInput).toHaveValue('1.55');
+    await expect(page.getByLabel('Material rate for 2x6 SPF Wall Studs')).toHaveValue('7.11');
+  });
 });
