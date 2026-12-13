@@ -19,6 +19,7 @@ import type {
   ProjectTakeoffPricingSnapshot,
 } from '../models/takeoffReporting';
 import type { ConsolidatedTakeoffRow } from './projectTakeoffEngine';
+import { resolveStandardCatalogueVariantForRow } from './standardMaterialCatalog';
 
 export type MaterialRowPricingStatus =
   | 'priced'
@@ -42,6 +43,8 @@ export interface PricedTakeoffRowSummary {
   pricingStatus: MaterialRowPricingStatus;
   /** True when a valid rate's `updatedAt` timestamp exceeds `staleThresholdDays`. */
   isStale: boolean;
+  /** Set when a rate was inherited via Tier 2 canonical standard-catalogue resolution. */
+  resolvedFromVariantKey?: string;
   statusDetail?: string;
 }
 
@@ -175,12 +178,32 @@ export function evaluateTakeoffMaterialPricing(
   const byVariantKey: Record<string, PricedTakeoffRowSummary> = {};
 
   for (const row of rows) {
-    const res = evaluateRowMaterialPricing(
+    // Tier 1: Exact row-level materialVariantKey always wins.
+    const directEntry = entries[row.materialVariantKey];
+    let resolvedEntry = directEntry;
+    let resolvedFromVariantKey: string | undefined;
+
+    // Tier 2: Deterministic canonical standard-catalogue fallback (strictly unit-guarded).
+    if (!resolvedEntry) {
+      const canonical = resolveStandardCatalogueVariantForRow(row);
+      if (canonical && canonical.materialVariantKey !== row.materialVariantKey) {
+        const canonicalEntry = entries[canonical.materialVariantKey];
+        if (canonicalEntry) {
+          resolvedEntry = canonicalEntry;
+          resolvedFromVariantKey = canonical.materialVariantKey;
+        }
+      }
+    }
+
+    const baseRes = evaluateRowMaterialPricing(
       row,
-      entries[row.materialVariantKey],
+      resolvedEntry,
       nowMs,
       staleThresholdDays
     );
+    const res: PricedTakeoffRowSummary = resolvedFromVariantKey
+      ? { ...baseRes, resolvedFromVariantKey }
+      : baseRes;
     byVariantKey[row.materialVariantKey] = res;
 
     if (res.pricingStatus === 'priced' && res.estimatedMaterialValue !== null) {
