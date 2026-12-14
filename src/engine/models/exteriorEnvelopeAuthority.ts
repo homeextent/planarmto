@@ -1,7 +1,6 @@
 /**
- * EXT-AUTH-R1-A — Cross-Workspace Exterior Envelope Measurement Authority Policy Model.
- * Pure data contract, Schema v3 validation, non-binding PDF-import suggestions,
- * and Elevation coverage invalidation helper.
+ * Cross-Workspace Exterior Envelope Measurement Authority Policy Model.
+ * Pure data contract, Schema v3 validation, and recommended split helpers.
  *
  * Strictly zero dependencies on projectDocument.ts or measurement engines
  * to prevent circular module dependencies.
@@ -14,8 +13,6 @@ export type ExteriorEnvelopeAuthorityLayer =
   | 'openingTrim';
 
 export type ExteriorEnvelopeAuthoritySource = 'floor' | 'elevation' | 'excluded';
-
-export type ElevationCoverageStatus = 'complete' | 'partial_unresolved';
 
 export const EXTERIOR_ENVELOPE_AUTHORITY_LAYERS: readonly ExteriorEnvelopeAuthorityLayer[] = [
   'cladding',
@@ -40,24 +37,16 @@ export interface ExteriorEnvelopeLayerPolicy {
 export interface ExteriorEnvelopeAuthorityPolicy {
   mode: 'explicit';
   /**
-   * Single project-level per-layer authority map (written via PDF import or Authority modal).
-   * Applies uniformly across the project (both Floor & Elevation inspectors display the same policy).
-   * Cleanly extensible in EXT-AUTH-R1-B with 'hybrid' + ID-backed allocations per layer.
+   * Single project-level per-layer authority map (written via PDF import, 1-click preset,
+   * or Authority modal). Applies uniformly across all Floor & Elevation workspaces.
    */
   layers: Partial<Record<ExteriorEnvelopeAuthorityLayer, ExteriorEnvelopeLayerPolicy>>;
-  /**
-   * Explicit contractor confirmation of Elevation exterior coverage completeness.
-   * Defaults to 'partial_unresolved' — PDF import never auto-certifies 'complete'.
-   * Automatically resets to 'partial_unresolved' when assigned Elevation workspaces/pages materially change.
-   */
-  elevationCoverage?: ElevationCoverageStatus;
   /** Optional contractor note. */
   note?: string;
 }
 
 const VALID_LAYERS = new Set<string>(EXTERIOR_ENVELOPE_AUTHORITY_LAYERS);
 const VALID_SOURCES = new Set<string>(['floor', 'elevation', 'excluded']);
-const VALID_COVERAGE = new Set<string>(['complete', 'partial_unresolved']);
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -73,6 +62,7 @@ function requireAuthority(condition: unknown, message: string): asserts conditio
 
 /**
  * Validates an optional persisted Schema v3 `exteriorEnvelopeAuthority` policy.
+ * Gracefully ignores any legacy `elevationCoverage` property from prior saves.
  */
 export function validateExteriorEnvelopeAuthority(
   value: unknown
@@ -102,21 +92,14 @@ export function validateExteriorEnvelopeAuthority(
     }
   }
 
-  if (value.elevationCoverage !== undefined) {
-    requireAuthority(
-      typeof value.elevationCoverage === 'string' && VALID_COVERAGE.has(value.elevationCoverage),
-      'invalid elevationCoverage status'
-    );
-  }
   if (value.note !== undefined) {
     requireAuthority(typeof value.note === 'string', 'note must be a string');
   }
 }
 
 /**
- * Non-binding initial per-layer suggestions presented during PDF import when both
- * Floor and Elevation workspaces coexist and no project policy exists yet.
- * Contractor retains full control before committing; `elevationCoverage` is never auto-certified.
+ * Recommended per-layer split when Floor and Elevation workspaces coexist:
+ * Elevation governs finish siding & exterior opening trim; Floor governs structural sheathing & WRB.
  */
 export function buildSuggestedElevationImportAuthorityLayers(): Record<
   ExteriorEnvelopeAuthorityLayer,
@@ -131,19 +114,14 @@ export function buildSuggestedElevationImportAuthorityLayers(): Record<
 }
 
 /**
- * Resets `elevationCoverage` from `'complete'` back to `'partial_unresolved'`
- * when the project's assigned Elevation workspaces or Elevation drawing pages
- * materially change (adding/removing an Elevation workspace or assigning/replacing
- * an Elevation drawing). Ordinary geometry/drafting edits never call this helper.
+ * Builds a complete Schema v3 authority policy using the recommended Floor/Elevation split.
  */
-export function invalidateElevationCoverageConfirmation(
-  policy: ExteriorEnvelopeAuthorityPolicy | undefined
-): ExteriorEnvelopeAuthorityPolicy | undefined {
-  if (!policy || policy.elevationCoverage !== 'complete') {
-    return policy;
-  }
+export function buildRecommendedAuthorityPolicy(
+  note?: string
+): ExteriorEnvelopeAuthorityPolicy {
   return {
-    ...policy,
-    elevationCoverage: 'partial_unresolved',
+    mode: 'explicit',
+    layers: buildSuggestedElevationImportAuthorityLayers(),
+    ...(note && note.trim() ? { note: note.trim() } : {}),
   };
 }

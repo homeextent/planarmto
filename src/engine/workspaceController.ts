@@ -2,7 +2,6 @@ import { stableValue } from './measurements/foundationAssemblyValidation';
 import type { FoundationAssemblyRecord, FoundationPreset } from './measurements/foundationAssemblyModel';
 import type { ElevationAssemblyRecord, ElevationEntity } from './measurements/elevationModel';
 import type { ExteriorEnvelopeAuthorityPolicy } from './models/exteriorEnvelopeAuthority';
-import { invalidateElevationCoverageConfirmation } from './models/exteriorEnvelopeAuthority';
 import type { ProjectTakeoffReportingConfig } from './models/takeoffReporting';
 import type { FoundationEntity, SpecialistEntity } from './measurements/measurementTypes';
 import { PROJECT_CHARACTER_BUDGET, UNDERLAY_CHARACTER_BUDGET } from './projectBudget';
@@ -20,22 +19,10 @@ export const canReportProjectTakeoff = (doc: ProjectDocument): boolean =>
 export function normalizeProjectInput(input: unknown): ProjectDocument { return readProjectDocument(input); }
 
 export function updateWorkspaceView(doc: ProjectDocument, id: string, next: FloorplanState): ProjectDocument {
-  const prevWs = doc.workspaces.find((w) => w.id === id);
   const updated = replaceWorkspaceGeometry(doc, id, next);
-  const prevUnderlay = prevWs?.geometry.underlay;
-  const nextUnderlay = next.underlay;
-  const elevationDrawingChanged =
-    prevWs?.type === 'elevation' &&
-    (prevUnderlay?.src !== nextUnderlay?.src ||
-      prevUnderlay?.pdfSource?.sourceDocumentId !== nextUnderlay?.pdfSource?.sourceDocumentId ||
-      prevUnderlay?.pdfSource?.page !== nextUnderlay?.pdfSource?.page);
-  const nextAuthority = elevationDrawingChanged
-    ? invalidateElevationCoverageConfirmation(updated.exteriorEnvelopeAuthority)
-    : updated.exteriorEnvelopeAuthority;
   return readProjectDocument({
     ...updated,
     settings: structuredClone(next.settings),
-    ...(nextAuthority !== undefined ? { exteriorEnvelopeAuthority: nextAuthority } : {}),
   });
 }
 export function selectWorkspace(doc: ProjectDocument, id: string): ProjectDocument {
@@ -45,15 +32,10 @@ export function selectWorkspace(doc: ProjectDocument, id: string): ProjectDocume
 export function addWorkspace(doc: ProjectDocument, id: string, name: string, type: WorkspaceType): ProjectDocument {
   if (doc.workspaces.some(w => w.id === id)) throw new Error('Duplicate workspace ID.');
   const { activeProjectId, activeProjectName, settings, ...geometry } = createBlankProject();
-  const nextAuthority =
-    type === 'elevation'
-      ? invalidateElevationCoverageConfirmation(doc.exteriorEnvelopeAuthority)
-      : doc.exteriorEnvelopeAuthority;
   const next: ProjectDocument = {
     ...doc,
     activeWorkspaceId: id,
     workspaces: [...doc.workspaces, { id, name: name.trim(), type, geometry, measurements: [] }],
-    ...(nextAuthority !== undefined ? { exteriorEnvelopeAuthority: nextAuthority } : {}),
   };
   return readProjectDocument(next);
 }
@@ -75,15 +57,10 @@ export function removeWorkspace(doc: ProjectDocument, id: string): ProjectDocume
   if (Object.values(doc.scope.assignments).some(a => a.status === 'assigned' && a.workspaceIds.includes(id)))
     throw new Error('Remove assigned scope ownership before deleting this workspace.');
   const workspaces = doc.workspaces.filter(w => w.id !== id);
-  const nextAuthority =
-    target.type === 'elevation'
-      ? invalidateElevationCoverageConfirmation(doc.exteriorEnvelopeAuthority)
-      : doc.exteriorEnvelopeAuthority;
   return {
     ...doc,
     workspaces,
     activeWorkspaceId: doc.activeWorkspaceId === id ? workspaces[0].id : doc.activeWorkspaceId,
-    ...(nextAuthority !== undefined ? { exteriorEnvelopeAuthority: nextAuthority } : {}),
   };
 }
 export function replaceExteriorEnvelopeAuthority(
@@ -355,20 +332,10 @@ export function applyProjectDrawingAssignments(
     ? doc.activeWorkspaceId
     : assignedWorkspaceIds[0];
 
-  // Any batch assignment creating or updating an Elevation workspace invalidates prior
-  // Elevation coverage completeness confirmation (EXT-AUTH-R1-A).
-  const touchesElevation = targets.some((t) =>
-    t.mode === 'create'
-      ? t.type === 'elevation'
-      : existingById.get(t.workspaceId)?.type === 'elevation'
-  );
-  const rawAuthority =
+  const nextAuthority =
     exteriorEnvelopeAuthority !== undefined
       ? structuredClone(exteriorEnvelopeAuthority)
       : doc.exteriorEnvelopeAuthority;
-  const nextAuthority = touchesElevation
-    ? invalidateElevationCoverageConfirmation(rawAuthority)
-    : rawAuthority;
 
   const candidate: ProjectDocument = {
     ...doc,

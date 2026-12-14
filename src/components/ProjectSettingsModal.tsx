@@ -618,28 +618,30 @@ export const ProjectSettingsModal: React.FC<ProjectSettingsModalProps> = ({
                 })}
               </div>
 
-              {/* Shortcut to EXT-AUTH-R1-A Exterior Envelope Authority Modal */}
-              <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3.5 flex items-center justify-between gap-3">
-                <div>
-                  <div className="font-bold text-slate-100">
-                    Exterior Envelope Authority (EXT-AUTH-R1-A)
+              {/* Shortcut to Exterior Envelope Authority Modal (only relevant when an Elevation workspace exists) */}
+              {document.workspaces.some((w) => w.type === 'elevation') && (
+                <div className="rounded-xl bg-slate-950/60 border border-slate-800 p-3.5 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-bold text-slate-100">
+                      Exterior Envelope Authority
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Configure Floor vs. Elevation source authority for cladding, sheathing, WRB, and opening trim.
+                    </div>
                   </div>
-                  <div className="text-[11px] text-slate-400">
-                    Configure Floor vs. Elevation source authority for cladding, sheathing, WRB, and opening trim.
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      onOpenExteriorAuthorityModal();
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <Compass className="w-3.5 h-3.5" />
+                    <span>Configure Authority</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onOpenExteriorAuthorityModal();
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <Compass className="w-3.5 h-3.5" />
-                  <span>Configure Authority</span>
-                </button>
-              </div>
+              )}
             </div>
           )}
         </div>

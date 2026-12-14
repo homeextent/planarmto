@@ -326,8 +326,15 @@ export function buildProjectTakeoffReport(
   const isMetric = doc.settings.unitSystem === 'metric';
   const purchasingConfig = doc.takeoffReporting?.purchasing;
 
-  // 1. ALWAYS run EXT-AUTH-R1-A reconciliation project-wide FIRST (never reclaimed by workspace filters).
-  const extLedger = reconcileProjectExteriorEnvelope(doc);
+  // 1. Pre-measure Floor workspaces once and run Exterior Envelope Authority reconciliation project-wide FIRST
+  //    (never reclaimed by workspace filters).
+  const floorByWorkspaceId = new Map<string, ReturnType<typeof measureFloor>>();
+  for (const ws of doc.workspaces) {
+    if (ws.type === 'floor') {
+      floorByWorkspaceId.set(ws.id, measureFloor(ws.id, workspaceFloorplan(doc, ws.id)));
+    }
+  }
+  const extLedger = reconcileProjectExteriorEnvelope(doc, { floorByWorkspaceId });
 
   const accumulators = new Map<string, RawAccumulator>();
   const infoMap = new Map<string, TakeoffInformationalRow>();
@@ -507,6 +514,14 @@ export function buildProjectTakeoffReport(
 
     for (const iss of layer.issues) {
       if (iss.workspaceId && !selectedIds.has(iss.workspaceId)) continue;
+      // Avoid duplicating workspace-level UWS-PRJ-08 scale warnings already emitted above.
+      if (
+        iss.code === 'scale_unverified' &&
+        iss.workspaceId &&
+        wsScaleById.get(iss.workspaceId)?.status === 'unverified'
+      ) {
+        continue;
+      }
       const severity =
         iss.severity === 'conflict'
           ? 'conflict'
@@ -570,6 +585,13 @@ export function buildProjectTakeoffReport(
     const exclConflict = excl.issues.some((i) => i.severity === 'conflict');
     for (const iss of excl.issues) {
       if (iss.workspaceId && !selectedIds.has(iss.workspaceId)) continue;
+      if (
+        iss.code === 'scale_unverified' &&
+        iss.workspaceId &&
+        wsScaleById.get(iss.workspaceId)?.status === 'unverified'
+      ) {
+        continue;
+      }
       const severity =
         iss.severity === 'conflict'
           ? 'conflict'
@@ -624,8 +646,8 @@ export function buildProjectTakeoffReport(
     const scaleUnverified = wsScale?.status === 'unverified';
 
     if (ws.type === 'floor') {
-      const floorState = workspaceFloorplan(doc, ws.id);
-      const floorResult = measureFloor(ws.id, floorState);
+      const floorResult =
+        floorByWorkspaceId.get(ws.id) ?? measureFloor(ws.id, workspaceFloorplan(doc, ws.id));
 
       for (const excl of floorResult.excludedItems) {
         if (EXTERIOR_ENVELOPE_FLOOR_FAMILIES.has(excl.family)) continue;

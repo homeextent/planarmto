@@ -709,7 +709,6 @@ export function ProjectDrawingImportModal({
         nextAuthorityPolicy = {
           mode: 'explicit',
           layers: cleanedLayers,
-          elevationCoverage: existingAuthority?.elevationCoverage ?? 'partial_unresolved',
           ...(existingAuthority?.note ? { note: existingAuthority.note } : {}),
         };
       }
@@ -1495,7 +1494,7 @@ export function ProjectDrawingImportModal({
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="font-bold text-sky-200">
-                      Exterior Envelope Measurement Authority
+                      Exterior Envelope Authority
                     </div>
                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-950/80 text-sky-300 border border-sky-700/60">
                       {existingAuthority ? 'Existing Project Policy' : 'Suggested Defaults'}
@@ -1576,7 +1575,7 @@ export function ProjectDrawingImportModal({
                     })}
                   </div>
                   <p className="text-[10px] text-slate-400">
-                    Sets project measurement strategy only. Scale verification (Tape Measure) and Elevation coverage completeness remain explicitly checked before project totals are eligible.
+                    Sets project measurement strategy. Scale verification (Tape Measure) remains required before project totals are eligible.
                   </p>
                 </div>
               )}

@@ -109,6 +109,7 @@ interface ElevationInspectorProps {
   onToolChange: (tool: ActiveTool) => void;
   exteriorAuthorityLedger?: ProjectExteriorEnvelopeLedger;
   onOpenExteriorAuthorityModal?: () => void;
+  onApplyRecommendedExteriorAuthority?: () => void;
 }
 
 export const ElevationInspector: React.FC<ElevationInspectorProps> = ({
@@ -127,6 +128,7 @@ export const ElevationInspector: React.FC<ElevationInspectorProps> = ({
   onToolChange,
   exteriorAuthorityLedger,
   onOpenExteriorAuthorityModal,
+  onApplyRecommendedExteriorAuthority,
 }) => {
   const metric = state.settings.unitSystem === 'metric';
   const [tab, setTab] = useState<ElevationInspectorTab>('Construction');
@@ -1846,6 +1848,7 @@ export const ElevationInspector: React.FC<ElevationInspectorProps> = ({
                 workspaceFamily="elevation"
                 ledger={exteriorAuthorityLedger}
                 onOpenModal={onOpenExteriorAuthorityModal}
+                onApplyRecommendedSplit={onApplyRecommendedExteriorAuthority}
               />
             )}
             {/* Per-Assembly Scope Selector */}

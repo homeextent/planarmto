@@ -369,10 +369,9 @@ test('C.2A decouples waste from legacy settings.wasteFactorPercentage & enforces
     ),
   };
 
-  // Assign cladding strictly to Elevation (complete coverage), sheathing & wrb to Floor
+  // Assign cladding strictly to Elevation, sheathing & wrb to Floor
   doc = replaceExteriorEnvelopeAuthority(doc, {
     mode: 'explicit',
-    elevationCoverage: 'complete',
     layers: {
       cladding: { source: 'elevation' },
       sheathing: { source: 'floor' },
@@ -506,7 +505,6 @@ test('C.2A 4-level scoped completeness: unverified Elevation does not invalidate
 
   doc = replaceExteriorEnvelopeAuthority(doc, {
     mode: 'explicit',
-    elevationCoverage: 'complete',
     layers: {
       cladding: { source: 'elevation' },
       sheathing: { source: 'floor' },

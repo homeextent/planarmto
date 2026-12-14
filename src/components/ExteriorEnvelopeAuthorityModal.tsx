@@ -1,18 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ShieldCheck, AlertTriangle, Layers, CheckCircle2, Info } from 'lucide-react';
+import { X, ShieldCheck, AlertTriangle, Layers, Sparkles, Info } from 'lucide-react';
 import {
   EXTERIOR_ENVELOPE_AUTHORITY_LAYERS,
   EXTERIOR_ENVELOPE_LAYER_LABELS,
-  type ElevationCoverageStatus,
+  buildSuggestedElevationImportAuthorityLayers,
   type ExteriorEnvelopeAuthorityLayer,
   type ExteriorEnvelopeAuthorityPolicy,
   type ExteriorEnvelopeAuthoritySource,
   type ExteriorEnvelopeLayerPolicy,
 } from '../engine/models/exteriorEnvelopeAuthority';
 import type {
-  AuthorityLayerEligibility,
   ProjectExteriorEnvelopeLedger,
+  ReconciledExteriorLayer,
 } from '../engine/measurements/exteriorEnvelopeAuthority';
 
 interface Props {
@@ -24,31 +24,36 @@ interface Props {
   onClose: () => void;
 }
 
-const ELIGIBILITY_BADGE: Record<
-  AuthorityLayerEligibility,
-  { label: string; className: string }
-> = {
-  eligible: {
-    label: 'Eligible',
-    className: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60',
-  },
-  partially_unresolved: {
-    label: 'Partially Unresolved',
-    className: 'bg-amber-950/80 text-amber-200 border-amber-700/60',
-  },
-  ineligible: {
-    label: 'Ineligible',
-    className: 'bg-rose-950/80 text-rose-200 border-rose-700/60',
-  },
-  excluded: {
-    label: 'Excluded',
-    className: 'bg-slate-800 text-slate-300 border-slate-600',
-  },
-  not_applicable: {
-    label: 'Not Applicable',
+function getLayerStatusPill(info: ReconciledExteriorLayer): { label: string; className: string } {
+  if (info.selectedSource === 'unresolved_conflict') {
+    return {
+      label: 'Conflict',
+      className: 'bg-rose-950/80 text-rose-200 border-rose-700/60',
+    };
+  }
+  if (info.selectedSource === 'excluded') {
+    return {
+      label: 'Excluded',
+      className: 'bg-slate-800 text-slate-300 border-slate-600',
+    };
+  }
+  if (info.eligibility === 'eligible') {
+    return {
+      label: 'Active',
+      className: 'bg-emerald-950/80 text-emerald-300 border-emerald-700/60',
+    };
+  }
+  if (info.eligibility === 'partially_unresolved' || info.eligibility === 'ineligible') {
+    return {
+      label: 'Attention',
+      className: 'bg-amber-950/80 text-amber-200 border-amber-700/60',
+    };
+  }
+  return {
+    label: '—',
     className: 'bg-slate-900 text-slate-400 border-slate-700',
-  },
-};
+  };
+}
 
 export const ExteriorEnvelopeAuthorityModal: React.FC<Props> = ({
   open,
@@ -61,17 +66,12 @@ export const ExteriorEnvelopeAuthorityModal: React.FC<Props> = ({
   const [draftLayers, setDraftLayers] = useState<
     Partial<Record<ExteriorEnvelopeAuthorityLayer, ExteriorEnvelopeLayerPolicy>>
   >(() => structuredClone(policy?.layers ?? {}));
-  const [draftCoverage, setDraftCoverage] = useState<ElevationCoverageStatus>(
-    () => policy?.elevationCoverage ?? 'partial_unresolved'
-  );
   const [draftNote, setDraftNote] = useState<string>(() => policy?.note ?? '');
   const [validationError, setValidationError] = useState<string>('');
 
-  // Sync draft whenever modal opens with fresh props
   React.useEffect(() => {
     if (!open) return;
     setDraftLayers(structuredClone(policy?.layers ?? {}));
-    setDraftCoverage(policy?.elevationCoverage ?? 'partial_unresolved');
     setDraftNote(policy?.note ?? '');
     setValidationError('');
   }, [open, policy]);
@@ -83,19 +83,14 @@ export const ExteriorEnvelopeAuthorityModal: React.FC<Props> = ({
     return metric ? `${(qty * 0.3048).toFixed(2)} m` : `${qty.toFixed(2)} LF`;
   };
 
-  const hasElevationSelectedLayer = useMemo(() => {
-    return EXTERIOR_ENVELOPE_AUTHORITY_LAYERS.some((layer) => {
-      const explicit = draftLayers[layer]?.source;
-      if (explicit === 'elevation') return true;
-      if (!explicit && ledger.layers[layer].selectedSource === 'elevation') return true;
-      return false;
-    });
-  }, [draftLayers, ledger.layers]);
-
   const hasSupersedingChoice = useMemo(() => {
     return EXTERIOR_ENVELOPE_AUTHORITY_LAYERS.some((layer) => {
       const info = ledger.layers[layer];
-      const chosen = draftLayers[layer]?.source ?? (info.selectedSource === 'floor' || info.selectedSource === 'elevation' ? info.selectedSource : undefined);
+      const chosen =
+        draftLayers[layer]?.source ??
+        (info.selectedSource === 'floor' || info.selectedSource === 'elevation'
+          ? info.selectedSource
+          : undefined);
       return (
         (chosen === 'elevation' && info.hasRelevantFloor) ||
         (chosen === 'floor' && info.hasRelevantElevation)
@@ -104,6 +99,11 @@ export const ExteriorEnvelopeAuthorityModal: React.FC<Props> = ({
   }, [draftLayers, ledger.layers]);
 
   if (!open) return null;
+
+  const applyRecommendedSplit = () => {
+    setValidationError('');
+    setDraftLayers(buildSuggestedElevationImportAuthorityLayers());
+  };
 
   const setLayerSource = (
     layer: ExteriorEnvelopeAuthorityLayer,
@@ -161,7 +161,6 @@ export const ExteriorEnvelopeAuthorityModal: React.FC<Props> = ({
     const nextPolicy: ExteriorEnvelopeAuthorityPolicy = {
       mode: 'explicit',
       layers: cleanedLayers,
-      elevationCoverage: draftCoverage,
       ...(draftNote.trim() ? { note: draftNote.trim() } : {}),
     };
     onSave(nextPolicy);
@@ -173,18 +172,24 @@ export const ExteriorEnvelopeAuthorityModal: React.FC<Props> = ({
         role="dialog"
         aria-modal="true"
         aria-label="Exterior Envelope Measurement Authority"
-        className="bg-slate-900 text-slate-100 rounded-xl border border-slate-700 w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden"
+        className="bg-slate-900 text-slate-100 rounded-xl border border-slate-700 w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden"
       >
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-800 bg-slate-950/70 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <ShieldCheck className="w-5 h-5 text-sky-400 shrink-0" />
-            <div>
-              <h2 className="text-base font-bold text-white">
-                Exterior Envelope Measurement Authority
-              </h2>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-base font-bold text-white">
+                  Exterior Envelope Authority
+                </h2>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+                  {ledger.elevationWorkspaceCount} Elevation{' '}
+                  {ledger.elevationWorkspaceCount === 1 ? 'workspace' : 'workspaces'} active
+                </span>
+              </div>
               <p className="text-[11px] text-slate-400">
-                Single project-level per-layer authority shared by all Floor and Exterior Elevation workspaces.
+                Choose which workspace family governs each overlapping exterior layer to prevent double-counting.
               </p>
             </div>
           </div>
@@ -225,7 +230,7 @@ export const ExteriorEnvelopeAuthorityModal: React.FC<Props> = ({
             >
               <div className="flex items-center gap-2 text-xs font-semibold text-amber-200">
                 <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                <span>Active Eligibility &amp; Conflict Notices ({ledger.issues.length})</span>
+                <span>Active Notices ({ledger.issues.length})</span>
               </div>
               <ul className="space-y-1 pl-6 list-disc text-[11px] text-amber-100/90">
                 {ledger.issues.map((iss, idx) => (
@@ -235,11 +240,27 @@ export const ExteriorEnvelopeAuthorityModal: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Per-Layer Authority Table */}
+          {/* 1-Click Recommended Split Bar */}
+          <div className="rounded-xl border border-sky-700/40 bg-slate-950/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="text-[11px] text-slate-300">
+              <span className="font-semibold text-white">Recommended Split:</span>{' '}
+              Elevation for Cladding &amp; Opening Trim · Floor for Sheathing &amp; WRB
+            </div>
+            <button
+              type="button"
+              onClick={applyRecommendedSplit}
+              className="px-3 py-1.5 rounded-lg bg-sky-600/20 hover:bg-sky-600/35 border border-sky-500/50 text-xs font-semibold text-sky-200 flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-sky-400" />
+              <span>Apply Recommended Split</span>
+            </button>
+          </div>
+
+          {/* Per-Layer Source Picker */}
           <div className="space-y-2.5">
             <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
               <Layers className="w-3.5 h-3.5 text-sky-400" />
-              <span>Project-Level Per-Layer Authority</span>
+              <span>Per-Layer Source Authority</span>
             </div>
 
             <div className="space-y-2">
@@ -248,12 +269,12 @@ export const ExteriorEnvelopeAuthorityModal: React.FC<Props> = ({
                 const savedEntry = draftLayers[layer];
                 const selectVal: ExteriorEnvelopeAuthoritySource | 'auto' =
                   savedEntry?.source ?? 'auto';
-                const badge = ELIGIBILITY_BADGE[info.eligibility];
-                const originBadge = savedEntry
-                  ? { label: 'Confirmed', cls: 'bg-sky-950/80 text-sky-300 border-sky-700/60' }
-                  : info.policyOrigin === 'automatic'
-                  ? { label: 'Automatic', cls: 'bg-slate-800 text-slate-300 border-slate-600' }
-                  : { label: 'Unset', cls: 'bg-slate-900 text-slate-400 border-slate-700' };
+                const effectiveSource =
+                  savedEntry?.source ??
+                  (info.selectedSource === 'floor' || info.selectedSource === 'elevation'
+                    ? info.selectedSource
+                    : undefined);
+                const statusPill = getLayerStatusPill(info);
 
                 return (
                   <div
@@ -265,77 +286,66 @@ export const ExteriorEnvelopeAuthorityModal: React.FC<Props> = ({
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-semibold text-white">{info.label}</span>
                         <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${originBadge.cls}`}
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${statusPill.className}`}
                         >
-                          {originBadge.label}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${badge.className}`}
-                        >
-                          {badge.label}
+                          {statusPill.label}
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        <label className="text-[11px] text-slate-400 flex items-center gap-1.5">
-                          <span>Authority</span>
-                          <select
-                            aria-label={`${info.label} authority`}
-                            value={selectVal}
-                            onChange={(e) =>
-                              setLayerSource(
-                                layer,
-                                e.target.value as ExteriorEnvelopeAuthoritySource | 'auto'
-                              )
-                            }
-                            className="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"
-                          >
-                            <option value="auto">Automatic (Single Source Only)</option>
-                            <option value="floor">Floor Workspaces</option>
-                            <option value="elevation">Exterior Elevation Workspaces</option>
-                            <option value="excluded">Excluded from Project Scope</option>
-                          </select>
-                        </label>
-                      </div>
+                      <label className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                        <span>Source</span>
+                        <select
+                          aria-label={`${info.label} authority`}
+                          value={selectVal}
+                          onChange={(e) =>
+                            setLayerSource(
+                              layer,
+                              e.target.value as ExteriorEnvelopeAuthoritySource | 'auto'
+                            )
+                          }
+                          className="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-slate-100"
+                        >
+                          <option value="auto">Automatic (Single Source Only)</option>
+                          <option value="floor">Floor Workspaces</option>
+                          <option value="elevation">Exterior Elevation Workspaces</option>
+                          <option value="excluded">Excluded from Project Scope</option>
+                        </select>
+                      </label>
                     </div>
 
-                    {/* Side-by-side comparison & distinct measuredSubtotal vs authoritativeTotal */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] bg-slate-900/60 rounded-lg p-2 border border-slate-800/80">
-                      <div>
-                        <div className="text-slate-400 text-[10px]">Floor Local</div>
-                        <div className="font-mono text-slate-200">
+                    {/* Simple 2-column Floor vs. Elevation subtotal comparison */}
+                    <div className="grid grid-cols-2 gap-2 text-[11px] bg-slate-900/60 rounded-lg p-2 border border-slate-800/80">
+                      <div className="flex items-center justify-between gap-2 px-1">
+                        <span className="text-slate-400">Floor</span>
+                        <span
+                          className={`font-mono ${
+                            effectiveSource === 'floor'
+                              ? 'text-emerald-300 font-semibold'
+                              : effectiveSource === 'elevation' || effectiveSource === 'excluded'
+                                ? 'text-slate-500 line-through'
+                                : 'text-slate-200'
+                          }`}
+                        >
                           {info.hasRelevantFloor
                             ? fmtQty(info.floorMeasuredSubtotal, info.unit)
                             : '—'}
-                        </div>
+                        </span>
                       </div>
-                      <div>
-                        <div className="text-slate-400 text-[10px]">Elevation Local</div>
-                        <div className="font-mono text-slate-200">
+                      <div className="flex items-center justify-between gap-2 px-1 border-l border-slate-800">
+                        <span className="text-slate-400">Elevation</span>
+                        <span
+                          className={`font-mono ${
+                            effectiveSource === 'elevation'
+                              ? 'text-emerald-300 font-semibold'
+                              : effectiveSource === 'floor' || effectiveSource === 'excluded'
+                                ? 'text-slate-500 line-through'
+                                : 'text-slate-200'
+                          }`}
+                        >
                           {info.hasRelevantElevation
                             ? fmtQty(info.elevationMeasuredSubtotal, info.unit)
                             : '—'}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-slate-400 text-[10px]">Measured Subtotal</div>
-                        <div className="font-mono text-sky-200">
-                          {info.measuredSubtotal > 0
-                            ? fmtQty(info.measuredSubtotal, info.unit)
-                            : '—'}
-                        </div>
-                      </div>
-                      <div>
-                        <div className="text-slate-400 text-[10px]">Authoritative Total</div>
-                        <div className="font-mono font-semibold text-emerald-300">
-                          {info.authoritativeTotal !== null
-                            ? fmtQty(info.authoritativeTotal, info.unit)
-                            : info.eligibility === 'excluded'
-                            ? 'Excluded'
-                            : info.eligibility === 'not_applicable'
-                            ? '—'
-                            : 'Withheld'}
-                        </div>
+                        </span>
                       </div>
                     </div>
 
@@ -358,72 +368,6 @@ export const ExteriorEnvelopeAuthorityModal: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* Elevation Coverage Completeness Confirmation */}
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-white flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-sky-400" />
-                <span>Elevation Exterior Coverage Confirmation</span>
-              </div>
-              {hasElevationSelectedLayer && draftCoverage !== 'complete' && (
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-950/80 text-amber-200 border border-amber-700/60">
-                  Required for Authoritative Elevation Totals
-                </span>
-              )}
-            </div>
-            <p className="text-[11px] text-slate-400 leading-relaxed">
-              PDF import never auto-certifies drawing coverage. Confirm Complete Exterior Coverage
-              only after all applicable exterior elevations are assigned and traced. Adding,
-              removing, or reassigning Elevation drawings automatically resets this confirmation.
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <label
-                className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer text-xs ${
-                  draftCoverage === 'partial_unresolved'
-                    ? 'border-amber-500/70 bg-amber-950/30 text-amber-100'
-                    : 'border-slate-800 bg-slate-900/60 text-slate-300'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="elevationCoverage"
-                  value="partial_unresolved"
-                  checked={draftCoverage === 'partial_unresolved'}
-                  onChange={() => setDraftCoverage('partial_unresolved')}
-                  className="mt-0.5"
-                />
-                <span>
-                  <strong className="block">Partial / Unresolved Coverage</strong>
-                  <span className="text-[11px] text-slate-400">
-                    Preserves local Elevation subtotals while withholding project authoritative totals.
-                  </span>
-                </span>
-              </label>
-              <label
-                className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer text-xs ${
-                  draftCoverage === 'complete'
-                    ? 'border-emerald-500/70 bg-emerald-950/30 text-emerald-100'
-                    : 'border-slate-800 bg-slate-900/60 text-slate-300'
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="elevationCoverage"
-                  value="complete"
-                  checked={draftCoverage === 'complete'}
-                  onChange={() => setDraftCoverage('complete')}
-                  className="mt-0.5"
-                />
-                <span>
-                  <strong className="block">Complete Exterior Coverage</strong>
-                  <span className="text-[11px] text-slate-400">
-                    All applicable exterior elevations are traced and represented in the Elevation workspaces.
-                  </span>
-                </span>
-              </label>
-            </div>
-          </div>
-
           {/* Elevation-Exclusive Non-Opening Linear Summary */}
           {ledger.elevationExclusiveLinear.eligibility !== 'not_applicable' && (
             <div className="rounded-xl border border-slate-800 bg-slate-950/50 p-3 flex items-center justify-between text-xs">
@@ -432,16 +376,11 @@ export const ExteriorEnvelopeAuthorityModal: React.FC<Props> = ({
                   Elevation-Exclusive Linear Features
                 </div>
                 <div className="text-[11px] text-slate-400">
-                  Trim bands, corner trim, J-channel, flashing &amp; water tables (excludes Opening Exterior Trim).
+                  Trim bands, corner trim, J-channel, flashing &amp; water tables (always sourced from Elevation).
                 </div>
               </div>
-              <div className="text-right font-mono">
-                <div className="text-sky-200">
-                  {fmtQty(ledger.elevationExclusiveLinear.measuredSubtotal, 'LF')}
-                </div>
-                <div className="text-[10px] text-slate-400">
-                  {ELIGIBILITY_BADGE[ledger.elevationExclusiveLinear.eligibility].label}
-                </div>
+              <div className="text-right font-mono text-sky-200">
+                {fmtQty(ledger.elevationExclusiveLinear.measuredSubtotal, 'LF')}
               </div>
             </div>
           )}
@@ -460,7 +399,10 @@ export const ExteriorEnvelopeAuthorityModal: React.FC<Props> = ({
           </label>
 
           {validationError && (
-            <p role="alert" className="text-xs text-rose-300 bg-rose-950/40 border border-rose-700/60 rounded-lg px-3 py-2">
+            <p
+              role="alert"
+              className="text-xs text-rose-300 bg-rose-950/40 border border-rose-700/60 rounded-lg px-3 py-2"
+            >
               {validationError}
             </p>
           )}
@@ -469,7 +411,7 @@ export const ExteriorEnvelopeAuthorityModal: React.FC<Props> = ({
         {/* Footer */}
         <div className="px-5 py-3.5 border-t border-slate-800 bg-slate-950/70 flex items-center justify-between gap-3">
           <span className="text-[11px] text-slate-400">
-            Consolidated project reporting &amp; pricing remain gated until C.2.
+            Changes update Consolidated Takeoff totals immediately.
           </span>
           <div className="flex items-center gap-2">
             <button

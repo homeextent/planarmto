@@ -61,7 +61,10 @@ import { MaterialCatalogueModal } from './components/reporting/MaterialCatalogue
 import { ProjectSettingsModal } from './components/ProjectSettingsModal';
 import type { ElevationAssemblyRecord, ElevationEntity } from './engine/measurements/elevationModel';
 import { pruneEmptyElevationAssemblies, resolveElevationDeletion } from './engine/measurements/elevationModel';
-import type { ExteriorEnvelopeAuthorityPolicy } from './engine/models/exteriorEnvelopeAuthority';
+import {
+  buildRecommendedAuthorityPolicy,
+  type ExteriorEnvelopeAuthorityPolicy,
+} from './engine/models/exteriorEnvelopeAuthority';
 import { reconcileProjectExteriorEnvelope } from './engine/measurements/exteriorEnvelopeAuthority';
 import { ExteriorEnvelopeAuthorityModal } from './components/ExteriorEnvelopeAuthorityModal';
 import { WorkspaceBar } from './components/WorkspaceBar';
@@ -458,6 +461,11 @@ function AppContent() {
       setStorageWarning(err instanceof Error ? err.message : String(err));
     }
   }, []);
+
+  const handleApplyRecommendedExteriorAuthority = useCallback(() => {
+    const existingNote = currentDocument.current.exteriorEnvelopeAuthority?.note;
+    handleSaveExteriorAuthority(buildRecommendedAuthorityPolicy(existingNote));
+  }, [handleSaveExteriorAuthority]);
 
   const handleUpdateTakeoffReporting = useCallback((nextReporting: ProjectTakeoffReportingConfig) => {
     try {
@@ -1464,6 +1472,7 @@ function AppContent() {
             onToolChange={handleToolChange}
             exteriorAuthorityLedger={exteriorAuthorityLedger}
             onOpenExteriorAuthorityModal={() => setIsExteriorAuthorityModalOpen(true)}
+            onApplyRecommendedExteriorAuthority={handleApplyRecommendedExteriorAuthority}
           />
         )}
 
@@ -1487,6 +1496,7 @@ function AppContent() {
             onToolChange={handleToolChange}
             exteriorAuthorityLedger={exteriorAuthorityLedger}
             onOpenExteriorAuthorityModal={() => setIsExteriorAuthorityModalOpen(true)}
+            onApplyRecommendedExteriorAuthority={handleApplyRecommendedExteriorAuthority}
           />
         )}
 
