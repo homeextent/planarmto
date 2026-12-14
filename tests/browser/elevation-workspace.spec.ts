@@ -114,10 +114,12 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     const dialog = page.getByRole('dialog', { name: 'Project Drawing Import & Workspace Assignment' });
     await expect(dialog).toBeVisible();
 
-    // Assign Page 1 to generic Elevation preset AND a second custom Elevation workspace (mixed-scale workflow)
-    const assignSelect = dialog.getByLabel('Assign page to workspace');
-    await assignSelect.selectOption('preset:elevation:Exterior Elevations');
-    await assignSelect.selectOption('custom:elevation');
+    // Assign Page 1 to Elevation (smart auto-defaults to Exterior Elevations), then add a second custom Elevation workspace
+    await dialog.getByLabel('Workspace type for Page 1').selectOption('elevation');
+    await expect(dialog.getByLabel('Workspace name for Page 1').locator('option:checked')).toContainText('Exterior Elevations');
+    await dialog.getByTestId('import-page-row-1').getByRole('button', { name: '+ Assign to another workspace' }).click();
+    // Since the only Elevation preset is already staged, choosing Elevation falls straight back to the inline custom-name input
+    await dialog.getByLabel('Add workspace type for Page 1').selectOption('elevation');
     await dialog.getByLabel('Custom workspace label').fill('Garage Elevations');
     await dialog.getByRole('button', { name: 'Add & Assign' }).click();
 
@@ -353,15 +355,14 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     const importDialog = page.getByRole('dialog', { name: 'Project Drawing Import & Workspace Assignment' });
     await expect(importDialog).toBeVisible();
 
-    // Assign Page 1 to existing Level 1 (Floor only) -> Review Assignments hides Authority card
-    await importDialog.getByLabel('Assign page to workspace').selectOption({ label: 'Level 1 · Floor' });
+    // Assign Page 1 to Floor (smart auto-defaults to existing Level 1) -> Review Assignments hides Authority card
+    await importDialog.getByLabel('Workspace type for Page 1').selectOption('floor');
     await importDialog.getByRole('button', { name: /Review Assignments \(1\)/ }).click();
     await expect(importDialog.getByLabel('Exterior Envelope Authority setup')).toHaveCount(0);
 
-    // Go back, also assign Page 2 to Exterior Elevations -> Review Assignments shows Authority setup with suggestions
+    // Go back, also assign Page 2 to Elevation (smart auto-defaults to Exterior Elevations) -> Review Assignments shows Authority setup
     await importDialog.getByRole('button', { name: /Back to Page Assignment/i }).click();
-    await importDialog.getByRole('button', { name: /Page 2/i }).click();
-    await importDialog.getByLabel('Assign page to workspace').selectOption('preset:elevation:Exterior Elevations');
+    await importDialog.getByLabel('Workspace type for Page 2').selectOption('elevation');
     await importDialog.getByRole('button', { name: /Review Assignments \(2\)/ }).click();
 
     const authCard = importDialog.getByLabel('Exterior Envelope Authority setup');
@@ -423,7 +424,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
       buffer: roofOnlyPdf,
     });
     await expect(importDialog).toBeVisible();
-    await importDialog.getByLabel('Assign page to workspace').selectOption('preset:roof:Roof');
+    await importDialog.getByLabel('Workspace type for Page 1').selectOption('roof');
     await importDialog.getByRole('button', { name: /Review Assignments \(1\)/ }).click();
     await expect(importDialog.getByLabel('Exterior Envelope Authority setup')).toHaveCount(0);
     await importDialog.getByRole('button', { name: 'Cancel' }).click();
