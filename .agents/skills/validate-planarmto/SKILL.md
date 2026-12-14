@@ -16,7 +16,7 @@ npm run build
 ```
 
 ## Mode 2: Full Release & Integration Gate (Class B/C & PR Qualification)
-Matches `.github/workflows/validate.yml` — baseline: 15 Node suites (`648` Node tests) + `195` Chromium tests = `843` tests.
+Matches `.github/workflows/validate.yml` — baseline: 15 Node suites (`652` Node tests) + `196` Chromium tests = `848` tests.
 
 ### Stage 1 — Lint & Node Test Suites
 ```bash
