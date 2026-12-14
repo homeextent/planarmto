@@ -46,6 +46,15 @@ interface SessionPdfDoc {
   pdf: BlueprintPdf;
 }
 
+/** Extensible row contract for IMPORT-UX-R1 (PDF pages now; Elevation site photos in ELEV-PHOTO-R1-B). */
+export type ImportRowItem = {
+  kind: 'pdf_page';
+  key: string;
+  sourceDocumentId: string;
+  pageNumber: number;
+  filename: string;
+};
+
 interface StagedWorkspace {
   id: string;
   name: string;
@@ -89,6 +98,14 @@ interface Props {
   onCancel: () => void;
 }
 
+const WORKSPACE_TYPES: readonly WorkspaceType[] = [
+  'floor',
+  'foundation',
+  'roof',
+  'elevation',
+  'site',
+];
+
 const WORKSPACE_TYPE_LABELS: Record<WorkspaceType, string> = {
   floor: 'Floor',
   foundation: 'Foundation',
@@ -96,6 +113,41 @@ const WORKSPACE_TYPE_LABELS: Record<WorkspaceType, string> = {
   elevation: 'Elevation',
   site: 'Site',
 };
+
+/** Ordered residential preset preferences for smart auto-defaulting (Main Floor before Basement). */
+function getOrderedPresetsForType(wsType: WorkspaceType): readonly string[] {
+  const base = RESIDENTIAL_WORKSPACE_PRESETS[wsType];
+  if (wsType !== 'floor') return base;
+  const preferred = ['Main Floor', 'Second Floor', 'Basement', 'Third Floor', 'Loft / Mezzanine', 'Garage'];
+  const rest = base.filter((p) => !preferred.includes(p));
+  return [...preferred.filter((p) => base.includes(p)), ...rest];
+}
+
+const COMMON_SCALE_IDS = new Set([
+  'imp_1_8',
+  'imp_3_16',
+  'imp_1_4',
+  'imp_3_8',
+  'imp_1_2',
+  'met_1_50',
+  'met_1_100',
+]);
+
+const COMMON_SCALE_PRESETS = ARCHITECTURAL_SCALE_PRESETS.filter((p) =>
+  COMMON_SCALE_IDS.has(p.id)
+);
+const OTHER_SCALE_PRESETS = ARCHITECTURAL_SCALE_PRESETS.filter(
+  (p) => !COMMON_SCALE_IDS.has(p.id)
+);
+
+interface InlineCustomState {
+  pageKey: string;
+  sourceDocumentId: string;
+  pageNumber: number;
+  replaceWorkspaceId?: string;
+  wsType: WorkspaceType;
+  label: string;
+}
 
 export function ProjectDrawingImportModal({
   initialFiles,
@@ -111,17 +163,19 @@ export function ProjectDrawingImportModal({
   const [docs, setDocs] = useState<SessionPdfDoc[]>([]);
   const [activeDocId, setActiveDocId] = useState<string>('');
   const [batchIndex, setBatchIndex] = useState(0);
-  const [selectedPage, setSelectedPage] = useState<number>(1);
   const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [zoomPreviews, setZoomPreviews] = useState<Record<string, string>>({});
+  const [lightboxKey, setLightboxKey] = useState<string | null>(null);
+  const [lightboxLoading, setLightboxLoading] = useState(false);
   const [pageMeta, setPageMeta] = useState<Record<string, BlueprintPageMetadata>>({});
 
   const [stagedWorkspaces, setStagedWorkspaces] = useState<StagedWorkspace[]>([]);
   const [assignments, setAssignments] = useState<StagedAssignment[]>([]);
 
-  // Workspace assignment dropdown state
-  const [assignChoice, setAssignChoice] = useState<string>('');
-  const [customWsType, setCustomWsType] = useState<WorkspaceType | null>(null);
-  const [customWsLabel, setCustomWsLabel] = useState('');
+  // Per-row inline UI state
+  const [inlineCustom, setInlineCustom] = useState<InlineCustomState | null>(null);
+  const [addingSecondForPage, setAddingSecondForPage] = useState<string | null>(null);
+  const [expandedOptions, setExpandedOptions] = useState<Record<string, boolean>>({});
 
   // Step & status state
   const [step, setStep] = useState<'assign' | 'review'>('assign');
@@ -177,6 +231,15 @@ export function ProjectDrawingImportModal({
       destroyAllDocs();
     };
   }, []);
+
+  useEffect(() => {
+    if (!lightboxKey) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setLightboxKey(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxKey]);
 
   const addPdfFiles = async (files: File[], isInitial = false) => {
     if (!files.length) return;
@@ -236,7 +299,6 @@ export function ProjectDrawingImportModal({
       if (!activeDocId || isInitial) {
         setActiveDocId(added[0].sourceDocumentId);
         setBatchIndex(0);
-        setSelectedPage(1);
       }
       // Streamlined 1-page single-PDF default: pre-stage Page 1 onto the active workspace if it has no assignment yet
       if (isInitial && added.length === 1 && added[0].numPages === 1) {
@@ -294,6 +356,21 @@ export function ProjectDrawingImportModal({
   const startPage = batchIndex * 12 + 1;
   const endPage = activeDoc ? Math.min(startPage + 11, activeDoc.numPages) : 0;
 
+  const visibleRows: ImportRowItem[] = useMemo(() => {
+    if (!activeDoc) return [];
+    const displayName = docDisplayNames.get(activeDoc.sourceDocumentId) || activeDoc.filename;
+    return Array.from({ length: endPage - startPage + 1 }, (_, i) => {
+      const pageNumber = startPage + i;
+      return {
+        kind: 'pdf_page' as const,
+        key: `${activeDoc.sourceDocumentId}:${pageNumber}`,
+        sourceDocumentId: activeDoc.sourceDocumentId,
+        pageNumber,
+        filename: displayName,
+      };
+    });
+  }, [activeDoc, docDisplayNames, startPage, endPage]);
+
   // Lazy sequential thumbnail + metadata loading for active document batch
   useEffect(() => {
     if (!activeDoc || committing) return;
@@ -314,7 +391,7 @@ export function ProjectDrawingImportModal({
         }
         if (previews[key] === undefined) {
           try {
-            const thumb = await renderBlueprintPage(activeDoc.pdf, n, 320, 120_000, () => !stopped);
+            const thumb = await renderBlueprintPage(activeDoc.pdf, n, 360, 140_000, () => !stopped);
             if (!stopped) {
               setPreviews((prev) => ({ ...prev, [key]: thumb.src }));
             }
@@ -331,6 +408,24 @@ export function ProjectDrawingImportModal({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeDoc?.sourceDocumentId, startPage, endPage, committing]);
+
+  const openLightbox = async (docId: string, pageNumber: number) => {
+    const key = `${docId}:${pageNumber}`;
+    setLightboxKey(key);
+    if (zoomPreviews[key]) return;
+    const docEntry = docsRef.current.get(docId);
+    if (!docEntry) return;
+    setLightboxLoading(true);
+    try {
+      const { renderBlueprintPage } = await import('../utils/pdfUnderlayImporter');
+      const hiRes = await renderBlueprintPage(docEntry.pdf, pageNumber, 1400, 450_000);
+      setZoomPreviews((prev) => ({ ...prev, [key]: hiRes.src }));
+    } catch {
+      // Fallback to standard thumbnail in lightbox
+    } finally {
+      setLightboxLoading(false);
+    }
+  };
 
   const allWorkspaces = useMemo(() => {
     const existing = originDocument.workspaces.map((w) => ({
@@ -357,6 +452,15 @@ export function ProjectDrawingImportModal({
     [allWorkspaces]
   );
 
+  // Map workspaceId -> assignment for duplicate-workspace protection
+  const assignmentByWorkspaceId = useMemo(() => {
+    const map = new Map<string, StagedAssignment>();
+    for (const a of assignments) {
+      map.set(a.targetWorkspaceId, a);
+    }
+    return map;
+  }, [assignments]);
+
   const handleRemoveDoc = (sourceDocumentId: string) => {
     const entry = docsRef.current.get(sourceDocumentId);
     if (entry) {
@@ -365,95 +469,19 @@ export function ProjectDrawingImportModal({
     }
     const nextDocs: SessionPdfDoc[] = Array.from(docsRef.current.values());
     setDocs(nextDocs);
+    const removedWsIds = new Set(
+      assignments
+        .filter((a) => a.sourceDocumentId === sourceDocumentId && a.targetMode === 'create')
+        .map((a) => a.targetWorkspaceId)
+    );
     setAssignments((prev) => prev.filter((a) => a.sourceDocumentId !== sourceDocumentId));
+    if (removedWsIds.size > 0) {
+      setStagedWorkspaces((prev) => prev.filter((w) => !removedWsIds.has(w.id)));
+    }
     if (activeDocId === sourceDocumentId) {
       setActiveDocId(nextDocs[0]?.sourceDocumentId ?? '');
       setBatchIndex(0);
-      setSelectedPage(1);
     }
-    setError('');
-  };
-
-  const assignPageToTarget = (
-    targetWorkspaceId: string,
-    targetMode: 'existing' | 'create',
-    docId: string,
-    pageNum: number
-  ) => {
-    setError('');
-    setFailedWorkspaceId(null);
-    setReplacementConfirmed(false);
-    setAssignments((prev) => {
-      const existingIdx = prev.findIndex((a) => a.targetWorkspaceId === targetWorkspaceId);
-      const nextEntry: StagedAssignment = {
-        targetWorkspaceId,
-        targetMode,
-        sourceDocumentId: docId,
-        pageNumber: pageNum,
-        edge: existingIdx >= 0 ? prev[existingIdx].edge : 5000,
-        scale: existingIdx >= 0 ? prev[existingIdx].scale : { kind: 'uncalibrated' },
-        mixedScaleAdvisory: existingIdx >= 0 ? prev[existingIdx].mixedScaleAdvisory : false,
-      };
-      if (existingIdx >= 0) {
-        const copy = [...prev];
-        copy[existingIdx] = nextEntry;
-        return copy;
-      }
-      return [...prev, nextEntry];
-    });
-  };
-
-  const handleDropdownAssign = (value: string) => {
-    setAssignChoice(value);
-    if (!activeDoc || !value) return;
-
-    if (value.startsWith('existing:')) {
-      const wsId = value.slice('existing:'.length);
-      const ws = allWorkspaces.find((w) => w.id === wsId);
-      if (ws) {
-        assignPageToTarget(ws.id, ws.mode, activeDoc.sourceDocumentId, selectedPage);
-      }
-      setAssignChoice('');
-      setCustomWsType(null);
-      return;
-    }
-
-    if (value.startsWith('preset:')) {
-      const [, wsType, presetName] = value.split(':') as [string, WorkspaceType, string];
-      const newId = uuidv4();
-      setStagedWorkspaces((prev) => [...prev, { id: newId, name: presetName, type: wsType }]);
-      assignPageToTarget(newId, 'create', activeDoc.sourceDocumentId, selectedPage);
-      setAssignChoice('');
-      setCustomWsType(null);
-      return;
-    }
-
-    if (value.startsWith('custom:')) {
-      const wsType = value.slice('custom:'.length) as WorkspaceType;
-      setCustomWsType(wsType);
-      setCustomWsLabel('');
-    }
-  };
-
-  const handleConfirmCustomWorkspace = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeDoc || !customWsType) return;
-    const trimmed = customWsLabel.trim();
-    if (!trimmed) {
-      setError('Enter a workspace label.');
-      return;
-    }
-    const key = `${customWsType}::${trimmed.toLowerCase()}`;
-    if (existingTypeNames.has(key)) {
-      setError(`A ${WORKSPACE_TYPE_LABELS[customWsType]} workspace named "${trimmed}" already exists. Select it from Existing Workspaces or choose a distinct name.`);
-      return;
-    }
-    const newId = uuidv4();
-    setStagedWorkspaces((prev) => [...prev, { id: newId, name: trimmed, type: customWsType }]);
-    assignPageToTarget(newId, 'create', activeDoc.sourceDocumentId, selectedPage);
-    setCustomWsType(null);
-    setCustomWsLabel('');
-    setAssignChoice('');
     setError('');
   };
 
@@ -464,7 +492,219 @@ export function ProjectDrawingImportModal({
     setFailedWorkspaceId(null);
   };
 
-  const updateAssignment = (workspaceId: string, updater: (prev: StagedAssignment) => StagedAssignment) => {
+  const assignPageToTarget = (
+    targetWorkspaceId: string,
+    targetMode: 'existing' | 'create',
+    docId: string,
+    pageNum: number,
+    replaceWorkspaceId?: string
+  ) => {
+    setError('');
+    setFailedWorkspaceId(null);
+    setReplacementConfirmed(false);
+    setAssignments((prev) => {
+      const prior = replaceWorkspaceId
+        ? prev.find((a) => a.targetWorkspaceId === replaceWorkspaceId)
+        : undefined;
+      const filtered = replaceWorkspaceId
+        ? prev.filter((a) => a.targetWorkspaceId !== replaceWorkspaceId)
+        : prev;
+      const existingIdx = filtered.findIndex((a) => a.targetWorkspaceId === targetWorkspaceId);
+      const nextEntry: StagedAssignment = {
+        targetWorkspaceId,
+        targetMode,
+        sourceDocumentId: docId,
+        pageNumber: pageNum,
+        edge: prior?.edge ?? (existingIdx >= 0 ? filtered[existingIdx].edge : 5000),
+        scale: prior?.scale ?? (existingIdx >= 0 ? filtered[existingIdx].scale : { kind: 'uncalibrated' }),
+        mixedScaleAdvisory:
+          prior?.mixedScaleAdvisory ??
+          (existingIdx >= 0 ? filtered[existingIdx].mixedScaleAdvisory : false),
+      };
+      if (existingIdx >= 0) {
+        const copy = [...filtered];
+        copy[existingIdx] = nextEntry;
+        return copy;
+      }
+      return [...filtered, nextEntry];
+    });
+    if (replaceWorkspaceId && replaceWorkspaceId !== targetWorkspaceId) {
+      setStagedWorkspaces((prev) => prev.filter((w) => w.id !== replaceWorkspaceId));
+    }
+  };
+
+  /**
+   * Dropdown 1 (Workspace Type) handler with smart auto-default:
+   * - 'skip': removes assignment & cleans up any staged workspace created for it.
+   * - WorkspaceType: picks first unassigned existing workspace of that type, else
+   *   first unused residential preset for that type, else opens inline custom-name input.
+   */
+  const handleRowTypeChange = (
+    docId: string,
+    pageNumber: number,
+    value: string,
+    replaceWorkspaceId?: string
+  ) => {
+    const pageKey = `${docId}:${pageNumber}`;
+    setError('');
+    if (!value || value === 'skip') {
+      if (replaceWorkspaceId) {
+        handleRemoveAssignment(replaceWorkspaceId);
+      }
+      setAddingSecondForPage(null);
+      if (inlineCustom?.pageKey === pageKey && inlineCustom.replaceWorkspaceId === replaceWorkspaceId) {
+        setInlineCustom(null);
+      }
+      return;
+    }
+
+    const wsType = value as WorkspaceType;
+    // If replacing an existing assignment that already has the same type, keep it
+    if (replaceWorkspaceId) {
+      const currentWs = allWorkspaces.find((w) => w.id === replaceWorkspaceId);
+      if (currentWs && currentWs.type === wsType) {
+        if (inlineCustom?.pageKey === pageKey) setInlineCustom(null);
+        return;
+      }
+    }
+
+    // 1. Prefer first unassigned existing workspace of this type
+    const availableExisting = originDocument.workspaces.find((w) => {
+      if (w.type !== wsType) return false;
+      const claim = assignmentByWorkspaceId.get(w.id);
+      return !claim || claim.targetWorkspaceId === replaceWorkspaceId;
+    });
+    if (availableExisting) {
+      assignPageToTarget(availableExisting.id, 'existing', docId, pageNumber, replaceWorkspaceId);
+      setAddingSecondForPage(null);
+      if (inlineCustom?.pageKey === pageKey) setInlineCustom(null);
+      return;
+    }
+
+    // 2. Otherwise pick first unused residential preset for this type
+    // Exclude any staged workspace being replaced so switching away & back doesn't falsely collide
+    const activeTypeNames = new Set(
+      allWorkspaces
+        .filter((w) => w.id !== replaceWorkspaceId)
+        .map((w) => `${w.type}::${w.name.trim().toLowerCase()}`)
+    );
+    const availablePreset = getOrderedPresetsForType(wsType).find(
+      (presetName) => !activeTypeNames.has(`${wsType}::${presetName.toLowerCase()}`)
+    );
+    if (availablePreset) {
+      const newId = uuidv4();
+      setStagedWorkspaces((prev) => [
+        ...prev.filter((w) => w.id !== replaceWorkspaceId),
+        { id: newId, name: availablePreset, type: wsType },
+      ]);
+      assignPageToTarget(newId, 'create', docId, pageNumber, replaceWorkspaceId);
+      setAddingSecondForPage(null);
+      if (inlineCustom?.pageKey === pageKey) setInlineCustom(null);
+      return;
+    }
+
+    // 3. Fallback: all existing workspaces & presets of this type are taken -> open inline custom input
+    setInlineCustom({
+      pageKey,
+      sourceDocumentId: docId,
+      pageNumber,
+      replaceWorkspaceId,
+      wsType,
+      label: '',
+    });
+    setAddingSecondForPage(null);
+  };
+
+  /**
+   * Dropdown 2 (Workspace Name / Target) handler, scoped to the already-chosen WorkspaceType.
+   */
+  const handleRowTargetChange = (
+    docId: string,
+    pageNumber: number,
+    wsType: WorkspaceType,
+    value: string,
+    replaceWorkspaceId: string
+  ) => {
+    const pageKey = `${docId}:${pageNumber}`;
+    setError('');
+    if (value === 'custom') {
+      setInlineCustom({
+        pageKey,
+        sourceDocumentId: docId,
+        pageNumber,
+        replaceWorkspaceId,
+        wsType,
+        label: '',
+      });
+      return;
+    }
+
+    if (value.startsWith('existing:')) {
+      const wsId = value.slice('existing:'.length);
+      if (wsId === replaceWorkspaceId) {
+        if (inlineCustom?.pageKey === pageKey) setInlineCustom(null);
+        return;
+      }
+      const ws = allWorkspaces.find((w) => w.id === wsId);
+      if (ws) {
+        assignPageToTarget(ws.id, ws.mode, docId, pageNumber, replaceWorkspaceId);
+      }
+      if (inlineCustom?.pageKey === pageKey) setInlineCustom(null);
+      return;
+    }
+
+    if (value.startsWith('preset:')) {
+      const presetName = value.slice('preset:'.length);
+      const newId = uuidv4();
+      setStagedWorkspaces((prev) => [
+        ...prev.filter((w) => w.id !== replaceWorkspaceId),
+        { id: newId, name: presetName, type: wsType },
+      ]);
+      assignPageToTarget(newId, 'create', docId, pageNumber, replaceWorkspaceId);
+      if (inlineCustom?.pageKey === pageKey) setInlineCustom(null);
+    }
+  };
+
+  const handleConfirmInlineCustom = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inlineCustom) return;
+    const trimmed = inlineCustom.label.trim();
+    if (!trimmed) {
+      setError('Enter a workspace label.');
+      return;
+    }
+    const key = `${inlineCustom.wsType}::${trimmed.toLowerCase()}`;
+    const duplicate = allWorkspaces.some(
+      (w) =>
+        w.id !== inlineCustom.replaceWorkspaceId &&
+        `${w.type}::${w.name.trim().toLowerCase()}` === key
+    );
+    if (duplicate) {
+      setError(
+        `A ${WORKSPACE_TYPE_LABELS[inlineCustom.wsType]} workspace named "${trimmed}" already exists. Select it from Existing Workspaces or choose a distinct name.`
+      );
+      return;
+    }
+    const newId = uuidv4();
+    setStagedWorkspaces((prev) => [
+      ...prev.filter((w) => w.id !== inlineCustom.replaceWorkspaceId),
+      { id: newId, name: trimmed, type: inlineCustom.wsType },
+    ]);
+    assignPageToTarget(
+      newId,
+      'create',
+      inlineCustom.sourceDocumentId,
+      inlineCustom.pageNumber,
+      inlineCustom.replaceWorkspaceId
+    );
+    setInlineCustom(null);
+    setError('');
+  };
+
+  const updateAssignment = (
+    workspaceId: string,
+    updater: (prev: StagedAssignment) => StagedAssignment
+  ) => {
     setAssignments((prev) =>
       prev.map((a) => (a.targetWorkspaceId === workspaceId ? updater(a) : a))
     );
@@ -485,7 +725,13 @@ export function ProjectDrawingImportModal({
   const [storageProfile, setStorageProfile] = useState<PdfStorageProfile>('balanced');
 
   const budgetPlan = useMemo(
-    () => computeAdaptiveBatchBudgets(originDocument, replacedWorkspaceIdSet, assignments.length, storageProfile),
+    () =>
+      computeAdaptiveBatchBudgets(
+        originDocument,
+        replacedWorkspaceIdSet,
+        assignments.length,
+        storageProfile
+      ),
     [originDocument, replacedWorkspaceIdSet, assignments.length, storageProfile]
   );
 
@@ -528,7 +774,6 @@ export function ProjectDrawingImportModal({
     const token = ++sessionTokenRef.current;
 
     try {
-      // Ephemeral in-memory render cache: reuse ONLY for identical (docId, page, edge, maxChars)
       const { renderBlueprintPage } = await import('../utils/pdfUnderlayImporter');
       const renderCache = new Map<string, RenderedBlueprintPage>();
       const targets: ProjectDrawingTarget[] = [];
@@ -548,7 +793,9 @@ export function ProjectDrawingImportModal({
         const cacheKey = `${a.sourceDocumentId}:${a.pageNumber}:${a.edge}:${budgetPlan.perUnderlayBudget}`;
         let rendered = renderCache.get(cacheKey);
         if (!rendered) {
-          setCommitProgress(`Rendering ${docEntry.filename} · Page ${a.pageNumber} (${i + 1} of ${assignments.length})…`);
+          setCommitProgress(
+            `Rendering ${docEntry.filename} · Page ${a.pageNumber} (${i + 1} of ${assignments.length})…`
+          );
           try {
             rendered = await renderBlueprintPage(
               docEntry.pdf,
@@ -560,7 +807,9 @@ export function ProjectDrawingImportModal({
           } catch (err) {
             setFailedWorkspaceId(a.targetWorkspaceId);
             throw new Error(
-              `${docEntry.filename} Page ${a.pageNumber} (${ws.name}): ${err instanceof Error ? err.message : 'Unable to render page.'}`
+              `${docEntry.filename} Page ${a.pageNumber} (${ws.name}): ${
+                err instanceof Error ? err.message : 'Unable to render page.'
+              }`
             );
           }
           if (token !== sessionTokenRef.current) return;
@@ -571,7 +820,6 @@ export function ProjectDrawingImportModal({
           downsampledCount++;
         }
 
-        // Compute world feetPerPixel and calibration metadata
         let feetPerPixel = 50 / rendered.width;
         let calibration: NonNullable<UnderlayImage['calibration']> = {
           status: 'uncalibrated',
@@ -740,8 +988,300 @@ export function ProjectDrawingImportModal({
   const assignmentsForPage = (docId: string, pageNum: number) =>
     assignments.filter((a) => a.sourceDocumentId === docId && a.pageNumber === pageNum);
 
-  const selectedMetaKey = activeDoc ? `${activeDoc.sourceDocumentId}:${selectedPage}` : '';
-  const selectedMeta = selectedMetaKey ? pageMeta[selectedMetaKey] : undefined;
+  /** Renders options for Dropdown 2 (Workspace Name / Target), strictly scoped to `wsType`. */
+  const renderScopedTargetOptions = (wsType: WorkspaceType, currentWorkspaceId: string) => {
+    const existingOfType = allWorkspaces.filter((w) => w.type === wsType);
+    const availablePresets = getOrderedPresetsForType(wsType).filter(
+      (presetName) => !existingTypeNames.has(`${wsType}::${presetName.toLowerCase()}`)
+    );
+
+    return (
+      <>
+        {existingOfType.length > 0 && (
+          <optgroup label={`Existing ${WORKSPACE_TYPE_LABELS[wsType]} Workspaces`}>
+            {existingOfType.map((w) => {
+              const existingClaim = assignmentByWorkspaceId.get(w.id);
+              const isClaimedElsewhere =
+                !!existingClaim && existingClaim.targetWorkspaceId !== currentWorkspaceId;
+              return (
+                <option
+                  key={w.id}
+                  value={`existing:${w.id}`}
+                  disabled={isClaimedElsewhere}
+                >
+                  {w.name}
+                  {isClaimedElsewhere
+                    ? ` (Assigned to Page ${existingClaim.pageNumber})`
+                    : w.mode === 'create'
+                    ? ' (New)'
+                    : w.hasUnderlay
+                    ? ' (Replaces underlay)'
+                    : ''}
+                </option>
+              );
+            })}
+          </optgroup>
+        )}
+        {availablePresets.length > 0 && (
+          <optgroup label={`${WORKSPACE_TYPE_LABELS[wsType]} Presets`}>
+            {availablePresets.map((presetName) => (
+              <option key={presetName} value={`preset:${presetName}`}>
+                + {presetName}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        <option value="custom">+ Custom name…</option>
+      </>
+    );
+  };
+
+  const renderScaleSelect = (a: StagedAssignment, wsName: string) => {
+    const scaleValue =
+      a.scale.kind === 'uncalibrated'
+        ? 'uncalibrated'
+        : a.scale.kind === 'preset'
+        ? `preset:${a.scale.presetId}`
+        : 'custom';
+
+    return (
+      <div className="space-y-1.5">
+        <label className="block space-y-1">
+          <span className="text-[11px] font-medium text-slate-300 block">
+            Architectural scale
+          </span>
+          <select
+            aria-label={`Scale preset for ${wsName}`}
+            disabled={committing}
+            value={scaleValue}
+            onChange={(e) => {
+              const val = e.target.value;
+              if (val === 'uncalibrated') {
+                updateAssignment(a.targetWorkspaceId, (prev) => ({
+                  ...prev,
+                  scale: { kind: 'uncalibrated' },
+                }));
+              } else if (val === 'custom') {
+                updateAssignment(a.targetWorkspaceId, (prev) => ({
+                  ...prev,
+                  scale: { kind: 'custom', custom: { mode: 'ratio', denominator: 48 } },
+                }));
+              } else if (val.startsWith('preset:')) {
+                updateAssignment(a.targetWorkspaceId, (prev) => ({
+                  ...prev,
+                  scale: { kind: 'preset', presetId: val.slice('preset:'.length) },
+                }));
+              }
+            }}
+            className="w-full bg-slate-900 border border-slate-700 hover:border-slate-500 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+          >
+            <option value="uncalibrated">Manual calibration</option>
+            <optgroup label="Common Residential Scales">
+              {COMMON_SCALE_PRESETS.map((p) => (
+                <option key={p.id} value={`preset:${p.id}`}>
+                  {p.label}
+                  {p.category !== 'metric_architectural' ? ` (${p.ratioLabel})` : ''}
+                </option>
+              ))}
+            </optgroup>
+            <option value="custom">Custom scale…</option>
+            <optgroup label="More Architectural, Metric &amp; Site Scales">
+              {OTHER_SCALE_PRESETS.map((p) => (
+                <option key={p.id} value={`preset:${p.id}`}>
+                  {p.label}
+                  {p.category !== 'metric_architectural' ? ` (${p.ratioLabel})` : ''}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+        </label>
+
+        {a.scale.kind === 'custom' && (
+          <div className="p-2.5 rounded-lg bg-slate-950/70 border border-slate-800 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Custom scale mode"
+                value={a.scale.custom.mode}
+                onChange={(e) => {
+                  const m = e.target.value as CustomScaleInput['mode'];
+                  const nextCustom: CustomScaleInput =
+                    m === 'ratio'
+                      ? { mode: 'ratio', denominator: 48 }
+                      : m === 'imperial'
+                      ? { mode: 'imperial', paperInches: 0.25, worldFeet: 1 }
+                      : { mode: 'metric', paperMm: 10, worldMeters: 1 };
+                  updateAssignment(a.targetWorkspaceId, (prev) => ({
+                    ...prev,
+                    scale: { kind: 'custom', custom: nextCustom },
+                  }));
+                }}
+                className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100"
+              >
+                <option value="ratio">Ratio (1 : N)</option>
+                <option value="imperial">Imperial (in = ft)</option>
+                <option value="metric">Metric (mm = m)</option>
+              </select>
+              {a.scale.custom.mode === 'ratio' && (
+                <label className="flex items-center gap-1 text-xs text-slate-200">
+                  1 :
+                  <input
+                    type="number"
+                    min="0.1"
+                    step="any"
+                    value={a.scale.custom.denominator}
+                    onChange={(e) =>
+                      updateAssignment(a.targetWorkspaceId, (prev) => ({
+                        ...prev,
+                        scale: {
+                          kind: 'custom',
+                          custom: { mode: 'ratio', denominator: Number(e.target.value) },
+                        },
+                      }))
+                    }
+                    className="w-20 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-white"
+                  />
+                </label>
+              )}
+              {a.scale.custom.mode === 'imperial' && (
+                <div className="flex items-center gap-1 text-xs text-slate-200">
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    aria-label="Sheet inches"
+                    value={a.scale.custom.paperInches}
+                    onChange={(e) =>
+                      updateAssignment(a.targetWorkspaceId, (prev) => ({
+                        ...prev,
+                        scale: {
+                          kind: 'custom',
+                          custom: {
+                            mode: 'imperial',
+                            paperInches: Number(e.target.value),
+                            worldFeet:
+                              prev.scale.kind === 'custom' &&
+                              prev.scale.custom.mode === 'imperial'
+                                ? prev.scale.custom.worldFeet
+                                : 1,
+                          },
+                        },
+                      }))
+                    }
+                    className="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-white"
+                  />
+                  <span>in =</span>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    aria-label="World feet"
+                    value={a.scale.custom.worldFeet}
+                    onChange={(e) =>
+                      updateAssignment(a.targetWorkspaceId, (prev) => ({
+                        ...prev,
+                        scale: {
+                          kind: 'custom',
+                          custom: {
+                            mode: 'imperial',
+                            paperInches:
+                              prev.scale.kind === 'custom' &&
+                              prev.scale.custom.mode === 'imperial'
+                                ? prev.scale.custom.paperInches
+                                : 0.25,
+                            worldFeet: Number(e.target.value),
+                          },
+                        },
+                      }))
+                    }
+                    className="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-white"
+                  />
+                  <span>ft</span>
+                </div>
+              )}
+              {a.scale.custom.mode === 'metric' && (
+                <div className="flex items-center gap-1 text-xs text-slate-200">
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    aria-label="Sheet millimetres"
+                    value={a.scale.custom.paperMm}
+                    onChange={(e) =>
+                      updateAssignment(a.targetWorkspaceId, (prev) => ({
+                        ...prev,
+                        scale: {
+                          kind: 'custom',
+                          custom: {
+                            mode: 'metric',
+                            paperMm: Number(e.target.value),
+                            worldMeters:
+                              prev.scale.kind === 'custom' &&
+                              prev.scale.custom.mode === 'metric'
+                                ? prev.scale.custom.worldMeters
+                                : 1,
+                          },
+                        },
+                      }))
+                    }
+                    className="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-white"
+                  />
+                  <span>mm =</span>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    aria-label="World metres"
+                    value={a.scale.custom.worldMeters}
+                    onChange={(e) =>
+                      updateAssignment(a.targetWorkspaceId, (prev) => ({
+                        ...prev,
+                        scale: {
+                          kind: 'custom',
+                          custom: {
+                            mode: 'metric',
+                            paperMm:
+                              prev.scale.kind === 'custom' &&
+                              prev.scale.custom.mode === 'metric'
+                                ? prev.scale.custom.paperMm
+                                : 10,
+                            worldMeters: Number(e.target.value),
+                          },
+                        },
+                      }))
+                    }
+                    className="w-16 bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs text-white"
+                  />
+                  <span>m</span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        <p className="text-[11px] text-slate-400">
+          {a.scale.kind === 'uncalibrated'
+            ? 'Calibrate with Tape Measure after import'
+            : 'Calibration verification required'}
+        </p>
+      </div>
+    );
+  };
+
+  const lightboxInfo = useMemo(() => {
+    if (!lightboxKey) return null;
+    const sep = lightboxKey.lastIndexOf(':');
+    const docId = lightboxKey.slice(0, sep);
+    const pageNum = Number(lightboxKey.slice(sep + 1));
+    const docEntry = docs.find((d) => d.sourceDocumentId === docId);
+    const src = zoomPreviews[lightboxKey] || previews[lightboxKey] || '';
+    const meta = pageMeta[lightboxKey];
+    return {
+      docName: docEntry ? docDisplayNames.get(docEntry.sourceDocumentId) || docEntry.filename : 'PDF',
+      pageNum,
+      src,
+      meta,
+    };
+  }, [lightboxKey, docs, docDisplayNames, zoomPreviews, previews, pageMeta]);
 
   return createPortal(
     <div className="fixed inset-0 z-[100] bg-black/75 flex items-center justify-center p-4">
@@ -749,14 +1289,14 @@ export function ProjectDrawingImportModal({
         role="dialog"
         aria-modal="true"
         aria-label="Project Drawing Import & Workspace Assignment"
-        className="bg-slate-900 text-slate-100 rounded-xl border border-slate-700 w-full max-w-6xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden"
+        className="bg-slate-900 text-slate-100 rounded-xl border border-slate-700 w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden"
       >
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between gap-4 shrink-0">
           <div>
             <h2 className="text-lg font-bold text-white">Project Drawing Import &amp; Assignment</h2>
             <p className="text-xs text-slate-400">
-              Upload one or more PDF drawing packages once, assign pages to existing or new typed workspaces, and set optional proposed architectural scales.
+              Choose a workspace type and target for each drawing page, plus an optional architectural scale. Unassigned pages are skipped.
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -793,49 +1333,59 @@ export function ProjectDrawingImportModal({
 
         {/* Document Tabs */}
         {docs.length > 0 && (
-          <div className="px-5 py-2 bg-slate-950/60 border-b border-slate-800 flex items-center gap-2 overflow-x-auto shrink-0">
-            {docs.map((d) => {
-              const count = assignments.filter((a) => a.sourceDocumentId === d.sourceDocumentId).length;
-              const active = activeDoc?.sourceDocumentId === d.sourceDocumentId;
-              return (
-                <div
-                  key={d.sourceDocumentId}
-                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs shrink-0 ${
-                    active
-                      ? 'bg-sky-950/70 border-sky-500 text-sky-200'
-                      : 'bg-slate-900 border-slate-700 text-slate-300'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    disabled={committing}
-                    onClick={() => {
-                      setActiveDocId(d.sourceDocumentId);
-                      setBatchIndex(0);
-                      setSelectedPage(1);
-                      setStep('assign');
-                    }}
-                    className="font-medium cursor-pointer"
+          <div className="px-5 py-2 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between gap-3 overflow-x-auto shrink-0">
+            <div className="flex items-center gap-2 overflow-x-auto">
+              {docs.map((d) => {
+                const count = assignments.filter((a) => a.sourceDocumentId === d.sourceDocumentId).length;
+                const active = activeDoc?.sourceDocumentId === d.sourceDocumentId;
+                return (
+                  <div
+                    key={d.sourceDocumentId}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs shrink-0 ${
+                      active
+                        ? 'bg-sky-950/70 border-sky-500 text-sky-200'
+                        : 'bg-slate-900 border-slate-700 text-slate-300'
+                    }`}
                   >
-                    {docDisplayNames.get(d.sourceDocumentId) || d.filename} · {d.numPages}p
-                  </button>
-                  {count > 0 && (
-                    <span className="px-1.5 py-0.5 rounded bg-sky-600/30 text-sky-300 text-[10px] font-bold">
-                      {count} assigned
-                    </span>
-                  )}
-                  <button
-                    type="button"
-                    disabled={committing}
-                    aria-label={`Remove ${d.filename}`}
-                    onClick={() => handleRemoveDoc(d.sourceDocumentId)}
-                    className="ml-1 text-slate-400 hover:text-red-300 cursor-pointer"
-                  >
-                    ✕
-                  </button>
-                </div>
-              );
-            })}
+                    <button
+                      type="button"
+                      disabled={committing}
+                      onClick={() => {
+                        setActiveDocId(d.sourceDocumentId);
+                        setBatchIndex(0);
+                        setStep('assign');
+                      }}
+                      className="font-medium cursor-pointer"
+                    >
+                      {docDisplayNames.get(d.sourceDocumentId) || d.filename} · {d.numPages}p
+                    </button>
+                    {count > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-sky-600/30 text-sky-300 text-[10px] font-bold">
+                        {count} assigned
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      disabled={committing}
+                      aria-label={`Remove ${d.filename}`}
+                      onClick={() => handleRemoveDoc(d.sourceDocumentId)}
+                      className="ml-1 text-slate-400 hover:text-red-300 cursor-pointer"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+            {assignments.length > 0 && (
+              <div
+                className={`text-[11px] shrink-0 font-medium ${
+                  !budgetPlan.ok ? 'text-red-300' : 'text-slate-400'
+                }`}
+              >
+                Budget: {(budgetPlan.projectedMaxProjectChars / 1_000_000).toFixed(2)}M / 4.00M
+              </div>
+            )}
           </div>
         )}
 
@@ -846,518 +1396,508 @@ export function ProjectDrawingImportModal({
           ) : docs.length === 0 ? (
             <div className="py-12 text-center space-y-3">
               <p className="text-sm text-slate-300">No PDF documents loaded in this import session.</p>
-              <p className="text-xs text-slate-400">Use “+ Add PDF” above to select one or more architectural PDF files.</p>
+              <p className="text-xs text-slate-400">
+                Use “+ Add PDF” above to select one or more architectural PDF files.
+              </p>
             </div>
           ) : step === 'assign' ? (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              {/* Left: Page Thumbnails & Assignment Action */}
-              <div className="lg:col-span-7 space-y-4">
-                {activeDoc && (
-                  <>
-                    <div className="flex items-center justify-between text-xs text-slate-300">
-                      <span>
-                        <strong>{docDisplayNames.get(activeDoc.sourceDocumentId)}</strong> · Showing pages {startPage}–{endPage} of {activeDoc.numPages}
+            <div className="space-y-4">
+              {activeDoc && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                    <div>
+                      <strong className="text-white">
+                        {docDisplayNames.get(activeDoc.sourceDocumentId)}
+                      </strong>{' '}
+                      <span className="text-slate-400">
+                        · {activeDoc.numPages} page{activeDoc.numPages === 1 ? '' : 's'}
+                        {activeDoc.numPages > 12 ? ` (showing ${startPage}–${endPage})` : ''}
                       </span>
-                      {activeDoc.numPages > 12 && (
-                        <div className="flex items-center gap-3">
-                          <button
-                            type="button"
-                            disabled={committing || batchIndex === 0}
-                            onClick={() => {
-                              setBatchIndex((b) => b - 1);
-                              setSelectedPage((batchIndex - 1) * 12 + 1);
-                            }}
-                            className="text-sky-300 hover:text-white disabled:text-slate-600 cursor-pointer"
-                          >
-                            Previous pages
-                          </button>
-                          <button
-                            type="button"
-                            disabled={committing || endPage >= activeDoc.numPages}
-                            onClick={() => {
-                              setBatchIndex((b) => b + 1);
-                              setSelectedPage((batchIndex + 1) * 12 + 1);
-                            }}
-                            className="text-sky-300 hover:text-white disabled:text-slate-600 cursor-pointer"
-                          >
-                            Next pages
-                          </button>
-                        </div>
-                      )}
                     </div>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                      {Array.from({ length: endPage - startPage + 1 }, (_, i) => startPage + i).map((n) => {
-                        const key = `${activeDoc.sourceDocumentId}:${n}`;
-                        const meta = pageMeta[key];
-                        const claimed = assignmentsForPage(activeDoc.sourceDocumentId, n);
-                        const isSelected = selectedPage === n;
-                        return (
-                          <button
-                            key={key}
-                            type="button"
-                            disabled={committing}
-                            aria-pressed={isSelected}
-                            onClick={() => setSelectedPage(n)}
-                            className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
-                              isSelected
-                                ? 'border-sky-400 bg-sky-950/60'
-                                : 'border-slate-700 bg-slate-950/40 hover:border-slate-500'
-                            }`}
-                          >
-                            <div className="h-28 flex items-center justify-center bg-slate-800 rounded mb-1.5 overflow-hidden">
-                              {previews[key] ? (
-                                <img
-                                  src={previews[key]}
-                                  alt={`Preview of page ${n}`}
-                                  className="max-h-full max-w-full object-contain"
-                                />
-                              ) : (
-                                <span className="text-[11px] text-slate-400">
-                                  {previews[key] === '' ? 'Preview unavailable' : 'Loading preview…'}
-                                </span>
-                              )}
-                            </div>
-                            <div className="flex items-center justify-between text-xs font-semibold">
-                              <span>Page {n}</span>
-                              {meta && (
-                                <span className="text-[10px] font-normal text-slate-400">
-                                  {formatPdfSheetDimensions(meta.pageWidthPoints, meta.pageHeightPoints, unitSystem)}
-                                  {meta.rotation !== 0 ? ` · ${meta.rotation}°` : ''}
-                                </span>
-                              )}
-                            </div>
-                            <div className="mt-1 flex flex-wrap gap-1">
-                              {claimed.length === 0 ? (
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
-                                  Excluded
-                                </span>
-                              ) : (
-                                claimed.map((c) => {
-                                  const ws = allWorkspaces.find((w) => w.id === c.targetWorkspaceId);
-                                  return (
-                                    <span
-                                      key={c.targetWorkspaceId}
-                                      className="text-[10px] px-1.5 py-0.5 rounded bg-sky-600/30 border border-sky-500/40 text-sky-200 truncate max-w-full"
-                                    >
-                                      {ws?.name || 'Workspace'}
-                                    </span>
-                                  );
-                                })
-                              )}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Assign Selected Page Control */}
-                    <div className="rounded-xl border border-slate-700 bg-slate-950/60 p-3.5 space-y-2.5">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="text-xs">
-                          <span className="font-semibold text-sky-300">Selected: Page {selectedPage}</span>
-                          {selectedMeta && (
-                            <span className="text-slate-400 ml-2">
-                              ({formatPdfSheetDimensions(selectedMeta.pageWidthPoints, selectedMeta.pageHeightPoints, unitSystem)}
-                              {selectedMeta.rotation !== 0 ? `, rotated ${selectedMeta.rotation}°` : ''})
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[11px] text-slate-400">
-                          Same page can be assigned to multiple workspaces independently.
-                        </span>
+                    {activeDoc.numPages > 12 && (
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          disabled={committing || batchIndex === 0}
+                          onClick={() => setBatchIndex((b) => b - 1)}
+                          className="text-sky-300 hover:text-white disabled:text-slate-600 cursor-pointer"
+                        >
+                          Previous pages
+                        </button>
+                        <button
+                          type="button"
+                          disabled={committing || endPage >= activeDoc.numPages}
+                          onClick={() => setBatchIndex((b) => b + 1)}
+                          className="text-sky-300 hover:text-white disabled:text-slate-600 cursor-pointer"
+                        >
+                          Next pages
+                        </button>
                       </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <label className="text-xs text-slate-300 flex-1 min-w-[220px]">
-                          <span className="sr-only">Assign page to workspace</span>
-                          <select
-                            aria-label="Assign page to workspace"
-                            disabled={committing}
-                            value={assignChoice}
-                            onChange={(e) => handleDropdownAssign(e.target.value)}
-                            className="w-full bg-slate-800 border border-slate-600 rounded-lg px-2.5 py-2 text-xs text-slate-100"
-                          >
-                            <option value="">Assign Page {selectedPage} to workspace…</option>
-                            <optgroup label="Existing &amp; Staged Workspaces">
-                              {allWorkspaces.map((w) => (
-                                <option key={w.id} value={`existing:${w.id}`}>
-                                  {w.name} · {WORKSPACE_TYPE_LABELS[w.type]}
-                                  {w.mode === 'create' ? ' (New)' : w.hasUnderlay ? ' (Replaces underlay)' : ''}
-                                </option>
-                              ))}
-                            </optgroup>
-                            {(['floor', 'foundation', 'roof', 'elevation', 'site'] as WorkspaceType[]).map((wsType) => (
-                              <optgroup key={wsType} label={`New ${WORKSPACE_TYPE_LABELS[wsType]} Workspace`}>
-                                {RESIDENTIAL_WORKSPACE_PRESETS[wsType]
-                                  .filter((preset) => !existingTypeNames.has(`${wsType}::${preset.toLowerCase()}`))
-                                  .map((preset) => (
-                                    <option key={`${wsType}:${preset}`} value={`preset:${wsType}:${preset}`}>
-                                      + {preset} ({WORKSPACE_TYPE_LABELS[wsType]})
-                                    </option>
-                                  ))}
-                                <option value={`custom:${wsType}`}>
-                                  + Custom {WORKSPACE_TYPE_LABELS[wsType]} label…
-                                </option>
-                              </optgroup>
-                            ))}
-                          </select>
-                        </label>
-                      </div>
-
-                      {customWsType && (
-                        <form onSubmit={handleConfirmCustomWorkspace} className="flex flex-wrap items-center gap-2 pt-1">
-                          <span className="text-xs text-sky-300 font-semibold">
-                            New {WORKSPACE_TYPE_LABELS[customWsType]}:
-                          </span>
-                          <input
-                            type="text"
-                            aria-label="Custom workspace label"
-                            value={customWsLabel}
-                            onChange={(e) => setCustomWsLabel(e.target.value)}
-                            placeholder={`e.g. ${customWsType === 'floor' ? 'Walkout Basement' : customWsType === 'roof' ? 'Detached Shop Roof' : customWsType === 'elevation' ? 'Elevation Page 1' : 'Custom label'}`}
-                            autoFocus
-                            className="flex-1 min-w-[160px] bg-slate-800 border border-slate-600 rounded px-2.5 py-1.5 text-xs text-white"
-                          />
-                          <button
-                            type="submit"
-                            className="px-3 py-1.5 rounded bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer"
-                          >
-                            Add &amp; Assign
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setCustomWsType(null);
-                              setAssignChoice('');
-                            }}
-                            className="px-2 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </form>
-                      )}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* Right: Assigned Workspaces & Independent Scale Controls */}
-              <div className="lg:col-span-5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-sm font-bold text-slate-100">
-                    Workspace Assignments ({assignments.length})
-                  </h3>
-                  <span className="text-[11px] text-slate-400">
-                    Independent scale &amp; resolution per workspace
-                  </span>
-                </div>
-
-                {assignments.length === 0 ? (
-                  <div className="rounded-xl border border-dashed border-slate-700 p-6 text-center text-xs text-slate-400">
-                    Select any page thumbnail on the left and choose an existing or new workspace from the dropdown. Unassigned pages are excluded.
+                    )}
                   </div>
-                ) : (
-                  <div className="space-y-2.5 max-h-[54vh] overflow-y-auto pr-1">
-                    {assignments.map((a) => {
-                      const ws = allWorkspaces.find((w) => w.id === a.targetWorkspaceId);
-                      const docName = docDisplayNames.get(a.sourceDocumentId) || 'PDF';
-                      const isFailed = failedWorkspaceId === a.targetWorkspaceId;
-                      const scaleValue =
-                        a.scale.kind === 'uncalibrated'
-                          ? 'uncalibrated'
-                          : a.scale.kind === 'preset'
-                          ? `preset:${a.scale.presetId}`
-                          : 'custom';
+
+                  {/* Vertical Row-Per-Sheet List */}
+                  <div className="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/45">
+                    {visibleRows.map((row) => {
+                      const meta = pageMeta[row.key];
+                      const claimed = assignmentsForPage(row.sourceDocumentId, row.pageNumber);
+                      const isRowFailed = claimed.some((c) => c.targetWorkspaceId === failedWorkspaceId);
+                      const isCustomOpenUnassigned =
+                        inlineCustom?.pageKey === row.key && !inlineCustom.replaceWorkspaceId;
+                      const isAddingSecond = addingSecondForPage === row.key;
 
                       return (
                         <div
-                          key={a.targetWorkspaceId}
-                          className={`rounded-xl border p-3 space-y-2 text-xs ${
-                            isFailed
-                              ? 'border-red-500 bg-red-950/30'
-                              : ws?.hasUnderlay
-                              ? 'border-amber-600/60 bg-amber-950/15'
-                              : 'border-slate-700 bg-slate-950/50'
+                          key={row.key}
+                          data-testid={`import-page-row-${row.pageNumber}`}
+                          className={`p-4 flex flex-col sm:flex-row gap-4 transition-colors ${
+                            isRowFailed
+                              ? 'bg-red-950/25'
+                              : claimed.length > 0
+                              ? 'bg-slate-900/40'
+                              : ''
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <div className="font-semibold text-white flex items-center gap-1.5 flex-wrap">
-                                <span>{ws?.name}</span>
-                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                                  {ws ? WORKSPACE_TYPE_LABELS[ws.type] : ''}
-                                </span>
-                                {a.targetMode === 'create' && (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-900/60 text-emerald-300">
-                                    New
-                                  </span>
-                                )}
-                                {ws?.hasUnderlay && (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-900/70 text-amber-200">
-                                    Replaces Underlay
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[11px] text-slate-400 mt-0.5">
-                                Source: {docName} · Page {a.pageNumber}
-                              </div>
-                            </div>
+                          {/* Left: Clickable Page Thumbnail */}
+                          <div className="sm:w-36 shrink-0 flex flex-col items-center">
                             <button
                               type="button"
                               disabled={committing}
-                              onClick={() => handleRemoveAssignment(a.targetWorkspaceId)}
-                              className="text-slate-400 hover:text-red-300 text-xs cursor-pointer"
+                              aria-label={`Preview Page ${row.pageNumber} full size`}
+                              onClick={() => void openLightbox(row.sourceDocumentId, row.pageNumber)}
+                              className="group w-32 sm:w-36 rounded-lg border border-slate-700 hover:border-sky-400 bg-white overflow-hidden shadow-sm transition-colors cursor-pointer"
                             >
-                              Remove
+                              <div className="h-24 sm:h-28 flex items-center justify-center bg-slate-100 p-1 relative">
+                                {previews[row.key] ? (
+                                  <img
+                                    src={previews[row.key]}
+                                    alt={`Preview of page ${row.pageNumber}`}
+                                    className="max-h-full max-w-full object-contain"
+                                  />
+                                ) : (
+                                  <span className="text-[11px] text-slate-500">
+                                    {previews[row.key] === '' ? 'No preview' : 'Loading…'}
+                                  </span>
+                                )}
+                                <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-slate-900/75 text-[10px] text-slate-200 opacity-0 group-hover:opacity-100 transition-opacity">
+                                  Zoom
+                                </span>
+                              </div>
+                              <div className="px-2 py-1 bg-slate-100 border-t border-slate-200 text-center text-[11px] font-semibold text-slate-700">
+                                Page {row.pageNumber}
+                              </div>
                             </button>
+                            {meta && (
+                              <span className="mt-1.5 text-[10px] text-slate-400 text-center">
+                                {formatPdfSheetDimensions(
+                                  meta.pageWidthPoints,
+                                  meta.pageHeightPoints,
+                                  unitSystem
+                                )}
+                                {meta.rotation !== 0 ? ` · ${meta.rotation}°` : ''}
+                              </span>
+                            )}
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                            <label className="space-y-1">
-                              <span className="text-[10px] uppercase text-slate-400 font-semibold block">
-                                Scale Preset (Proposed)
-                              </span>
-                              <select
-                                aria-label={`Scale preset for ${ws?.name || 'workspace'}`}
-                                disabled={committing}
-                                value={scaleValue}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  if (val === 'uncalibrated') {
-                                    updateAssignment(a.targetWorkspaceId, (prev) => ({
-                                      ...prev,
-                                      scale: { kind: 'uncalibrated' },
-                                    }));
-                                  } else if (val === 'custom') {
-                                    updateAssignment(a.targetWorkspaceId, (prev) => ({
-                                      ...prev,
-                                      scale: { kind: 'custom', custom: { mode: 'ratio', denominator: 48 } },
-                                    }));
-                                  } else if (val.startsWith('preset:')) {
-                                    updateAssignment(a.targetWorkspaceId, (prev) => ({
-                                      ...prev,
-                                      scale: { kind: 'preset', presetId: val.slice('preset:'.length) },
-                                    }));
-                                  }
-                                }}
-                                className="w-full bg-slate-800 border border-slate-600 rounded px-2 py-1.5 text-xs text-slate-100"
-                              >
-                                <option value="uncalibrated">Unscaled — Calibrate Manually</option>
-                                <optgroup label="Imperial Architectural">
-                                  {ARCHITECTURAL_SCALE_PRESETS.filter((p) => p.category === 'imperial_architectural').map((p) => (
-                                    <option key={p.id} value={`preset:${p.id}`}>
-                                      {p.label} ({p.ratioLabel})
-                                    </option>
-                                  ))}
-                                </optgroup>
-                                <optgroup label="Metric Architectural">
-                                  {ARCHITECTURAL_SCALE_PRESETS.filter((p) => p.category === 'metric_architectural').map((p) => (
-                                    <option key={p.id} value={`preset:${p.id}`}>
-                                      {p.label}
-                                    </option>
-                                  ))}
-                                </optgroup>
-                                <optgroup label="Engineering / Site">
-                                  {ARCHITECTURAL_SCALE_PRESETS.filter((p) => p.category === 'engineering_site').map((p) => (
-                                    <option key={p.id} value={`preset:${p.id}`}>
-                                      {p.label} ({p.ratioLabel})
-                                    </option>
-                                  ))}
-                                </optgroup>
-                                <option value="custom">Custom Scale…</option>
-                              </select>
-                            </label>
-
-                            <label className="space-y-1">
-                              <span className="text-[10px] uppercase text-slate-400 font-semibold block">
-                                Target Resolution
-                              </span>
-                              <select
-                                aria-label={`Resolution for ${ws?.name || 'workspace'}`}
-                                disabled={committing}
-                                value={a.edge}
-                                onChange={(e) =>
-                                  updateAssignment(a.targetWorkspaceId, (prev) => ({
-                                    ...prev,
-                                    edge: Number(e.target.value),
-                                  }))
-                                }
-                                className="w-full bg-slate-800 border border-slate-600 rounded px-2 py-1.5 text-xs text-slate-100"
-                              >
-                                <option value={3400}>Standard — 3400 px</option>
-                                <option value={5000}>High — 5000 px</option>
-                                <option value={6000}>Maximum — 6000 px</option>
-                              </select>
-                            </label>
-                          </div>
-
-                          {a.scale.kind === 'custom' && (
-                            <div className="p-2 rounded bg-slate-900 border border-slate-700 space-y-2">
-                              <div className="flex items-center gap-2">
-                                <select
-                                  aria-label="Custom scale mode"
-                                  value={a.scale.custom.mode}
-                                  onChange={(e) => {
-                                    const m = e.target.value as CustomScaleInput['mode'];
-                                    const nextCustom: CustomScaleInput =
-                                      m === 'ratio'
-                                        ? { mode: 'ratio', denominator: 48 }
-                                        : m === 'imperial'
-                                        ? { mode: 'imperial', paperInches: 0.25, worldFeet: 1 }
-                                        : { mode: 'metric', paperMm: 10, worldMeters: 1 };
-                                    updateAssignment(a.targetWorkspaceId, (prev) => ({
-                                      ...prev,
-                                      scale: { kind: 'custom', custom: nextCustom },
-                                    }));
-                                  }}
-                                  className="bg-slate-800 border border-slate-600 rounded px-2 py-1 text-xs"
-                                >
-                                  <option value="ratio">Ratio (1 : N)</option>
-                                  <option value="imperial">Imperial (in = ft)</option>
-                                  <option value="metric">Metric (mm = m)</option>
-                                </select>
-                                {a.scale.custom.mode === 'ratio' && (
-                                  <label className="flex items-center gap-1 text-xs">
-                                    1 :
-                                    <input
-                                      type="number"
-                                      min="0.1"
-                                      step="any"
-                                      value={a.scale.custom.denominator}
-                                      onChange={(e) =>
-                                        updateAssignment(a.targetWorkspaceId, (prev) => ({
-                                          ...prev,
-                                          scale: { kind: 'custom', custom: { mode: 'ratio', denominator: Number(e.target.value) } },
-                                        }))
-                                      }
-                                      className="w-20 bg-slate-800 border border-slate-600 rounded px-1.5 py-1 text-xs"
-                                    />
-                                  </label>
+                          {/* Right: 2-Part Dependent Selector (Workspace Type -> Workspace Name) + Scale */}
+                          <div className="flex-1 min-w-0 space-y-3">
+                            {claimed.length === 0 ? (
+                              <div className="space-y-2">
+                                <label className="block space-y-1">
+                                  <span className="text-[11px] font-medium text-slate-300 block">
+                                    Workspace type
+                                  </span>
+                                  <select
+                                    aria-label={`Workspace type for Page ${row.pageNumber}`}
+                                    disabled={committing}
+                                    value={isCustomOpenUnassigned ? inlineCustom.wsType : 'skip'}
+                                    onChange={(e) =>
+                                      handleRowTypeChange(
+                                        row.sourceDocumentId,
+                                        row.pageNumber,
+                                        e.target.value
+                                      )
+                                    }
+                                    className="w-full sm:w-64 bg-slate-900 border border-slate-700 hover:border-slate-500 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                                  >
+                                    <option value="skip">Skip page</option>
+                                    {WORKSPACE_TYPES.map((t) => (
+                                      <option key={t} value={t}>
+                                        {WORKSPACE_TYPE_LABELS[t]}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                {!isCustomOpenUnassigned && (
+                                  <p className="text-[11px] text-slate-500">
+                                    Page will be skipped unless a workspace type is selected.
+                                  </p>
                                 )}
-                                {a.scale.custom.mode === 'imperial' && (
-                                  <div className="flex items-center gap-1 text-xs">
+                                {isCustomOpenUnassigned && inlineCustom && (
+                                  <form
+                                    onSubmit={handleConfirmInlineCustom}
+                                    className="rounded-lg border border-sky-600/50 bg-slate-900/90 p-2.5 flex flex-wrap items-center gap-2"
+                                  >
+                                    <span className="text-[11px] font-semibold text-sky-300 shrink-0">
+                                      New {WORKSPACE_TYPE_LABELS[inlineCustom.wsType]}:
+                                    </span>
                                     <input
-                                      type="number"
-                                      min="0.01"
-                                      step="any"
-                                      aria-label="Sheet inches"
-                                      value={a.scale.custom.paperInches}
+                                      type="text"
+                                      aria-label="Custom workspace label"
+                                      value={inlineCustom.label}
                                       onChange={(e) =>
-                                        updateAssignment(a.targetWorkspaceId, (prev) => ({
-                                          ...prev,
-                                          scale: {
-                                            kind: 'custom',
-                                            custom: {
-                                              mode: 'imperial',
-                                              paperInches: Number(e.target.value),
-                                              worldFeet: prev.scale.kind === 'custom' && prev.scale.custom.mode === 'imperial' ? prev.scale.custom.worldFeet : 1,
-                                            },
-                                          },
-                                        }))
+                                        setInlineCustom((prev) =>
+                                          prev ? { ...prev, label: e.target.value } : null
+                                        )
                                       }
-                                      className="w-16 bg-slate-800 border border-slate-600 rounded px-1.5 py-1 text-xs"
+                                      placeholder={`e.g. ${
+                                        inlineCustom.wsType === 'floor'
+                                          ? 'Walkout Basement'
+                                          : inlineCustom.wsType === 'roof'
+                                          ? 'Detached Shop Roof'
+                                          : inlineCustom.wsType === 'elevation'
+                                          ? 'Garage Elevations'
+                                          : 'Custom label'
+                                      }`}
+                                      autoFocus
+                                      className="flex-1 min-w-[160px] bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
                                     />
-                                    <span>in =</span>
-                                    <input
-                                      type="number"
-                                      min="0.01"
-                                      step="any"
-                                      aria-label="World feet"
-                                      value={a.scale.custom.worldFeet}
-                                      onChange={(e) =>
-                                        updateAssignment(a.targetWorkspaceId, (prev) => ({
-                                          ...prev,
-                                          scale: {
-                                            kind: 'custom',
-                                            custom: {
-                                              mode: 'imperial',
-                                              paperInches: prev.scale.kind === 'custom' && prev.scale.custom.mode === 'imperial' ? prev.scale.custom.paperInches : 0.25,
-                                              worldFeet: Number(e.target.value),
-                                            },
-                                          },
-                                        }))
-                                      }
-                                      className="w-16 bg-slate-800 border border-slate-600 rounded px-1.5 py-1 text-xs"
-                                    />
-                                    <span>ft</span>
-                                  </div>
-                                )}
-                                {a.scale.custom.mode === 'metric' && (
-                                  <div className="flex items-center gap-1 text-xs">
-                                    <input
-                                      type="number"
-                                      min="0.01"
-                                      step="any"
-                                      aria-label="Sheet millimetres"
-                                      value={a.scale.custom.paperMm}
-                                      onChange={(e) =>
-                                        updateAssignment(a.targetWorkspaceId, (prev) => ({
-                                          ...prev,
-                                          scale: {
-                                            kind: 'custom',
-                                            custom: {
-                                              mode: 'metric',
-                                              paperMm: Number(e.target.value),
-                                              worldMeters: prev.scale.kind === 'custom' && prev.scale.custom.mode === 'metric' ? prev.scale.custom.worldMeters : 1,
-                                            },
-                                          },
-                                        }))
-                                      }
-                                      className="w-16 bg-slate-800 border border-slate-600 rounded px-1.5 py-1 text-xs"
-                                    />
-                                    <span>mm =</span>
-                                    <input
-                                      type="number"
-                                      min="0.01"
-                                      step="any"
-                                      aria-label="World metres"
-                                      value={a.scale.custom.worldMeters}
-                                      onChange={(e) =>
-                                        updateAssignment(a.targetWorkspaceId, (prev) => ({
-                                          ...prev,
-                                          scale: {
-                                            kind: 'custom',
-                                            custom: {
-                                              mode: 'metric',
-                                              paperMm: prev.scale.kind === 'custom' && prev.scale.custom.mode === 'metric' ? prev.scale.custom.paperMm : 10,
-                                              worldMeters: Number(e.target.value),
-                                            },
-                                          },
-                                        }))
-                                      }
-                                      className="w-16 bg-slate-800 border border-slate-600 rounded px-1.5 py-1 text-xs"
-                                    />
-                                    <span>m</span>
-                                  </div>
+                                    <button
+                                      type="submit"
+                                      className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer"
+                                    >
+                                      Add &amp; Assign
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setInlineCustom(null)}
+                                      className="px-2 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </form>
                                 )}
                               </div>
-                            </div>
-                          )}
+                            ) : (
+                              <div className="space-y-3">
+                                {claimed.map((a, idx) => {
+                                  const ws = allWorkspaces.find((w) => w.id === a.targetWorkspaceId);
+                                  const wsType: WorkspaceType = ws?.type ?? 'floor';
+                                  const wsName = ws?.name || 'workspace';
+                                  const optsOpen = !!expandedOptions[a.targetWorkspaceId];
+                                  const isCustomForThisSlot =
+                                    inlineCustom?.pageKey === row.key &&
+                                    inlineCustom.replaceWorkspaceId === a.targetWorkspaceId;
 
-                          <label className="flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={a.mixedScaleAdvisory}
-                              onChange={(e) =>
-                                updateAssignment(a.targetWorkspaceId, (prev) => ({
-                                  ...prev,
-                                  mixedScaleAdvisory: e.target.checked,
-                                }))
-                              }
-                            />
-                            <span>Sheet contains mixed scales or scanned details (verify chosen region)</span>
-                          </label>
+                                  return (
+                                    <div
+                                      key={a.targetWorkspaceId}
+                                      className={`space-y-2.5 ${
+                                        idx > 0 ? 'pt-3 border-t border-slate-800/90' : ''
+                                      }`}
+                                    >
+                                      {/* Side-by-side Dropdown 1 (Workspace Type) + Dropdown 2 (Workspace Name / Target) */}
+                                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                                        <label className="sm:col-span-5 block space-y-1">
+                                          <span className="text-[11px] font-medium text-slate-300 block">
+                                            Workspace type
+                                          </span>
+                                          <select
+                                            aria-label={
+                                              idx === 0
+                                                ? `Workspace type for Page ${row.pageNumber}`
+                                                : `Workspace type for Page ${row.pageNumber} (${idx + 1})`
+                                            }
+                                            disabled={committing}
+                                            value={wsType}
+                                            onChange={(e) =>
+                                              handleRowTypeChange(
+                                                row.sourceDocumentId,
+                                                row.pageNumber,
+                                                e.target.value,
+                                                a.targetWorkspaceId
+                                              )
+                                            }
+                                            className="w-full bg-slate-900 border border-slate-700 hover:border-slate-500 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                                          >
+                                            <option value="skip">Skip page</option>
+                                            {WORKSPACE_TYPES.map((t) => (
+                                              <option key={t} value={t}>
+                                                {WORKSPACE_TYPE_LABELS[t]}
+                                              </option>
+                                            ))}
+                                          </select>
+                                        </label>
+
+                                        <div className="sm:col-span-7 space-y-1">
+                                          <div className="flex items-center justify-between gap-2">
+                                            <span className="text-[11px] font-medium text-slate-300 flex items-center gap-1.5 flex-wrap">
+                                              <span>Workspace name</span>
+                                              {a.targetMode === 'create' && (
+                                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-900/60 text-emerald-300 font-semibold">
+                                                  New
+                                                </span>
+                                              )}
+                                              {ws?.hasUnderlay && (
+                                                <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-900/70 text-amber-200 font-semibold">
+                                                  Replaces Underlay
+                                                </span>
+                                              )}
+                                            </span>
+                                            {claimed.length > 1 && (
+                                              <button
+                                                type="button"
+                                                disabled={committing}
+                                                onClick={() => handleRemoveAssignment(a.targetWorkspaceId)}
+                                                className="text-[11px] text-slate-400 hover:text-red-300 cursor-pointer"
+                                              >
+                                                Remove
+                                              </button>
+                                            )}
+                                          </div>
+                                          <select
+                                            aria-label={
+                                              idx === 0
+                                                ? `Workspace name for Page ${row.pageNumber}`
+                                                : `Workspace name for Page ${row.pageNumber} (${idx + 1})`
+                                            }
+                                            disabled={committing}
+                                            value={
+                                              isCustomForThisSlot
+                                                ? 'custom'
+                                                : `existing:${a.targetWorkspaceId}`
+                                            }
+                                            onChange={(e) =>
+                                              handleRowTargetChange(
+                                                row.sourceDocumentId,
+                                                row.pageNumber,
+                                                wsType,
+                                                e.target.value,
+                                                a.targetWorkspaceId
+                                              )
+                                            }
+                                            className="w-full bg-slate-900 border border-slate-700 hover:border-slate-500 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                                          >
+                                            {renderScopedTargetOptions(wsType, a.targetWorkspaceId)}
+                                          </select>
+                                        </div>
+                                      </div>
+
+                                      {/* Inline Custom Name Input (no redundant type dropdown) */}
+                                      {isCustomForThisSlot && inlineCustom && (
+                                        <form
+                                          onSubmit={handleConfirmInlineCustom}
+                                          className="rounded-lg border border-sky-600/50 bg-slate-900/90 p-2.5 flex flex-wrap items-center gap-2"
+                                        >
+                                          <span className="text-[11px] font-semibold text-sky-300 shrink-0">
+                                            New {WORKSPACE_TYPE_LABELS[inlineCustom.wsType]}:
+                                          </span>
+                                          <input
+                                            type="text"
+                                            aria-label="Custom workspace label"
+                                            value={inlineCustom.label}
+                                            onChange={(e) =>
+                                              setInlineCustom((prev) =>
+                                                prev ? { ...prev, label: e.target.value } : null
+                                              )
+                                            }
+                                            placeholder={`e.g. ${
+                                              inlineCustom.wsType === 'floor'
+                                                ? 'Walkout Basement'
+                                                : inlineCustom.wsType === 'roof'
+                                                ? 'Detached Shop Roof'
+                                                : inlineCustom.wsType === 'elevation'
+                                                ? 'Garage Elevations'
+                                                : 'Custom label'
+                                            }`}
+                                            autoFocus
+                                            className="flex-1 min-w-[160px] bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                                          />
+                                          <button
+                                            type="submit"
+                                            className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer"
+                                          >
+                                            Add &amp; Assign
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={() => setInlineCustom(null)}
+                                            className="px-2 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer"
+                                          >
+                                            Cancel
+                                          </button>
+                                        </form>
+                                      )}
+
+                                      {renderScaleSelect(a, wsName)}
+
+                                      {/* Progressive Disclosure: Resolution & Mixed-Scale Options */}
+                                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                                        <button
+                                          type="button"
+                                          disabled={committing}
+                                          onClick={() =>
+                                            setExpandedOptions((prev) => ({
+                                              ...prev,
+                                              [a.targetWorkspaceId]: !prev[a.targetWorkspaceId],
+                                            }))
+                                          }
+                                          className="text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer"
+                                        >
+                                          {optsOpen
+                                            ? '▾ Hide options'
+                                            : `▸ Options (${a.edge} px${a.mixedScaleAdvisory ? ' · Mixed scale' : ''})`}
+                                        </button>
+                                        {idx === claimed.length - 1 &&
+                                          !isAddingSecond &&
+                                          !isCustomForThisSlot && (
+                                            <button
+                                              type="button"
+                                              disabled={committing}
+                                              onClick={() => setAddingSecondForPage(row.key)}
+                                              className="text-[11px] text-sky-400 hover:text-sky-300 font-medium cursor-pointer"
+                                            >
+                                              + Assign to another workspace
+                                            </button>
+                                          )}
+                                      </div>
+
+                                      {optsOpen && (
+                                        <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 space-y-2 text-xs">
+                                          <label className="flex items-center justify-between gap-3">
+                                            <span className="text-[11px] text-slate-300">
+                                              Target resolution
+                                            </span>
+                                            <select
+                                              aria-label={`Resolution for ${wsName}`}
+                                              disabled={committing}
+                                              value={a.edge}
+                                              onChange={(e) =>
+                                                updateAssignment(a.targetWorkspaceId, (prev) => ({
+                                                  ...prev,
+                                                  edge: Number(e.target.value),
+                                                }))
+                                              }
+                                              className="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-xs text-slate-100"
+                                            >
+                                              <option value={3400}>Standard — 3400 px</option>
+                                              <option value={5000}>High — 5000 px</option>
+                                              <option value={6000}>Maximum — 6000 px</option>
+                                            </select>
+                                          </label>
+                                          <label className="flex items-center gap-2 text-[11px] text-slate-400 cursor-pointer">
+                                            <input
+                                              type="checkbox"
+                                              checked={a.mixedScaleAdvisory}
+                                              onChange={(e) =>
+                                                updateAssignment(a.targetWorkspaceId, (prev) => ({
+                                                  ...prev,
+                                                  mixedScaleAdvisory: e.target.checked,
+                                                }))
+                                              }
+                                            />
+                                            <span>
+                                              Sheet contains mixed scales or scanned details (verify chosen region)
+                                            </span>
+                                          </label>
+                                        </div>
+                                      )}
+                                    </div>
+                                  );
+                                })}
+
+                                {/* Inline "+ Assign to another workspace" compact Type picker */}
+                                {isAddingSecond && (
+                                  <div className="pt-2.5 border-t border-slate-800/90 space-y-1.5">
+                                    <div className="flex items-center justify-between">
+                                      <span className="text-[11px] font-medium text-sky-300">
+                                        Add another workspace for Page {row.pageNumber}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => setAddingSecondForPage(null)}
+                                        className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                    <select
+                                      aria-label={`Add workspace type for Page ${row.pageNumber}`}
+                                      disabled={committing}
+                                      value="skip"
+                                      onChange={(e) =>
+                                        handleRowTypeChange(
+                                          row.sourceDocumentId,
+                                          row.pageNumber,
+                                          e.target.value
+                                        )
+                                      }
+                                      className="w-full sm:w-64 bg-slate-900 border border-sky-500/60 rounded-lg px-3 py-2 text-xs text-slate-100"
+                                    >
+                                      <option value="skip">Select workspace type…</option>
+                                      {WORKSPACE_TYPES.map((t) => (
+                                        <option key={t} value={t}>
+                                          {WORKSPACE_TYPE_LABELS[t]}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                )}
+
+                                {/* Inline custom creator triggered from "+ Assign to another workspace" fallback */}
+                                {isCustomOpenUnassigned && inlineCustom && (
+                                  <form
+                                    onSubmit={handleConfirmInlineCustom}
+                                    className="rounded-lg border border-sky-600/50 bg-slate-900/90 p-2.5 flex flex-wrap items-center gap-2"
+                                  >
+                                    <span className="text-[11px] font-semibold text-sky-300 shrink-0">
+                                      New {WORKSPACE_TYPE_LABELS[inlineCustom.wsType]}:
+                                    </span>
+                                    <input
+                                      type="text"
+                                      aria-label="Custom workspace label"
+                                      value={inlineCustom.label}
+                                      onChange={(e) =>
+                                        setInlineCustom((prev) =>
+                                          prev ? { ...prev, label: e.target.value } : null
+                                        )
+                                      }
+                                      placeholder={`e.g. ${
+                                        inlineCustom.wsType === 'floor'
+                                          ? 'Walkout Basement'
+                                          : inlineCustom.wsType === 'roof'
+                                          ? 'Detached Shop Roof'
+                                          : inlineCustom.wsType === 'elevation'
+                                          ? 'Garage Elevations'
+                                          : 'Custom label'
+                                      }`}
+                                      autoFocus
+                                      className="flex-1 min-w-[160px] bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                                    />
+                                    <button
+                                      type="submit"
+                                      className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer"
+                                    >
+                                      Add &amp; Assign
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setInlineCustom(null)}
+                                      className="px-2 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </form>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </div>
                       );
                     })}
                   </div>
-                )}
-
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Architectural scale presets establish a <strong>proposed</strong> scale only — always verify against a known dimension or scale bar using Tape Measure.
-                </p>
-              </div>
+                </>
+              )}
             </div>
           ) : (
             /* Step 2: Reviewed Assignment Summary & Preflight Gate */
@@ -1445,7 +1985,8 @@ export function ProjectDrawingImportModal({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-semibold">
-                    Project Storage Budget Preflight ({assignments.length} persisted sheet{assignments.length === 1 ? '' : 's'})
+                    Project Storage Budget Preflight ({assignments.length} persisted sheet
+                    {assignments.length === 1 ? '' : 's'})
                   </div>
                   <label className="flex items-center gap-1.5 text-[11px] text-slate-300">
                     <span className="font-semibold text-slate-400">Storage Target:</span>
@@ -1462,17 +2003,25 @@ export function ProjectDrawingImportModal({
                 </div>
                 {budgetPlan.ok ? (
                   <div>
-                    Adaptive per-sheet budget: <strong>{budgetPlan.perUnderlayBudget.toLocaleString()} chars</strong> · Max projected project size:{' '}
+                    Adaptive per-sheet budget:{' '}
+                    <strong>{budgetPlan.perUnderlayBudget.toLocaleString()} chars</strong> · Max
+                    projected project size:{' '}
                     <strong>{(budgetPlan.projectedMaxProjectChars / 1_000_000).toFixed(2)}M / 4.00M chars</strong>.
                     {budgetPlan.isReducedBudget && (
-                      <span> Sheets will be adaptively compressed/downsampled to stay within the 4.0M project limit while preserving readability.</span>
+                      <span>
+                        {' '}
+                        Sheets will be adaptively compressed/downsampled to stay within the 4.0M
+                        project limit while preserving readability.
+                      </span>
                     )}
                   </div>
                 ) : (
                   <div className="space-y-1">
                     <div>{budgetPlan.error}</div>
                     <div className="text-[11px] text-red-300/90">
-                      Tip: Use <strong>Balanced — Multi-Sheet</strong> for multi-sheet projects, replace an existing workspace sheet, or remove an unused underlay to free space.
+                      Tip: Use <strong>Balanced — Multi-Sheet</strong> for multi-sheet projects,
+                      replace an existing workspace sheet, or remove an unused underlay to free
+                      space.
                     </div>
                   </div>
                 )}
@@ -1486,16 +2035,14 @@ export function ProjectDrawingImportModal({
                 )}
               </div>
 
-              {/* Conditional Project-Level Exterior Envelope Authority Setup (EXT-AUTH-R1-A) */}
+              {/* Conditional Project-Level Exterior Envelope Authority Setup (PR #58) */}
               {showImportAuthoritySetup && (
                 <div
                   aria-label="Exterior Envelope Authority setup"
                   className="rounded-xl border border-sky-700/50 bg-slate-950/75 p-3.5 space-y-2.5 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="font-bold text-sky-200">
-                      Exterior Envelope Authority
-                    </div>
+                    <div className="font-bold text-sky-200">Exterior Envelope Authority</div>
                     <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-950/80 text-sky-300 border border-sky-700/60">
                       {existingAuthority ? 'Existing Project Policy' : 'Suggested Defaults'}
                     </span>
@@ -1575,7 +2122,8 @@ export function ProjectDrawingImportModal({
                     })}
                   </div>
                   <p className="text-[10px] text-slate-400">
-                    Sets project measurement strategy. Scale verification (Tape Measure) remains required before project totals are eligible.
+                    Sets project measurement strategy. Scale verification (Tape Measure) remains
+                    required before project totals are eligible.
                   </p>
                 </div>
               )}
@@ -1584,7 +2132,8 @@ export function ProjectDrawingImportModal({
               {replacedWorkspaces.length > 0 && (
                 <div className="rounded-xl border border-amber-500/60 bg-amber-950/30 p-3.5 space-y-2 text-xs text-amber-100">
                   <div className="font-bold text-amber-300">
-                    Confirm Existing Underlay Replacement ({replacedWorkspaces.length} workspace{replacedWorkspaces.length === 1 ? '' : 's'})
+                    Confirm Existing Underlay Replacement ({replacedWorkspaces.length} workspace
+                    {replacedWorkspaces.length === 1 ? '' : 's'})
                   </div>
                   <p>{COMMITTED_GEOMETRY_CALIBRATION_WARNING}</p>
                   <p className="text-amber-200/90">
@@ -1598,7 +2147,8 @@ export function ProjectDrawingImportModal({
                       onChange={(e) => setReplacementConfirmed(e.target.checked)}
                     />
                     <span>
-                      I confirm replacing the existing underlay and calibration on the workspace(s) above (existing drafted geometry will be preserved).
+                      I confirm replacing the existing underlay and calibration on the workspace(s)
+                      above (existing drafted geometry will be preserved).
                     </span>
                   </label>
                 </div>
@@ -1607,12 +2157,18 @@ export function ProjectDrawingImportModal({
           )}
 
           {error && (
-            <div role="alert" className="mt-4 rounded-lg border border-red-500/60 bg-red-950/40 px-3.5 py-2.5 text-xs text-red-200">
+            <div
+              role="alert"
+              className="mt-4 rounded-lg border border-red-500/60 bg-red-950/40 px-3.5 py-2.5 text-xs text-red-200"
+            >
               {error}
             </div>
           )}
           {commitProgress && (
-            <div role="status" className="mt-4 rounded-lg border border-sky-500/50 bg-sky-950/40 px-3.5 py-2.5 text-xs text-sky-200">
+            <div
+              role="status"
+              className="mt-4 rounded-lg border border-sky-500/50 bg-sky-950/40 px-3.5 py-2.5 text-xs text-sky-200"
+            >
               {commitProgress}
             </div>
           )}
@@ -1657,12 +2213,67 @@ export function ProjectDrawingImportModal({
                 onClick={() => void handleCommit()}
                 className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-slate-700 disabled:text-slate-400 text-white text-xs font-bold cursor-pointer"
               >
-                {committing ? 'Importing…' : `Import ${assignments.length} Sheet${assignments.length === 1 ? '' : 's'}`}
+                {committing
+                  ? 'Importing…'
+                  : `Import ${assignments.length} Sheet${assignments.length === 1 ? '' : 's'}`}
               </button>
             )}
           </div>
         </div>
       </section>
+
+      {/* Click-to-Enlarge Thumbnail Lightbox Preview */}
+      {lightboxKey && lightboxInfo && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Full-size preview of Page ${lightboxInfo.pageNum}`}
+          onClick={() => setLightboxKey(null)}
+          className="fixed inset-0 z-[110] bg-black/85 flex items-center justify-center p-6"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-slate-900 border border-slate-700 rounded-xl max-w-5xl max-h-[90vh] w-full flex flex-col overflow-hidden shadow-2xl"
+          >
+            <div className="px-4 py-2.5 border-b border-slate-800 flex items-center justify-between gap-4">
+              <div className="text-xs text-slate-200 font-semibold">
+                {lightboxInfo.docName} · Page {lightboxInfo.pageNum}
+                {lightboxInfo.meta && (
+                  <span className="text-slate-400 font-normal ml-2">
+                    (
+                    {formatPdfSheetDimensions(
+                      lightboxInfo.meta.pageWidthPoints,
+                      lightboxInfo.meta.pageHeightPoints,
+                      unitSystem
+                    )}
+                    {lightboxInfo.meta.rotation !== 0 ? `, ${lightboxInfo.meta.rotation}°` : ''})
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setLightboxKey(null)}
+                className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs text-slate-200 cursor-pointer"
+              >
+                Close Preview
+              </button>
+            </div>
+            <div className="flex-1 overflow-auto p-4 bg-slate-950 flex items-center justify-center min-h-[360px]">
+              {lightboxInfo.src ? (
+                <img
+                  src={lightboxInfo.src}
+                  alt={`Enlarged preview of page ${lightboxInfo.pageNum}`}
+                  className="max-w-full max-h-[76vh] object-contain bg-white rounded shadow"
+                />
+              ) : (
+                <span className="text-xs text-slate-400">
+                  {lightboxLoading ? 'Rendering enlarged preview…' : 'Preview unavailable.'}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>,
     document.body
   );
