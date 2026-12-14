@@ -5,6 +5,7 @@ import {
   createProjectDocument,
   readProjectDocument,
   serializeProjectDocument,
+  workspaceFloorplan,
   type ProjectDocument,
 } from '../src/engine/projectDocument';
 import {
@@ -18,10 +19,11 @@ import {
   updateWorkspaceView,
 } from '../src/engine/workspaceController';
 import {
-  buildSuggestedElevationImportAuthorityLayers,
+  buildRecommendedAuthorityPolicy,
   validateExteriorEnvelopeAuthority,
   type ExteriorEnvelopeAuthorityPolicy,
 } from '../src/engine/models/exteriorEnvelopeAuthority';
+import { measureFloor } from '../src/engine/measurements/floor/measureFloor';
 import { reconcileProjectExteriorEnvelope } from '../src/engine/measurements/exteriorEnvelopeAuthority';
 import {
   DEFAULT_ELEVATION_OPENING_DEDUCTIONS,
@@ -195,8 +197,13 @@ test('EXT-AUTH-R1-A: Single-source Automatic resolution & multi-workspace family
   assert.equal(floorOnly.layers.cladding.eligibility, 'eligible');
   assert.ok(floorOnly.layers.cladding.measuredSubtotal > 0);
   assert.equal(floorOnly.layers.cladding.authoritativeTotal, floorOnly.layers.cladding.measuredSubtotal);
-  // Both Floor workspaces contributed to the aggregated cladding group
-  assert.equal(floorOnly.layers.cladding.groups[0].sourceWorkspaceIds.length, 2);
+  // Both Floor workspaces contributed to the aggregated cladding contributions
+  const claddingWsIds = new Set(
+    floorOnly.layers.cladding.contributions
+      .filter((c) => c.state === 'measured_valid')
+      .map((c) => c.workspaceId)
+  );
+  assert.equal(claddingWsIds.size, 2);
 
   // Add an Elevation workspace in default Cladding Only mode (zero sheathing/WRB emitted by Elevation)
   doc = addWorkspace(doc, 'ws-elev-1', 'Front & Back Elevations', 'elevation');
@@ -255,7 +262,6 @@ test('EXT-AUTH-R1-A: Automatic authority accounts for unresolved/scale-unverifie
   const policy: ExteriorEnvelopeAuthorityPolicy = {
     mode: 'explicit',
     layers: { cladding: { source: 'elevation' } },
-    elevationCoverage: 'complete',
   };
   doc = replaceExteriorEnvelopeAuthority(doc, policy);
 
@@ -270,53 +276,47 @@ test('EXT-AUTH-R1-A: Automatic authority accounts for unresolved/scale-unverifie
   approx(partial.layers.cladding.elevationMeasuredSubtotal, 700);
   assert.ok(partial.layers.cladding.issues.some((i) => i.code === 'scale_unverified' && i.severity === 'unresolved'));
 
-  // 3. Verify Workspace 1's scale -> both Elevation workspaces aggregate (700 SF) & authoritativeTotal === 700!
+  // 3. Verify Workspace 1's scale -> both Elevation workspaces aggregate (700 SF) & authoritativeTotal === 700 immediately!
   doc = selectWorkspace(doc, 'ws-elev-1');
   doc = updateWorkspaceView(doc, 'ws-elev-1', { ...createBlankProject(), underlay: makeUnderlay('verified') });
-  // Note: same underlay src -> updating calibration status does NOT invalidate elevationCoverage!
   const eligible = reconcileProjectExteriorEnvelope(doc);
-  assert.equal(eligible.elevationCoverage, 'complete');
+  assert.equal(eligible.elevationWorkspaceCount, 2);
   assert.equal(eligible.layers.cladding.eligibility, 'eligible');
   approx(eligible.layers.cladding.measuredSubtotal, 700);
   approx(eligible.layers.cladding.authoritativeTotal!, 700);
 });
 
-test('EXT-AUTH-R1-A: Elevation coverage confirmation invalidates on Elevation workspace add/remove/drawing assign, but NOT on ordinary drafting edits', () => {
-  let doc = createFloorProject('proj-cov');
+test('EXT-AUTH-R1-A: Recommended split policy persists cleanly across workspace changes & pre-measured Floor cache matches standalone reconciliation', () => {
+  let doc = createFloorProject('proj-rec');
   doc = addWorkspace(doc, 'ws-elev-1', 'Elevation 1', 'elevation');
-  doc = replaceExteriorEnvelopeAuthority(doc, {
-    mode: 'explicit',
-    layers: buildSuggestedElevationImportAuthorityLayers(),
-    elevationCoverage: 'complete',
-  });
-  assert.equal(doc.exteriorEnvelopeAuthority?.elevationCoverage, 'complete');
-
-  // Ordinary Elevation entity drafting edit preserves 'complete'
   doc = replaceElevationState(
     doc,
     'ws-elev-1',
     [{ id: 'asm-1', name: 'Elevation 1' }],
     [makeElevationSurface('surf-1', 'asm-1', 20, 10)]
   );
-  assert.equal(doc.exteriorEnvelopeAuthority?.elevationCoverage, 'complete');
+  doc = replaceExteriorEnvelopeAuthority(doc, buildRecommendedAuthorityPolicy('Default split'));
 
-  // Adding a new Elevation workspace resets coverage to 'partial_unresolved'
+  const standalone = reconcileProjectExteriorEnvelope(doc);
+  assert.equal(standalone.elevationWorkspaceCount, 1);
+  assert.equal(standalone.layers.cladding.selectedSource, 'elevation');
+  assert.equal(standalone.layers.cladding.eligibility, 'eligible');
+  approx(standalone.layers.cladding.authoritativeTotal!, 200);
+  assert.equal(standalone.layers.sheathing.selectedSource, 'floor');
+  assert.equal(standalone.layers.sheathing.eligibility, 'eligible');
+
+  // Pre-measured Floor cache produces identical results without re-running measureFloor
+  const floorByWorkspaceId = new Map(
+    doc.workspaces
+      .filter((w) => w.type === 'floor')
+      .map((w) => [w.id, measureFloor(w.id, workspaceFloorplan(doc, w.id))] as const)
+  );
+  const cached = reconcileProjectExteriorEnvelope(doc, { floorByWorkspaceId });
+  assert.deepEqual(cached, standalone);
+
+  // Adding, removing, or reassigning Elevation drawings preserves saved layer authority
   doc = addWorkspace(doc, 'ws-elev-2', 'Elevation 2', 'elevation');
-  assert.equal(doc.exteriorEnvelopeAuthority?.elevationCoverage, 'partial_unresolved');
-
-  // Re-confirm complete, then remove ws-elev-2 -> resets to 'partial_unresolved'
-  doc = replaceExteriorEnvelopeAuthority(doc, {
-    ...doc.exteriorEnvelopeAuthority!,
-    elevationCoverage: 'complete',
-  });
   doc = removeWorkspace(doc, 'ws-elev-2');
-  assert.equal(doc.exteriorEnvelopeAuthority?.elevationCoverage, 'partial_unresolved');
-
-  // Re-confirm complete, then assign a new PDF drawing to ws-elev-1 via batch import -> resets to 'partial_unresolved'
-  doc = replaceExteriorEnvelopeAuthority(doc, {
-    ...doc.exteriorEnvelopeAuthority!,
-    elevationCoverage: 'complete',
-  });
   const batch = applyProjectDrawingAssignments(doc, [
     {
       mode: 'existing',
@@ -325,10 +325,9 @@ test('EXT-AUTH-R1-A: Elevation coverage confirmation invalidates on Elevation wo
       underlay: makeUnderlay('verified'),
     },
   ]);
-  assert.equal(batch.document.exteriorEnvelopeAuthority?.elevationCoverage, 'partial_unresolved');
-  // Existing layers were preserved unchanged by subsequent import
   assert.equal(batch.document.exteriorEnvelopeAuthority?.layers.cladding?.source, 'elevation');
   assert.equal(batch.document.exteriorEnvelopeAuthority?.layers.sheathing?.source, 'floor');
+  assert.equal(batch.document.exteriorEnvelopeAuthority?.note, 'Default split');
 });
 
 test('EXT-AUTH-R1-A: Conservative project-level integrated-WRB specification conflict & strict openingTrim vs Elevation-exclusive linear routing', () => {
@@ -387,7 +386,6 @@ test('EXT-AUTH-R1-A: Conservative project-level integrated-WRB specification con
       cladding: { source: 'elevation' },
       openingTrim: { source: 'floor' },
     },
-    elevationCoverage: 'complete',
   });
 
   const ledger = reconcileProjectExteriorEnvelope(doc);
@@ -424,13 +422,21 @@ test('EXT-AUTH-R1-A: Schema v3 persistence round-trip & strict validation reject
       sheathing: { source: 'floor' },
       wrb: { source: 'excluded', exclusionReason: 'Existing housewrap retained' },
     },
-    elevationCoverage: 'partial_unresolved',
     note: 'Owner-confirmed strategy',
   });
 
   const serialized = serializeProjectDocument(doc);
   const reloaded = readProjectDocument(JSON.parse(serialized));
   assert.deepEqual(reloaded.exteriorEnvelopeAuthority, doc.exteriorEnvelopeAuthority);
+
+  // Gracefully tolerates legacy elevationCoverage property from prior v2.16.3 saves
+  assert.doesNotThrow(() =>
+    validateExteriorEnvelopeAuthority({
+      mode: 'explicit',
+      layers: { cladding: { source: 'elevation' } },
+      elevationCoverage: 'partial_unresolved',
+    })
+  );
 
   // Invalid: excluded without reason
   assert.throws(() =>

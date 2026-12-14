@@ -876,8 +876,7 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
             </div>
           </div>
 
-          {(report.exteriorEnvelopeLedger.hasFloorWorkspaces ||
-            report.exteriorEnvelopeLedger.hasElevationWorkspaces) && (
+          {report.exteriorEnvelopeLedger.hasElevationWorkspaces && (
             <button
               type="button"
               onClick={onOpenExteriorAuthorityModal}

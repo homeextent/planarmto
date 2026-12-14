@@ -336,7 +336,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     expect(await inspector.textContent()).toBe(qtyAfterOpeningMove);
   });
 
-  test('EXT-AUTH-R1-A: PDF-import conditional Authority setup, synchronized Floor/Elevation banners, supersession reassurance & coverage confirmation', async ({ page }) => {
+  test('EXT-AUTH-R1-A: PDF-import conditional Authority setup, synchronized Floor/Elevation banners, supersession reassurance & simplified modal', async ({ page }) => {
     await page.goto('/');
     await page.waitForSelector('canvas');
 
@@ -390,9 +390,9 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await elevInspector.getByRole('tab', { name: 'Quantities' }).click();
     const elevBanner = elevInspector.getByLabel('Project Exterior Envelope Authority');
     await expect(elevBanner).toBeVisible();
-    await expect(elevBanner.getByText('Confirmed').first()).toBeVisible();
+    await expect(elevBanner.getByText('Authoritative').first()).toBeVisible();
 
-    // 3. Switch to Floor workspace, verify synchronized banner & open Exterior Envelope Authority modal
+    // 3. Switch to Floor workspace, verify synchronized banner & open simplified Exterior Envelope Authority modal
     await wsGroup.getByRole('button', { name: /Floor: Level 1/ }).click();
     const floorInspector = page.getByRole('complementary', { name: 'Floor workspace inspector' });
     await floorInspector.getByRole('tab', { name: 'Quantities' }).click();
@@ -400,12 +400,14 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await expect(floorBanner).toBeVisible();
     await expect(floorBanner.getByText('Superseded (Elev)').first()).toBeVisible();
 
-    // Open Authority modal, confirm Complete Exterior Coverage & save
+    // Open simplified Authority modal: verify active workspace readout, 1-click preset & absence of legacy coverage radio gate
     await floorBanner.getByRole('button', { name: 'Manage Authority' }).click();
     const authModal = page.getByRole('dialog', { name: 'Exterior Envelope Measurement Authority' });
     await expect(authModal).toBeVisible();
+    await expect(authModal.getByText('1 Elevation workspace active')).toBeVisible();
     await expect(authModal.getByLabel('Exterior Cladding authority')).toHaveValue('elevation');
-    await authModal.getByLabel(/Complete Exterior Coverage/i).check();
+    await expect(authModal.getByLabel(/Complete Exterior Coverage/i)).toHaveCount(0);
+    await authModal.getByRole('button', { name: 'Apply Recommended Split' }).click();
     await authModal.getByRole('button', { name: 'Save Authority Policy' }).click();
     await expect(authModal).toBeHidden();
 
