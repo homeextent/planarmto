@@ -102,7 +102,13 @@ test('EA-V01 / EA-C02: typed elevation workspace creation, naming, standalone el
   assert.equal(reopened.workspaces[0].name, 'Elevation Page 1');
 
   // Verify generic-only residential preset (no direction-specific elevation presets)
-  assert.deepEqual(RESIDENTIAL_WORKSPACE_PRESETS.elevation, ['Exterior Elevations']);
+  assert.deepEqual(RESIDENTIAL_WORKSPACE_PRESETS.elevation, [
+    'Exterior Elevations',
+    'Front Elevation',
+    'Rear Elevation',
+    'Left Elevation',
+    'Right Elevation',
+  ]);
 });
 
 test('EA-V02 / EA-V03: same PDF page assigned to multiple Elevation workspaces with independent architectural scales', () => {

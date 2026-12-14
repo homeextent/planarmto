@@ -118,8 +118,8 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await dialog.getByLabel('Workspace type for Page 1').selectOption('elevation');
     await expect(dialog.getByLabel('Workspace name for Page 1').locator('option:checked')).toContainText('Exterior Elevations');
     await dialog.getByTestId('import-page-row-1').getByRole('button', { name: '+ Assign to another workspace' }).click();
-    // Since the only Elevation preset is already staged, choosing Elevation falls straight back to the inline custom-name input
     await dialog.getByLabel('Add workspace type for Page 1').selectOption('elevation');
+    await dialog.getByLabel('Workspace name for Page 1 (2)').selectOption('custom');
     await dialog.getByLabel('Custom workspace label').fill('Garage Elevations');
     await dialog.getByRole('button', { name: 'Add & Assign' }).click();
 

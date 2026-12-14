@@ -120,6 +120,9 @@ jobs:
       - name: Pre-seeded catalogue and project settings tests
         if: steps.scope.outputs.docs_only != 'true'
         run: npx --no-install tsx --test tests/project-settings-and-catalog.test.ts
+      - name: Exterior Elevation photo import and homography tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/elevation-photo-import.test.ts
       - name: Production build
         if: steps.scope.outputs.docs_only != 'true'
         run: npm run build

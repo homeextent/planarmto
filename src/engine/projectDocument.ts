@@ -135,16 +135,72 @@ function validateGeometry(value: unknown): asserts value is WorkspaceGeometry {
         requireValue(Array.isArray(p.pdfTransform) && p.pdfTransform.length === 6 && p.pdfTransform.every(finite), 'invalid PDF transform');
       }
     }
+    if (u.photoSource !== undefined) {
+      requireValue(u.pdfSource === undefined, 'underlay cannot have both PDF and photo source');
+      const ps = u.photoSource;
+      requireValue(
+        record(ps) &&
+          nonempty(ps.filename) &&
+          finite(ps.originalWidth) &&
+          ps.originalWidth > 0 &&
+          finite(ps.originalHeight) &&
+          ps.originalHeight > 0 &&
+          finite(ps.width) &&
+          ps.width > 0 &&
+          finite(ps.height) &&
+          ps.height > 0 &&
+          typeof ps.rectified === 'boolean' &&
+          nonempty(ps.mime),
+        'invalid photo source'
+      );
+      if (ps.downsampleRatio !== undefined) {
+        requireValue(
+          finite(ps.downsampleRatio) && ps.downsampleRatio > 0 && ps.downsampleRatio <= 1,
+          'invalid photo downsample ratio'
+        );
+      }
+      if (ps.rectification !== undefined) {
+        const r = ps.rectification;
+        requireValue(
+          record(r) &&
+            finite(r.referenceWidthFeet) &&
+            r.referenceWidthFeet > 0 &&
+            finite(r.referenceHeightFeet) &&
+            r.referenceHeightFeet > 0 &&
+            typeof r.cropped === 'boolean',
+          'invalid photo rectification metadata'
+        );
+        if (r.referencePresetLabel !== undefined) {
+          requireValue(nonempty(r.referencePresetLabel), 'invalid photo reference preset label');
+        }
+      }
+    }
     if (u.calibration !== undefined) {
       const c = u.calibration;
       requireValue(record(c), 'invalid underlay calibration');
       const validStatuses = ['uncalibrated', 'preset_unverified', 'verified'];
-      const validMethods = ['none', 'preset', 'custom_scale', 'preset_confirmed', 'two_point'];
+      const validMethods = [
+        'none',
+        'preset',
+        'custom_scale',
+        'photo_rectification',
+        'preset_confirmed',
+        'two_point',
+      ];
       requireValue(validStatuses.includes(c.status as string), 'invalid calibration status');
       requireValue(validMethods.includes(c.method as string), 'invalid calibration method');
       if (c.status === 'uncalibrated') requireValue(c.method === 'none', 'uncalibrated status requires none method');
       if (c.status === 'preset_unverified') {
-        requireValue((c.method === 'preset' || c.method === 'custom_scale') && finite(c.worldFeetPerPaperInch) && c.worldFeetPerPaperInch > 0, 'proposed calibration requires scale factor');
+        if (c.method === 'photo_rectification') {
+          requireValue(u.photoSource !== undefined, 'photo_rectification calibration requires photo source');
+        } else {
+          requireValue(
+            (c.method === 'preset' || c.method === 'custom_scale') &&
+              finite(c.worldFeetPerPaperInch) &&
+              c.worldFeetPerPaperInch > 0,
+            'proposed calibration requires scale factor'
+          );
+        }
       }
       if (c.status === 'verified') {
         requireValue(c.method === 'two_point' || c.method === 'preset_confirmed', 'verified calibration requires two_point or preset_confirmed method');
