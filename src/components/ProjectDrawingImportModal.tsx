@@ -35,8 +35,26 @@ import type {
   BlueprintPdf,
   RenderedBlueprintPage,
 } from '../utils/pdfUnderlayImporter';
+import {
+  buildPhotoUnderlayImage,
+  decodePhotoToCanvas,
+  encodeCanvasToPhotoUnderlay,
+  rectifyPhotoCanvas,
+  validatePhotoFile,
+} from '../utils/photoUnderlayImporter';
+import {
+  PhotoPerspectiveRectifyModal,
+  type PhotoRectificationResultPayload,
+} from './PhotoPerspectiveRectifyModal';
 
 const MAX_PDF_BYTES = 80 * 1024 * 1024;
+const PHOTO_ELEVATION_PRESET_ORDER = [
+  'Front Elevation',
+  'Rear Elevation',
+  'Left Elevation',
+  'Right Elevation',
+  'Exterior Elevations',
+] as const;
 
 interface SessionPdfDoc {
   sourceDocumentId: string;
@@ -46,14 +64,38 @@ interface SessionPdfDoc {
   pdf: BlueprintPdf;
 }
 
-/** Extensible row contract for IMPORT-UX-R1 (PDF pages now; Elevation site photos in ELEV-PHOTO-R1-B). */
-export type ImportRowItem = {
-  kind: 'pdf_page';
-  key: string;
-  sourceDocumentId: string;
-  pageNumber: number;
+interface SessionPhotoDoc {
+  photoId: string;
   filename: string;
-};
+  fileSize: number;
+  originalWidth: number;
+  originalHeight: number;
+  canvas: HTMLCanvasElement;
+  thumbSrc: string;
+}
+
+/** Extensible row contract for IMPORT-UX-R1 & ELEV-PHOTO-R1-B. */
+export type ImportRowItem =
+  | {
+      kind: 'pdf_page';
+      key: string;
+      sourceDocumentId: string;
+      pageNumber: number;
+      filename: string;
+    }
+  | {
+      kind: 'photo';
+      key: string;
+      photoId: string;
+      filename: string;
+    };
+
+interface StagedPhotoAssignment {
+  photoId: string;
+  targetWorkspaceId: string;
+  targetMode: 'existing' | 'create';
+  rectification?: PhotoRectificationResultPayload;
+}
 
 interface StagedWorkspace {
   id: string;
@@ -159,8 +201,17 @@ export function ProjectDrawingImportModal({
   const unitSystem = originDocument.settings.unitSystem;
   const sessionTokenRef = useRef(0);
   const docsRef = useRef<Map<string, SessionPdfDoc>>(new Map());
+  const photosRef = useRef<Map<string, SessionPhotoDoc>>(new Map());
 
   const [docs, setDocs] = useState<SessionPdfDoc[]>([]);
+  const [photos, setPhotos] = useState<SessionPhotoDoc[]>([]);
+  const [photoAssignments, setPhotoAssignments] = useState<StagedPhotoAssignment[]>([]);
+  const [rectifyingPhotoId, setRectifyingPhotoId] = useState<string | null>(null);
+  const [photoInlineCustom, setPhotoInlineCustom] = useState<{
+    photoId: string;
+    replaceWorkspaceId?: string;
+    label: string;
+  } | null>(null);
   const [activeDocId, setActiveDocId] = useState<string>('');
   const [batchIndex, setBatchIndex] = useState(0);
   const [previews, setPreviews] = useState<Record<string, string>>({});
@@ -195,22 +246,29 @@ export function ProjectDrawingImportModal({
       workspaceTypeById.set(w.id, w.type);
       types.add(w.type);
     }
-    const assignedIds = new Set(assignments.map((a) => a.targetWorkspaceId));
+    const assignedIds = new Set([
+      ...assignments.map((a) => a.targetWorkspaceId),
+      ...photoAssignments.map((p) => p.targetWorkspaceId),
+    ]);
     for (const sw of stagedWorkspaces) {
       workspaceTypeById.set(sw.id, sw.type);
       if (assignedIds.has(sw.id)) types.add(sw.type);
     }
     if (!types.has('floor') || !types.has('elevation')) return false;
     if (!originDocument.exteriorEnvelopeAuthority) return true;
-    return assignments.some((a) => {
-      const targetType = workspaceTypeById.get(a.targetWorkspaceId);
-      return targetType === 'floor' || targetType === 'elevation';
-    });
+    return (
+      photoAssignments.length > 0 ||
+      assignments.some((a) => {
+        const targetType = workspaceTypeById.get(a.targetWorkspaceId);
+        return targetType === 'floor' || targetType === 'elevation';
+      })
+    );
   }, [
     originDocument.workspaces,
     originDocument.exteriorEnvelopeAuthority,
     stagedWorkspaces,
     assignments,
+    photoAssignments,
   ]);
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [committing, setCommitting] = useState(false);
@@ -223,6 +281,11 @@ export function ProjectDrawingImportModal({
       void d.pdf.destroy();
     }
     docsRef.current.clear();
+    for (const p of photosRef.current.values()) {
+      p.canvas.width = 0;
+      p.canvas.height = 0;
+    }
+    photosRef.current.clear();
   };
 
   useEffect(() => {
@@ -253,9 +316,59 @@ export function ProjectDrawingImportModal({
 
     const errors: string[] = [];
     const added: SessionPdfDoc[] = [];
+    const addedPhotos: SessionPhotoDoc[] = [];
 
     for (const file of files) {
       if (token !== sessionTokenRef.current) break;
+      const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+      if (!isPdf) {
+        const check = validatePhotoFile(file);
+        if (check.ok === false) {
+          errors.push(`"${file.name}": ${check.error}`);
+          continue;
+        }
+        if (totalBytes + file.size > MAX_SESSION_TOTAL_BYTES) {
+          errors.push(`"${file.name}" would exceed the 200 MB combined session limit.`);
+          continue;
+        }
+        try {
+          const decoded = await decodePhotoToCanvas(file);
+          if (token !== sessionTokenRef.current) {
+            decoded.canvas.width = 0;
+            decoded.canvas.height = 0;
+            break;
+          }
+          // Generate lightweight thumbnail data URL
+          const thumbCanvas = document.createElement('canvas');
+          const thumbScale = Math.min(1, 360 / Math.max(1, decoded.originalWidth, decoded.originalHeight));
+          thumbCanvas.width = Math.max(1, Math.round(decoded.originalWidth * thumbScale));
+          thumbCanvas.height = Math.max(1, Math.round(decoded.originalHeight * thumbScale));
+          const tCtx = thumbCanvas.getContext('2d');
+          let thumbSrc = '';
+          if (tCtx) {
+            tCtx.drawImage(decoded.canvas, 0, 0, thumbCanvas.width, thumbCanvas.height);
+            thumbSrc = thumbCanvas.toDataURL('image/jpeg', 0.8);
+          }
+          thumbCanvas.width = 0;
+          thumbCanvas.height = 0;
+
+          const entry: SessionPhotoDoc = {
+            photoId: uuidv4(),
+            filename: file.name,
+            fileSize: file.size,
+            originalWidth: decoded.originalWidth,
+            originalHeight: decoded.originalHeight,
+            canvas: decoded.canvas,
+            thumbSrc,
+          };
+          photosRef.current.set(entry.photoId, entry);
+          addedPhotos.push(entry);
+          totalBytes += file.size;
+        } catch (err) {
+          errors.push(`"${file.name}": ${err instanceof Error ? err.message : 'Unable to decode photo.'}`);
+        }
+        continue;
+      }
       if (docCount >= MAX_SESSION_PDF_DOCUMENTS) {
         errors.push(`Session limit reached (${MAX_SESSION_PDF_DOCUMENTS} PDF documents max).`);
         break;
@@ -319,6 +432,10 @@ export function ProjectDrawingImportModal({
       }
     }
 
+    if (addedPhotos.length > 0) {
+      setPhotos(Array.from(photosRef.current.values()));
+    }
+
     if (errors.length > 0) {
       setError(errors.join(' '));
     }
@@ -356,7 +473,7 @@ export function ProjectDrawingImportModal({
   const startPage = batchIndex * 12 + 1;
   const endPage = activeDoc ? Math.min(startPage + 11, activeDoc.numPages) : 0;
 
-  const visibleRows: ImportRowItem[] = useMemo(() => {
+  const visibleRows: Array<Extract<ImportRowItem, { kind: 'pdf_page' }>> = useMemo(() => {
     if (!activeDoc) return [];
     const displayName = docDisplayNames.get(activeDoc.sourceDocumentId) || activeDoc.filename;
     return Array.from({ length: endPage - startPage + 1 }, (_, i) => {
@@ -711,11 +828,181 @@ export function ProjectDrawingImportModal({
     setFailedWorkspaceId(null);
   };
 
+  const totalAssignedCount = assignments.length + photoAssignments.length;
+
+  const photoClaimByWorkspaceId = useMemo(() => {
+    const map = new Map<string, StagedPhotoAssignment>();
+    for (const pa of photoAssignments) {
+      map.set(pa.targetWorkspaceId, pa);
+    }
+    return map;
+  }, [photoAssignments]);
+
+  const handleRemovePhoto = (photoId: string) => {
+    const entry = photosRef.current.get(photoId);
+    if (entry) {
+      entry.canvas.width = 0;
+      entry.canvas.height = 0;
+      photosRef.current.delete(photoId);
+    }
+    setPhotos(Array.from(photosRef.current.values()));
+    const existing = photoAssignments.find((p) => p.photoId === photoId);
+    setPhotoAssignments((prev) => prev.filter((p) => p.photoId !== photoId));
+    if (existing?.targetMode === 'create') {
+      setStagedWorkspaces((prev) => prev.filter((w) => w.id !== existing.targetWorkspaceId));
+    }
+    if (photoInlineCustom?.photoId === photoId) setPhotoInlineCustom(null);
+    setReplacementConfirmed(false);
+  };
+
+  const assignPhotoToElevation = (
+    photoId: string,
+    targetWorkspaceId: string,
+    targetMode: 'existing' | 'create',
+    replaceWorkspaceId?: string
+  ) => {
+    setError('');
+    setFailedWorkspaceId(null);
+    setReplacementConfirmed(false);
+    setPhotoAssignments((prev) => {
+      const prior = prev.find((p) => p.photoId === photoId);
+      const filtered = prev.filter((p) => p.photoId !== photoId);
+      return [
+        ...filtered,
+        {
+          photoId,
+          targetWorkspaceId,
+          targetMode,
+          rectification: prior?.rectification,
+        },
+      ];
+    });
+    if (replaceWorkspaceId && replaceWorkspaceId !== targetWorkspaceId) {
+      setStagedWorkspaces((prev) => prev.filter((w) => w.id !== replaceWorkspaceId));
+    }
+  };
+
+  const handlePhotoTypeChange = (photoId: string, value: string, replaceWorkspaceId?: string) => {
+    setError('');
+    if (!value || value === 'skip') {
+      setPhotoAssignments((prev) => prev.filter((p) => p.photoId !== photoId));
+      if (replaceWorkspaceId) {
+        setStagedWorkspaces((prev) => prev.filter((w) => w.id !== replaceWorkspaceId));
+      }
+      if (photoInlineCustom?.photoId === photoId) setPhotoInlineCustom(null);
+      setReplacementConfirmed(false);
+      return;
+    }
+
+    // Photo targets are strictly restricted to Elevation workspaces
+    if (replaceWorkspaceId) return;
+
+    // 1. Prefer first unassigned existing Elevation workspace
+    const availExisting = originDocument.workspaces.find((w) => {
+      if (w.type !== 'elevation') return false;
+      return !assignmentByWorkspaceId.has(w.id) && !photoClaimByWorkspaceId.has(w.id);
+    });
+    if (availExisting) {
+      assignPhotoToElevation(photoId, availExisting.id, 'existing');
+      if (photoInlineCustom?.photoId === photoId) setPhotoInlineCustom(null);
+      return;
+    }
+
+    // 2. Otherwise pick first unused directional Elevation preset
+    const availPreset = PHOTO_ELEVATION_PRESET_ORDER.find(
+      (name) => !existingTypeNames.has(`elevation::${name.toLowerCase()}`)
+    );
+    if (availPreset) {
+      const newId = uuidv4();
+      setStagedWorkspaces((prev) => [...prev, { id: newId, name: availPreset, type: 'elevation' }]);
+      assignPhotoToElevation(photoId, newId, 'create');
+      if (photoInlineCustom?.photoId === photoId) setPhotoInlineCustom(null);
+      return;
+    }
+
+    // 3. Fallback to inline custom Elevation name
+    setPhotoInlineCustom({ photoId, label: '' });
+  };
+
+  const handlePhotoTargetChange = (
+    photoId: string,
+    value: string,
+    replaceWorkspaceId: string
+  ) => {
+    setError('');
+    if (value === 'custom') {
+      setPhotoInlineCustom({ photoId, replaceWorkspaceId, label: '' });
+      return;
+    }
+    if (value.startsWith('existing:')) {
+      const wsId = value.slice('existing:'.length);
+      if (wsId === replaceWorkspaceId) {
+        if (photoInlineCustom?.photoId === photoId) setPhotoInlineCustom(null);
+        return;
+      }
+      const ws = allWorkspaces.find((w) => w.id === wsId && w.type === 'elevation');
+      if (ws) {
+        assignPhotoToElevation(photoId, ws.id, ws.mode, replaceWorkspaceId);
+      }
+      if (photoInlineCustom?.photoId === photoId) setPhotoInlineCustom(null);
+      return;
+    }
+    if (value.startsWith('preset:')) {
+      const presetName = value.slice('preset:'.length);
+      const newId = uuidv4();
+      setStagedWorkspaces((prev) => [
+        ...prev.filter((w) => w.id !== replaceWorkspaceId),
+        { id: newId, name: presetName, type: 'elevation' },
+      ]);
+      assignPhotoToElevation(photoId, newId, 'create', replaceWorkspaceId);
+      if (photoInlineCustom?.photoId === photoId) setPhotoInlineCustom(null);
+    }
+  };
+
+  const handleConfirmPhotoInlineCustom = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!photoInlineCustom) return;
+    const trimmed = photoInlineCustom.label.trim();
+    if (!trimmed) {
+      setError('Enter an Elevation workspace label.');
+      return;
+    }
+    const key = `elevation::${trimmed.toLowerCase()}`;
+    const duplicate = allWorkspaces.some(
+      (w) =>
+        w.id !== photoInlineCustom.replaceWorkspaceId &&
+        `${w.type}::${w.name.trim().toLowerCase()}` === key
+    );
+    if (duplicate) {
+      setError(
+        `An Elevation workspace named "${trimmed}" already exists. Choose a distinct name.`
+      );
+      return;
+    }
+    const newId = uuidv4();
+    setStagedWorkspaces((prev) => [
+      ...prev.filter((w) => w.id !== photoInlineCustom.replaceWorkspaceId),
+      { id: newId, name: trimmed, type: 'elevation' },
+    ]);
+    assignPhotoToElevation(
+      photoInlineCustom.photoId,
+      newId,
+      'create',
+      photoInlineCustom.replaceWorkspaceId
+    );
+    setPhotoInlineCustom(null);
+    setError('');
+  };
+
   const replacedWorkspaces = useMemo(() => {
-    return assignments
-      .map((a) => originDocument.workspaces.find((w) => w.id === a.targetWorkspaceId))
+    const allIds = [
+      ...assignments.map((a) => a.targetWorkspaceId),
+      ...photoAssignments.map((p) => p.targetWorkspaceId),
+    ];
+    return allIds
+      .map((id) => originDocument.workspaces.find((w) => w.id === id))
       .filter((w): w is NonNullable<typeof w> => !!w && !!w.geometry.underlay);
-  }, [assignments, originDocument.workspaces]);
+  }, [assignments, photoAssignments, originDocument.workspaces]);
 
   const replacedWorkspaceIdSet = useMemo(
     () => new Set(replacedWorkspaces.map((w) => w.id)),
@@ -729,10 +1016,10 @@ export function ProjectDrawingImportModal({
       computeAdaptiveBatchBudgets(
         originDocument,
         replacedWorkspaceIdSet,
-        assignments.length,
+        totalAssignedCount,
         storageProfile
       ),
-    [originDocument, replacedWorkspaceIdSet, assignments.length, storageProfile]
+    [originDocument, replacedWorkspaceIdSet, totalAssignedCount, storageProfile]
   );
 
   const handleCancel = () => {
@@ -742,8 +1029,8 @@ export function ProjectDrawingImportModal({
   };
 
   const handleCommit = async () => {
-    if (!assignments.length) {
-      setError('Assign at least one PDF page to a workspace before importing.');
+    if (!totalAssignedCount) {
+      setError('Assign at least one drawing page or site photo to a workspace before importing.');
       return;
     }
     if (!budgetPlan.ok) {
@@ -931,6 +1218,97 @@ export function ProjectDrawingImportModal({
         details.push(
           `${ws.name}: ${docEntry.filename} p.${a.pageNumber} (${rendered.width}×${rendered.height} px)`
         );
+      }
+
+      // Process assigned Elevation site photos into the same atomic batch
+      for (let i = 0; i < photoAssignments.length; i++) {
+        if (token !== sessionTokenRef.current) return;
+        const pa = photoAssignments[i];
+        const ws = allWorkspaces.find((w) => w.id === pa.targetWorkspaceId);
+        const photoEntry = photosRef.current.get(pa.photoId);
+        if (!ws || !photoEntry) {
+          throw new Error('Selected site photo or target Elevation workspace is no longer available.');
+        }
+        setCommitProgress(
+          `Encoding site photo ${photoEntry.filename} (${i + 1} of ${photoAssignments.length})…`
+        );
+        let workingCanvas = photoEntry.canvas;
+        let rectifiedCanvas: HTMLCanvasElement | null = null;
+        try {
+          if (pa.rectification?.mode === 'rectified' && pa.rectification.rectification) {
+            const r = pa.rectification.rectification;
+            rectifiedCanvas = rectifyPhotoCanvas(
+              photoEntry.canvas,
+              r.projection.inverseHomography,
+              r.projection.dstWidth,
+              r.projection.dstHeight,
+              r.cropRect
+            );
+            workingCanvas = rectifiedCanvas;
+          }
+          const encoded = await encodeCanvasToPhotoUnderlay(
+            workingCanvas,
+            budgetPlan.perUnderlayBudget,
+            () => token === sessionTokenRef.current
+          );
+          if (token !== sessionTokenRef.current) return;
+          if (encoded.downsampleRatio < 0.999) {
+            downsampledCount++;
+          }
+          const isRectified =
+            pa.rectification?.mode === 'rectified' && Boolean(pa.rectification.rectification);
+          if (isRectified) {
+            unverifiedPresetCount++;
+          }
+          const underlay = buildPhotoUnderlayImage({
+            filename: photoEntry.filename,
+            originalWidth: photoEntry.originalWidth,
+            originalHeight: photoEntry.originalHeight,
+            encoded,
+            rectification:
+              isRectified && pa.rectification?.rectification
+                ? {
+                    feetPerPixelBeforeDownsample:
+                      pa.rectification.rectification.projection.feetPerPixel,
+                    metadata: {
+                      referenceWidthFeet: pa.rectification.rectification.referenceWidthFeet,
+                      referenceHeightFeet: pa.rectification.rectification.referenceHeightFeet,
+                      referencePresetLabel: pa.rectification.rectification.referencePresetLabel,
+                      cropped: pa.rectification.rectification.cropped,
+                    },
+                  }
+                : undefined,
+          });
+          if (pa.targetMode === 'existing') {
+            const existingWs = originDocument.workspaces.find((w) => w.id === pa.targetWorkspaceId);
+            targets.push({
+              mode: 'existing',
+              workspaceId: pa.targetWorkspaceId,
+              expectedExistingUnderlaySrc: existingWs?.geometry.underlay?.src,
+              expectedExistingFeetPerPixel: existingWs?.geometry.underlay?.feetPerPixel,
+              replacementApproved: replacementConfirmed,
+              underlay,
+            });
+          } else {
+            targets.push({
+              mode: 'create',
+              workspaceId: ws.id,
+              name: ws.name,
+              type: 'elevation',
+              underlay,
+            });
+          }
+          details.push(
+            `${ws.name}: ${photoEntry.filename} (${encoded.width}×${encoded.height} px, ${
+              isRectified ? 'Rectified' : 'Flat'
+            })`
+          );
+        } finally {
+          if (rectifiedCanvas) {
+            rectifiedCanvas.width = 0;
+            rectifiedCanvas.height = 0;
+          }
+        }
       }
 
       if (token !== sessionTokenRef.current) return;
@@ -1307,10 +1685,10 @@ export function ProjectDrawingImportModal({
                   : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-sky-300 cursor-pointer'
               }`}
             >
-              + Add PDF ({docs.length}/{MAX_SESSION_PDF_DOCUMENTS})
+              + Add PDF / Photo ({docs.length}/{MAX_SESSION_PDF_DOCUMENTS})
               <input
                 type="file"
-                accept=".pdf,application/pdf"
+                accept=".pdf,application/pdf,image/jpeg,image/png,image/webp"
                 multiple
                 disabled={committing || loadingFiles || docs.length >= MAX_SESSION_PDF_DOCUMENTS}
                 onChange={(e) => {
@@ -1377,7 +1755,7 @@ export function ProjectDrawingImportModal({
                 );
               })}
             </div>
-            {assignments.length > 0 && (
+            {totalAssignedCount > 0 && (
               <div
                 className={`text-[11px] shrink-0 font-medium ${
                   !budgetPlan.ok ? 'text-red-300' : 'text-slate-400'
@@ -1391,17 +1769,227 @@ export function ProjectDrawingImportModal({
 
         {/* Body */}
         <div className="flex-1 overflow-auto p-5">
-          {loadingFiles && docs.length === 0 ? (
-            <div className="py-16 text-center text-sm text-slate-300">Opening PDF document…</div>
-          ) : docs.length === 0 ? (
+          {loadingFiles && docs.length === 0 && photos.length === 0 ? (
+            <div className="py-16 text-center text-sm text-slate-300">Opening files…</div>
+          ) : docs.length === 0 && photos.length === 0 ? (
             <div className="py-12 text-center space-y-3">
-              <p className="text-sm text-slate-300">No PDF documents loaded in this import session.</p>
+              <p className="text-sm text-slate-300">No PDF documents or Elevation site photos loaded in this import session.</p>
               <p className="text-xs text-slate-400">
-                Use “+ Add PDF” above to select one or more architectural PDF files.
+                Use “+ Add PDF / Photo” above to select architectural PDFs or JPG/PNG/WebP facade photos.
               </p>
             </div>
           ) : step === 'assign' ? (
             <div className="space-y-4">
+              {photos.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between text-xs text-slate-300">
+                    <div>
+                      <strong className="text-white">Exterior Elevation Site Photos</strong>{' '}
+                      <span className="text-slate-400">
+                        · {photos.length} photo{photos.length === 1 ? '' : 's'} (Elevation workspaces only)
+                      </span>
+                    </div>
+                  </div>
+                  <div className="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/45">
+                    {photos.map((photo, photoIdx) => {
+                      const pa = photoAssignments.find((x) => x.photoId === photo.photoId);
+                      const ws = pa
+                        ? allWorkspaces.find((w) => w.id === pa.targetWorkspaceId)
+                        : undefined;
+                      const isRectified =
+                        pa?.rectification?.mode === 'rectified' &&
+                        Boolean(pa.rectification.rectification);
+                      const isCustomOpen = photoInlineCustom?.photoId === photo.photoId;
+                      const displayThumb =
+                        isRectified && pa?.rectification?.rectification?.previewDataUrl
+                          ? pa.rectification.rectification.previewDataUrl
+                          : photo.thumbSrc;
+
+                      return (
+                        <div
+                          key={photo.photoId}
+                          data-testid={`import-photo-row-${photoIdx + 1}`}
+                          className={`p-4 flex flex-col sm:flex-row gap-4 transition-colors ${
+                            pa ? 'bg-slate-900/40' : ''
+                          }`}
+                        >
+                          {/* Left: Photo Thumbnail */}
+                          <div className="sm:w-36 shrink-0 flex flex-col items-center">
+                            <div className="w-32 sm:w-36 rounded-lg border border-slate-700 bg-slate-900 overflow-hidden shadow-sm">
+                              <div className="h-24 sm:h-28 flex items-center justify-center bg-slate-950 p-1">
+                                {displayThumb ? (
+                                  <img
+                                    src={displayThumb}
+                                    alt={`Preview of ${photo.filename}`}
+                                    className="max-h-full max-w-full object-contain"
+                                  />
+                                ) : (
+                                  <span className="text-[11px] text-slate-500">Photo</span>
+                                )}
+                              </div>
+                              <div className="px-2 py-1 bg-slate-800 border-t border-slate-700 flex items-center justify-between text-[11px] font-semibold text-slate-200">
+                                <span className="truncate">Photo {photoIdx + 1}</span>
+                                <button
+                                  type="button"
+                                  disabled={committing}
+                                  aria-label={`Remove ${photo.filename}`}
+                                  onClick={() => handleRemovePhoto(photo.photoId)}
+                                  className="text-slate-400 hover:text-red-300 cursor-pointer ml-1"
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            </div>
+                            <span className="mt-1 text-[10px] text-slate-400 truncate max-w-[144px]" title={photo.filename}>
+                              {photo.filename}
+                            </span>
+                            <span className="text-[10px] text-slate-500">
+                              {photo.originalWidth}×{photo.originalHeight} px
+                            </span>
+                          </div>
+
+                          {/* Right: Elevation-Only Dependent Selector + Deskew / Crop */}
+                          <div className="flex-1 min-w-0 space-y-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+                              <label className="sm:col-span-5 block space-y-1">
+                                <span className="text-[11px] font-medium text-slate-300 block">
+                                  Workspace type
+                                </span>
+                                <select
+                                  aria-label={`Workspace type for Photo ${photoIdx + 1}`}
+                                  disabled={committing}
+                                  value={pa || isCustomOpen ? 'elevation' : 'skip'}
+                                  onChange={(e) =>
+                                    handlePhotoTypeChange(
+                                      photo.photoId,
+                                      e.target.value,
+                                      pa?.targetWorkspaceId
+                                    )
+                                  }
+                                  className="w-full bg-slate-900 border border-slate-700 hover:border-slate-500 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                                >
+                                  <option value="skip">Skip photo</option>
+                                  <option value="elevation">Elevation</option>
+                                </select>
+                              </label>
+
+                              {pa && (
+                                <div className="sm:col-span-7 space-y-1">
+                                  <span className="text-[11px] font-medium text-slate-300 flex items-center gap-1.5 flex-wrap">
+                                    <span>Workspace name</span>
+                                    {pa.targetMode === 'create' && (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-900/60 text-emerald-300 font-semibold">
+                                        New
+                                      </span>
+                                    )}
+                                    {ws?.hasUnderlay && (
+                                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-900/70 text-amber-200 font-semibold">
+                                        Replaces Underlay
+                                      </span>
+                                    )}
+                                  </span>
+                                  <select
+                                    aria-label={`Workspace name for Photo ${photoIdx + 1}`}
+                                    disabled={committing}
+                                    value={isCustomOpen ? 'custom' : `existing:${pa.targetWorkspaceId}`}
+                                    onChange={(e) =>
+                                      handlePhotoTargetChange(
+                                        photo.photoId,
+                                        e.target.value,
+                                        pa.targetWorkspaceId
+                                      )
+                                    }
+                                    className="w-full bg-slate-900 border border-slate-700 hover:border-slate-500 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                                  >
+                                    {renderScopedTargetOptions('elevation', pa.targetWorkspaceId)}
+                                  </select>
+                                </div>
+                              )}
+                            </div>
+
+                            {isCustomOpen && photoInlineCustom && (
+                              <form
+                                onSubmit={handleConfirmPhotoInlineCustom}
+                                className="rounded-lg border border-sky-600/50 bg-slate-900/90 p-2.5 flex flex-wrap items-center gap-2"
+                              >
+                                <span className="text-[11px] font-semibold text-sky-300 shrink-0">
+                                  New Elevation:
+                                </span>
+                                <input
+                                  type="text"
+                                  aria-label="Custom elevation label"
+                                  value={photoInlineCustom.label}
+                                  onChange={(e) =>
+                                    setPhotoInlineCustom((prev) =>
+                                      prev ? { ...prev, label: e.target.value } : null
+                                    )
+                                  }
+                                  placeholder="e.g. Garage Elevation"
+                                  autoFocus
+                                  className="flex-1 min-w-[160px] bg-slate-950 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                                />
+                                <button
+                                  type="submit"
+                                  className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer"
+                                >
+                                  Add &amp; Assign
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPhotoInlineCustom(null)}
+                                  className="px-2 py-1.5 text-xs text-slate-400 hover:text-white cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </form>
+                            )}
+
+                            {pa ? (
+                              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <div className="space-y-0.5">
+                                  <div className="flex items-center gap-2">
+                                    <span className="text-[11px] font-medium text-slate-300">
+                                      Perspective &amp; Calibration:
+                                    </span>
+                                    <span
+                                      className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                                        isRectified
+                                          ? 'bg-sky-900/70 text-sky-200 border border-sky-600/40'
+                                          : 'bg-slate-800 text-slate-300'
+                                      }`}
+                                    >
+                                      {isRectified
+                                        ? 'Rectified · Proposed Scale'
+                                        : 'Flat · Uncalibrated'}
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-slate-400">
+                                    {isRectified
+                                      ? 'Calibration verification required (Tape Measure)'
+                                      : 'Calibrate with Tape Measure after import'}
+                                  </p>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={committing}
+                                  onClick={() => setRectifyingPhotoId(photo.photoId)}
+                                  className="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer"
+                                >
+                                  Deskew / Crop…
+                                </button>
+                              </div>
+                            ) : (
+                              <p className="text-[11px] text-slate-500">
+                                Select Elevation to assign this site photo (site photos are supported in Elevation workspaces only).
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               {activeDoc && (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
@@ -1969,6 +2557,45 @@ export function ProjectDrawingImportModal({
                         </tr>
                       );
                     })}
+                    {photoAssignments.map((pa) => {
+                      const ws = allWorkspaces.find((w) => w.id === pa.targetWorkspaceId);
+                      const photoEntry = photos.find((p) => p.photoId === pa.photoId);
+                      const isRectified =
+                        pa.rectification?.mode === 'rectified' &&
+                        Boolean(pa.rectification.rectification);
+                      return (
+                        <tr key={pa.targetWorkspaceId} className="bg-slate-900/50">
+                          <td className="px-3 py-2 font-semibold text-white">
+                            {ws?.name}{' '}
+                            <span className="text-slate-400 font-normal">· Elevation</span>
+                          </td>
+                          <td className="px-3 py-2">
+                            {pa.targetMode === 'create' ? (
+                              <span className="px-2 py-0.5 rounded bg-emerald-900/60 text-emerald-300 font-semibold">
+                                Create Workspace + Assign
+                              </span>
+                            ) : ws?.hasUnderlay ? (
+                              <span className="px-2 py-0.5 rounded bg-amber-900/70 text-amber-200 font-semibold">
+                                Replace Underlay{ws.hasGeometry ? ' (Geometry Preserved)' : ''}
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded bg-sky-900/60 text-sky-200 font-semibold">
+                                Assign Site Photo
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-3 py-2 text-slate-300">
+                            {photoEntry?.filename || 'Site Photo'} (Site Photo)
+                          </td>
+                          <td className="px-3 py-2 text-slate-200">
+                            {isRectified
+                              ? 'Proposed: Photo Deskew (Unverified)'
+                              : 'Uncalibrated (Manual Tape Measure)'}
+                          </td>
+                          <td className="px-3 py-2 text-slate-300">Adaptive</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -1985,8 +2612,8 @@ export function ProjectDrawingImportModal({
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-semibold">
-                    Project Storage Budget Preflight ({assignments.length} persisted sheet
-                    {assignments.length === 1 ? '' : 's'})
+                    Project Storage Budget Preflight ({totalAssignedCount} persisted sheet
+                    {totalAssignedCount === 1 ? '' : 's'})
                   </div>
                   <label className="flex items-center gap-1.5 text-[11px] text-slate-300">
                     <span className="font-semibold text-slate-400">Storage Target:</span>
@@ -2177,9 +2804,9 @@ export function ProjectDrawingImportModal({
         {/* Footer */}
         <div className="px-5 py-3.5 border-t border-slate-800 bg-slate-950/60 flex items-center justify-between gap-4 shrink-0">
           <div className="text-xs text-slate-400">
-            {assignments.length === 0
-              ? 'No pages assigned yet.'
-              : `${assignments.length} workspace assignment${assignments.length === 1 ? '' : 's'} staged (all-or-nothing commit).`}
+            {totalAssignedCount === 0
+              ? 'No pages or site photos assigned yet.'
+              : `${totalAssignedCount} workspace assignment${totalAssignedCount === 1 ? '' : 's'} staged (all-or-nothing commit).`}
           </div>
           <div className="flex items-center gap-3">
             <button
@@ -2192,21 +2819,21 @@ export function ProjectDrawingImportModal({
             {step === 'assign' ? (
               <button
                 type="button"
-                disabled={committing || assignments.length === 0}
+                disabled={committing || totalAssignedCount === 0}
                 onClick={() => {
                   setError('');
                   setStep('review');
                 }}
                 className="px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 disabled:bg-slate-700 disabled:text-slate-400 text-white text-xs font-bold cursor-pointer"
               >
-                Review Assignments ({assignments.length})
+                Review Assignments ({totalAssignedCount})
               </button>
             ) : (
               <button
                 type="button"
                 disabled={
                   committing ||
-                  assignments.length === 0 ||
+                  totalAssignedCount === 0 ||
                   !budgetPlan.ok ||
                   (replacedWorkspaces.length > 0 && !replacementConfirmed)
                 }
@@ -2215,12 +2842,36 @@ export function ProjectDrawingImportModal({
               >
                 {committing
                   ? 'Importing…'
-                  : `Import ${assignments.length} Sheet${assignments.length === 1 ? '' : 's'}`}
+                  : `Import ${totalAssignedCount} Sheet${totalAssignedCount === 1 ? '' : 's'}`}
               </button>
             )}
           </div>
         </div>
       </section>
+
+      {/* Nested 4-Point Perspective Rectification Modal for Batch Site Photos */}
+      {rectifyingPhotoId && (() => {
+        const photo = photos.find((p) => p.photoId === rectifyingPhotoId);
+        const pa = photoAssignments.find((x) => x.photoId === rectifyingPhotoId);
+        if (!photo) return null;
+        return (
+          <PhotoPerspectiveRectifyModal
+            filename={photo.filename}
+            sourceCanvas={photo.canvas}
+            unitSystem={unitSystem}
+            initialConfig={pa?.rectification}
+            onConfirm={(res) => {
+              setPhotoAssignments((prev) =>
+                prev.map((x) =>
+                  x.photoId === rectifyingPhotoId ? { ...x, rectification: res } : x
+                )
+              );
+              setRectifyingPhotoId(null);
+            }}
+            onCancel={() => setRectifyingPhotoId(null)}
+          />
+        );
+      })()}
 
       {/* Click-to-Enlarge Thumbnail Lightbox Preview */}
       {lightboxKey && lightboxInfo && (

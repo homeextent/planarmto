@@ -166,6 +166,15 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const activeWorkspaceIdSet = useMemo(() => new Set(activeWorkspaceIds), [activeWorkspaceIds]);
+  const photoUnderlayWorkspaceNames = useMemo(
+    () =>
+      document.workspaces
+        .filter((w) => activeWorkspaceIdSet.has(w.id) && Boolean(w.geometry.underlay?.photoSource))
+        .map((w) => w.name),
+    [document.workspaces, activeWorkspaceIdSet]
+  );
+
   const handleExportTakeoffPdf = () => {
     setIsExportingPdf(true);
     try {
@@ -176,6 +185,7 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
         includePricing: showPricing,
         pricingSummary,
         branding: document.settings.companyBranding,
+        photoUnderlayWorkspaceNames,
       });
     } finally {
       setIsExportingPdf(false);
@@ -887,6 +897,20 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
           )}
         </div>
 
+        {/* Site Photo Underlay Provenance Disclosure (ELEV-PHOTO-R1-B) */}
+        {photoUnderlayWorkspaceNames.length > 0 && (
+          <div
+            data-testid="takeoff-photo-provenance-disclosure"
+            className="rounded-lg bg-sky-950/35 border border-sky-700/45 px-3.5 py-2.5 text-xs text-sky-100 flex items-start gap-2"
+          >
+            <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+            <span>
+              <strong>Site Photo Underlay Provenance:</strong> Exterior Elevation quantities from{' '}
+              <strong>{photoUnderlayWorkspaceNames.join(', ')}</strong> are traced over site photography. Single-plane photo measurements assume features lie on the rectified wall plane (out-of-plane projections and lens distortion may affect accuracy).
+            </span>
+          </div>
+        )}
+
         {/* Single-Trade Scope Disclosure Banner (e.g., MEP or Site) */}
         {singleSelectedTradeSummary?.scopeDisclosure && (
           <div className="rounded-lg bg-slate-900 border border-slate-800 px-3.5 py-2.5 text-xs text-slate-300 flex items-start gap-2">
@@ -1165,6 +1189,7 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
                 includePricing={showPricing}
                 pricingSummary={pricingSummary}
                 branding={document.settings.companyBranding}
+                photoUnderlayWorkspaceNames={photoUnderlayWorkspaceNames}
               />
             </div>
           </div>
