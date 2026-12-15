@@ -1668,6 +1668,35 @@ export const ElevationInspector: React.FC<ElevationInspectorProps> = ({
                           </span>
                         </div>
                       )}
+                      {state.underlay.photoSource && (
+                        <div
+                          data-testid="elevation-photo-provenance"
+                          className="rounded-lg border border-sky-700/40 bg-sky-950/30 p-2 space-y-1"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                              Site Photo Underlay
+                            </span>
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-200 font-semibold">
+                              {state.underlay.photoSource.rectified ? 'Rectified' : 'Flat'}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-100 truncate font-medium">
+                            {state.underlay.photoSource.filename}
+                          </div>
+                          {state.underlay.photoSource.rectification && (
+                            <div className="text-[10px] text-slate-300">
+                              Ref:{' '}
+                              {state.underlay.photoSource.rectification.referencePresetLabel ||
+                                `${state.underlay.photoSource.rectification.referenceWidthFeet.toFixed(2)}' × ${state.underlay.photoSource.rectification.referenceHeightFeet.toFixed(2)}'`}
+                              {state.underlay.photoSource.rectification.cropped ? ' · Cropped' : ''}
+                            </div>
+                          )}
+                          <p className="text-[10px] text-slate-400 leading-relaxed">
+                            Single-plane site photo: measurements assume features lie on the rectified wall plane (out-of-plane projections and lens distortion may affect accuracy).
+                          </p>
+                        </div>
+                      )}
                       {calibration && (
                         <p className="text-[11px] text-slate-400 leading-relaxed pt-0.5">
                           {calibration.detailLabel}

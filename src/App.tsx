@@ -81,6 +81,11 @@ const ProjectDrawingImportModal = lazy(() =>
     default: m.ProjectDrawingImportModal,
   }))
 );
+const PhotoPerspectiveRectifyModal = lazy(() =>
+  import('./components/PhotoPerspectiveRectifyModal').then((m) => ({
+    default: m.PhotoPerspectiveRectifyModal,
+  }))
+);
 
 export default function App() {
   return (
@@ -236,7 +241,126 @@ function AppContent() {
     files: File[];
     origin: ProjectDocument;
   } | null>(null);
+  const [elevationPhotoSession, setElevationPhotoSession] = useState<{
+    filename: string;
+    originalWidth: number;
+    originalHeight: number;
+    canvas: HTMLCanvasElement;
+    origin: ProjectDocument;
+  } | null>(null);
   const [importBanner, setImportBanner] = useState('');
+
+  const handleOpenElevationPhotoImport = useCallback((file: File) => {
+    setImportBanner('');
+    const origin = currentDocument.current;
+    void (async () => {
+      try {
+        const { decodePhotoToCanvas } = await import('./utils/photoUnderlayImporter');
+        const decoded = await decodePhotoToCanvas(file);
+        if (currentDocument.current !== origin) {
+          decoded.canvas.width = 0;
+          decoded.canvas.height = 0;
+          return;
+        }
+        setElevationPhotoSession({
+          filename: file.name,
+          originalWidth: decoded.originalWidth,
+          originalHeight: decoded.originalHeight,
+          canvas: decoded.canvas,
+          origin,
+        });
+      } catch (err) {
+        setImportBanner(
+          err instanceof Error ? err.message : 'Unable to open site photo for Elevation import.'
+        );
+      }
+    })();
+  }, []);
+
+  const handleConfirmElevationPhoto = useCallback(
+    async (
+      result: import('./components/PhotoPerspectiveRectifyModal').PhotoRectificationResultPayload
+    ) => {
+      const session = elevationPhotoSession;
+      if (!session) return;
+      setElevationPhotoSession(null);
+      try {
+        const {
+          rectifyPhotoCanvas,
+          encodeCanvasToPhotoUnderlay,
+          buildPhotoUnderlayImage,
+        } = await import('./utils/photoUnderlayImporter');
+        const { UNDERLAY_CHARACTER_BUDGET } = await import('./engine/projectBudget');
+        let workingCanvas = session.canvas;
+        let rectifiedCanvas: HTMLCanvasElement | null = null;
+        try {
+          if (result.mode === 'rectified' && result.rectification) {
+            rectifiedCanvas = rectifyPhotoCanvas(
+              session.canvas,
+              result.rectification.projection.inverseHomography,
+              result.rectification.projection.dstWidth,
+              result.rectification.projection.dstHeight,
+              result.rectification.cropRect
+            );
+            workingCanvas = rectifiedCanvas;
+          }
+          const encoded = await encodeCanvasToPhotoUnderlay(
+            workingCanvas,
+            UNDERLAY_CHARACTER_BUDGET
+          );
+          const underlay = buildPhotoUnderlayImage({
+            filename: session.filename,
+            originalWidth: session.originalWidth,
+            originalHeight: session.originalHeight,
+            encoded,
+            rectification:
+              result.mode === 'rectified' && result.rectification
+                ? {
+                    feetPerPixelBeforeDownsample: result.rectification.projection.feetPerPixel,
+                    metadata: {
+                      referenceWidthFeet: result.rectification.referenceWidthFeet,
+                      referenceHeightFeet: result.rectification.referenceHeightFeet,
+                      referencePresetLabel: result.rectification.referencePresetLabel,
+                      cropped: result.rectification.cropped,
+                    },
+                  }
+                : undefined,
+          });
+          const latestDoc = currentDocument.current;
+          const activeWs = latestDoc.workspaces.find((w) => w.id === latestDoc.activeWorkspaceId);
+          if (!activeWs) return;
+          const applied = applyProjectDrawingAssignments(latestDoc, [
+            {
+              mode: 'existing',
+              workspaceId: activeWs.id,
+              expectedExistingUnderlaySrc: activeWs.geometry.underlay?.src,
+              expectedExistingFeetPerPixel: activeWs.geometry.underlay?.feetPerPixel,
+              replacementApproved: Boolean(activeWs.geometry.underlay),
+              underlay,
+            },
+          ]);
+          installDocument(applied.document, true, false);
+          setImportBanner(
+            result.mode === 'rectified'
+              ? `Imported rectified site photo "${session.filename}" into ${activeWs.name}. Verify proposed scale with Tape Measure before authorizing totals.`
+              : `Imported flat site photo "${session.filename}" into ${activeWs.name}. Calibrate scale with Tape Measure.`
+          );
+        } finally {
+          if (rectifiedCanvas) {
+            rectifiedCanvas.width = 0;
+            rectifiedCanvas.height = 0;
+          }
+          session.canvas.width = 0;
+          session.canvas.height = 0;
+        }
+      } catch (err) {
+        setImportBanner(
+          err instanceof Error ? err.message : 'Unable to import site photo underlay.'
+        );
+      }
+    },
+    [elevationPhotoSession]
+  );
 
   const handleOpenPdfImport = useCallback((files: File[]) => {
     if (!files.length) return;
@@ -244,9 +368,13 @@ function AppContent() {
     const origin = currentDocument.current;
     const activeWs = origin.workspaces.find((w) => w.id === origin.activeWorkspaceId);
 
+    const isSinglePdf =
+      files.length === 1 &&
+      (files[0].type === 'application/pdf' || /\.pdf$/i.test(files[0].name));
+
     // Preserve accepted v2.15.1 / Roof C.1S-B1 single-page fast path when uploading
     // one 1-page PDF onto a blank workspace (no existing underlay or geometry).
-    if (files.length === 1 && activeWs && !activeWs.geometry.underlay && !workspaceHasCommittedGeometry(activeWs)) {
+    if (isSinglePdf && activeWs && !activeWs.geometry.underlay && !workspaceHasCommittedGeometry(activeWs)) {
       const file = files[0];
       void (async () => {
         try {
@@ -1265,6 +1393,21 @@ function AppContent() {
           />
         </Suspense>
       )}
+      {elevationPhotoSession && (
+        <Suspense fallback={<div role="status" className="fixed inset-0 z-[120] bg-black/60 flex items-center justify-center text-sm text-sky-200">Loading photo perspective tool…</div>}>
+          <PhotoPerspectiveRectifyModal
+            filename={elevationPhotoSession.filename}
+            sourceCanvas={elevationPhotoSession.canvas}
+            unitSystem={state.settings.unitSystem}
+            onConfirm={(res) => void handleConfirmElevationPhoto(res)}
+            onCancel={() => {
+              elevationPhotoSession.canvas.width = 0;
+              elevationPhotoSession.canvas.height = 0;
+              setElevationPhotoSession(null);
+            }}
+          />
+        </Suspense>
+      )}
       <div className="contents" inert={!!recovery}>
       <HeaderBar
         key={workspaceEpoch}
@@ -1277,8 +1420,10 @@ function AppContent() {
         validateBlueprint={next => validateBlueprintBudget(document, document.activeWorkspaceId, next)}
         onChange={handleStateChange}
         onRoofUnitChange={activeWorkspace.type==='roof'?next=>handleStateChange(next,false):undefined}
+        activeWorkspaceType={activeWorkspace.type}
         onOpenPdfImport={handleOpenPdfImport}
-        pdfImportOpen={!!pdfImportSession}
+        onOpenElevationPhotoImport={handleOpenElevationPhotoImport}
+        pdfImportOpen={!!pdfImportSession || !!elevationPhotoSession}
         canUndo={appMode === 'report' ? reportingHistory.length > 0 : history.length > 0}
         canRedo={appMode === 'report' ? reportingRedoStack.length > 0 : redoStack.length > 0}
         isDirty={isDirty}

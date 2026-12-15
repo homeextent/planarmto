@@ -18,6 +18,7 @@ interface TakeoffPrintDocumentProps {
   includePricing: boolean;
   pricingSummary?: ProjectPricingSummary;
   branding?: CompanyBranding;
+  photoUnderlayWorkspaceNames?: readonly string[];
 }
 
 export const TakeoffPrintDocument: React.FC<TakeoffPrintDocumentProps> = ({
@@ -27,6 +28,7 @@ export const TakeoffPrintDocument: React.FC<TakeoffPrintDocumentProps> = ({
   includePricing,
   pricingSummary,
   branding,
+  photoUnderlayWorkspaceNames = [],
 }) => {
   const isSubset = exportRows.length < totalVisibleRowCount;
   const title = buildTakeoffExportTitle(report);
@@ -142,6 +144,15 @@ export const TakeoffPrintDocument: React.FC<TakeoffPrintDocumentProps> = ({
           </div>
         )}
       </div>
+
+      {/* Site Photo Underlay Provenance Disclosure */}
+      {photoUnderlayWorkspaceNames.length > 0 && (
+        <div className="rounded-lg border border-sky-300 bg-sky-50 px-4 py-2 mb-4 text-[10.5px] text-slate-800">
+          <strong>Site Photo Underlay Provenance:</strong> Exterior Elevation quantities from{' '}
+          <strong>{photoUnderlayWorkspaceNames.join(', ')}</strong> are traced over site photography
+          (single-plane rectification; out-of-plane projections and lens distortion may affect accuracy).
+        </div>
+      )}
 
       {/* Trade Tables */}
       <div className="space-y-5">

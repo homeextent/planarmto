@@ -1,5 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { FloorplanState, ProjectSettings, UnitSystem, SelectionState } from '../types';
+import type { WorkspaceType } from '../engine/projectDocument';
+import { validatePhotoFile } from '../utils/photoUnderlayImporter';
 import {
   DraftingCompass,
   RotateCcw,
@@ -33,7 +35,9 @@ interface HeaderBarProps {
   validateBlueprint: (next: FloorplanState) => void;
   onChange: (newState: FloorplanState) => void;
   onRoofUnitChange?: (newState: FloorplanState) => void;
+  activeWorkspaceType?: WorkspaceType;
   onOpenPdfImport?: (files: File[]) => void;
+  onOpenElevationPhotoImport?: (file: File) => void;
   pdfImportOpen?: boolean;
   canUndo: boolean;
   canRedo: boolean;
@@ -62,7 +66,9 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   validateBlueprint,
   onChange,
   onRoofUnitChange,
+  activeWorkspaceType,
   onOpenPdfImport,
+  onOpenElevationPhotoImport,
   pdfImportOpen,
   canUndo,
   canRedo,
@@ -149,14 +155,32 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
     const pdfFiles = files.filter(
       (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)
     );
-    if (pdfFiles.length > 0) {
+    if (pdfFiles.length > 0 || files.length > 1) {
       if (onOpenPdfImport) {
-        onOpenPdfImport(pdfFiles);
+        onOpenPdfImport(files);
       }
       return;
     }
 
     const file = files[0];
+    if (activeWorkspaceType === 'elevation' && onOpenElevationPhotoImport) {
+      const check = validatePhotoFile(file);
+      if (check.ok === false) {
+        setImportError(check.error);
+        return;
+      }
+      if (
+        origin.underlay &&
+        !window.confirm(
+          'Replace the existing blueprint underlay and calibration in the active workspace? Existing drafted geometry will be preserved.'
+        )
+      ) {
+        return;
+      }
+      onOpenElevationPhotoImport(file);
+      return;
+    }
+
     if (
       origin.underlay &&
       !window.confirm(

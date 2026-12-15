@@ -28,6 +28,7 @@ export interface TakeoffVectorPdfOptions {
   pricingSummary?: ProjectPricingSummary;
   branding?: CompanyBranding;
   exportDateIso?: string;
+  photoUnderlayWorkspaceNames?: readonly string[];
 }
 
 function formatQty(value: number, unit: string): string {
@@ -56,6 +57,7 @@ export function exportTakeoffVectorPdf(options: TakeoffVectorPdfOptions): boolea
     pricingSummary,
     branding,
     exportDateIso = new Date().toISOString(),
+    photoUnderlayWorkspaceNames = [],
   } = options;
 
   const pdf = new jsPDF({
@@ -178,6 +180,17 @@ export function exportTakeoffVectorPdf(options: TakeoffVectorPdfOptions): boolea
     pdf.text('Unpriced Material Takeoff', pageWidth - marginX - 3, y + 5.7, { align: 'right' });
   }
   y += 13;
+
+  if (photoUnderlayWorkspaceNames.length > 0) {
+    pdf.setFont('helvetica', 'italic');
+    pdf.setFontSize(7.6);
+    pdf.setTextColor(30, 64, 175);
+    const note = `Site Photo Underlay Provenance: Elevation quantities from ${photoUnderlayWorkspaceNames.join(', ')} are traced over site photography (single-plane rectification; out-of-plane projections and lens distortion may affect accuracy).`;
+    const wrapped = pdf.splitTextToSize(note, contentWidth);
+    ensureSpace(wrapped.length * 3.6 + 2);
+    pdf.text(wrapped, marginX, y);
+    y += wrapped.length * 3.6 + 2.5;
+  }
 
   // --- 3. Trade-Grouped Tables ---
   const tradeGroups = new Map<string, { title: string; rows: ConsolidatedTakeoffRow[] }>();
