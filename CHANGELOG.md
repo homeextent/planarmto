@@ -11,6 +11,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.17.0] - 2026-12-15 — Unified Drawing Import, Elevation Site Photo Rectification, Quick-Start Onboarding & Floor HUD HVAC Layer
+
+### Floor HUD `HVAC & Mechanical` Layer Visibility & Hit-Test Isolation (`PR #63`)
+
+- **Added (Floor HUD Layer Filter):** Added `'hvac_mechanical'` (`HVAC & Mechanical`) to `FloorLayerVisibility` (`src/types.ts`) and the Floor HUD layer visibility toolbar in `src/components/CadCanvas.tsx`, isolating `hvac_*` stamps from `framing_finishes` and guarding single-click `hitStamp` selection with `isStampVisibleInLayer` so hidden trade stamps cannot be accidentally selected.
+- **Evidence:** [PR #63](https://github.com/homeextent/planarmto/pull/63) merged into `staging` at `409ab7cbd34ab4b8648291d832e03bf2dee7dc68` (`feature/floor-hud-hvac-layer` @ `4261979` retained; pre-merge [CI `49618981840`](https://github.com/homeextent/planarmto/actions/runs/49618981840) & post-merge `staging` [CI `49620833540`](https://github.com/homeextent/planarmto/actions/runs/49620833540); **16 Node suites = `664` Node + `204` Chromium = `868/868` + isolated WordPress integration**).
+
+### Start Project Quick-Start Card, Starter Auto-Pruning & 3-Zone Header Realignment (`START-UX-R1`, `PR #62`)
+
+- **Added (Quick-Start & Starter Workspace Lifecycle):** Added pristine starter workspace detection (`isUntouchedStarterWorkspace`), atomic starter replacement (`replaceUntouchedStarterWorkspace`), and batch-import starter auto-pruning (`pruneUntouchedStarter`) in `src/engine/workspaceController.ts` (eliminating false Floor + Elevation authority prompts on Elevation-only imports while preserving Schema `v3` `workspaces.length >= 1`), plus the centered non-blocking `Step 1 · Start Your Takeoff` card (`src/components/StartProjectCard.tsx`) with modal-cancel auto-restore.
+- **Improved (Header & Terminology):** Realigned `src/components/HeaderBar.tsx` into 3 balanced zones with zero overflow at `1280×720` and aligned visible labels to `Import Drawing / Photo` and `Underlay Options` while preserving protected `title` attributes.
+- **Evidence:** [PR #62](https://github.com/homeextent/planarmto/pull/62) merged into `staging` at `b6aaaf4d2827110be6092d09fa8ac2623757dea4` (`feature/start-project-and-header-ux` @ `b33a3e9` retained; pre-merge [CI `49561409947`](https://github.com/homeextent/planarmto/actions/runs/49561409947) & post-merge `staging` [CI `49564878541`](https://github.com/homeextent/planarmto/actions/runs/49564878541); `664` Node + `203` Chromium = `867/867` + isolated WordPress integration).
+
+### Exterior Elevation Site Photo Import & 4-Point Perspective Rectification (`ELEV-PHOTO-R1-A` & `ELEV-PHOTO-R1-B`, `PR #60` & `PR #61`)
+
+- **Added (Homography Engine & Photo Importer — `R1-A`):** Added zero-dependency 3×3 projective homography (`src/engine/imagePerspectiveTransform.ts`), adaptive storage-budget photo importer (`src/utils/photoUnderlayImporter.ts`, `JPG`/`PNG`/`WebP` with actionable `HEIC` guidance), additive Schema `v3` `UnderlayImage.photoSource` provenance and `'photo_rectification'` calibration validation, and `tests/elevation-photo-import.test.ts` (16th Node suite in `.github/workflows/validate.yml`).
+- **Added (Rectification Modal, Elevation Import & Disclosures — `R1-B`):** Added `PhotoPerspectiveRectifyModal.tsx` (`168×168` stage-relative 3× loupe, `1×`/`2×`/`3×` zoom/pan, `ft/in` & `m/mm` + feet-inches reference Width × Height, optional crop, `Skip Deskew` bypass), Elevation-only batch & single-photo import, `UWS-PRJ-08` Tape Measure scale verification gating, Inspector and `C.2` Takeoff Report (screen, print, native vector `jsPDF`) Site Photo plane-accuracy disclosures, and `tests/browser/elevation-photo-import.spec.ts`.
+- **Evidence:** [PR #60](https://github.com/homeextent/planarmto/pull/60) (`staging` `fc26dfdb557cd132a7b5521c01ddc84b55532c7b`, `feature/elev-photo-r1-a` @ `a2fa293` retained, CI `49419017095` / `49420967146`, `857/857`) & [PR #61](https://github.com/homeextent/planarmto/pull/61) (`staging` `17afa7d01880fc1e23395b91a4133a801c0fbb5e`, `feature/elev-photo-r1-b` @ `f7ada08` retained, pre-merge [CI `49441878275`](https://github.com/homeextent/planarmto/actions/runs/49441878275) & post-merge `staging` [CI `49443296327`](https://github.com/homeextent/planarmto/actions/runs/49443296327), `661` Node + `199` Chromium = `860/860` + isolated WordPress integration).
+
+### Unified Vertical Row-Per-Sheet Drawing Import Redesign (`IMPORT-UX-R1`, `PR #59`)
+
+- **Improved (Drawing Import UX):** Redesigned `ProjectDrawingImportModal.tsx` into a vertical row-per-sheet layout with click-to-enlarge lightbox thumbnails, 2-part dependent `Workspace type` → `Workspace name` selector with smart auto-defaults & `Skip page`, compact residential scale dropdown preserving all 26 presets, duplicate-workspace protection, and an extensible `pdf_page | photo` row contract with zero Schema `v3` or formula changes.
+- **Evidence:** [PR #59](https://github.com/homeextent/planarmto/pull/59) merged into `staging` at `2f2e86f97c5b87bfbdb05ff69c9d5d85131aa942` (`feature/import-ux-r1` @ `2ae0430` retained; pre-merge [CI `49382860118`](https://github.com/homeextent/planarmto/actions/runs/49382860118) & post-merge `staging` [CI `49397878395`](https://github.com/homeextent/planarmto/actions/runs/49397878395); `652` Node + `196` Chromium = `848/848` + isolated WordPress integration).
+
+### Exterior Envelope Authority UX Simplification (`PR #58`)
+
+- **Improved (Authority Reconciliation):** Removed legacy `elevationCoverage` gating so `UWS-PRJ-08` Tape Measure scale verification is the sole underlay eligibility gate, slimmed the reconciliation engine, and added 1-click recommended Floor/Elevation split controls.
+- **Evidence:** [PR #58](https://github.com/homeextent/planarmto/pull/58) merged into `staging` at `68b0683c73fae04c92e1d1d9b89b63b992083c05` (`refactor/simplify-exterior-envelope-authority` @ `a9c16bb` retained).
+
+---
+
 ## [2.16.3] - 2026-12-13 — Canonical Retail Pricing Resolution & Updated Default Feed URL
 
 ### 2-Tier Canonical Retail Pricing Resolution & Default Retail Feed Update (`PR #55`)

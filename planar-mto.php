@@ -1,7 +1,7 @@
 <?php
 /**
  * Plugin Name: PlanarMTO
- * Version: 2.16.3
+ * Version: 2.17.0
  * Description: A full-page PlanarMTO tool integrated into WordPress.
  */
 
