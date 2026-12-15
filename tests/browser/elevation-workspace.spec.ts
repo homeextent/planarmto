@@ -105,7 +105,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
       { label: 'Sheet A05 - South & East Elevations', widthIn: 36, heightIn: 24 },
     ]);
 
-    await page.getByLabel('Import Blueprint').setInputFiles({
+    await page.getByLabel('Import Drawing / Photo').setInputFiles({
       name: 'Elevation-Set.pdf',
       mimeType: 'application/pdf',
       buffer: elevPdf,
@@ -347,7 +347,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
       { label: 'Sheet A01 - Main Floor', widthIn: 36, heightIn: 24 },
       { label: 'Sheet A04 - Front Elevation', widthIn: 36, heightIn: 24 },
     ]);
-    await page.getByLabel('Import Blueprint').setInputFiles({
+    await page.getByLabel('Import Drawing / Photo').setInputFiles({
       name: 'Combined-Set.pdf',
       mimeType: 'application/pdf',
       buffer: singlePdf,
@@ -418,7 +418,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
       { label: 'Sheet A05 - Roof Plan', widthIn: 36, heightIn: 24 },
       { label: 'Sheet A06 - Foundation Plan', widthIn: 36, heightIn: 24 },
     ]);
-    await page.getByLabel('Import Blueprint').setInputFiles({
+    await page.getByLabel('Import Drawing / Photo').setInputFiles({
       name: 'Roof-Only-Set.pdf',
       mimeType: 'application/pdf',
       buffer: roofOnlyPdf,

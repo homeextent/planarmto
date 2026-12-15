@@ -41,7 +41,7 @@ test.describe('PDF-ASSIGN-R1 Project-Level Drawing Import & Calibration', () => 
       { label: 'Sheet A2 - Roof Plan', widthIn: 24, heightIn: 36 }, // Portrait sheet
     ]);
 
-    const fileInput = page.getByLabel('Import Blueprint');
+    const fileInput = page.getByLabel('Import Drawing / Photo');
     await fileInput.setInputFiles({
       name: 'Residential-Package.pdf',
       mimeType: 'application/pdf',
@@ -153,7 +153,7 @@ test.describe('PDF-ASSIGN-R1 Project-Level Drawing Import & Calibration', () => 
       { label: 'Revised Floor Plan', widthIn: 24, heightIn: 18 },
     ]);
 
-    const fileInput = page.getByLabel('Import Blueprint');
+    const fileInput = page.getByLabel('Import Drawing / Photo');
 
     // 1. Corrupt PDF shows error without crashing, then adding a valid PDF works in same session
     await fileInput.setInputFiles({
@@ -202,7 +202,7 @@ test.describe('PDF-ASSIGN-R1 Project-Level Drawing Import & Calibration', () => 
     // Cancel leaves Original.pdf intact (verify in Blueprint Options)
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toBeHidden();
-    await page.getByRole('button', { name: 'Blueprint Options' }).click();
+    await page.getByRole('button', { name: 'Underlay Options' }).click();
     await expect(page.getByText('Original.pdf · Page 1')).toBeVisible();
 
     // 3. Confirm replacement -> replaces with Revised.pdf, then Undo restores Original.pdf
@@ -216,7 +216,7 @@ test.describe('PDF-ASSIGN-R1 Project-Level Drawing Import & Calibration', () => 
     await dialog.getByRole('checkbox').check();
     await dialog.getByRole('button', { name: 'Import 1 Sheet' }).click();
     await expect(dialog).toBeHidden({ timeout: 20000 });
-    await page.getByRole('button', { name: 'Blueprint Options' }).click();
+    await page.getByRole('button', { name: 'Underlay Options' }).click();
     await expect(page.getByText('Revised.pdf · Page 1')).toBeVisible();
 
     // Undo restores Original.pdf

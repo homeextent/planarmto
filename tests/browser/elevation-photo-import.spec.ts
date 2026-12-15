@@ -60,7 +60,7 @@ test.describe('ELEV-PHOTO-R1-B Exterior Elevation Site Photo Import & Rectificat
     await page.getByRole('button', { name: 'Create' }).click();
 
     // Upload a single site photo into the active Elevation workspace -> opens Perspective Rectification modal
-    await page.getByLabel('Import Blueprint').setInputFiles({
+    await page.getByLabel('Import Drawing / Photo').setInputFiles({
       name: 'front-facade.png',
       mimeType: 'image/png',
       buffer: makeSyntheticPngBuffer(),
@@ -139,7 +139,7 @@ test.describe('ELEV-PHOTO-R1-B Exterior Elevation Site Photo Import & Rectificat
     await page.getByRole('button', { name: 'Create' }).click();
 
     // 1. Selecting an iPhone HEIC photo surfaces actionable guidance without crashing
-    await page.getByLabel('Import Blueprint').setInputFiles({
+    await page.getByLabel('Import Drawing / Photo').setInputFiles({
       name: 'IMG_4021.HEIC',
       mimeType: 'image/heic',
       buffer: Buffer.from('fake-heic-payload'),
@@ -147,7 +147,7 @@ test.describe('ELEV-PHOTO-R1-B Exterior Elevation Site Photo Import & Rectificat
     await expect(page.getByRole('alert')).toContainText(/HEIC\/HEIF/i);
 
     // 2. Upload valid PNG and toggle Skip Deskew -> lands as Flat / Uncalibrated
-    await page.getByLabel('Import Blueprint').setInputFiles({
+    await page.getByLabel('Import Drawing / Photo').setInputFiles({
       name: 'rear-flat.png',
       mimeType: 'image/png',
       buffer: makeSyntheticPngBuffer(),
@@ -172,7 +172,7 @@ test.describe('ELEV-PHOTO-R1-B Exterior Elevation Site Photo Import & Rectificat
     await page.waitForSelector('canvas');
 
     // Upload 2 site photos at once -> opens unified vertical-row ProjectDrawingImportModal
-    await page.getByLabel('Import Blueprint').setInputFiles([
+    await page.getByLabel('Import Drawing / Photo').setInputFiles([
       { name: 'front.png', mimeType: 'image/png', buffer: makeSyntheticPngBuffer() },
       { name: 'rear.png', mimeType: 'image/png', buffer: makeSyntheticPngBuffer() },
     ]);
@@ -204,15 +204,16 @@ test.describe('ELEV-PHOTO-R1-B Exterior Elevation Site Photo Import & Rectificat
     await dialog.getByLabel('Workspace type for Photo 2').selectOption('elevation');
     await expect(dialog.getByLabel('Workspace name for Photo 2').locator('option:checked')).toContainText('Rear Elevation');
 
-    // Review Assignments (2) shows both photos + conditional Exterior Envelope Authority card (Floor + Elevation coexist)
+    // Review Assignments (2) shows both photos; untouched blank Floor: Level 1 will be pruned so no false Floor+Elevation authority conflict appears
     await dialog.getByRole('button', { name: /Review Assignments \(2\)/ }).click();
-    await expect(dialog.getByLabel('Exterior Envelope Authority setup')).toBeVisible();
+    await expect(dialog.getByLabel('Exterior Envelope Authority setup')).toHaveCount(0);
     await dialog.getByRole('button', { name: 'Import 2 Sheets' }).click();
     await expect(dialog).toBeHidden({ timeout: 25000 });
 
-    // Both directional Elevation workspaces exist in WorkspaceBar
+    // Both directional Elevation workspaces exist in WorkspaceBar and untouched Floor: Level 1 was pruned
     const wsGroup = page.getByRole('group', { name: 'Select workspace' });
     await expect(wsGroup.getByRole('button', { name: /Elevation: Front Elevation/ })).toBeVisible();
     await expect(wsGroup.getByRole('button', { name: /Elevation: Rear Elevation/ })).toBeVisible();
+    await expect(wsGroup.getByRole('button', { name: /Floor: Level 1/ })).toHaveCount(0);
   });
 });

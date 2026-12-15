@@ -182,11 +182,59 @@ export function workspaceHasCommittedGeometry(w: EstimatingWorkspace): boolean {
     g.decks.length > 0 ||
     g.hardscapes.length > 0 ||
     (g.annotations?.length ?? 0) > 0 ||
+    (g.floorGables?.length ?? 0) > 0 ||
     w.measurements.length > 0 ||
     (w.foundationAssemblies?.length ?? 0) > 0 ||
     (w.elevationAssemblies?.length ?? 0) > 0 ||
     (w.elevationEntities?.length ?? 0) > 0
   );
+}
+
+/**
+ * Returns true iff the document contains only the untouched default blank
+ * `Floor: Level 1` starter workspace with no underlay, no drafted geometry,
+ * no specialist entities/annotations/gables, and no explicit scope assignment.
+ */
+export function isUntouchedStarterWorkspace(doc: ProjectDocument): boolean {
+  if (doc.workspaces.length !== 1) return false;
+  const starter = doc.workspaces[0];
+  if (starter.type !== 'floor' || starter.name.trim() !== 'Level 1') return false;
+  if (starter.geometry.underlay) return false;
+  if (workspaceHasCommittedGeometry(starter)) return false;
+  if (
+    Object.values(doc.scope.assignments).some(
+      (a) => a.status === 'assigned' && a.workspaceIds.includes(starter.id)
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Atomically replaces an untouched blank `Floor: Level 1` starter workspace
+ * in-place with a contractor's chosen initial workspace while keeping Schema v3
+ * (`workspaces.length >= 1`) valid at all times.
+ */
+export function replaceUntouchedStarterWorkspace(
+  doc: ProjectDocument,
+  id: string,
+  name: string,
+  type: WorkspaceType
+): ProjectDocument {
+  if (!isUntouchedStarterWorkspace(doc)) {
+    throw new Error('Cannot replace starter workspace once the project has been modified.');
+  }
+  const trimmedName = name.trim();
+  if (!trimmedName) {
+    throw new Error('Workspace name cannot be blank.');
+  }
+  const { activeProjectId: _pid, activeProjectName: _pname, settings: _s, ...geometry } = createBlankProject();
+  return readProjectDocument({
+    ...doc,
+    activeWorkspaceId: id,
+    workspaces: [{ id, name: trimmedName, type, geometry, measurements: [] }],
+  });
 }
 
 export type ProjectDrawingTarget =
@@ -211,7 +259,13 @@ export interface ProjectDrawingBatchResult {
   assignedWorkspaceIds: string[];
   createdWorkspaceIds: string[];
   replacedWorkspaceIds: string[];
+  prunedWorkspaceIds: string[];
   serializedChars: number;
+}
+
+export interface ProjectDrawingAssignmentOptions {
+  /** When true, drops an untouched blank `Floor: Level 1` starter if new workspaces are created and nothing targets the starter. */
+  pruneUntouchedStarter?: boolean;
 }
 
 /**
@@ -223,7 +277,8 @@ export interface ProjectDrawingBatchResult {
 export function applyProjectDrawingAssignments(
   doc: ProjectDocument,
   targets: readonly ProjectDrawingTarget[],
-  exteriorEnvelopeAuthority?: ExteriorEnvelopeAuthorityPolicy
+  exteriorEnvelopeAuthority?: ExteriorEnvelopeAuthorityPolicy,
+  options?: ProjectDrawingAssignmentOptions
 ): ProjectDrawingBatchResult {
   if (!targets.length) {
     throw new Error('At least one workspace assignment is required.');
@@ -312,18 +367,28 @@ export function applyProjectDrawingAssignments(
     }
   }
 
+  const shouldPruneStarter =
+    Boolean(options?.pruneUntouchedStarter) &&
+    isUntouchedStarterWorkspace(doc) &&
+    newWorkspaces.length > 0 &&
+    !updatesByExistingId.has(doc.workspaces[0].id);
+
+  const prunedWorkspaceIds = shouldPruneStarter ? [doc.workspaces[0].id] : [];
+
   const nextWorkspaces: EstimatingWorkspace[] = [
-    ...doc.workspaces.map((w) => {
-      const nextUnderlay = updatesByExistingId.get(w.id);
-      if (!nextUnderlay) return w;
-      return {
-        ...w,
-        geometry: {
-          ...w.geometry,
-          underlay: nextUnderlay,
-        },
-      };
-    }),
+    ...(shouldPruneStarter
+      ? []
+      : doc.workspaces.map((w) => {
+          const nextUnderlay = updatesByExistingId.get(w.id);
+          if (!nextUnderlay) return w;
+          return {
+            ...w,
+            geometry: {
+              ...w.geometry,
+              underlay: nextUnderlay,
+            },
+          };
+        })),
     ...newWorkspaces,
   ];
 
@@ -352,6 +417,7 @@ export function applyProjectDrawingAssignments(
     assignedWorkspaceIds,
     createdWorkspaceIds,
     replacedWorkspaceIds,
+    prunedWorkspaceIds,
     serializedChars: encoded.length,
   };
 }

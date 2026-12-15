@@ -239,12 +239,12 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
   };
 
   return (
-    <header className="h-14 bg-slate-900/95 border-b border-slate-800 px-4 flex items-center justify-between select-none shrink-0 z-30 print:hidden">
-      {/* App Branding & Project Info */}
-      <div className="flex items-center gap-4">
-        <div className="flex items-center gap-3">
+    <header className="h-14 bg-slate-900/95 border-b border-slate-800 px-2.5 flex items-center justify-between gap-1.5 select-none shrink-0 z-30 print:hidden overflow-x-auto">
+      {/* Left Zone: App Branding, Active Project & Project Lifecycle */}
+      <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0">
           {state.settings.companyBranding?.logoUrl ? (
-            <div className="h-9 max-w-[120px] flex items-center justify-center rounded-lg bg-slate-950 p-1 border border-slate-800 shadow-md">
+            <div className="h-8 max-w-[96px] flex items-center justify-center rounded-lg bg-slate-950 p-1 border border-slate-800 shadow-md">
               <img
                 src={state.settings.companyBranding.logoUrl}
                 alt="Company Logo"
@@ -252,44 +252,74 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               />
             </div>
           ) : (
-            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center shadow-md shadow-sky-950">
+            <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-sky-500 to-blue-700 flex items-center justify-center shadow-md shadow-sky-950 shrink-0" title={state.settings.companyBranding?.companyName || 'PlanarMTO'}>
               <DraftingCompass className="w-5 h-5 text-white" />
             </div>
           )}
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-extrabold text-sm tracking-tight text-white font-sans truncate max-w-[180px]">
+          <div className="hidden 2xl:block">
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-sm tracking-tight text-white font-sans truncate max-w-[136px]">
                 {state.settings.companyBranding?.companyName || 'PlanarMTO'}
               </span>
-              <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 bg-sky-950 border border-sky-600/40 text-sky-400 rounded">
+              <span className="text-[9px] uppercase font-bold px-1.5 py-0.5 bg-sky-950 border border-sky-600/40 text-sky-400 rounded whitespace-nowrap">
                 CAD Engine
               </span>
             </div>
-            <p className="text-[10px] text-slate-400 -mt-0.5">
+            <p className="text-[10px] text-slate-400 -mt-0.5 whitespace-nowrap">
               2D Material Take-Off & Estimator
             </p>
           </div>
         </div>
 
-        <div className="h-8 w-[1px] bg-slate-800 mx-2" />
+        <div className="h-7 w-[1px] bg-slate-800 shrink-0" />
 
-        <div className="flex flex-col">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-sky-400 uppercase tracking-wider">Active Project</span>
-            {isDirty && <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse" title="Unsaved Changes"></span>}
+        <div className="flex flex-col shrink-0">
+          <div className="flex items-center gap-1">
+            <span className="text-[9px] font-bold text-sky-400 uppercase tracking-wider whitespace-nowrap">Active Project</span>
+            {isDirty && <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse shrink-0" title="Unsaved Changes"></span>}
           </div>
-          <span className="text-sm font-semibold text-slate-100 truncate max-w-[200px]">
+          <span className="text-[11px] font-semibold text-slate-100 truncate max-w-[96px] 2xl:max-w-[155px]">
             {state.activeProjectName || 'Untitled Project'}{isDirty ? '*' : ''}
           </span>
         </div>
+
+        {/* Project Lifecycle Controls */}
+        <div className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-800 shrink-0">
+          {onNewProject && (
+            <button
+              onClick={onNewProject}
+              className="px-1.5 py-1 text-emerald-400 hover:text-emerald-300 rounded-md flex items-center gap-1 text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+              title="Start New Project"
+            >
+              <Plus className="w-3 h-3 shrink-0" />
+              <span>New Project</span>
+            </button>
+          )}
+          <button
+            onClick={onSave}
+            className="px-2 py-1 bg-sky-600 hover:bg-sky-500 text-white rounded-md flex items-center gap-1 text-[10px] font-bold transition-colors cursor-pointer shadow-sm shadow-sky-950 whitespace-nowrap"
+            title="Quick Save (Ctrl+S)"
+          >
+            <Save className="w-3 h-3 shrink-0" />
+            <span>Save</span>
+          </button>
+          <button
+            onClick={onSaveAs}
+            className="px-1.5 py-1 text-slate-400 hover:text-white rounded-md flex items-center gap-1 text-[10px] font-bold transition-colors cursor-pointer whitespace-nowrap"
+            title="Save As (Ctrl+Shift+S)"
+          >
+            <FileCode className="w-3 h-3 shrink-0" />
+            <span>Save As</span>
+          </button>
+        </div>
       </div>
 
-      {/* Center Drafting Settings & Toggles */}
-      <div className="flex items-center gap-2 text-xs">
+      {/* Center Zone: Primary Mode Switch & Drawing / Photo Underlay Controls */}
+      <div className="flex items-center gap-1.5 text-xs shrink-0">
         {/* Top-Bar Mode Switch: Drafting | Takeoff Report (C.2A) */}
         {onAppModeChange && (
           <div
-            className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-700/80 mr-1"
+            className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-700/80 shrink-0"
             role="group"
             aria-label="Application mode"
           >
@@ -298,13 +328,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               aria-pressed={appMode === 'drafting'}
               data-testid="mode-switch-drafting"
               onClick={() => onAppModeChange('drafting')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
+              className={`px-1.5 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap ${
                 appMode === 'drafting'
                   ? 'bg-sky-600 text-white shadow'
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              <DraftingCompass className="w-3.5 h-3.5" />
+              <DraftingCompass className="w-3 h-3 shrink-0" />
               <span>Drafting</span>
             </button>
             <button
@@ -312,13 +342,13 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
               aria-pressed={appMode === 'report'}
               data-testid="mode-switch-report"
               onClick={() => onAppModeChange('report')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-colors relative ${
+              className={`px-1.5 py-1 rounded-md text-[10px] font-bold flex items-center gap-1 cursor-pointer transition-colors relative whitespace-nowrap ${
                 appMode === 'report'
                   ? 'bg-sky-600 text-white shadow'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
-              <ClipboardList className="w-3.5 h-3.5" />
+              <ClipboardList className="w-3 h-3 shrink-0" />
               <span>Takeoff Report</span>
               {reportHasAttention && (
                 <span
@@ -330,43 +360,15 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </div>
         )}
 
-        {/* Save Controls */}
-        <div className="flex items-center bg-slate-950 p-0.5 rounded-lg border border-slate-800 mr-2">
-          {onNewProject && (
-            <button
-              onClick={onNewProject}
-              className="px-3 py-1 text-emerald-400 hover:text-emerald-300 rounded-md flex items-center gap-1.5 text-[11px] font-bold transition-colors cursor-pointer"
-              title="Start New Project"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>New Project</span>
-            </button>
-          )}
-          <button
-            onClick={onSave}
-            className="px-3 py-1 bg-sky-600 hover:bg-sky-500 text-white rounded-md flex items-center gap-1.5 text-[11px] font-bold transition-colors cursor-pointer shadow-sm shadow-sky-950"
-            title="Quick Save (Ctrl+S)"
-          >
-            <Save className="w-3 h-3" />
-            <span>Save</span>
-          </button>
-          <button
-            onClick={onSaveAs}
-            className="px-3 py-1 text-slate-400 hover:text-white rounded-md flex items-center gap-1.5 text-[11px] font-bold transition-colors cursor-pointer"
-            title="Save As (Ctrl+Shift+S)"
-          >
-            <FileCode className="w-3 h-3" />
-            <span>Save As</span>
-          </button>
-        </div>
+        <div className="h-6 w-[1px] bg-slate-800 shrink-0" />
 
-        {/* Blueprint Underlay Import */}
+        {/* Drawing / Photo Underlay Import */}
         <label
-          className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors border border-slate-700/60"
+          className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-lg flex items-center gap-1 text-[10px] font-medium cursor-pointer transition-colors border border-slate-700/60 whitespace-nowrap shrink-0"
           title="Import Blueprint / Floor Plan Image or PDF"
         >
-          <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
-          <span>Import Blueprint</span>
+          <ImageIcon className="w-3 h-3 text-sky-400 shrink-0" />
+          <span>Import Drawing / Photo</span>
           <input
             type="file"
             accept=".png, .jpg, .jpeg, .webp, .svg, .pdf, application/pdf"
@@ -381,23 +383,26 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         {state.underlay && (
           <button
             onClick={onSelectUnderlay}
-            className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors border ${
+            className={`px-2 py-1 rounded-lg flex items-center gap-1 text-[10px] font-medium cursor-pointer transition-colors border whitespace-nowrap shrink-0 ${
               selection.type === 'underlay'
                 ? 'bg-sky-950/80 border-sky-500 text-sky-300'
                 : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700/60'
             }`}
             title="Open Blueprint Underlay Settings"
           >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-sky-400" />
-            <span>Blueprint Options</span>
+            <SlidersHorizontal className="w-3 h-3 text-sky-400 shrink-0" />
+            <span>Underlay Options</span>
           </button>
         )}
+      </div>
 
+      {/* Right Zone: Display Preferences, Projects, History & Utilities */}
+      <div className="flex items-center gap-1 text-xs shrink-0">
         {/* Unit Selector */}
-        <div className="bg-slate-950 p-0.5 rounded-lg border border-slate-800 flex items-center">
+        <div className="bg-slate-950 p-0.5 rounded-lg border border-slate-800 flex items-center shrink-0">
           <button
             onClick={() => handleUnitToggle('imperial')}
-            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-all ${
+            className={`px-1.5 py-1 rounded-md text-[10px] font-semibold cursor-pointer transition-all whitespace-nowrap ${
               state.settings.unitSystem === 'imperial'
                 ? 'bg-sky-600 text-white shadow'
                 : 'text-slate-400 hover:text-white'
@@ -407,7 +412,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           </button>
           <button
             onClick={() => handleUnitToggle('metric')}
-            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer transition-all ${
+            className={`px-1.5 py-1 rounded-md text-[10px] font-semibold cursor-pointer transition-all whitespace-nowrap ${
               state.settings.unitSystem === 'metric'
                 ? 'bg-sky-600 text-white shadow'
                 : 'text-slate-400 hover:text-white'
@@ -418,29 +423,26 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         </div>
 
         {/* Theme Selector */}
-        <div className="flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-lg px-2 py-1">
-          <Palette className="w-3 h-3 text-slate-400" />
+        <div className="flex items-center gap-1 bg-slate-950 border border-slate-800 rounded-lg px-1.5 py-1 shrink-0">
+          <Palette className="w-3 h-3 text-slate-400 shrink-0" />
           <select
             value={state.settings.theme || 'dark'}
             onChange={(e) => handleSettingChange('theme', e.target.value as any)}
-            className="bg-transparent text-slate-200 text-xs font-semibold focus:outline-none cursor-pointer [&>option]:bg-slate-900 [&>option]:text-slate-100"
+            className="bg-transparent text-slate-200 text-[10px] font-semibold focus:outline-none cursor-pointer [&>option]:bg-slate-900 [&>option]:text-slate-100"
           >
             <option value="dark" style={{ color: '#1E293B', backgroundColor: '#FFFFFF' }}>Dark CAD</option>
             <option value="light" style={{ color: '#1E293B', backgroundColor: '#FFFFFF' }}>Light Print</option>
             <option value="blueprint" style={{ color: '#1E293B', backgroundColor: '#FFFFFF' }}>Blueprint</option>
           </select>
         </div>
-      </div>
 
-      {/* Right Controls (Undo/Redo, JSON Save/Load, Print, Help) */}
-      <div className="flex items-center gap-1.5 text-xs">
         {typeof window !== 'undefined' && window.planarMTOConfig && window.planarMTOConfig.currentUserId === 0 && window.planarMTOConfig.loginUrl && (
           <a
             href={window.planarMTOConfig.loginUrl}
-            className="px-2.5 py-1 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 hover:text-amber-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer mr-1"
+            className="px-1.5 py-1 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 hover:text-amber-200 rounded-lg text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             title="Sign in with your WordPress account to enable Cloud sync"
           >
-            <LogIn className="w-3.5 h-3.5 text-amber-400" />
+            <LogIn className="w-3 h-3 text-amber-400 shrink-0" />
             <span>Guest Mode &bull; Sign In</span>
           </a>
         )}
@@ -448,17 +450,17 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         {onOpenProjectDirectoryModal && (
           <button
             onClick={onOpenProjectDirectoryModal}
-            className="px-2.5 py-1 bg-slate-800 hover:bg-sky-600 hover:text-white border border-slate-700 text-slate-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+            className="px-1.5 py-1 bg-slate-800 hover:bg-sky-600 hover:text-white border border-slate-700 text-slate-200 rounded-lg text-[10px] font-semibold flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
             title="In-App Project Directory & Local Storage Manager"
           >
-            <HardDrive className="w-3.5 h-3.5 text-sky-400" />
+            <HardDrive className="w-3 h-3 text-sky-400 shrink-0" />
             <span>Projects</span>
           </button>
         )}
 
         <button
           onClick={() => (onOpenPrintModal ? onOpenPrintModal() : window.print())}
-          className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white rounded-lg transition-colors cursor-pointer"
+          className="p-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white rounded-lg transition-colors cursor-pointer"
           title="Print Floorplan & MTO Report (Ctrl+P)"
         >
           <Printer className="w-3.5 h-3.5" />
@@ -467,7 +469,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <button
           onClick={onUndo}
           disabled={!canUndo}
-          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+          className={`p-1 rounded-lg border transition-colors cursor-pointer ${
             canUndo
               ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
               : 'bg-slate-900 border-slate-850 text-slate-600 cursor-not-allowed'
@@ -479,7 +481,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         <button
           onClick={onRedo}
           disabled={!canRedo}
-          className={`p-1.5 rounded-lg border transition-colors cursor-pointer ${
+          className={`p-1 rounded-lg border transition-colors cursor-pointer ${
             canRedo
               ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
               : 'bg-slate-900 border-slate-850 text-slate-600 cursor-not-allowed'
@@ -489,11 +491,11 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
           <RotateCw className="w-3.5 h-3.5" />
         </button>
 
-        <div className="w-[1px] h-5 bg-slate-800 mx-1" />
+        <div className="w-[1px] h-5 bg-slate-800 mx-0.5" />
 
         <button
           onClick={onOpenSettingsModal}
-          className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 hover:text-sky-300 rounded-lg transition-colors cursor-pointer"
+          className="p-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 hover:text-sky-300 rounded-lg transition-colors cursor-pointer"
           title="Global Project & Engine Settings"
         >
           <Settings className="w-3.5 h-3.5" />
@@ -502,7 +504,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
         {onOpenRateModal && (
           <button
             onClick={onOpenRateModal}
-            className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-400 hover:text-amber-300 rounded-lg transition-colors cursor-pointer"
+            className="p-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-400 hover:text-amber-300 rounded-lg transition-colors cursor-pointer"
             title="Material Catalogue & Optional Pricing"
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -511,14 +513,14 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
         <button
           onClick={handleSaveJson}
-          className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white rounded-lg transition-colors cursor-pointer"
+          className="p-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white rounded-lg transition-colors cursor-pointer"
           title="Save Project JSON"
         >
           <Save className="w-3.5 h-3.5" />
         </button>
 
         <label
-          className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white rounded-lg transition-colors cursor-pointer"
+          className="p-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white rounded-lg transition-colors cursor-pointer"
           title="Import JSON Project"
         >
           <FolderOpen className="w-3.5 h-3.5" />
@@ -532,7 +534,7 @@ export const HeaderBar: React.FC<HeaderBarProps> = ({
 
         <button
           onClick={onOpenHelpModal}
-          className="p-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 rounded-lg transition-colors cursor-pointer ml-1"
+          className="p-1 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-400 rounded-lg transition-colors cursor-pointer"
           title="Quick Reference & Shortcuts"
         >
           <HelpCircle className="w-3.5 h-3.5" />
