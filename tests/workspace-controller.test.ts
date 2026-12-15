@@ -5,7 +5,7 @@ import { reconcileHistorySelection } from '../src/engine/historySelection';
 import { generateRectangularRoof } from '../src/engine/measurements/roofGenerator';
 import type { SelectionState } from '../src/types';
 import { createProjectDocument, workspaceFloorplan, workspaceRenderView, commitWorkspaceRenderView, deserializeProjectDocument, serializeProjectDocument } from '../src/engine/projectDocument';
-import { addWorkspace, selectWorkspace, renameWorkspace, moveWorkspace, removeWorkspace, updateWorkspaceView, normalizeProjectInput, canReportProjectEstimate, validateProjectBudget, validateBlueprintBudget, setScopeAssignment } from '../src/engine/workspaceController';
+import { addWorkspace, selectWorkspace, renameWorkspace, moveWorkspace, removeWorkspace, updateWorkspaceView, normalizeProjectInput, canReportProjectEstimate, validateProjectBudget, validateBlueprintBudget, setScopeAssignment, isUntouchedStarterWorkspace, replaceUntouchedStarterWorkspace, applyProjectDrawingAssignments } from '../src/engine/workspaceController';
 
 const fresh = () => createProjectDocument(createBlankProject(), 'floor');
 const blueprint = (size = 100, scale = .01) => ({ src: 'data:image/png;base64,' + 'a'.repeat(size), worldX: 2, worldY: 3, feetPerPixel: scale, opacity: .5, isVisible: true, isLocked: false });
@@ -163,4 +163,133 @@ test('shared settings and rates follow workspace selection while detached views 
   assert.notEqual(workspaceFloorplan(next,'floor').settings,next.settings);
   assert.notEqual(doc.settings,next.settings);
   assert.equal(canReportProjectEstimate(next),false);
+});
+
+test('isUntouchedStarterWorkspace detects only pristine blank Floor: Level 1', () => {
+  const doc = fresh();
+  assert.equal(isUntouchedStarterWorkspace(doc), true);
+
+  // Adding a second workspace invalidates starter status
+  assert.equal(isUntouchedStarterWorkspace(addWorkspace(doc, 'elev-1', 'Front Elevation', 'elevation')), false);
+
+  // Renaming Level 1 invalidates starter status
+  assert.equal(isUntouchedStarterWorkspace(renameWorkspace(doc, 'floor', 'Main Floor')), false);
+
+  // Attaching an underlay invalidates starter status
+  const withUnderlay = updateWorkspaceView(doc, 'floor', {
+    ...workspaceFloorplan(doc, 'floor'),
+    underlay: blueprint(),
+  });
+  assert.equal(isUntouchedStarterWorkspace(withUnderlay), false);
+
+  // Committing wall geometry invalidates starter status
+  const sample = createModernTwoBedroomRancher();
+  const withGeometry = updateWorkspaceView(doc, 'floor', {
+    ...workspaceFloorplan(doc, 'floor'),
+    nodes: sample.nodes,
+    walls: sample.walls,
+  });
+  assert.equal(isUntouchedStarterWorkspace(withGeometry), false);
+
+  // Adding an annotation invalidates starter status
+  const withAnnotation = updateWorkspaceView(doc, 'floor', {
+    ...workspaceFloorplan(doc, 'floor'),
+    annotations: [
+      {
+        id: 'ann-1',
+        x: 5,
+        y: 5,
+        text: 'Note',
+        fontSize: 12,
+        color: '#ffffff',
+        rotation: 0,
+      },
+    ],
+  });
+  assert.equal(isUntouchedStarterWorkspace(withAnnotation), false);
+
+  // Defensive scope assignment referencing starter workspace invalidates starter status
+  const withScope = {
+    ...doc,
+    scope: {
+      mode: 'explicit' as const,
+      assignments: {
+        ...doc.scope.assignments,
+        roof: { status: 'assigned' as const, workspaceIds: ['floor'] },
+      },
+    },
+  };
+  assert.equal(isUntouchedStarterWorkspace(withScope), false);
+});
+
+test('replaceUntouchedStarterWorkspace atomically swaps blank Level 1 while preserving Schema v3', () => {
+  const doc = fresh();
+  const replaced = replaceUntouchedStarterWorkspace(doc, 'fdn-1', 'Main Foundation', 'foundation');
+  assert.equal(replaced.schemaVersion, 3);
+  assert.equal(replaced.workspaces.length, 1);
+  assert.equal(replaced.activeWorkspaceId, 'fdn-1');
+  assert.equal(replaced.workspaces[0].type, 'foundation');
+  assert.equal(replaced.workspaces[0].name, 'Main Foundation');
+  assert.equal(isUntouchedStarterWorkspace(replaced), false);
+
+  // Rejects blank names and rejects replacing once already modified
+  assert.throws(() => replaceUntouchedStarterWorkspace(doc, 'fdn-2', '   ', 'foundation'), /cannot be blank/i);
+  assert.throws(() => replaceUntouchedStarterWorkspace(replaced, 'roof-1', 'Main Roof', 'roof'), /modified/i);
+});
+
+test('applyProjectDrawingAssignments prunes untouched blank Level 1 only when requested and unassigned', () => {
+  const doc = fresh();
+  const elevUnderlay = blueprint(64, 0.02);
+
+  // Without pruneUntouchedStarter, Level 1 is retained
+  const kept = applyProjectDrawingAssignments(doc, [
+    { mode: 'create', workspaceId: 'elev-front', name: 'Front Elevation', type: 'elevation', underlay: elevUnderlay },
+  ]);
+  assert.equal(kept.document.workspaces.length, 2);
+  assert.deepEqual(kept.prunedWorkspaceIds, []);
+
+  // With pruneUntouchedStarter: true, untouched Level 1 is dropped cleanly
+  const pruned = applyProjectDrawingAssignments(
+    doc,
+    [
+      { mode: 'create', workspaceId: 'elev-front', name: 'Front Elevation', type: 'elevation', underlay: elevUnderlay },
+    ],
+    undefined,
+    { pruneUntouchedStarter: true }
+  );
+  assert.equal(pruned.document.workspaces.length, 1);
+  assert.equal(pruned.document.workspaces[0].id, 'elev-front');
+  assert.equal(pruned.document.activeWorkspaceId, 'elev-front');
+  assert.deepEqual(pruned.prunedWorkspaceIds, ['floor']);
+
+  // If Level 1 itself is targeted in the batch, it is preserved
+  const targeted = applyProjectDrawingAssignments(
+    doc,
+    [
+      { mode: 'existing', workspaceId: 'floor', replacementApproved: false, underlay: blueprint(64, 0.01) },
+      { mode: 'create', workspaceId: 'elev-front', name: 'Front Elevation', type: 'elevation', underlay: elevUnderlay },
+    ],
+    undefined,
+    { pruneUntouchedStarter: true }
+  );
+  assert.equal(targeted.document.workspaces.length, 2);
+  assert.deepEqual(targeted.prunedWorkspaceIds, []);
+
+  // If Level 1 already has geometry, it is preserved even when not targeted
+  const sample = createModernTwoBedroomRancher();
+  const modifiedDoc = updateWorkspaceView(doc, 'floor', {
+    ...workspaceFloorplan(doc, 'floor'),
+    nodes: sample.nodes,
+    walls: sample.walls,
+  });
+  const preservedModified = applyProjectDrawingAssignments(
+    modifiedDoc,
+    [
+      { mode: 'create', workspaceId: 'elev-front', name: 'Front Elevation', type: 'elevation', underlay: elevUnderlay },
+    ],
+    undefined,
+    { pruneUntouchedStarter: true }
+  );
+  assert.equal(preservedModified.document.workspaces.length, 2);
+  assert.deepEqual(preservedModified.prunedWorkspaceIds, []);
 });

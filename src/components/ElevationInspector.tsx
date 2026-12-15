@@ -1725,7 +1725,7 @@ export const ElevationInspector: React.FC<ElevationInspectorProps> = ({
                   </>
                 ) : (
                   <p className="text-[11px] text-slate-400 leading-relaxed">
-                    No elevation drawing sheet assigned yet. Use <strong className="text-slate-200">Import Blueprint</strong> in the top bar to assign a PDF elevation sheet and establish architectural scale.
+                    No elevation drawing sheet assigned yet. Use <strong className="text-slate-200">Import Drawing / Photo</strong> in the top bar to assign a PDF elevation sheet or site photo and establish scale.
                   </p>
                 )}
               </div>

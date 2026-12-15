@@ -27,6 +27,7 @@ import {
 } from '../engine/pdfScaleCalibration';
 import {
   type ProjectDrawingTarget,
+  isUntouchedStarterWorkspace,
   workspaceHasCommittedGeometry,
 } from '../engine/workspaceController';
 import { COMMITTED_GEOMETRY_CALIBRATION_WARNING } from '../engine/tapeMeasure';
@@ -241,15 +242,24 @@ export function ProjectDrawingImportModal({
   );
   const showImportAuthoritySetup = useMemo(() => {
     const workspaceTypeById = new Map<string, WorkspaceType>();
-    const types = new Set<WorkspaceType>();
-    for (const w of originDocument.workspaces) {
-      workspaceTypeById.set(w.id, w.type);
-      types.add(w.type);
-    }
     const assignedIds = new Set([
       ...assignments.map((a) => a.targetWorkspaceId),
       ...photoAssignments.map((p) => p.targetWorkspaceId),
     ]);
+    const hasCreatedAssignment = stagedWorkspaces.some((sw) => assignedIds.has(sw.id));
+    const prunedStarterId =
+      isUntouchedStarterWorkspace(originDocument) &&
+      hasCreatedAssignment &&
+      !assignedIds.has(originDocument.workspaces[0].id)
+        ? originDocument.workspaces[0].id
+        : null;
+    const types = new Set<WorkspaceType>();
+    for (const w of originDocument.workspaces) {
+      workspaceTypeById.set(w.id, w.type);
+      if (w.id !== prunedStarterId) {
+        types.add(w.type);
+      }
+    }
     for (const sw of stagedWorkspaces) {
       workspaceTypeById.set(sw.id, sw.type);
       if (assignedIds.has(sw.id)) types.add(sw.type);
@@ -264,8 +274,7 @@ export function ProjectDrawingImportModal({
       })
     );
   }, [
-    originDocument.workspaces,
-    originDocument.exteriorEnvelopeAuthority,
+    originDocument,
     stagedWorkspaces,
     assignments,
     photoAssignments,
