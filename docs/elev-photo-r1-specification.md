@@ -1,7 +1,6 @@
 # `IMPORT-UX-R1` & `ELEV-PHOTO-R1` — Unified Vertical Drawing Import & Exterior Elevation Site Photo Specification
 
-**Status:** Planned / Specification Drafted — Not Yet Authorized for Implementation
-**Baseline:** Production `v2.16.3` (`main` `7ae71ff`, tag `v2.16.3`) and `staging` head `68b0683` (includes [PR #58](https://github.com/homeextent/planarmto/pull/58) Exterior Envelope Authority simplification, Project Schema `v3`, 15 Node suites + 196 Chromium tests + isolated WordPress integration).
+**Status:** **Complete & Staging Integrated** (`PR #59` `IMPORT-UX-R1`, `PR #60` `ELEV-PHOTO-R1-A`, `PR #61` `ELEV-PHOTO-R1-B`; `staging` head `17afa7d01880fc1e23395b91a4133a801c0fbb5e`, post-merge CI [Run `49443296327`](https://github.com/homeextent/planarmto/actions/runs/49443296327) / job `152197904484`, `661` Node + `199` Chromium = `860/860` + isolated WordPress integration; production `main` remains at `v2.16.3` `7ae71ff`).
 **Governance:** [SYSTEM_BIBLE.md](../SYSTEM_BIBLE.md), [ROADMAP.md](../ROADMAP.md), [DEVELOPER.md](../DEVELOPER.md), and [UWS-R1](universal-workspace-standard.md) (`UWS-PRJ-07`, `UWS-PRJ-08`, `UWS-PRJ-11`, `UWS-PRJ-15`).
 **Risk Classification:** **Class C** (Shared Architecture & Additive Schema `v3`).
 
@@ -69,8 +68,8 @@ Enable residential contractors to:
 ### Stage 3 — `ELEV-PHOTO-R1-B`: 4-Point Deskew Modal, Photo Rows in Vertical Import & Provenance Disclosures
 
 - **4-Point Perspective Rectification Modal (`src/components/PhotoPerspectiveRectifyModal.tsx`):**
-  - Interactive 4-corner pins (`TL`, `TR`, `BR`, `BL`) over the photo preview with a real-time **corner magnifier loupe** during pin drag and live convexity validation.
-  - Required Reference Rectangle **Width & Height** inputs synced to project `unitSystem` (imperial ft/in or metric m/mm) with residential quick presets (`16'x7' Garage Door`, `9'x7' Garage Door`, `8'x7' Garage Door`, `3'x6'8" Entry Door`, `Custom`).
+  - Interactive 4-corner pins (`TL`, `TR`, `BR`, `BL`) over the photo preview with a real-time **stage-relative `168×168` 3x corner magnifier loupe** during pin drag, live convexity validation, and **`1× / 2× / 3×` stage zoom & drag-pan** (`Reset view`).
+  - Required Reference Rectangle **Width & Height** inputs synced to project `unitSystem` with selectable **`ft` / `in`** (`m` / `mm` in metric) unit dropdown, feet-inches string parsing (`28"`, `6' 8"`, `16'`, `3'-0"`), live parsed confirmation readout, and residential quick presets (`16'×7' Double Garage Door`, `9'×7'`, `8'×7'`, `3'×6'-8" Entry Door`, `6'×6'-8" Patio Slider`, `Custom`).
   - **"Skip Deskew (Photo is Already Flat)"** bypass for orthographic/telephoto shots.
   - **Live Rectified Preview** with an adjustable **Crop Frame** to trim sky/driveway and maximize facade pixel resolution inside the storage budget.
 - **Unified Import Integration (`src/components/ProjectDrawingImportModal.tsx` & `src/components/HeaderBar.tsx`):**

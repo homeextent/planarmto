@@ -121,7 +121,7 @@ Do not permit silent partial changes or unreviewed replacement of calibrated geo
 
 Preserve accepted PDF import and calibration functionality throughout future development.
 
-### UWS-PRJ-15 — Vertical row-per-sheet import & Exterior Elevation site photo underlays *(Planned — `IMPORT-UX-R1` / `ELEV-PHOTO-R1`)*
+### UWS-PRJ-15 — Vertical row-per-sheet import & Exterior Elevation site photo underlays *(Integrated — `IMPORT-UX-R1` [PR #59] & `ELEV-PHOTO-R1` [PR #60, PR #61])*
 
 Multi-sheet drawing import presents each sheet or photo as a self-contained vertical row (clickable zoom thumbnail, concise `Assign workspace` defaulting to `Skip`, and sheet-appropriate calibration/deskew controls) while preventing duplicate workspace assignments and preserving existing `UWS-PRJ-08` / `UWS-PRJ-11` safeguards.
 
