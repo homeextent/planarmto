@@ -150,7 +150,7 @@ export const DEFAULT_FLOOR_PLATFORM: FloorPlatformSpec = {
   rimBoard: true,
 };
 
-export type FloorLayerVisibility = 'all' | 'framing_finishes' | 'electrical_lighting' | 'plumbing';
+export type FloorLayerVisibility = 'all' | 'framing_finishes' | 'electrical_lighting' | 'plumbing' | 'hvac_mechanical';
 
 export type WallPreset = 'interior_2x4' | 'exterior_2x6' | 'foundation_10';
 
