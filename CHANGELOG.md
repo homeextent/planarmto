@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.17.0] - 2026-12-15 — Unified Drawing Import, Elevation Site Photo Rectification, Quick-Start Onboarding & Floor HUD HVAC Layer
 
+### Production Release (`PR #64` & `PR #65`, Tag `v2.17.0`)
+
+- **Released to Production `main`:** Version bump & governing docs ([PR #64](https://github.com/homeextent/planarmto/pull/64), `staging` `57395c7`, `release/v2.17.0` @ `e7f3a68` retained, pre-merge CI [Run `49625566398`](https://github.com/homeextent/planarmto/actions/runs/49625566398) & post-merge `staging` CI [Run `49628733887`](https://github.com/homeextent/planarmto/actions/runs/49628733887)) and production promotion ([PR #65](https://github.com/homeextent/planarmto/pull/65), `main` `600f2ef02c748e04ef702a0de7daf87a006229e6`, tag `v2.17.0`, pre-merge CI [Run `49628837479`](https://github.com/homeextent/planarmto/actions/runs/49628837479), **16 Node suites = `664` Node + `204` Chromium = `868/868` + isolated WordPress integration**). SiteGround deployment (`Deploy Production Plugin`, [Run `49630519008`](https://github.com/homeextent/planarmto/actions/runs/49630519008)) succeeded, and owner confirmed live smoke tests passed on `https://theinnovativegroup.ca/planarmto/` (December 15, 2026).
+
 ### Floor HUD `HVAC & Mechanical` Layer Visibility & Hit-Test Isolation (`PR #63`)
 
 - **Added (Floor HUD Layer Filter):** Added `'hvac_mechanical'` (`HVAC & Mechanical`) to `FloorLayerVisibility` (`src/types.ts`) and the Floor HUD layer visibility toolbar in `src/components/CadCanvas.tsx`, isolating `hvac_*` stamps from `framing_finishes` and guarding single-click `hitStamp` selection with `isStampVisibleInLayer` so hidden trade stamps cannot be accidentally selected.
