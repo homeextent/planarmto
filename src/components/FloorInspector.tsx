@@ -55,6 +55,7 @@ interface FloorInspectorProps {
   onToolChange?: (tool: ActiveTool) => void;
   exteriorAuthorityLedger?: ProjectExteriorEnvelopeLedger;
   onOpenExteriorAuthorityModal?: () => void;
+  onApplyRecommendedExteriorAuthority?: () => void;
 }
 
 const PLATFORM_SHORT: Record<FloorPlatformSystem, string> = {
@@ -86,6 +87,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
   onToolChange,
   exteriorAuthorityLedger,
   onOpenExteriorAuthorityModal,
+  onApplyRecommendedExteriorAuthority,
 }) => {
   const [tab, setTab] = useState<FloorInspectorTab>('Construction');
   const [showPlatformBeforeClose, setShowPlatformBeforeClose] = useState(false);
@@ -704,6 +706,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
                 workspaceFamily="floor"
                 ledger={exteriorAuthorityLedger}
                 onOpenModal={onOpenExteriorAuthorityModal}
+                onApplyRecommendedSplit={onApplyRecommendedExteriorAuthority}
               />
             )}
             {(() => {

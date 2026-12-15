@@ -1717,3 +1717,45 @@ test('QA-B2: Vinyl Board & Batten siding and Single-Hung/Double-Hung/Awning wind
   await expect(measured).toContainText('Vinyl Horizontal / Lap Siding');
   await expect(measured).toContainText('Vinyl Board & Batten / Vertical Siding');
 });
+
+test('Floor HUD HVAC & Mechanical layer isolates visibility and single-click hit-testing across trade stamps', async ({ page }) => {
+  const inspector = page.getByLabel('Floor workspace inspector');
+  const layerGroup = page.getByRole('group', { name: 'Floor layer visibility' });
+
+  // Verify HVAC & Mechanical button is present in the Floor HUD layer visibility group
+  await expect(layerGroup.getByRole('button', { name: 'HVAC & Mechanical', exact: true })).toBeVisible();
+
+  // Place an HVAC Furnace at (260, 260) and a Plumbing Toilet at (420, 260)
+  await page.getByRole('button', { name: 'HVAC & MECHANICAL', exact: true }).click();
+  await page.getByRole('button', { name: 'Furnace', exact: true }).click();
+  await click(page, 260, 260);
+
+  await page.getByRole('button', { name: 'PLUMBING', exact: true }).click();
+  await page.getByRole('button', { name: 'Water Closet (Toilet)', exact: true }).click();
+  await click(page, 420, 260);
+
+  // Switch to Select & Move and deselect by clicking empty canvas
+  await page.getByRole('button', { name: 'Select & Move', exact: true }).click();
+  await click(page, 120, 120);
+
+  // 1. Framing & Finishes hides both HVAC and Plumbing stamps from single-click hit-testing
+  await layerGroup.getByRole('button', { name: 'Framing & Finishes', exact: true }).click();
+  await click(page, 260, 260);
+  await expect(inspector).not.toContainText('HVAC & Mechanical');
+  await click(page, 420, 260);
+  await expect(inspector).not.toContainText('Plumbing Fixture');
+
+  // 2. Plumbing layer allows selecting Toilet but blocks hitting hidden HVAC Furnace
+  await layerGroup.getByRole('button', { name: 'Plumbing', exact: true }).click();
+  await click(page, 260, 260);
+  await expect(inspector).not.toContainText('HVAC & Mechanical');
+  await click(page, 420, 260);
+  await expect(inspector).toContainText(/Toilet|Water Closet/i);
+
+  // 3. HVAC & Mechanical layer blocks hitting hidden Toilet and selects Furnace cleanly
+  await layerGroup.getByRole('button', { name: 'HVAC & Mechanical', exact: true }).click();
+  await click(page, 420, 260);
+  await expect(inspector).not.toContainText(/Toilet|Water Closet/i);
+  await click(page, 260, 260);
+  await expect(inspector).toContainText(/Furnace/i);
+});

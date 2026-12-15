@@ -2,7 +2,6 @@ import { stableValue } from './measurements/foundationAssemblyValidation';
 import type { FoundationAssemblyRecord, FoundationPreset } from './measurements/foundationAssemblyModel';
 import type { ElevationAssemblyRecord, ElevationEntity } from './measurements/elevationModel';
 import type { ExteriorEnvelopeAuthorityPolicy } from './models/exteriorEnvelopeAuthority';
-import { invalidateElevationCoverageConfirmation } from './models/exteriorEnvelopeAuthority';
 import type { ProjectTakeoffReportingConfig } from './models/takeoffReporting';
 import type { FoundationEntity, SpecialistEntity } from './measurements/measurementTypes';
 import { PROJECT_CHARACTER_BUDGET, UNDERLAY_CHARACTER_BUDGET } from './projectBudget';
@@ -20,22 +19,10 @@ export const canReportProjectTakeoff = (doc: ProjectDocument): boolean =>
 export function normalizeProjectInput(input: unknown): ProjectDocument { return readProjectDocument(input); }
 
 export function updateWorkspaceView(doc: ProjectDocument, id: string, next: FloorplanState): ProjectDocument {
-  const prevWs = doc.workspaces.find((w) => w.id === id);
   const updated = replaceWorkspaceGeometry(doc, id, next);
-  const prevUnderlay = prevWs?.geometry.underlay;
-  const nextUnderlay = next.underlay;
-  const elevationDrawingChanged =
-    prevWs?.type === 'elevation' &&
-    (prevUnderlay?.src !== nextUnderlay?.src ||
-      prevUnderlay?.pdfSource?.sourceDocumentId !== nextUnderlay?.pdfSource?.sourceDocumentId ||
-      prevUnderlay?.pdfSource?.page !== nextUnderlay?.pdfSource?.page);
-  const nextAuthority = elevationDrawingChanged
-    ? invalidateElevationCoverageConfirmation(updated.exteriorEnvelopeAuthority)
-    : updated.exteriorEnvelopeAuthority;
   return readProjectDocument({
     ...updated,
     settings: structuredClone(next.settings),
-    ...(nextAuthority !== undefined ? { exteriorEnvelopeAuthority: nextAuthority } : {}),
   });
 }
 export function selectWorkspace(doc: ProjectDocument, id: string): ProjectDocument {
@@ -45,15 +32,10 @@ export function selectWorkspace(doc: ProjectDocument, id: string): ProjectDocume
 export function addWorkspace(doc: ProjectDocument, id: string, name: string, type: WorkspaceType): ProjectDocument {
   if (doc.workspaces.some(w => w.id === id)) throw new Error('Duplicate workspace ID.');
   const { activeProjectId, activeProjectName, settings, ...geometry } = createBlankProject();
-  const nextAuthority =
-    type === 'elevation'
-      ? invalidateElevationCoverageConfirmation(doc.exteriorEnvelopeAuthority)
-      : doc.exteriorEnvelopeAuthority;
   const next: ProjectDocument = {
     ...doc,
     activeWorkspaceId: id,
     workspaces: [...doc.workspaces, { id, name: name.trim(), type, geometry, measurements: [] }],
-    ...(nextAuthority !== undefined ? { exteriorEnvelopeAuthority: nextAuthority } : {}),
   };
   return readProjectDocument(next);
 }
@@ -75,15 +57,10 @@ export function removeWorkspace(doc: ProjectDocument, id: string): ProjectDocume
   if (Object.values(doc.scope.assignments).some(a => a.status === 'assigned' && a.workspaceIds.includes(id)))
     throw new Error('Remove assigned scope ownership before deleting this workspace.');
   const workspaces = doc.workspaces.filter(w => w.id !== id);
-  const nextAuthority =
-    target.type === 'elevation'
-      ? invalidateElevationCoverageConfirmation(doc.exteriorEnvelopeAuthority)
-      : doc.exteriorEnvelopeAuthority;
   return {
     ...doc,
     workspaces,
     activeWorkspaceId: doc.activeWorkspaceId === id ? workspaces[0].id : doc.activeWorkspaceId,
-    ...(nextAuthority !== undefined ? { exteriorEnvelopeAuthority: nextAuthority } : {}),
   };
 }
 export function replaceExteriorEnvelopeAuthority(
@@ -205,11 +182,59 @@ export function workspaceHasCommittedGeometry(w: EstimatingWorkspace): boolean {
     g.decks.length > 0 ||
     g.hardscapes.length > 0 ||
     (g.annotations?.length ?? 0) > 0 ||
+    (g.floorGables?.length ?? 0) > 0 ||
     w.measurements.length > 0 ||
     (w.foundationAssemblies?.length ?? 0) > 0 ||
     (w.elevationAssemblies?.length ?? 0) > 0 ||
     (w.elevationEntities?.length ?? 0) > 0
   );
+}
+
+/**
+ * Returns true iff the document contains only the untouched default blank
+ * `Floor: Level 1` starter workspace with no underlay, no drafted geometry,
+ * no specialist entities/annotations/gables, and no explicit scope assignment.
+ */
+export function isUntouchedStarterWorkspace(doc: ProjectDocument): boolean {
+  if (doc.workspaces.length !== 1) return false;
+  const starter = doc.workspaces[0];
+  if (starter.type !== 'floor' || starter.name.trim() !== 'Level 1') return false;
+  if (starter.geometry.underlay) return false;
+  if (workspaceHasCommittedGeometry(starter)) return false;
+  if (
+    Object.values(doc.scope.assignments).some(
+      (a) => a.status === 'assigned' && a.workspaceIds.includes(starter.id)
+    )
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Atomically replaces an untouched blank `Floor: Level 1` starter workspace
+ * in-place with a contractor's chosen initial workspace while keeping Schema v3
+ * (`workspaces.length >= 1`) valid at all times.
+ */
+export function replaceUntouchedStarterWorkspace(
+  doc: ProjectDocument,
+  id: string,
+  name: string,
+  type: WorkspaceType
+): ProjectDocument {
+  if (!isUntouchedStarterWorkspace(doc)) {
+    throw new Error('Cannot replace starter workspace once the project has been modified.');
+  }
+  const trimmedName = name.trim();
+  if (!trimmedName) {
+    throw new Error('Workspace name cannot be blank.');
+  }
+  const { activeProjectId: _pid, activeProjectName: _pname, settings: _s, ...geometry } = createBlankProject();
+  return readProjectDocument({
+    ...doc,
+    activeWorkspaceId: id,
+    workspaces: [{ id, name: trimmedName, type, geometry, measurements: [] }],
+  });
 }
 
 export type ProjectDrawingTarget =
@@ -234,7 +259,13 @@ export interface ProjectDrawingBatchResult {
   assignedWorkspaceIds: string[];
   createdWorkspaceIds: string[];
   replacedWorkspaceIds: string[];
+  prunedWorkspaceIds: string[];
   serializedChars: number;
+}
+
+export interface ProjectDrawingAssignmentOptions {
+  /** When true, drops an untouched blank `Floor: Level 1` starter if new workspaces are created and nothing targets the starter. */
+  pruneUntouchedStarter?: boolean;
 }
 
 /**
@@ -246,7 +277,8 @@ export interface ProjectDrawingBatchResult {
 export function applyProjectDrawingAssignments(
   doc: ProjectDocument,
   targets: readonly ProjectDrawingTarget[],
-  exteriorEnvelopeAuthority?: ExteriorEnvelopeAuthorityPolicy
+  exteriorEnvelopeAuthority?: ExteriorEnvelopeAuthorityPolicy,
+  options?: ProjectDrawingAssignmentOptions
 ): ProjectDrawingBatchResult {
   if (!targets.length) {
     throw new Error('At least one workspace assignment is required.');
@@ -335,18 +367,28 @@ export function applyProjectDrawingAssignments(
     }
   }
 
+  const shouldPruneStarter =
+    Boolean(options?.pruneUntouchedStarter) &&
+    isUntouchedStarterWorkspace(doc) &&
+    newWorkspaces.length > 0 &&
+    !updatesByExistingId.has(doc.workspaces[0].id);
+
+  const prunedWorkspaceIds = shouldPruneStarter ? [doc.workspaces[0].id] : [];
+
   const nextWorkspaces: EstimatingWorkspace[] = [
-    ...doc.workspaces.map((w) => {
-      const nextUnderlay = updatesByExistingId.get(w.id);
-      if (!nextUnderlay) return w;
-      return {
-        ...w,
-        geometry: {
-          ...w.geometry,
-          underlay: nextUnderlay,
-        },
-      };
-    }),
+    ...(shouldPruneStarter
+      ? []
+      : doc.workspaces.map((w) => {
+          const nextUnderlay = updatesByExistingId.get(w.id);
+          if (!nextUnderlay) return w;
+          return {
+            ...w,
+            geometry: {
+              ...w.geometry,
+              underlay: nextUnderlay,
+            },
+          };
+        })),
     ...newWorkspaces,
   ];
 
@@ -355,20 +397,10 @@ export function applyProjectDrawingAssignments(
     ? doc.activeWorkspaceId
     : assignedWorkspaceIds[0];
 
-  // Any batch assignment creating or updating an Elevation workspace invalidates prior
-  // Elevation coverage completeness confirmation (EXT-AUTH-R1-A).
-  const touchesElevation = targets.some((t) =>
-    t.mode === 'create'
-      ? t.type === 'elevation'
-      : existingById.get(t.workspaceId)?.type === 'elevation'
-  );
-  const rawAuthority =
+  const nextAuthority =
     exteriorEnvelopeAuthority !== undefined
       ? structuredClone(exteriorEnvelopeAuthority)
       : doc.exteriorEnvelopeAuthority;
-  const nextAuthority = touchesElevation
-    ? invalidateElevationCoverageConfirmation(rawAuthority)
-    : rawAuthority;
 
   const candidate: ProjectDocument = {
     ...doc,
@@ -385,6 +417,7 @@ export function applyProjectDrawingAssignments(
     assignedWorkspaceIds,
     createdWorkspaceIds,
     replacedWorkspaceIds,
+    prunedWorkspaceIds,
     serializedChars: encoded.length,
   };
 }

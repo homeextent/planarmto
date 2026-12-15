@@ -71,6 +71,10 @@ export const RESIDENTIAL_WORKSPACE_PRESETS: Readonly<Record<WorkspaceType, reado
   ],
   elevation: [
     'Exterior Elevations',
+    'Front Elevation',
+    'Rear Elevation',
+    'Left Elevation',
+    'Right Elevation',
   ],
   site: [
     'Site Plan',

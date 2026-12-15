@@ -61,21 +61,30 @@ import { MaterialCatalogueModal } from './components/reporting/MaterialCatalogue
 import { ProjectSettingsModal } from './components/ProjectSettingsModal';
 import type { ElevationAssemblyRecord, ElevationEntity } from './engine/measurements/elevationModel';
 import { pruneEmptyElevationAssemblies, resolveElevationDeletion } from './engine/measurements/elevationModel';
-import type { ExteriorEnvelopeAuthorityPolicy } from './engine/models/exteriorEnvelopeAuthority';
+import {
+  buildRecommendedAuthorityPolicy,
+  type ExteriorEnvelopeAuthorityPolicy,
+} from './engine/models/exteriorEnvelopeAuthority';
 import { reconcileProjectExteriorEnvelope } from './engine/measurements/exteriorEnvelopeAuthority';
 import { ExteriorEnvelopeAuthorityModal } from './components/ExteriorEnvelopeAuthorityModal';
 import { WorkspaceBar } from './components/WorkspaceBar';
+import { StartProjectCard } from './components/StartProjectCard';
 import { DEFAULT_ELEVATION_DRAFT_OPTIONS, ElevationToolbar, type ElevationDraftOptions } from './components/ElevationToolbar';
 import { ElevationInspector } from './components/ElevationInspector';
 import { createProjectDocument, workspaceFloorplan, workspaceRenderView, commitWorkspaceRenderView, serializeProjectDocument } from './engine/projectDocument';
 import type { ProjectDocument, WorkspaceType } from './engine/projectDocument';
-import { normalizeProjectInput, selectWorkspace, addWorkspace, renameWorkspace, moveWorkspace, removeWorkspace, canReportProjectEstimate, validateBlueprintBudget, applyProjectDrawingAssignments, workspaceHasCommittedGeometry, type ProjectDrawingTarget } from './engine/workspaceController';
+import { normalizeProjectInput, selectWorkspace, addWorkspace, renameWorkspace, moveWorkspace, removeWorkspace, canReportProjectEstimate, validateBlueprintBudget, applyProjectDrawingAssignments, workspaceHasCommittedGeometry, isUntouchedStarterWorkspace, replaceUntouchedStarterWorkspace, type ProjectDrawingTarget } from './engine/workspaceController';
 import type { ProjectImportCommitSummary } from './components/ProjectDrawingImportModal';
 import { ProjectProvider, useProject } from './context/ProjectContext';
 
 const ProjectDrawingImportModal = lazy(() =>
   import('./components/ProjectDrawingImportModal').then((m) => ({
     default: m.ProjectDrawingImportModal,
+  }))
+);
+const PhotoPerspectiveRectifyModal = lazy(() =>
+  import('./components/PhotoPerspectiveRectifyModal').then((m) => ({
+    default: m.PhotoPerspectiveRectifyModal,
   }))
 );
 
@@ -219,6 +228,7 @@ function AppContent() {
   // Tracking unsaved changes
   const [isDirty, setIsDirty] = useState(false);
   const [storageWarning, setStorageWarning] = useState('');
+  const [startCardDismissed, setStartCardDismissed] = useState(false);
 
   // Context Menu State
   const [contextMenu, setContextMenu] = useState<{ x: number, y: number, worldX: number, worldY: number } | null>(null);
@@ -233,7 +243,126 @@ function AppContent() {
     files: File[];
     origin: ProjectDocument;
   } | null>(null);
+  const [elevationPhotoSession, setElevationPhotoSession] = useState<{
+    filename: string;
+    originalWidth: number;
+    originalHeight: number;
+    canvas: HTMLCanvasElement;
+    origin: ProjectDocument;
+  } | null>(null);
   const [importBanner, setImportBanner] = useState('');
+
+  const handleOpenElevationPhotoImport = useCallback((file: File) => {
+    setImportBanner('');
+    const origin = currentDocument.current;
+    void (async () => {
+      try {
+        const { decodePhotoToCanvas } = await import('./utils/photoUnderlayImporter');
+        const decoded = await decodePhotoToCanvas(file);
+        if (currentDocument.current !== origin) {
+          decoded.canvas.width = 0;
+          decoded.canvas.height = 0;
+          return;
+        }
+        setElevationPhotoSession({
+          filename: file.name,
+          originalWidth: decoded.originalWidth,
+          originalHeight: decoded.originalHeight,
+          canvas: decoded.canvas,
+          origin,
+        });
+      } catch (err) {
+        setImportBanner(
+          err instanceof Error ? err.message : 'Unable to open site photo for Elevation import.'
+        );
+      }
+    })();
+  }, []);
+
+  const handleConfirmElevationPhoto = useCallback(
+    async (
+      result: import('./components/PhotoPerspectiveRectifyModal').PhotoRectificationResultPayload
+    ) => {
+      const session = elevationPhotoSession;
+      if (!session) return;
+      setElevationPhotoSession(null);
+      try {
+        const {
+          rectifyPhotoCanvas,
+          encodeCanvasToPhotoUnderlay,
+          buildPhotoUnderlayImage,
+        } = await import('./utils/photoUnderlayImporter');
+        const { UNDERLAY_CHARACTER_BUDGET } = await import('./engine/projectBudget');
+        let workingCanvas = session.canvas;
+        let rectifiedCanvas: HTMLCanvasElement | null = null;
+        try {
+          if (result.mode === 'rectified' && result.rectification) {
+            rectifiedCanvas = rectifyPhotoCanvas(
+              session.canvas,
+              result.rectification.projection.inverseHomography,
+              result.rectification.projection.dstWidth,
+              result.rectification.projection.dstHeight,
+              result.rectification.cropRect
+            );
+            workingCanvas = rectifiedCanvas;
+          }
+          const encoded = await encodeCanvasToPhotoUnderlay(
+            workingCanvas,
+            UNDERLAY_CHARACTER_BUDGET
+          );
+          const underlay = buildPhotoUnderlayImage({
+            filename: session.filename,
+            originalWidth: session.originalWidth,
+            originalHeight: session.originalHeight,
+            encoded,
+            rectification:
+              result.mode === 'rectified' && result.rectification
+                ? {
+                    feetPerPixelBeforeDownsample: result.rectification.projection.feetPerPixel,
+                    metadata: {
+                      referenceWidthFeet: result.rectification.referenceWidthFeet,
+                      referenceHeightFeet: result.rectification.referenceHeightFeet,
+                      referencePresetLabel: result.rectification.referencePresetLabel,
+                      cropped: result.rectification.cropped,
+                    },
+                  }
+                : undefined,
+          });
+          const latestDoc = currentDocument.current;
+          const activeWs = latestDoc.workspaces.find((w) => w.id === latestDoc.activeWorkspaceId);
+          if (!activeWs) return;
+          const applied = applyProjectDrawingAssignments(latestDoc, [
+            {
+              mode: 'existing',
+              workspaceId: activeWs.id,
+              expectedExistingUnderlaySrc: activeWs.geometry.underlay?.src,
+              expectedExistingFeetPerPixel: activeWs.geometry.underlay?.feetPerPixel,
+              replacementApproved: Boolean(activeWs.geometry.underlay),
+              underlay,
+            },
+          ]);
+          installDocument(applied.document, true, false);
+          setImportBanner(
+            result.mode === 'rectified'
+              ? `Imported rectified site photo "${session.filename}" into ${activeWs.name}. Verify proposed scale with Tape Measure before authorizing totals.`
+              : `Imported flat site photo "${session.filename}" into ${activeWs.name}. Calibrate scale with Tape Measure.`
+          );
+        } finally {
+          if (rectifiedCanvas) {
+            rectifiedCanvas.width = 0;
+            rectifiedCanvas.height = 0;
+          }
+          session.canvas.width = 0;
+          session.canvas.height = 0;
+        }
+      } catch (err) {
+        setImportBanner(
+          err instanceof Error ? err.message : 'Unable to import site photo underlay.'
+        );
+      }
+    },
+    [elevationPhotoSession]
+  );
 
   const handleOpenPdfImport = useCallback((files: File[]) => {
     if (!files.length) return;
@@ -241,9 +370,13 @@ function AppContent() {
     const origin = currentDocument.current;
     const activeWs = origin.workspaces.find((w) => w.id === origin.activeWorkspaceId);
 
+    const isSinglePdf =
+      files.length === 1 &&
+      (files[0].type === 'application/pdf' || /\.pdf$/i.test(files[0].name));
+
     // Preserve accepted v2.15.1 / Roof C.1S-B1 single-page fast path when uploading
     // one 1-page PDF onto a blank workspace (no existing underlay or geometry).
-    if (files.length === 1 && activeWs && !activeWs.geometry.underlay && !workspaceHasCommittedGeometry(activeWs)) {
+    if (isSinglePdf && activeWs && !activeWs.geometry.underlay && !workspaceHasCommittedGeometry(activeWs)) {
       const file = files[0];
       void (async () => {
         try {
@@ -326,7 +459,12 @@ function AppContent() {
           'Project changed while reviewing assignments. Close and re-open the import modal to avoid overwriting newer edits.'
         );
       }
-      const result = applyProjectDrawingAssignments(before, targets, exteriorEnvelopeAuthority);
+      const result = applyProjectDrawingAssignments(
+        before,
+        targets,
+        exteriorEnvelopeAuthority,
+        { pruneUntouchedStarter: true }
+      );
 
       // Preserve per-workspace Undo history for any workspace whose underlay was replaced (PDF-D05).
       let nextActiveHistory = history;
@@ -354,11 +492,17 @@ function AppContent() {
         }
       }
 
+      for (const prunedId of result.prunedWorkspaceIds) {
+        histories.current.delete(prunedId);
+      }
+
       if (result.document.activeWorkspaceId !== before.activeWorkspaceId) {
-        histories.current.set(before.activeWorkspaceId, {
-          history: nextActiveHistory,
-          redo: nextActiveRedo,
-        });
+        if (!result.prunedWorkspaceIds.includes(before.activeWorkspaceId)) {
+          histories.current.set(before.activeWorkspaceId, {
+            history: nextActiveHistory,
+            redo: nextActiveRedo,
+          });
+        }
         const targetHist = histories.current.get(result.document.activeWorkspaceId);
         setHistory(targetHist?.history || []);
         setRedoStack(targetHist?.redo || []);
@@ -368,6 +512,7 @@ function AppContent() {
         setRedoStack(nextActiveRedo);
       }
 
+      setStartCardDismissed(true);
       installDocument(result.document, true, false);
       return { serializedChars: result.serializedChars };
     },
@@ -458,6 +603,11 @@ function AppContent() {
       setStorageWarning(err instanceof Error ? err.message : String(err));
     }
   }, []);
+
+  const handleApplyRecommendedExteriorAuthority = useCallback(() => {
+    const existingNote = currentDocument.current.exteriorEnvelopeAuthority?.note;
+    handleSaveExteriorAuthority(buildRecommendedAuthorityPolicy(existingNote));
+  }, [handleSaveExteriorAuthority]);
 
   const handleUpdateTakeoffReporting = useCallback((nextReporting: ProjectTakeoffReportingConfig) => {
     try {
@@ -1004,7 +1154,12 @@ function AppContent() {
     setIsProjectDirectoryOpen(false);
   }
   const handleLoadProjectFromDirectory = (value: unknown, name?: string) => {
-    try { loadDocument(value, name === 'Auto-saved Project'); } catch (err) { alert('Unable to open project: ' + (err instanceof Error ? err.message : String(err))); }
+    try {
+      loadDocument(value, name === 'Auto-saved Project');
+      setStartCardDismissed(true);
+    } catch (err) {
+      alert('Unable to open project: ' + (err instanceof Error ? err.message : String(err)));
+    }
   };
 
   const saveSnapshot = async (name: string, id: string) => {
@@ -1111,6 +1266,7 @@ function AppContent() {
       nextDoc = replaceTakeoffReporting(nextDoc, { pricingSnapshot: autoSeededPricing });
     }
     installDocument(nextDoc, false);
+    setStartCardDismissed(false);
     setIsProjectDirectoryOpen(false);
   };
 
@@ -1187,6 +1343,7 @@ function AppContent() {
   const [roofAssemblyHost,setRoofAssemblyHost]=useState<HTMLDivElement|null>(null);
   const [tapeReferenceRequest,setTapeReferenceRequest]=useState(0);
   const handleToolChange = useCallback((tool: ActiveTool) => {
+    setStartCardDismissed(true);
     const requestedCalibrationRef = tool === 'calibrate_scale';
     const candidateTool: ActiveTool = requestedCalibrationRef ? 'ruler_measure' : tool;
     const nextTool: ActiveTool =
@@ -1257,6 +1414,21 @@ function AppContent() {
           />
         </Suspense>
       )}
+      {elevationPhotoSession && (
+        <Suspense fallback={<div role="status" className="fixed inset-0 z-[120] bg-black/60 flex items-center justify-center text-sm text-sky-200">Loading photo perspective tool…</div>}>
+          <PhotoPerspectiveRectifyModal
+            filename={elevationPhotoSession.filename}
+            sourceCanvas={elevationPhotoSession.canvas}
+            unitSystem={state.settings.unitSystem}
+            onConfirm={(res) => void handleConfirmElevationPhoto(res)}
+            onCancel={() => {
+              elevationPhotoSession.canvas.width = 0;
+              elevationPhotoSession.canvas.height = 0;
+              setElevationPhotoSession(null);
+            }}
+          />
+        </Suspense>
+      )}
       <div className="contents" inert={!!recovery}>
       <HeaderBar
         key={workspaceEpoch}
@@ -1269,8 +1441,10 @@ function AppContent() {
         validateBlueprint={next => validateBlueprintBudget(document, document.activeWorkspaceId, next)}
         onChange={handleStateChange}
         onRoofUnitChange={activeWorkspace.type==='roof'?next=>handleStateChange(next,false):undefined}
+        activeWorkspaceType={activeWorkspace.type}
         onOpenPdfImport={handleOpenPdfImport}
-        pdfImportOpen={!!pdfImportSession}
+        onOpenElevationPhotoImport={handleOpenElevationPhotoImport}
+        pdfImportOpen={!!pdfImportSession || !!elevationPhotoSession}
         canUndo={appMode === 'report' ? reportingHistory.length > 0 : history.length > 0}
         canRedo={appMode === 'report' ? reportingRedoStack.length > 0 : redoStack.length > 0}
         isDirty={isDirty}
@@ -1356,66 +1530,91 @@ function AppContent() {
         />}
 
         {/* Center Interactive 2D CAD Canvas */}
-        <CadCanvas
-          key={workspaceEpoch}
-          workspaceId={activeWorkspace.id}
-          isElevationWorkspace={isElevationWorkspace}
-          elevationAssemblies={activeWorkspace.elevationAssemblies}
-          elevationEntities={activeWorkspace.elevationEntities}
-          elevationDraftOptions={elevationDraftOptions}
-          hoveredElevationId={hoveredElevationId}
-          locateBoundsRequest={locateBoundsRequest}
-          onElevationChange={handleElevationChange}
-          workspaceHistoryRevision={historyRevision}
-          tapeReferenceRequest={tapeReferenceRequest}
-          highlightedGableId={highlightedGableId}
-          historyRevision={activeWorkspace.type==='floor'||activeWorkspace.type==='roof'||activeWorkspace.type==='elevation'?historyRevision:0}
-          foundationEntities={foundationEntities}
-          foundationPreview={foundationGhost?.workspaceId===activeWorkspace.id&&foundationGhost.source===foundationEntities?foundationGhost.members:undefined}
-          foundationFilter={visibleFoundationKind}
-          slabMode={slabMode}
-          standardSlab={standardSlab}
-          standardPrimary={standardPrimary}
-          primaryDraft={primaryDraft}
-          onConfigurePrimary={draft=>{
-            setPrimaryDrafts(drafts=>({...drafts,[activeWorkspace.id]:draft}));
-            setSelection({type:'none'});
-          }}
-          onFoundationChange={handleFoundationChange}
-          onConfigureTracedAssembly={handleTracedAssembly}
-          assemblyDraftOutline={activeTrace?.input.trace.vertices.map(v=>v.point)??(pendingCorrectionOutline?.workspaceId===activeWorkspace.id?pendingCorrectionOutline.points:undefined)}
-          traceCorrection={traceEdit?.document===document?traceEdit:undefined}
-          roofEntities={roofEntities}
-          identifiedRoofEdges={roofEdgeIdentification?.source===roofEntities &&
-            roofEdgeIdentification?.selection===selection && roofEdgeIdentification.workspaceId===activeWorkspace.id
-            ? roofEdgeIdentification.ids : undefined}
-          roofPlaneMode={roofPlaneMode}
-          roofAssemblyHost={roofAssemblyHost}
-          readRoofPolygonContext={readRoofPolygonContext}
-          reportPolygonRoofDraft={reportPolygonRoofDraft}
-          onApplyPolygonRoof={applyPolygonRoof}
-          onGeneratedRoof={selectGeneratedRoof}
-          onRoofChange={handleRoofChange}
-          commitDraftPlacement={commitDraftPlacement}
-          state={state}
-          onChange={handleStateChange}
-          activeTool={activeTool}
-          onToolChange={handleToolChange}
-          selection={selection}
-          onSelect={setSelection}
-          onDeleteSelected={handleDeleteSelected}
-          activeWallPreset={activeWallPreset}
-          floorLayerVisibility={floorLayerVisibility}
-          onFloorLayerVisibilityChange={activeWorkspace.type === 'floor' ? setFloorLayerVisibility : undefined}
-          onContextMenu={roofEntities||foundationEntities||isElevationWorkspace ? undefined : (e, worldPos) => {
-            setContextMenu({
-              x: e.clientX,
-              y: e.clientY,
-              worldX: worldPos.x,
-              worldY: worldPos.y
-            });
-          }}
-        />
+        <div className="relative flex-1 flex min-w-0 overflow-hidden">
+          <CadCanvas
+            key={workspaceEpoch}
+            workspaceId={activeWorkspace.id}
+            isElevationWorkspace={isElevationWorkspace}
+            elevationAssemblies={activeWorkspace.elevationAssemblies}
+            elevationEntities={activeWorkspace.elevationEntities}
+            elevationDraftOptions={elevationDraftOptions}
+            hoveredElevationId={hoveredElevationId}
+            locateBoundsRequest={locateBoundsRequest}
+            onElevationChange={handleElevationChange}
+            workspaceHistoryRevision={historyRevision}
+            tapeReferenceRequest={tapeReferenceRequest}
+            highlightedGableId={highlightedGableId}
+            historyRevision={activeWorkspace.type==='floor'||activeWorkspace.type==='roof'||activeWorkspace.type==='elevation'?historyRevision:0}
+            foundationEntities={foundationEntities}
+            foundationPreview={foundationGhost?.workspaceId===activeWorkspace.id&&foundationGhost.source===foundationEntities?foundationGhost.members:undefined}
+            foundationFilter={visibleFoundationKind}
+            slabMode={slabMode}
+            standardSlab={standardSlab}
+            standardPrimary={standardPrimary}
+            primaryDraft={primaryDraft}
+            onConfigurePrimary={draft=>{
+              setPrimaryDrafts(drafts=>({...drafts,[activeWorkspace.id]:draft}));
+              setSelection({type:'none'});
+            }}
+            onFoundationChange={handleFoundationChange}
+            onConfigureTracedAssembly={handleTracedAssembly}
+            assemblyDraftOutline={activeTrace?.input.trace.vertices.map(v=>v.point)??(pendingCorrectionOutline?.workspaceId===activeWorkspace.id?pendingCorrectionOutline.points:undefined)}
+            traceCorrection={traceEdit?.document===document?traceEdit:undefined}
+            roofEntities={roofEntities}
+            identifiedRoofEdges={roofEdgeIdentification?.source===roofEntities &&
+              roofEdgeIdentification?.selection===selection && roofEdgeIdentification.workspaceId===activeWorkspace.id
+              ? roofEdgeIdentification.ids : undefined}
+            roofPlaneMode={roofPlaneMode}
+            roofAssemblyHost={roofAssemblyHost}
+            readRoofPolygonContext={readRoofPolygonContext}
+            reportPolygonRoofDraft={reportPolygonRoofDraft}
+            onApplyPolygonRoof={applyPolygonRoof}
+            onGeneratedRoof={selectGeneratedRoof}
+            onRoofChange={handleRoofChange}
+            commitDraftPlacement={commitDraftPlacement}
+            state={state}
+            onChange={handleStateChange}
+            activeTool={activeTool}
+            onToolChange={handleToolChange}
+            selection={selection}
+            onSelect={setSelection}
+            onDeleteSelected={handleDeleteSelected}
+            activeWallPreset={activeWallPreset}
+            floorLayerVisibility={floorLayerVisibility}
+            onFloorLayerVisibilityChange={activeWorkspace.type === 'floor' ? setFloorLayerVisibility : undefined}
+            onContextMenu={roofEntities||foundationEntities||isElevationWorkspace ? undefined : (e, worldPos) => {
+              setContextMenu({
+                x: e.clientX,
+                y: e.clientY,
+                worldX: worldPos.x,
+                worldY: worldPos.y
+              });
+            }}
+          />
+          {!startCardDismissed &&
+            !pdfImportSession &&
+            !elevationPhotoSession &&
+            !isProjectDirectoryOpen &&
+            isUntouchedStarterWorkspace(document) && (
+              <StartProjectCard
+                onImportFiles={(files) => {
+                  handleOpenPdfImport(files);
+                }}
+                onCreateWorkspace={(name, type) => {
+                  setStartCardDismissed(true);
+                  changeWorkspace((doc) =>
+                    isUntouchedStarterWorkspace(doc)
+                      ? replaceUntouchedStarterWorkspace(doc, uuidv4(), name, type)
+                      : addWorkspace(doc, uuidv4(), name, type)
+                  );
+                }}
+                onOpenSavedProjects={() => {
+                  setIsProjectDirectoryOpen(true);
+                }}
+                onDismiss={() => setStartCardDismissed(true)}
+              />
+            )}
+        </div>
 
         {foundationEntities && <FoundationInspector primaryDraft={primaryDraft} onCancelPrimaryDraft={clearPrimaryDraft} assemblies={activeWorkspace.foundationAssemblies} activeConstructionDraft={!!activeTrace} ownedComponentIds={new Set(activeWorkspace.foundationAssemblies?.flatMap(parent=>parent.children.map(child=>child.entityId)))} assemblyControls={primaryDraft?null:<FoundationAssemblyPanel project={document} workspaceId={activeWorkspace.id} traced={activeTrace} deletionRequest={assemblyDeletion?.project===document&&assemblyDeletion.workspaceId===activeWorkspace.id?assemblyDeletion:undefined} onCancelTrace={clearTracedAssembly}
           onDraftChange={draft=>setTracedAssemblies(old=>({...old,[activeWorkspace.id]:draft}))}
@@ -1464,6 +1663,7 @@ function AppContent() {
             onToolChange={handleToolChange}
             exteriorAuthorityLedger={exteriorAuthorityLedger}
             onOpenExteriorAuthorityModal={() => setIsExteriorAuthorityModalOpen(true)}
+            onApplyRecommendedExteriorAuthority={handleApplyRecommendedExteriorAuthority}
           />
         )}
 
@@ -1487,6 +1687,7 @@ function AppContent() {
             onToolChange={handleToolChange}
             exteriorAuthorityLedger={exteriorAuthorityLedger}
             onOpenExteriorAuthorityModal={() => setIsExteriorAuthorityModalOpen(true)}
+            onApplyRecommendedExteriorAuthority={handleApplyRecommendedExteriorAuthority}
           />
         )}
 

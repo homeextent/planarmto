@@ -16,7 +16,7 @@ npm run build
 ```
 
 ## Mode 2: Full Release & Integration Gate (Class B/C & PR Qualification)
-Matches `.github/workflows/validate.yml` — baseline: 15 Node suites (`648` Node tests) + `195` Chromium tests = `843` tests.
+Matches `.github/workflows/validate.yml` — baseline: 16 Node suites (`664` Node tests) + `204` Chromium tests = `868` tests.
 
 ### Stage 1 — Lint & Node Test Suites
 ```bash
@@ -36,6 +36,7 @@ npx --no-install tsx --test tests/exterior-envelope-authority.test.ts
 npx --no-install tsx --test tests/project-takeoff-reporting.test.ts
 npx --no-install tsx --test tests/material-catalogue-pricing.test.ts
 npx --no-install tsx --test tests/project-settings-and-catalog.test.ts
+npx --no-install tsx --test tests/elevation-photo-import.test.ts
 ```
 
 ### Stage 2 — Build & Audit

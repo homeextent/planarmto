@@ -150,7 +150,7 @@ export const DEFAULT_FLOOR_PLATFORM: FloorPlatformSpec = {
   rimBoard: true,
 };
 
-export type FloorLayerVisibility = 'all' | 'framing_finishes' | 'electrical_lighting' | 'plumbing';
+export type FloorLayerVisibility = 'all' | 'framing_finishes' | 'electrical_lighting' | 'plumbing' | 'hvac_mechanical';
 
 export type WallPreset = 'interior_2x4' | 'exterior_2x6' | 'foundation_10';
 
@@ -903,12 +903,32 @@ export interface PdfSourceMetadata {
   pdfTransform?: [number, number, number, number, number, number];
 }
 
+export interface PhotoRectificationMetadata {
+  referenceWidthFeet: number;
+  referenceHeightFeet: number;
+  referencePresetLabel?: string;
+  cropped: boolean;
+}
+
+export interface PhotoSourceMetadata {
+  filename: string;
+  originalWidth: number;
+  originalHeight: number;
+  width: number;
+  height: number;
+  rectified: boolean;
+  rectification?: PhotoRectificationMetadata;
+  downsampleRatio?: number;
+  mime: string;
+}
+
 export type UnderlayCalibrationStatus = 'uncalibrated' | 'preset_unverified' | 'verified';
 
 export type UnderlayCalibrationMethod =
   | 'none'
   | 'preset'
   | 'custom_scale'
+  | 'photo_rectification'
   | 'preset_confirmed'
   | 'two_point';
 
@@ -927,6 +947,7 @@ export interface UnderlayCalibrationMetadata {
 
 export interface UnderlayImage {
   pdfSource?: PdfSourceMetadata;
+  photoSource?: PhotoSourceMetadata;
   calibration?: UnderlayCalibrationMetadata;
   src: string;
   url?: string;

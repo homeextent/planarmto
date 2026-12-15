@@ -105,7 +105,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
       { label: 'Sheet A05 - South & East Elevations', widthIn: 36, heightIn: 24 },
     ]);
 
-    await page.getByLabel('Import Blueprint').setInputFiles({
+    await page.getByLabel('Import Drawing / Photo').setInputFiles({
       name: 'Elevation-Set.pdf',
       mimeType: 'application/pdf',
       buffer: elevPdf,
@@ -114,10 +114,12 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     const dialog = page.getByRole('dialog', { name: 'Project Drawing Import & Workspace Assignment' });
     await expect(dialog).toBeVisible();
 
-    // Assign Page 1 to generic Elevation preset AND a second custom Elevation workspace (mixed-scale workflow)
-    const assignSelect = dialog.getByLabel('Assign page to workspace');
-    await assignSelect.selectOption('preset:elevation:Exterior Elevations');
-    await assignSelect.selectOption('custom:elevation');
+    // Assign Page 1 to Elevation (smart auto-defaults to Exterior Elevations), then add a second custom Elevation workspace
+    await dialog.getByLabel('Workspace type for Page 1').selectOption('elevation');
+    await expect(dialog.getByLabel('Workspace name for Page 1').locator('option:checked')).toContainText('Exterior Elevations');
+    await dialog.getByTestId('import-page-row-1').getByRole('button', { name: '+ Assign to another workspace' }).click();
+    await dialog.getByLabel('Add workspace type for Page 1').selectOption('elevation');
+    await dialog.getByLabel('Workspace name for Page 1 (2)').selectOption('custom');
     await dialog.getByLabel('Custom workspace label').fill('Garage Elevations');
     await dialog.getByRole('button', { name: 'Add & Assign' }).click();
 
@@ -336,7 +338,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     expect(await inspector.textContent()).toBe(qtyAfterOpeningMove);
   });
 
-  test('EXT-AUTH-R1-A: PDF-import conditional Authority setup, synchronized Floor/Elevation banners, supersession reassurance & coverage confirmation', async ({ page }) => {
+  test('EXT-AUTH-R1-A: PDF-import conditional Authority setup, synchronized Floor/Elevation banners, supersession reassurance & simplified modal', async ({ page }) => {
     await page.goto('/');
     await page.waitForSelector('canvas');
 
@@ -345,7 +347,7 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
       { label: 'Sheet A01 - Main Floor', widthIn: 36, heightIn: 24 },
       { label: 'Sheet A04 - Front Elevation', widthIn: 36, heightIn: 24 },
     ]);
-    await page.getByLabel('Import Blueprint').setInputFiles({
+    await page.getByLabel('Import Drawing / Photo').setInputFiles({
       name: 'Combined-Set.pdf',
       mimeType: 'application/pdf',
       buffer: singlePdf,
@@ -353,15 +355,14 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     const importDialog = page.getByRole('dialog', { name: 'Project Drawing Import & Workspace Assignment' });
     await expect(importDialog).toBeVisible();
 
-    // Assign Page 1 to existing Level 1 (Floor only) -> Review Assignments hides Authority card
-    await importDialog.getByLabel('Assign page to workspace').selectOption({ label: 'Level 1 · Floor' });
+    // Assign Page 1 to Floor (smart auto-defaults to existing Level 1) -> Review Assignments hides Authority card
+    await importDialog.getByLabel('Workspace type for Page 1').selectOption('floor');
     await importDialog.getByRole('button', { name: /Review Assignments \(1\)/ }).click();
     await expect(importDialog.getByLabel('Exterior Envelope Authority setup')).toHaveCount(0);
 
-    // Go back, also assign Page 2 to Exterior Elevations -> Review Assignments shows Authority setup with suggestions
+    // Go back, also assign Page 2 to Elevation (smart auto-defaults to Exterior Elevations) -> Review Assignments shows Authority setup
     await importDialog.getByRole('button', { name: /Back to Page Assignment/i }).click();
-    await importDialog.getByRole('button', { name: /Page 2/i }).click();
-    await importDialog.getByLabel('Assign page to workspace').selectOption('preset:elevation:Exterior Elevations');
+    await importDialog.getByLabel('Workspace type for Page 2').selectOption('elevation');
     await importDialog.getByRole('button', { name: /Review Assignments \(2\)/ }).click();
 
     const authCard = importDialog.getByLabel('Exterior Envelope Authority setup');
@@ -390,9 +391,9 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await elevInspector.getByRole('tab', { name: 'Quantities' }).click();
     const elevBanner = elevInspector.getByLabel('Project Exterior Envelope Authority');
     await expect(elevBanner).toBeVisible();
-    await expect(elevBanner.getByText('Confirmed').first()).toBeVisible();
+    await expect(elevBanner.getByText('Authoritative').first()).toBeVisible();
 
-    // 3. Switch to Floor workspace, verify synchronized banner & open Exterior Envelope Authority modal
+    // 3. Switch to Floor workspace, verify synchronized banner & open simplified Exterior Envelope Authority modal
     await wsGroup.getByRole('button', { name: /Floor: Level 1/ }).click();
     const floorInspector = page.getByRole('complementary', { name: 'Floor workspace inspector' });
     await floorInspector.getByRole('tab', { name: 'Quantities' }).click();
@@ -400,12 +401,14 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await expect(floorBanner).toBeVisible();
     await expect(floorBanner.getByText('Superseded (Elev)').first()).toBeVisible();
 
-    // Open Authority modal, confirm Complete Exterior Coverage & save
+    // Open simplified Authority modal: verify active workspace readout, 1-click preset & absence of legacy coverage radio gate
     await floorBanner.getByRole('button', { name: 'Manage Authority' }).click();
     const authModal = page.getByRole('dialog', { name: 'Exterior Envelope Measurement Authority' });
     await expect(authModal).toBeVisible();
+    await expect(authModal.getByText('1 Elevation workspace active')).toBeVisible();
     await expect(authModal.getByLabel('Exterior Cladding authority')).toHaveValue('elevation');
-    await authModal.getByLabel(/Complete Exterior Coverage/i).check();
+    await expect(authModal.getByLabel(/Complete Exterior Coverage/i)).toHaveCount(0);
+    await authModal.getByRole('button', { name: 'Apply Recommended Split' }).click();
     await authModal.getByRole('button', { name: 'Save Authority Policy' }).click();
     await expect(authModal).toBeHidden();
 
@@ -415,13 +418,13 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
       { label: 'Sheet A05 - Roof Plan', widthIn: 36, heightIn: 24 },
       { label: 'Sheet A06 - Foundation Plan', widthIn: 36, heightIn: 24 },
     ]);
-    await page.getByLabel('Import Blueprint').setInputFiles({
+    await page.getByLabel('Import Drawing / Photo').setInputFiles({
       name: 'Roof-Only-Set.pdf',
       mimeType: 'application/pdf',
       buffer: roofOnlyPdf,
     });
     await expect(importDialog).toBeVisible();
-    await importDialog.getByLabel('Assign page to workspace').selectOption('preset:roof:Roof');
+    await importDialog.getByLabel('Workspace type for Page 1').selectOption('roof');
     await importDialog.getByRole('button', { name: /Review Assignments \(1\)/ }).click();
     await expect(importDialog.getByLabel('Exterior Envelope Authority setup')).toHaveCount(0);
     await importDialog.getByRole('button', { name: 'Cancel' }).click();

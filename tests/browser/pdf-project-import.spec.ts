@@ -41,7 +41,7 @@ test.describe('PDF-ASSIGN-R1 Project-Level Drawing Import & Calibration', () => 
       { label: 'Sheet A2 - Roof Plan', widthIn: 24, heightIn: 36 }, // Portrait sheet
     ]);
 
-    const fileInput = page.getByLabel('Import Blueprint');
+    const fileInput = page.getByLabel('Import Drawing / Photo');
     await fileInput.setInputFiles({
       name: 'Residential-Package.pdf',
       mimeType: 'application/pdf',
@@ -52,23 +52,40 @@ test.describe('PDF-ASSIGN-R1 Project-Level Drawing Import & Calibration', () => 
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText('Residential-Package.pdf · 4p')).toBeVisible();
 
-    // Page 1 remains Excluded; select Page 2 and create Foundation via residential preset
-    await dialog.getByRole('button', { name: /Page 2/ }).click();
-    const assignSelect = dialog.getByLabel('Assign page to workspace');
-    await assignSelect.selectOption('preset:foundation:Foundation');
+    // Page 1 remains Skip page (unassigned; Workspace name dropdown hidden); verify lightbox preview works
+    await expect(dialog.getByLabel('Workspace type for Page 1')).toHaveValue('skip');
+    await expect(dialog.getByLabel('Workspace name for Page 1')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Preview Page 1 full size' }).click();
+    const lightbox = page.getByRole('dialog', { name: 'Full-size preview of Page 1' });
+    await expect(lightbox).toBeVisible();
+    await lightbox.getByRole('button', { name: 'Close Preview' }).click();
+    await expect(lightbox).toBeHidden();
 
-    // Select Page 3 and assign to existing Level 1 AND new Roof (same page -> 2 workspaces)
-    await dialog.getByRole('button', { name: /Page 3/ }).click();
-    const level1Option = await assignSelect.locator('option', { hasText: 'Level 1 · Floor' }).getAttribute('value');
-    expect(level1Option).toBeTruthy();
-    await assignSelect.selectOption(level1Option!);
-    await assignSelect.selectOption('preset:roof:Roof');
+    // Page 2: select Foundation -> smart auto-defaults to "Foundation" preset in 1 click
+    await dialog.getByLabel('Workspace type for Page 2').selectOption('foundation');
+    await expect(dialog.getByLabel('Workspace name for Page 2').locator('option:checked')).toContainText('Foundation');
 
-    // Select Page 4 and create custom Floor label "Walkout Basement"
-    await dialog.getByRole('button', { name: /Page 4/ }).click();
-    await assignSelect.selectOption('custom:floor');
+    // Page 3: select Floor -> smart auto-defaults to existing "Level 1", then add Roof as a 2nd workspace
+    await dialog.getByLabel('Workspace type for Page 3').selectOption('floor');
+    const page3NameSelect = dialog.getByLabel('Workspace name for Page 3');
+    await expect(page3NameSelect.locator('option:checked')).toContainText('Level 1');
+    const level1Value = await page3NameSelect.inputValue();
+
+    // Assign Page 3 to a second workspace (Roof -> smart auto-defaults to "Roof")
+    await dialog.getByTestId('import-page-row-3').getByRole('button', { name: '+ Assign to another workspace' }).click();
+    await dialog.getByLabel('Add workspace type for Page 3').selectOption('roof');
+    await expect(dialog.getByLabel('Workspace name for Page 3 (2)').locator('option:checked')).toContainText('Roof');
+
+    // Page 4: select Floor -> smart auto-defaults to "Main Floor" (Level 1 is already assigned & disabled)
+    await dialog.getByLabel('Workspace type for Page 4').selectOption('floor');
+    const page4NameSelect = dialog.getByLabel('Workspace name for Page 4');
+    await expect(page4NameSelect.locator('option:checked')).toContainText('Main Floor');
+    await expect(page4NameSelect.locator(`option[value="${level1Value}"]`)).toBeDisabled();
+    // Switch Page 4 to "+ Custom name…" and name it "Walkout Basement" (no redundant type selector)
+    await page4NameSelect.selectOption('custom');
     await dialog.getByLabel('Custom workspace label').fill('Walkout Basement');
     await dialog.getByRole('button', { name: 'Add & Assign' }).click();
+    await expect(page4NameSelect.locator('option:checked')).toContainText('Walkout Basement');
 
     // Set independent scale presets: 1/4" = 1'-0" on Level 1, 1/8" = 1'-0" on Roof
     await dialog.getByLabel('Scale preset for Level 1').selectOption('preset:imp_1_4');
@@ -136,7 +153,7 @@ test.describe('PDF-ASSIGN-R1 Project-Level Drawing Import & Calibration', () => 
       { label: 'Revised Floor Plan', widthIn: 24, heightIn: 18 },
     ]);
 
-    const fileInput = page.getByLabel('Import Blueprint');
+    const fileInput = page.getByLabel('Import Drawing / Photo');
 
     // 1. Corrupt PDF shows error without crashing, then adding a valid PDF works in same session
     await fileInput.setInputFiles({
@@ -156,10 +173,9 @@ test.describe('PDF-ASSIGN-R1 Project-Level Drawing Import & Calibration', () => 
     });
     await expect(dialog.getByText('Original.pdf · 1p')).toBeVisible();
 
-    // Assign to Level 1 and import
-    const assignSelect = dialog.getByLabel('Assign page to workspace');
-    const level1Opt = await assignSelect.locator('option', { hasText: 'Level 1 · Floor' }).getAttribute('value');
-    await assignSelect.selectOption(level1Opt!);
+    // Assign to Floor (smart auto-defaults to existing Level 1) and import
+    await dialog.getByLabel('Workspace type for Page 1').selectOption('floor');
+    await expect(dialog.getByLabel('Workspace name for Page 1').locator('option:checked')).toContainText('Level 1');
     await dialog.getByRole('button', { name: /Review Assignments \(1\)/ }).click();
     const storageTarget = dialog.getByLabel('PDF storage target');
     await expect(storageTarget).toHaveValue('balanced');
@@ -186,7 +202,7 @@ test.describe('PDF-ASSIGN-R1 Project-Level Drawing Import & Calibration', () => 
     // Cancel leaves Original.pdf intact (verify in Blueprint Options)
     await dialog.getByRole('button', { name: 'Close' }).click();
     await expect(dialog).toBeHidden();
-    await page.getByRole('button', { name: 'Blueprint Options' }).click();
+    await page.getByRole('button', { name: 'Underlay Options' }).click();
     await expect(page.getByText('Original.pdf · Page 1')).toBeVisible();
 
     // 3. Confirm replacement -> replaces with Revised.pdf, then Undo restores Original.pdf
@@ -200,7 +216,7 @@ test.describe('PDF-ASSIGN-R1 Project-Level Drawing Import & Calibration', () => 
     await dialog.getByRole('checkbox').check();
     await dialog.getByRole('button', { name: 'Import 1 Sheet' }).click();
     await expect(dialog).toBeHidden({ timeout: 20000 });
-    await page.getByRole('button', { name: 'Blueprint Options' }).click();
+    await page.getByRole('button', { name: 'Underlay Options' }).click();
     await expect(page.getByText('Revised.pdf · Page 1')).toBeVisible();
 
     // Undo restores Original.pdf

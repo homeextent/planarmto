@@ -2,7 +2,32 @@
 
 The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) govern current scope and milestone sequencing. Earlier transition and validation records follow the current handoff.
 
-## Current staging checkpoint (`v2.16.1` production release closeout)
+## Current staging checkpoint (`v2.17.0` release preparation)
+
+**PlanarMTO `v2.17.0`** is prepared on `release/v2.17.0` from validated `staging` (`409ab7cbd34ab4b8648291d832e03bf2dee7dc68` / docs `76211ca`), bundling six integrated PRs since `v2.16.3`: **Exterior Envelope Authority UX Simplification** ([PR #58](https://github.com/homeextent/planarmto/pull/58) `68b0683`), **`IMPORT-UX-R1`** ([PR #59](https://github.com/homeextent/planarmto/pull/59) `2f2e86f`), **`ELEV-PHOTO-R1-A` & `R1-B`** ([PR #60](https://github.com/homeextent/planarmto/pull/60) `fc26dfd` & [PR #61](https://github.com/homeextent/planarmto/pull/61) `17afa7d`), **`START-UX-R1`** ([PR #62](https://github.com/homeextent/planarmto/pull/62) `b6aaaf4`), and **Floor HUD `HVAC & Mechanical` Layer** ([PR #63](https://github.com/homeextent/planarmto/pull/63) `409ab7c`).
+
+| Reference | Identity |
+| --- | --- |
+| Integrated `staging` application baseline (`PR #63` merge) | `409ab7cbd34ab4b8648291d832e03bf2dee7dc68` (`v2.17.0` candidate, schema `v3`) |
+| Retained feature branches | `refactor/simplify-exterior-envelope-authority` @ `a9c16bb`, `feature/import-ux-r1` @ `2ae0430`, `feature/elev-photo-r1-a` @ `a2fa293`, `feature/elev-photo-r1-b` @ `f7ada08`, `feature/start-project-and-header-ux` @ `b33a3e9`, `feature/floor-hud-hvac-layer` @ `4261979` |
+| Qualification CI (`Validate PlanarMTO`) | PR #63 [`49618981840`](https://github.com/homeextent/planarmto/actions/runs/49618981840) / `staging` [`49620833540`](https://github.com/homeextent/planarmto/actions/runs/49620833540) · **16 Node suites (`664` Node) + `204` Chromium = `868/868` + isolated WP integration** |
+| Current live production `main` | `7ae71ffd3e12eb2889b82ba3e1b948d6a6e26ed1` (`v2.16.3`, tag `v2.16.3`; `v2.17.0` promotion separately gated) |
+| Owner-deferred / separately gated future enhancements | `EXT-AUTH-R1-B` (ID-backed `Hybrid` physical coverage allocation), `ELEV-R1-D` (Confirmed Derived Siding Accessories), Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`), `OST-C`, `ROOF-DER-03`, and Site `C.1D` |
+
+## Prior production checkpoint (`v2.16.3` production release closeout)
+
+**PlanarMTO `v2.16.3`** is live in production on `main` (`7ae71ffd3e12eb2889b82ba3e1b948d6a6e26ed1`, tag `v2.16.3`) following **`RETAIL-SYNC-R1` (`v2.16.2`)** ([PR #52](https://github.com/homeextent/planarmto/pull/52) `d79345e` → [PR #54](https://github.com/homeextent/planarmto/pull/54) `516d7f0`, Deploy Run [`49141690388`](https://github.com/homeextent/planarmto/actions/runs/49141690388)) and **2-Tier Canonical Retail Pricing Resolution & Default Feed URL Update** ([PR #55](https://github.com/homeextent/planarmto/pull/55) `6def066`, version bump [PR #56](https://github.com/homeextent/planarmto/pull/56) `0a4931d`, and production promotion [PR #57](https://github.com/homeextent/planarmto/pull/57) `7ae71ff`). SiteGround deployment succeeded and owner confirmed live smoke tests passed on `https://theinnovativegroup.ca/planarmto/`. Zero unmerged local or remote branches exist.
+
+| Reference | Identity |
+| --- | --- |
+| Live production `main` (`PR #57` merge, tag `v2.16.3`) | `7ae71ffd3e12eb2889b82ba3e1b948d6a6e26ed1` (`v2.16.3`, schema `v3`) |
+| SiteGround deployment (`Deploy Production Plugin`) | Run [`49169840077`](https://github.com/homeextent/planarmto/actions/runs/49169840077) · succeeded |
+| Release `staging` application baseline (`PR #56` merge) | `0a4931dcb41cdd384ab1fd75bcb56b9dc6f03640` (retained `feature/retail-sync-r1` @ `5cc7ba9`, `release/v2.16.2` @ `fcdb4d0`, `feature/canonical-pricing-resolution` @ `abed551`, `release/v2.16.3` @ `6afddf9`) |
+| Release qualification CI (`Validate PlanarMTO`) | PR #55 [`49154844793`](https://github.com/homeextent/planarmto/actions/runs/49154844793) / `staging` [`49163411700`](https://github.com/homeextent/planarmto/actions/runs/49163411700), PR #56 [`49167736271`](https://github.com/homeextent/planarmto/actions/runs/49167736271) / `staging` [`49168764306`](https://github.com/homeextent/planarmto/actions/runs/49168764306), PR #57 [`49168790298`](https://github.com/homeextent/planarmto/actions/runs/49168790298) · 652 Node (15 suites) + 196 Chromium = 848/848 + isolated WP integration |
+| Owner staging & live production acceptance | Staging `npm run preview` 4-wall box `Complete (15/15 priced)` at `$24,717.78` and live production smoke check PASSED on `https://theinnovativegroup.ca/planarmto/` (December 13, 2026) |
+| Owner-deferred / separately gated future enhancements | `EXT-AUTH-R1-B` (ID-backed `Hybrid` physical coverage allocation), `ELEV-R1-D` (Confirmed Derived Siding Accessories), Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`), `OST-C`, `ROOF-DER-03`, and Site `C.1D` |
+
+## Prior production checkpoint (`v2.16.1` production release closeout)
 
 **PlanarMTO `v2.16.1`** is live in production on `main` (`437f79cf3f8ec447adcfe4141bfc9db189673da2`, tag `v2.16.1`) following C.2C Material Catalogue Seed Alignment [PR #49](https://github.com/homeextent/planarmto/pull/49) (`de1f2750a6a75a9d85dab9b28d2ea4e1ef066b0b`), version bump [PR #50](https://github.com/homeextent/planarmto/pull/50) (`994611f792594d051dbc7f55f20d067a109b7a09`), and production promotion [PR #51](https://github.com/homeextent/planarmto/pull/51). SiteGround deployment succeeded and owner verified the live 114-row Material Catalogue CSV export on `https://theinnovativegroup.ca/planarmto/`. Zero unmerged local or remote branches exist.
 

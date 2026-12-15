@@ -121,6 +121,12 @@ Do not permit silent partial changes or unreviewed replacement of calibrated geo
 
 Preserve accepted PDF import and calibration functionality throughout future development.
 
+### UWS-PRJ-15 — Vertical row-per-sheet import & Exterior Elevation site photo underlays *(Integrated — `IMPORT-UX-R1` [PR #59] & `ELEV-PHOTO-R1` [PR #60, PR #61])*
+
+Multi-sheet drawing import presents each sheet or photo as a self-contained vertical row (clickable zoom thumbnail, concise `Assign workspace` defaulting to `Skip`, and sheet-appropriate calibration/deskew controls) while preventing duplicate workspace assignments and preserving existing `UWS-PRJ-08` / `UWS-PRJ-11` safeguards.
+
+Site photo underlay ingestion (`JPG`, `PNG`, `WebP`) and 4-point projective perspective rectification are restricted to **Exterior Elevation (`elevation`)** workspaces. Perspective rectification requires contractor-confirmed reference rectangle **Width x Height** to guarantee isotropic X/Y scaling across the full surrounding facade, persists only the final budget-fitted underlay within existing `850,000`-char / `4,000,000`-char storage limits, starts as `preset_unverified` (or `uncalibrated` when deskew is skipped) requiring `UWS-PRJ-08` `UTM-R1` Tape Measure verification before authoritative totals are eligible, and surfaces explicit single-plane photo provenance disclosures in the Elevation Inspector and `C.2` Takeoff Reports. [Specification](elev-photo-r1-specification.md)
+
 ### Governing adoption disposition
 
 Existing PDF import, thumbnail selection, independent workspace calibration and manual calibration remain protected.
