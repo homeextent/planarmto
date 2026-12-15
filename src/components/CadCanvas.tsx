@@ -206,11 +206,17 @@ const isElectricalLightingStamp = (type: StampType): boolean =>
 const isPlumbingStamp = (type: StampType): boolean =>
   type.startsWith('plumbing_');
 
+const isHvacMechanicalStamp = (type: StampType): boolean =>
+  type.startsWith('hvac_');
+
 const isStampVisibleInLayer = (type: StampType, layer: FloorLayerVisibility): boolean => {
   if (layer === 'all') return true;
-  if (layer === 'framing_finishes') return !isElectricalLightingStamp(type) && !isPlumbingStamp(type);
+  if (layer === 'framing_finishes') {
+    return !isElectricalLightingStamp(type) && !isPlumbingStamp(type) && !isHvacMechanicalStamp(type);
+  }
   if (layer === 'electrical_lighting') return isElectricalLightingStamp(type);
   if (layer === 'plumbing') return isPlumbingStamp(type);
+  if (layer === 'hvac_mechanical') return isHvacMechanicalStamp(type);
   return true;
 };
 
@@ -5187,6 +5193,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return;
       }
       const hitStamp = state.stamps.find((st) => {
+        if (!isStampVisibleInLayer(st.type, floorLayerVisibility)) return false;
         if (st.type === 'beam_segment' || st.type === 'utility_trench') {
           const len = st.length || 12, rad = ((st.rotation || 0) * Math.PI) / 180;
           const p1 = { x: st.x - (len / 2) * Math.cos(rad), y: st.y - (len / 2) * Math.sin(rad) }, p2 = { x: st.x + (len / 2) * Math.cos(rad), y: st.y + (len / 2) * Math.sin(rad) };
@@ -6255,19 +6262,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             </button>
           )}
         {!roofEntities&&!foundationEntities&&!isElevationWorkspace&&onFloorLayerVisibilityChange&&(
-          <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg px-1.5 py-0.5" role="group" aria-label="Floor layer visibility">
+          <div className="flex items-center gap-1 bg-slate-950/80 border border-slate-800 rounded-lg px-1.5 py-0.5 shrink-0" role="group" aria-label="Floor layer visibility">
             {([
               { id: 'all', label: 'All' },
               { id: 'framing_finishes', label: 'Framing & Finishes' },
               { id: 'electrical_lighting', label: 'Electrical & Lighting' },
               { id: 'plumbing', label: 'Plumbing' },
+              { id: 'hvac_mechanical', label: 'HVAC & Mechanical' },
             ] as const).map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 aria-pressed={floorLayerVisibility === opt.id}
                 onClick={() => onFloorLayerVisibilityChange(opt.id)}
-                className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors cursor-pointer ${
+                className={`px-2 py-0.5 rounded text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   floorLayerVisibility === opt.id
                     ? 'bg-sky-600 text-white'
                     : 'text-slate-400 hover:text-slate-200'
