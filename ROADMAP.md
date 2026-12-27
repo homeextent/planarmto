@@ -159,6 +159,26 @@ All three original measurement workspaces are protected accepted staging baselin
 17. ~~**Floor HUD `HVAC & Mechanical` layer visibility & hit-test isolation**~~ — **Complete** ([PR #63](https://github.com/homeextent/planarmto/pull/63), `staging` `409ab7c`, Dec 15, 2026; pre-merge CI `49618981840` & post-merge CI `49620833540`, 664 Node + 204 Chromium = **868/868** + isolated WordPress integration).
 18. ~~**`v2.17.0` production release**~~ — **Complete** ([PR #64](https://github.com/homeextent/planarmto/pull/64) `57395c7` → [PR #65](https://github.com/homeextent/planarmto/pull/65) `main` `600f2ef02c748e04ef702a0de7daf87a006229e6`, tag `v2.17.0`, Dec 15, 2026; CI `49625566398` / `49628733887` / `49628837479`, 16 Node suites = 664 Node + 204 Chromium = **868/868** + isolated WordPress integration; SiteGround deploy [Run `49630519008`](https://github.com/homeextent/planarmto/actions/runs/49630519008), owner live smoke check passed).
 
+### Active Architecture Sequence: Unified 2D CAD Canvas & Workspace Parity
+
+Owner-authorized 3-stage architecture sequence (each implementation stage remains separately gated for branch, review, validation, and staging merge):
+
+1. **Stage 1 — Shared 2D Drafting Core (`src/components/cad/`):**
+   - Extract a single shared 2D drafting controller (`DraftingSnapEngine`, `DraftingModifierController`, `DraftSessionController`, `DimensionInputController`) modeled on the proven Floor (`C.1E`) and Exterior Elevation (`ELEV-R1`) baselines, unifying `Ortho 90°`, `Hold-S`, `OST` dual-ray intersections, and polygon closure.
+2. **Stage 2 — Foundation Option B (2D Wall-Graph Engine + Floor-Style Modular UI):**
+   - Unfreeze and retire the legacy `R5.12` 3D orthogonal-prism collision engine and Preview/Apply UI in favor of a Floor-style 2D wall-graph engine (supporting arbitrary wall angles, L/T junctions, 3-wall additions + interior slabs, per-wall footings/waterproofing/insulation/drainage, and simple stepped-footing support), paired with the `UWS-GUI-15` toolbar and modular collapsed-by-default inspector cards checkpointed on `feature/foundation-floor-style-p1` (`5c15eae`).
+   - Preserve Schema `v3` and all existing `C.2` `foundation.*` quantity codes (`CY`, `SF`, `LF`, `EA`, `BF`) with zero changes to `src/engine/reporting/*`.
+3. **Stage 3 — Roof Workspace Floor-Style UI Overhaul *(Preserving `C.1S-B1` Math)*:**
+   - Wire Roof onto the Stage 1 shared 2D drafting core, add inline **Tool Options** to `RoofToolbar`, and replace the 4 staged `Preview → Apply` flows with modular Floor-style inspector cards while preserving `roofMeasurements.ts`, `C.1S-B1` invariants, and all `C.2` `roof.*` codes.
+
+### Post-Overhaul High-Value Enhancements (Separately Gated)
+
+- **Copy Perimeter from Floor:** 1-click opt-in footprint copy from Floor into Foundation and Roof while keeping workspaces independent in Schema `v3`.
+- **Click-an-Edge Roof Flip (Hip ↔ Gable) & Cross-Gable Tool:** Aligns with `ROOF-GEN-01` / `ROOF-GEN-02`.
+- **Selectable Project Framing Presets:** Regional/project-type presets in `Project Settings` (e.g., *Ontario OBC 2x6 New Build*, *Interior Reno 2x4*, *Detached ADU / Garage*).
+- **2D Path-Drawn Railing Tool:** Lightweight path tool emitting guardrail/handrail `LF` and post counts (`EA`) into `C.2`.
+- **Deterministic, Undo-Safe AI Command Layer *(Future Consideration Only)*:** Optional future command interface routed strictly through existing deterministic workspace controllers.
+
 ### Deferred Elevation & Authority Enhancements *(Separately Gated — Not Currently Authorized)*
 - **`EXT-AUTH-R1-B` — ID-Backed Hybrid Physical Coverage Allocation** *(Deferred by explicit owner decision — not completed or implemented; separately gated and not a prerequisite for `C.2`)*:
   - *Not implemented in the application.* If later authorized, would extend `exteriorEnvelopeAuthority.layers[layer]` additively with `'hybrid'` + ID-backed `allocations` binding stable `ElevationAssemblyRecord.id` values to the exact Floor `CadWall.id` / `FloorGable.id` / rim-band entity IDs they replace (never free-text labels, never bare toggle lists, never automatic spatial matching).
