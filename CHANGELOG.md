@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.18.0] - 2026-12-28 — Unified 2D CAD Core, Foundation Option B, Roof Floor-Style UI & Click-an-Edge Hip ↔ Gable Flip
 
+### Production Release (`PR #71` & `PR #72`, Tag `v2.18.0`)
+
+- **Released to Production `main`:** Version bump, changelog & 18th CI Node suite ([PR #71](https://github.com/homeextent/planarmto/pull/71), `staging` `5e553c053000d0a67d3d6b5567e8e45ad5bad449`, `release/v2.18.0` @ `66c256b` retained, pre-merge CI [Run `52337759211`](https://github.com/homeextent/planarmto/actions/runs/52337759211) & post-merge `staging` CI [Run `52338926798`](https://github.com/homeextent/planarmto/actions/runs/52338926798)) and production promotion ([PR #72](https://github.com/homeextent/planarmto/pull/72), `main` `6c24d011b1bcb26be24601628d59c7cc4657638b`, annotated tag `v2.18.0` `b61a279`, pre-merge CI [Run `52340038117`](https://github.com/homeextent/planarmto/actions/runs/52340038117), **18 Node suites = `539` Node + `73` Chromium = `612/612` + isolated WordPress integration**). SiteGround deployment (`Deploy Production Plugin`, [Run `52340768625`](https://github.com/homeextent/planarmto/actions/runs/52340768625)) succeeded, and owner confirmed live production verification passed on `https://theinnovativegroup.ca/planarmto/` (WordPress Admin Plugins verified at **PlanarMTO `2.18.0`**, December 28, 2026).
+
 ### Roof Option B & Click-an-Edge Hip ↔ Gable Flip (`PR #70`)
 
 - **Deterministic Click-an-Edge Roof Flip Engine (`src/engine/measurements/roofEndFlip.ts`):** Added `inspectRoofEndFlip` and `flipRoofAssemblyEnd` supporting rectangular, square, half-hip, full-gable, and irregular orthogonal (`L`/`T`/`U`) roof assemblies. Reconciles planes, exterior/interior edges, inherited `physicalOverhang` depths, and v1/v2 derived soffit & thermal insulation footprints (`reconcileDerivedSurfacesForTopologyChange` in `src/engine/measurements/roofDerivation.ts`) in a single atomic transaction (`Ctrl+Z` undo), applying residential defaults on flipped gable rakes (`fascia`/`soffit: 'included'`, `gutter: 'excluded'`) while preserving overrides on unaffected edges.

@@ -2,7 +2,21 @@
 
 The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) govern current scope and milestone sequencing. Earlier transition and validation records follow the current handoff.
 
-## Current staging checkpoint (`v2.17.0` production release closeout)
+## Current staging checkpoint (`v2.18.0` production release closeout)
+
+**PlanarMTO `v2.18.0`** is live in production on `main` (`6c24d011b1bcb26be24601628d59c7cc4657638b`, annotated tag `v2.18.0` `b61a279`) following five integrated feature PRs since `v2.17.0` (**Stage 1 Shared 2D Drafting Core** [PR #66](https://github.com/homeextent/planarmto/pull/66) `90fc929`, **Stage 2 Foundation Option B 2D Wall-Graph Engine & Modular UI** [PR #67](https://github.com/homeextent/planarmto/pull/67) `6db70c1`, **Foundation Wall Trace Justification & `C.2` Concrete Split** [PR #68](https://github.com/homeextent/planarmto/pull/68) `303abe1`, **Stage 3 Roof Floor-Style UI Overhaul** [PR #69](https://github.com/homeextent/planarmto/pull/69) `ef44d5f`, and **Roof Option B & Click-an-Edge Hip ↔ Gable Flip** [PR #70](https://github.com/homeextent/planarmto/pull/70) `ef83724`), version/changelog/CI prep [PR #71](https://github.com/homeextent/planarmto/pull/71) (`5e553c0`), and production promotion [PR #72](https://github.com/homeextent/planarmto/pull/72) (`6c24d01`). SiteGround deployment succeeded and owner confirmed live production verification passed on `https://theinnovativegroup.ca/planarmto/` (WordPress Admin Plugins verified at **PlanarMTO `2.18.0`**, December 28, 2026). Zero unmerged local or remote branches exist.
+
+| Reference | Identity |
+| --- | --- |
+| Live production `main` (`PR #72` merge, tag `v2.18.0` `b61a279`) | `6c24d011b1bcb26be24601628d59c7cc4657638b` (`v2.18.0`, schema `v3`) |
+| SiteGround deployment (`Deploy Production Plugin`) | Run [`52340768625`](https://github.com/homeextent/planarmto/actions/runs/52340768625) · succeeded |
+| Release `staging` application baseline (`PR #71` merge) | `5e553c053000d0a67d3d6b5567e8e45ad5bad449` (retained `feature/cad-shared-drafting-core` @ `e136e79`, `feature/foundation-2d-wall-graph` @ `b552fc1`, `origin/feature/roof-floor-style-overhaul` @ `7853594`, `release/v2.18.0` @ `66c256b`) |
+| Release qualification CI (`Validate PlanarMTO`) | PR #71 [`52337759211`](https://github.com/homeextent/planarmto/actions/runs/52337759211) / `staging` [`52338926798`](https://github.com/homeextent/planarmto/actions/runs/52338926798), PR #72 [`52340038117`](https://github.com/homeextent/planarmto/actions/runs/52340038117) · **18 Node suites (`539` Node) + `73` Chromium = `612/612` + isolated WP integration** |
+| Owner live production acceptance | Live verification PASSED on `https://theinnovativegroup.ca/planarmto/` (WP Admin Plugins verified at **PlanarMTO `2.18.0`**, December 28, 2026) |
+| Next queued feature on `staging` | **Copy Perimeter from Floor** (and remaining separately gated post-overhaul enhancements) |
+| Owner-deferred / separately gated future enhancements | `EXT-AUTH-R1-B` (ID-backed `Hybrid` physical coverage allocation), `ELEV-R1-D` (Confirmed Derived Siding Accessories), Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`), `OST-C`, `ROOF-DER-03`, and Site `C.1D` |
+
+## Prior production checkpoint (`v2.17.0` production release closeout)
 
 **PlanarMTO `v2.17.0`** is live in production on `main` (`600f2ef02c748e04ef702a0de7daf87a006229e6`, tag `v2.17.0`) following six integrated PRs since `v2.16.3` (**Exterior Envelope Authority UX Simplification** [PR #58](https://github.com/homeextent/planarmto/pull/58) `68b0683`, **`IMPORT-UX-R1`** [PR #59](https://github.com/homeextent/planarmto/pull/59) `2f2e86f`, **`ELEV-PHOTO-R1-A` & `R1-B`** [PR #60](https://github.com/homeextent/planarmto/pull/60) `fc26dfd` & [PR #61](https://github.com/homeextent/planarmto/pull/61) `17afa7d`, **`START-UX-R1`** [PR #62](https://github.com/homeextent/planarmto/pull/62) `b6aaaf4`, and **Floor HUD `HVAC & Mechanical` Layer** [PR #63](https://github.com/homeextent/planarmto/pull/63) `409ab7c`), version/docs bump [PR #64](https://github.com/homeextent/planarmto/pull/64) (`57395c7`), and production promotion [PR #65](https://github.com/homeextent/planarmto/pull/65) (`600f2ef`). SiteGround deployment succeeded and owner confirmed live smoke tests passed on `https://theinnovativegroup.ca/planarmto/`. Zero unmerged local or remote branches exist.
 
