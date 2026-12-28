@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Stage 2 Complete — Foundation Option B 2D Wall-Graph Engine, Modular Floor-Style UI, Wall Trace Justification & `C.2` Concrete Split (`PR #67` & `PR #68`)
+
+- **Replaced Legacy `R5.12` Foundation Engine (`PR #67`):** Retired 17 legacy `R5.12` 3D orthogonal-prism collision and Preview/Apply UI files and replaced them with the Floor-style **Foundation Option B** 2D wall-graph engine (`src/engine/measurements/foundation/*`: `foundationWallGraph.ts`, `foundationCornerMath.ts`, `foundationGraphController.ts`) supporting arbitrary wall angles, L/T/X junctions, 3-wall additions, 1-click closed-loop interior slabs, per-wall attached strip footings (with step drops), waterproofing, vertical insulation, and perimeter drainage, mitered 2D wall corner polygons, and inside-corner / inside-wall-face snap nodes. Paired with the modular Floor-style `FoundationToolbar.tsx` (inline Tool Options) and collapsed-by-default `src/components/foundation/*` inspector cards. Merged into `staging` at `6db70c1` (`feature/foundation-2d-wall-graph` @ `b552fc1` retained).
+- **Added Wall `Trace Justification` & Split Foundation Concrete in `C.2` (`PR #68`):** Exposed `Trace Justification` (`Exterior face` / `Centreline` / `Interior face`) in `FoundationToolbar.tsx` when `Draw foundation wall` (`W`) is active, added `offsetWallSegmentByReference` in `foundationGraphController.ts` with live rubber-band wall thickness band and justified centerline preview in `CadCanvas.tsx`, and split Foundation poured concrete in `src/engine/reporting/materialCatalogue.ts` and `src/engine/reporting/standardMaterialCatalog.ts` into three distinct canonical `Takeoff Report` (`C.2`) rows with deterministic retail pricing and zero `unmapped::` entries: **Foundation Footing Concrete** (`foundation.footing.strip.concrete` & `foundation.footing.pad.concrete`), **Foundation Wall Concrete** (`foundation.wall.concrete`), and **Foundation Slab Concrete** (`foundation.slab.concrete`). Merged into `staging` at `303abe1` (`190f41b`).
+
+### Stage 1 Complete — Shared 2D Drafting Core (`PR #66`)
+
+- **Added (`src/components/cad/*`):** Extracted the shared 2D CAD drafting core (`DraftingModifierController`, `DraftingSnapEngine`, `DraftSessionController`, `DimensionInputController`) unifying `Ortho 90°`, `Hold-S`, `OST` dual-ray intersections, and polygon closure across workspaces, with unit regression suite `tests/cad-drafting-core.test.ts` added as the 17th mandatory CI Node suite in `.github/workflows/validate.yml`. Merged into `staging` at `90fc929` (`feature/cad-shared-drafting-core` @ `e136e79` retained).
+
+- **Branch & Next-Stage Status:** Production `main` remains untouched at `v2.17.0` (`600f2ef`); `staging` holds Stages 1 & 2 (`303abe1`). **Stage 3** (Roof Workspace Floor-Style UI Overhaul, `feature/roof-floor-style-overhaul`) is approved and queued next.
+
 ---
 
 ## [2.17.0] - 2026-12-15 — Unified Drawing Import, Elevation Site Photo Rectification, Quick-Start Onboarding & Floor HUD HVAC Layer
