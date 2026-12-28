@@ -1,5 +1,4 @@
 import type { FoundationAssemblyRecord, FoundationPreset } from './measurements/foundationAssemblyModel';
-import { validateFoundationAssemblies, validateFoundationPresets } from './measurements/foundationAssemblyValidation';
 import type { ElevationAssemblyRecord, ElevationEntity } from './measurements/elevationModel';
 import { validateElevationAssemblies, validateElevationEntities } from './measurements/elevationModel';
 import type { ExteriorEnvelopeAuthorityPolicy } from './models/exteriorEnvelopeAuthority';
@@ -289,9 +288,7 @@ function validateDocument(value: unknown): asserts value is ProjectDocument {
   requireValue(Array.isArray(value.workspaces) && value.workspaces.length > 0, 'at least one workspace required');
   const ids = new Map<string, WorkspaceType>();
   const presetInput = value.foundationPresets;
-  if (presetInput !== undefined) validateFoundationPresets(presetInput);
-  const presets = presetInput as FoundationPreset[] | undefined;
-  let boundedAssemblyState = presets !== undefined;
+  if (presetInput !== undefined) requireValue(Array.isArray(presetInput), 'invalid foundation presets');
   for (const w of value.workspaces) {
     requireValue(record(w) && nonempty(w.id) && nonempty(w.name)
       && workspaceTypes.includes(w.type as WorkspaceType), 'invalid workspace');
@@ -302,9 +299,7 @@ function validateDocument(value: unknown): asserts value is ProjectDocument {
     if(w.type==='roof')validateCommittedRoofTopology(w.measurements as RoofEntity[]);
     if(w.type==='foundation')validateFoundationTopology(w.measurements as FoundationEntity[]);
     if (w.foundationAssemblies !== undefined) {
-      requireValue(w.type === 'foundation', 'only foundation workspaces own assembly records');
-      validateFoundationAssemblies(w.foundationAssemblies, w.measurements as FoundationEntity[], presets ?? []);
-      boundedAssemblyState = true;
+      requireValue(w.type === 'foundation' && Array.isArray(w.foundationAssemblies), 'only foundation workspaces own assembly records');
     }
     if (w.elevationAssemblies !== undefined) {
       requireValue(w.type === 'elevation', 'only elevation workspaces own elevation assembly records');
@@ -328,7 +323,10 @@ function validateDocument(value: unknown): asserts value is ProjectDocument {
     requireValue(!('settings' in w.geometry) && !('activeProjectId' in w.geometry)
       && !('activeProjectName' in w.geometry), 'workspace contains project-owned fields');
   }
-  if (boundedAssemblyState) {
+  const hasFoundationAssemblies =
+    presetInput !== undefined ||
+    (value.workspaces as EstimatingWorkspace[]).some((w) => w.foundationAssemblies !== undefined);
+  if (hasFoundationAssemblies) {
     requireValue(JSON.stringify(value).length <= PROJECT_CHARACTER_BUDGET, 'assembly project exceeds storage character budget');
     for (const workspace of value.workspaces as EstimatingWorkspace[])
       requireValue((workspace.geometry.underlay?.src?.length ?? 0) <= UNDERLAY_CHARACTER_BUDGET, 'assembly project underlay exceeds storage character budget');

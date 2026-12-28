@@ -71,7 +71,13 @@ export function comparableFoundationElevations(a:FoundationEntity,b:FoundationEn
   return left!=='assembly'||x?.kind==='assembly'&&y?.kind==='assembly'&&x.id===y.id;
 }
 
-export type FoundationMetadata = { elevationReference?:ElevationReference; perimeterReference?:FoundationPerimeterReference; granularLayerId?:string; drainageSource?:FoundationDrainageSource; envelopeSource?:FoundationEnvelopeSource; stripSource?:FoundationStripSource; coverage?:FoundationCoverage; wallOpenings?:WallOpening[]; slabOpenings?:SlabOpening[]; slabThickenings?:SlabThickening[]; version:1; material:string; baseElevationConfirmed?:true; centrelineConfirmed?:true; joinStartFt?:number; joinEndFt?:number };
+export type FoundationDrainageSpec = {
+  diameterFt?: number | null;
+  pipeMaterial?: string;
+  perforation?: 'perforated' | 'solid';
+};
+
+export type FoundationMetadata = { elevationReference?:ElevationReference; perimeterReference?:FoundationPerimeterReference; granularLayerId?:string; drainageSource?:FoundationDrainageSource; envelopeSource?:FoundationEnvelopeSource; stripSource?:FoundationStripSource; coverage?:FoundationCoverage; wallOpenings?:WallOpening[]; slabOpenings?:SlabOpening[]; slabThickenings?:SlabThickening[]; version:1; material:string; baseElevationConfirmed?:true; centrelineConfirmed?:true; joinStartFt?:number; joinEndFt?:number; attachedToWallId?:string; stepDropFt?:number; drainageSpec?:FoundationDrainageSpec; wallGraphVersion?:2 };
 export type FoundationApplicability={status:'included'}|{status:'excluded'|'pending';reason:string};
 export type FoundationEntity = Identity & { foundation?:FoundationMetadata; scopeApplicability?:FoundationApplicability } & (
   | { kind: 'foundationWall'|'stripFooting'; start: Point; end: Point; widthFt: number | null; heightFt: number | null; elevationFt: number | null }
@@ -191,6 +197,13 @@ export function validateSpecialistEntities(type: string, entities: unknown): ass
       const detailIds=[...(f.wallOpenings??[]),...(f.slabOpenings??[]),...(f.slabThickenings??[])].map(o=>o.id);
       check(new Set(detailIds).size===detailIds.length,'duplicate foundation detail ID');
       for(const k of ['joinStartFt','joinEndFt'])check(f[k]===undefined||((e.kind==='foundationWall'||e.kind==='stripFooting'||e.kind==='foundationTrench')&&f.centrelineConfirmed===true&&num(f[k])&&f[k]>=0),'invalid foundation junction extension');
+      if(f.attachedToWallId!==undefined)check(str(f.attachedToWallId),'invalid attached foundation parent id');
+      if(f.stepDropFt!==undefined)check(e.kind==='stripFooting'&&num(f.stepDropFt)&&f.stepDropFt>=0,'invalid footing step drop');
+      if(f.wallGraphVersion!==undefined)check(f.wallGraphVersion===2,'invalid foundation wall graph version');
+      if(f.drainageSpec!==undefined){
+        const d=f.drainageSpec;
+        check(e.kind==='foundationLine'&&e.purpose==='drainage'&&obj(d)&&(d.diameterFt===undefined||d.diameterFt===null||(num(d.diameterFt)&&d.diameterFt>0))&&(d.pipeMaterial===undefined||str(d.pipeMaterial))&&(d.perforation===undefined||d.perforation==='perforated'||d.perforation==='solid'),'invalid foundation drainage spec');
+      }
     }
     switch(e.kind) {
       case 'roofPlane': check(polygon(e.polygon)&&pitch(e.pitchRise)&&finiteOrMissing(e.elevationFt)&&(e.slopeDegrees===null||(num(e.slopeDegrees)&&e.slopeDegrees>=0&&e.slopeDegrees<360)),'roof plane'); break;

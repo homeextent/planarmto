@@ -81,7 +81,8 @@ test('UWS-GUI-15: Floor, Elevation, Roof, and Foundation share symmetric w-64 le
   const foundationSpecialistBtn = foundationPalette.getByRole('button', { name: 'Specialist drawing tools', exact: true });
   await expect(foundationSpecialistBtn).toHaveAttribute('aria-expanded', 'false');
   await foundationSpecialistBtn.click();
-  await expect(foundationPalette.getByRole('button', { name: 'Strip footing', exact: true })).toBeVisible();
+  await expect(foundationPalette.getByRole('button', { name: 'Trench excavation', exact: true })).toBeVisible();
+  await expect(foundationPalette.getByRole('button', { name: 'Strip footing', exact: true })).toHaveCount(0);
 
   expect(errors).toEqual([]);
 });

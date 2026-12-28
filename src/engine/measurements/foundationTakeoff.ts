@@ -38,10 +38,11 @@ export function groupFoundationTakeoff(ledger:QuantityContribution[],entities:Fo
     const drainage=ownedDrainage.get(entity.id)?.specifications.drainage;
     const spec=drainage?.status==='included'?drainage.specification:undefined;
     const attrs=spec?.attributes?.value;
+    const directDrainage=entity.foundation?.drainageSpec;
     const catalogue=drainageCatalogueAttributes(material);
-    const diameterFt=category==='Drainage'?attrs?.nominalDiameterFt?.value??null:undefined;
-    const pipeMaterial=category==='Drainage'?attrs?.pipeMaterial?.value??catalogue.pipeMaterial??'Pipe material unspecified':undefined;
-    const perforation=category==='Drainage'?attrs?.perforation?.value??catalogue.perforation??'Perforation unspecified':undefined;
+    const diameterFt=category==='Drainage'?directDrainage?.diameterFt??attrs?.nominalDiameterFt?.value??null:undefined;
+    const pipeMaterial=category==='Drainage'?directDrainage?.pipeMaterial??attrs?.pipeMaterial?.value??catalogue.pipeMaterial??'Pipe material unspecified':undefined;
+    const perforation=category==='Drainage'?directDrainage?.perforation??attrs?.perforation?.value??catalogue.perforation??'Perforation unspecified':undefined;
     const key=JSON.stringify([record.code,record.unit,material,thicknessFt,diameterFt,pipeMaterial,perforation]);
     const row=grouped.get(key)??{key,category,code:record.code,unit:record.unit,material,thicknessFt,diameterFt,pipeMaterial,perforation,quantity:0,known:0,pending:0,contributions:[]};
     row.contributions.push(record);
