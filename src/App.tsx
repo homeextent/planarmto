@@ -1,5 +1,3 @@
-import { buildPolygonRoofCandidate } from './engine/measurements/polygonRoof/adapter';
-import { polygonRoofMessage, polygonRoofPreviewIsCurrent, roofPolygonAllocator, roofPolygonContext, type PolygonRoofInput, type PolygonRoofPreview } from './components/roofPolygonSession';
 import {planRoofDeletion} from './engine/measurements/roofSelection';
 import { reconcileHistorySelection } from './engine/historySelection';
 import React, { useState, useCallback, useMemo, useEffect, useRef, lazy, Suspense } from 'react';
@@ -65,7 +63,12 @@ import {
   updateFoundationWalls,
   type FoundationSpecialistTool,
 } from './engine/measurements/foundation/foundationGraphController';
-import { RoofToolbar, RoofInspector } from './components/RoofWorkspace';
+import {
+  RoofToolbar,
+  DEFAULT_ROOF_DRAFT_OPTIONS,
+  type RoofDraftOptions,
+} from './components/RoofToolbar';
+import { RoofInspector } from './components/roof/RoofInspector';
 import type { RoofEntity, FoundationEntity, SpecialistEntity, WallOpening } from './engine/measurements/measurementTypes';
 import { validateRoofTopology } from './engine/measurements/roofMeasurements';
 import { replaceElevationState, replaceExteriorEnvelopeAuthority, replaceSpecialistEntities, replaceTakeoffReporting, restoreWorkspaceSnapshot, canReportProjectTakeoff, setScopeAssignment } from './engine/workspaceController';
@@ -215,6 +218,9 @@ function AppContent() {
   const [foundationDraftOptions, setFoundationDraftOptions] = useState<FoundationDraftOptions>(
     DEFAULT_FOUNDATION_DRAFT_OPTIONS
   );
+  const [roofDraftOptions, setRoofDraftOptions] = useState<RoofDraftOptions>(
+    DEFAULT_ROOF_DRAFT_OPTIONS
+  );
 
   // Active wall preset for drafting
   const [activeWallPreset, setActiveWallPreset] = useState<WallPreset>('exterior_2x6');
@@ -223,16 +229,39 @@ function AppContent() {
   // Selection State
   const [selection, setSelection] = useState<SelectionState>({ type: 'none' });
   const [historyRevision, setHistoryRevision] = useState(0);
-  const [roofConstructionActivation, setRoofConstructionActivation] = useState<SelectionState>();
   const selectGeneratedRoof = (entities: readonly RoofEntity[]) => {
     const ids = entities.filter(entity => entity.kind==='roofPlane'||entity.kind==='roofEdge').map(entity=>entity.id);
-    const next: SelectionState = {type:'roof',ids};
-    setSelection(next);
-    setRoofConstructionActivation(next);
+    setSelection({type:'roof',ids});
   };
   const [roofEdgeIdentification, setRoofEdgeIdentification] = useState<{
     source: RoofEntity[]; selection: SelectionState; workspaceId: string; ids: string[];
   }>();
+  const [roofSegmentIdentification, setRoofSegmentIdentification] = useState<{
+    source: RoofEntity[];
+    selection: SelectionState;
+    workspaceId: string;
+    segment: { start: { x: number; y: number }; end: { x: number; y: number }; label?: string };
+  }>();
+  const handleIdentifyRoofEdges = useCallback(
+    (ids: string[]) => {
+      setRoofEdgeIdentification(
+        ids.length && roofEntities
+          ? { source: roofEntities, selection, workspaceId: activeWorkspace.id, ids }
+          : undefined
+      );
+    },
+    [roofEntities, selection, activeWorkspace.id]
+  );
+  const handleIdentifyRoofSegment = useCallback(
+    (segment: { start: { x: number; y: number }; end: { x: number; y: number }; label?: string } | null) => {
+      setRoofSegmentIdentification(
+        segment && roofEntities
+          ? { source: roofEntities, selection, workspaceId: activeWorkspace.id, segment }
+          : undefined
+      );
+    },
+    [roofEntities, selection, activeWorkspace.id]
+  );
 
   // Clipboard State
   const [clipboard, setClipboard] = useState<ClipboardState | null>(null);
@@ -791,7 +820,6 @@ function AppContent() {
     const restored=next.workspaces.find(workspace=>workspace.id===next.activeWorkspaceId)!;
     setSelection(current=>reconcileHistorySelection(current,restored,activeWorkspace));
     if(restored.type==='floor'||restored.type==='roof'||restored.type==='elevation')setHistoryRevision(revision=>revision+1);
-    if(restored.type==='roof')setRoofConstructionActivation(undefined);
   },[activeWorkspace]);
   const handleUndo = useCallback(() => {
     if (appMode === 'report') {
@@ -1123,39 +1151,7 @@ function AppContent() {
       rooms: state.rooms.filter(r => ids.has(r.id) && r.wallIds.every(id => walls.some(w => w.id === id))) });
   }, [selection, state, handlePaste]);
 
-  const polygonRoofDraftActive = useRef(false);
-  const reportPolygonRoofDraft = useCallback((active: boolean) => { polygonRoofDraftActive.current = active; }, []);
-  const confirmPolygonRoofInterruption = () => !polygonRoofDraftActive.current
-    || window.confirm('Discard the current polygon roof assembly draft?');
-  const roofPolygonSnapshot = useRef<{ document: ProjectDocument; generation: number; context: ReturnType<typeof roofPolygonContext> } | null>(null);
-  const readRoofPolygonContext = useCallback(() => {
-    const source = currentDocument.current;
-    const epoch = generation.current;
-    const existing = roofPolygonSnapshot.current;
-    if (existing?.document === source && existing.generation === epoch) return existing.context;
-    const context = roofPolygonContext(source, epoch);
-    roofPolygonSnapshot.current = { document: source, generation: epoch, context };
-    return context;
-  }, []);
-  const applyPolygonRoof = (preview: PolygonRoofPreview, input: PolygonRoofInput): string | null => {
-    const live = readRoofPolygonContext();
-    if (currentDocument.current !== document || !live || !polygonRoofPreviewIsCurrent(preview, live, input)) {
-      return 'Roof construction changed. Preview the assembly again.';
-    }
-    try {
-      const { entities } = buildPolygonRoofCandidate(preview.geometry, {
-        workspaceId: live.workspaceId, existingEntities: live.entities, allocateId: roofPolygonAllocator(live, uuidv4),
-      });
-      if (!handleRoofChange([...live.entities, ...entities])) return 'The roof assembly could not be applied. Review the current roof.';
-      selectGeneratedRoof(entities);
-      return null;
-    } catch (error) {
-      return polygonRoofMessage(error instanceof Error ? error.message : '');
-    }
-  };
-
   function resetWorkspaceInteraction() {
-    polygonRoofDraftActive.current = false;
     generation.current++;
     setWorkspaceEpoch(n => n + 1);
     setSelection({ type: 'none' }); setContextMenu(null); setClipboard(null);
@@ -1174,7 +1170,6 @@ function AppContent() {
       let next = operation(before);
       if (next === before) return;
       if (next.activeWorkspaceId !== before.activeWorkspaceId) {
-        if (!confirmPolygonRoofInterruption()) return;
         histories.current.set(before.activeWorkspaceId, { history, redo: redoStack });
         const h = histories.current.get(next.activeWorkspaceId);
         setHistory(h?.history || []); setRedoStack(h?.redo || []);
@@ -1190,7 +1185,6 @@ function AppContent() {
   function loadDocument(value: unknown, dirty = true) {
     const next = normalizeProjectInput(value);
     if (isDirty && !window.confirm('Replace the current unsaved project? Save or export it first if needed.')) return;
-    if (!confirmPolygonRoofInterruption()) return;
     installDocument(next, dirty);
     setIsProjectDirectoryOpen(false);
   }
@@ -1293,7 +1287,6 @@ function AppContent() {
   }, [handleCopy, handleCut, handlePaste, handleDuplicate, handleDeleteSelected, handleUndo, handleRedo, recovery, roofEntities, foundationEntities, isElevationWorkspace]);
 
   const handleNewBlankProject = async () => {
-    if (!confirmPolygonRoofInterruption()) return;
     if (isDirty && !window.confirm('Replace the current unsaved project?')) return;
     const origin = currentDocument.current;
     const token = generation.current;
@@ -1380,7 +1373,6 @@ function AppContent() {
   }, []);
 
   const [roofPlaneMode,setRoofPlaneMode]=useState<'rectangle'|'polygon'>('rectangle');
-  const [roofAssemblyHost,setRoofAssemblyHost]=useState<HTMLDivElement|null>(null);
   const [tapeReferenceRequest,setTapeReferenceRequest]=useState(0);
   const handleToolChange = useCallback((tool: ActiveTool) => {
     setStartCardDismissed(true);
@@ -1394,7 +1386,6 @@ function AppContent() {
       !candidateTool.startsWith('elevation_')
         ? 'select'
         : candidateTool;
-    if (nextTool !== activeTool && !confirmPolygonRoofInterruption()) return;
     if (requestedCalibrationRef) {
       setTapeReferenceRequest((n) => n + 1);
     }
@@ -1407,6 +1398,8 @@ function AppContent() {
       clearSnapSetting();
     }
     setActiveTool(nextTool);
+    setRoofEdgeIdentification(undefined);
+    setRoofSegmentIdentification(undefined);
     if (nextTool !== 'select' && nextTool !== 'ruler_measure' && nextTool !== 'roof_opening' && nextTool !== 'roof_vertex' && nextTool !== 'roof_generate') {
       setSelection({ type: 'none' });
     }
@@ -1542,7 +1535,7 @@ function AppContent() {
             setFoundationAreaMode(mode);
             handleToolChange(tool);
           }}
-        /> : roofEntities ? <RoofToolbar activeTool={activeTool} planeMode={roofPlaneMode} onSelectTool={handleToolChange} onPlaneMode={mode=>{
+        /> : roofEntities ? <RoofToolbar activeTool={activeTool} planeMode={roofPlaneMode} draftOptions={roofDraftOptions} onDraftOptionsChange={setRoofDraftOptions} onSelectTool={handleToolChange} onPlaneMode={mode=>{
           setRoofPlaneMode(mode);
           handleToolChange('roof_plane');
         }}/> : isElevationWorkspace ? <ElevationToolbar activeTool={activeTool} onSelectTool={handleToolChange} assemblies={activeWorkspace.elevationAssemblies ?? []} draftOptions={elevationDraftOptions} onDraftOptionsChange={setElevationDraftOptions} /> : <Toolbar
@@ -1605,11 +1598,11 @@ function AppContent() {
             identifiedRoofEdges={roofEdgeIdentification?.source===roofEntities &&
               roofEdgeIdentification?.selection===selection && roofEdgeIdentification.workspaceId===activeWorkspace.id
               ? roofEdgeIdentification.ids : undefined}
+            identifiedRoofSegment={roofSegmentIdentification?.source===roofEntities &&
+              roofSegmentIdentification?.selection===selection && roofSegmentIdentification.workspaceId===activeWorkspace.id
+              ? roofSegmentIdentification.segment : null}
             roofPlaneMode={roofPlaneMode}
-            roofAssemblyHost={roofAssemblyHost}
-            readRoofPolygonContext={readRoofPolygonContext}
-            reportPolygonRoofDraft={reportPolygonRoofDraft}
-            onApplyPolygonRoof={applyPolygonRoof}
+            roofDraftOptions={roofDraftOptions}
             onGeneratedRoof={selectGeneratedRoof}
             onRoofChange={handleRoofChange}
             commitDraftPlacement={commitDraftPlacement}
@@ -1687,8 +1680,9 @@ function AppContent() {
             handleFoundationChange(updateFoundationEntities(foundationEntities, entityIds, updater));
           }}
         />}
-        {roofEntities && <RoofInspector historyRevision={historyRevision} activateConstruction={roofConstructionActivation===selection?selection:undefined} onAssemblyHost={setRoofAssemblyHost} key={activeWorkspace.id} metric={state.settings.unitSystem==='metric'} workspaceId={activeWorkspace.id} entities={roofEntities} selection={selection} onChange={handleRoofChange} onSelect={setSelection} onDelete={handleDeleteSelected}
-          onIdentifyEdges={ids=>setRoofEdgeIdentification(ids.length?{source:roofEntities,selection,workspaceId:activeWorkspace.id,ids}:undefined)}/>}
+        {roofEntities && <RoofInspector key={activeWorkspace.id} metric={state.settings.unitSystem==='metric'} workspaceId={activeWorkspace.id} entities={roofEntities} selection={selection} onChange={handleRoofChange} onSelect={setSelection} onDelete={handleDeleteSelected}
+          onIdentifyEdges={handleIdentifyRoofEdges}
+          onIdentifySegment={handleIdentifyRoofSegment}/>}
         {/* Right Real-time MTO Take-Off Matrix */}
         {reportable && <MtoMatrixPanel
           state={state}
