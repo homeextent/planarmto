@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Roof Option B & Click-an-Edge Hip ↔ Gable Flip (`PR #70`)
+
+- **Deterministic Click-an-Edge Roof Flip Engine (`src/engine/measurements/roofEndFlip.ts`):** Added `inspectRoofEndFlip` and `flipRoofAssemblyEnd` supporting rectangular, square, half-hip, full-gable, and irregular orthogonal (`L`/`T`/`U`) roof assemblies. Reconciles planes, exterior/interior edges, inherited `physicalOverhang` depths, and v1/v2 derived soffit & thermal insulation footprints (`reconcileDerivedSurfacesForTopologyChange` in `src/engine/measurements/roofDerivation.ts`) in a single atomic transaction (`Ctrl+Z` undo), applying residential defaults on flipped gable rakes (`fascia`/`soffit: 'included'`, `gutter: 'excluded'`) while preserving overrides on unaffected edges.
+- **Dual UX Entry Points & Takeoff Ergonomics:** Added sticky **`Flip Hip ↔ Gable`** canvas tool (`roof_flip_end`) with hover glow/pill in `RoofToolbar.tsx` and `CadCanvas.tsx`, plus inline **`Flip End to Gable` / `Flip End to Hip`** button in `RoofPerimeterCard.tsx`. Removed legacy 3D `"junction elevation not verified"` and optional `"Insulation area not quantified"` audit warnings in `src/engine/measurements/roofMeasurements.ts` (and scoped `"No classified edges measured"` / `"Soffit area not quantified"`), added 1-click **`Apply 16" Overhang & Soffit`** (`applyStandalonePlaneOverhang`) for standalone rectangular planes in `RoofSoffitCard.tsx`, formatted `roof.soffit.area` as **`Roof soffit area`** in `RoofQuantitiesPanel.tsx`, suppressed vertex-edit handles on derived `roofSurface` overlays, and added `tests/roof-end-flip.test.ts` (imported via `tests/roof-measurements.test.ts`). Merged into `staging` at `ef83724` (`847a353`, CI [Run `52332417433`](https://github.com/homeextent/planarmto/actions/runs/52332417433), 539 Node across 18 suites + 73 Chromium + isolated WordPress integration).
+
 ### Stage 3 Complete — Roof Workspace Floor-Style UI Overhaul (`PR #69`)
 
 - **Wired Roof onto Stage 1 Shared 2D CAD Core & Direct-Commit Controllers (`PR #69`):** Added `src/components/roof/roofCanvasAdapter.ts` (bridging Roof drafting and Roof Tape Measure onto `src/components/cad/*` with synced `'ortho_locked'` HUD for orthogonal polygon hip assemblies) and `src/components/roof/roofDirectController.ts` with direct-commit residential assembly defaults (exterior eaves `fascia`/`gutter`/`soffit: 'included'`, interior/rake `'excluded'`, automatic `16"` derived horizontal soffit in one atomic Undo/Redo commit, thermal insulation left unspecified by default) and `surfaceBasis: 'horizontal'` (`pitchRise: 0`) defaults for manual roof surfaces.
@@ -23,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Added (`src/components/cad/*`):** Extracted the shared 2D CAD drafting core (`DraftingModifierController`, `DraftingSnapEngine`, `DraftSessionController`, `DimensionInputController`) unifying `Ortho 90°`, `Hold-S`, `OST` dual-ray intersections, and polygon closure across workspaces, with unit regression suite `tests/cad-drafting-core.test.ts` added as the 17th mandatory CI Node suite in `.github/workflows/validate.yml`. Merged into `staging` at `90fc929` (`feature/cad-shared-drafting-core` @ `e136e79` retained).
 
-- **Branch & Next-Stage Status:** All 3 Unified 2D CAD Overhaul stages are complete on `staging` (`ef44d5f`); production `main` remains untouched at `v2.17.0` (`600f2ef`). Separately gated post-overhaul enhancements (**Copy Perimeter from Floor** and **Roof Option B / Click-an-Edge Hip ↔ Gable Flip**) are queued next.
+- **Branch & Next-Stage Status:** Stages 1–3 + Roof Option B / Click-an-Edge Hip ↔ Gable Flip are complete on `staging` (`ef83724`); production `main` remains untouched at `v2.17.0` (`600f2ef`). Next queued post-overhaul feature: **Copy Perimeter from Floor** (and remaining separately gated post-overhaul enhancements).
 
 ---
 
