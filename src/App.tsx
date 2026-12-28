@@ -1594,6 +1594,7 @@ function AppContent() {
             historyRevision={activeWorkspace.type==='floor'||activeWorkspace.type==='roof'||activeWorkspace.type==='elevation'?historyRevision:0}
             foundationEntities={foundationEntities}
             foundationAreaMode={foundationAreaMode}
+            foundationDraftOptions={foundationDraftOptions}
             onFoundationChange={handleFoundationChange}
             onFoundationCommitWalls={handleFoundationCommitWalls}
             onFoundationCommitPerimeter={handleFoundationCommitPerimeter}

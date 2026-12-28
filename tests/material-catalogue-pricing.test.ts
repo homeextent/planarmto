@@ -623,13 +623,43 @@ test('RETAIL-SYNC-R1: resolveStandardCatalogueVariantForRow deterministically re
     },
     {
       row: {
-        materialVariantKey: 'foundation.concrete::poured concrete wall 8"::standard::foundation poured concrete::CY',
-        catalogueKey: 'foundation.concrete',
-        specification: 'Poured Concrete Wall 8"',
+        materialVariantKey: 'foundation.concrete.wall::poured concrete::standard::foundation wall concrete::CY',
+        catalogueKey: 'foundation.concrete.wall',
+        specification: 'poured concrete',
         pricingBasisUnit: 'CY',
         sourceProvenance: [{ specialistCode: 'foundation.wall.concrete' }],
       },
       expectedSpec: 'Poured Concrete — Foundation Walls',
+    },
+    {
+      row: {
+        materialVariantKey: 'foundation.concrete.footing::poured concrete::standard::foundation footing concrete::CY',
+        catalogueKey: 'foundation.concrete.footing',
+        specification: 'poured concrete',
+        pricingBasisUnit: 'CY',
+        sourceProvenance: [{ specialistCode: 'foundation.footing.strip.concrete' }],
+      },
+      expectedSpec: 'Poured Concrete — Strip Footings',
+    },
+    {
+      row: {
+        materialVariantKey: 'foundation.concrete.footing::poured concrete::standard::foundation footing concrete::CY',
+        catalogueKey: 'foundation.concrete.footing',
+        specification: 'poured concrete',
+        pricingBasisUnit: 'CY',
+        sourceProvenance: [{ specialistCode: 'foundation.footing.pad.concrete' }],
+      },
+      expectedSpec: 'Poured Concrete — Strip Footings',
+    },
+    {
+      row: {
+        materialVariantKey: 'foundation.concrete.slab::poured concrete::standard::foundation slab concrete::CY',
+        catalogueKey: 'foundation.concrete.slab',
+        specification: 'poured concrete',
+        pricingBasisUnit: 'CY',
+        sourceProvenance: [{ specialistCode: 'foundation.slab.concrete' }],
+      },
+      expectedSpec: 'Poured Concrete — Interior Slab',
     },
     {
       // Unseeded custom header (2x6) must remain undefined/unpriced, never guessed as 2x8

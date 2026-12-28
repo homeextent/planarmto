@@ -14,6 +14,7 @@ import {
   commitFoundationSpecialist,
   commitFoundationWalls,
   deleteFoundationSelection,
+  offsetWallSegmentByReference,
   polygonToWallSegments,
   toggleSlabUnderLayer,
   toggleWallDrainage,
@@ -510,4 +511,111 @@ test('Foundation Option B polish: mitered 2D wall corner polygons close 90° & 4
       `Expected inside-corner/face snap vertex at (${expected.x}, ${expected.y})`
     );
   }
+});
+
+test('Foundation single-wall Trace Justification offsets centerline by ±widthFt/2 for Exterior, Centreline, and Interior face', () => {
+  const widthFt = 1; // 12" wall => half-width = 0.5 ft
+
+  // 1. Horizontal segment (0,0) -> (20,0): right-hand perpendicular is (0, +1)
+  const horizCenter = offsetWallSegmentByReference({ x: 0, y: 0 }, { x: 20, y: 0 }, widthFt, 'centreline');
+  assert.deepEqual(horizCenter.start, { x: 0, y: 0 });
+  assert.deepEqual(horizCenter.end, { x: 20, y: 0 });
+  assert.deepEqual(horizCenter.offsetVector, { x: 0, y: 0 });
+
+  const horizExt = offsetWallSegmentByReference({ x: 0, y: 0 }, { x: 20, y: 0 }, widthFt, 'exterior');
+  assert.ok(Math.abs(horizExt.start.x - 0) < 1e-9 && Math.abs(horizExt.start.y - 0.5) < 1e-9);
+  assert.ok(Math.abs(horizExt.end.x - 20) < 1e-9 && Math.abs(horizExt.end.y - 0.5) < 1e-9);
+
+  const horizInt = offsetWallSegmentByReference({ x: 0, y: 0 }, { x: 20, y: 0 }, widthFt, 'interior');
+  assert.ok(Math.abs(horizInt.start.x - 0) < 1e-9 && Math.abs(horizInt.start.y - -0.5) < 1e-9);
+  assert.ok(Math.abs(horizInt.end.x - 20) < 1e-9 && Math.abs(horizInt.end.y - -0.5) < 1e-9);
+
+  // 2. Vertical segment (20,0) -> (20,10): right-hand perpendicular is (-1, 0)
+  const vertExt = offsetWallSegmentByReference({ x: 20, y: 0 }, { x: 20, y: 10 }, widthFt, 'exterior');
+  assert.ok(Math.abs(vertExt.start.x - 19.5) < 1e-9 && Math.abs(vertExt.start.y - 0) < 1e-9);
+  assert.ok(Math.abs(vertExt.end.x - 19.5) < 1e-9 && Math.abs(vertExt.end.y - 10) < 1e-9);
+
+  const vertInt = offsetWallSegmentByReference({ x: 20, y: 0 }, { x: 20, y: 10 }, widthFt, 'interior');
+  assert.ok(Math.abs(vertInt.start.x - 20.5) < 1e-9 && Math.abs(vertInt.start.y - 0) < 1e-9);
+  assert.ok(Math.abs(vertInt.end.x - 20.5) < 1e-9 && Math.abs(vertInt.end.y - 10) < 1e-9);
+
+  // 3. Angled 45° segment (0,0) -> (10,10): perpendicular magnitude is exactly widthFt / 2
+  const diagExt = offsetWallSegmentByReference({ x: 0, y: 0 }, { x: 10, y: 10 }, widthFt, 'exterior');
+  const expectedOffset = (widthFt * 0.5) / Math.SQRT2;
+  assert.ok(Math.abs(diagExt.offsetVector.x - -expectedOffset) < 1e-9);
+  assert.ok(Math.abs(diagExt.offsetVector.y - expectedOffset) < 1e-9);
+
+  // 4. Commit justified wall into controller and verify stored centerline matches
+  const opts = {
+    ...DEFAULT_FOUNDATION_DRAFT_OPTIONS,
+    wallWidthFt: widthFt,
+    wallHeightFt: 8,
+    wallReference: 'exterior' as const,
+    includeStripFooting: false,
+  };
+  const committed = commitFoundationWalls([], [{ start: horizExt.start, end: horizExt.end }], opts, nextId);
+  const wall = committed.entities.find((e): e is WallEntity => e.kind === 'foundationWall')!;
+  assert.ok(Math.abs(wall.start.y - 0.5) < 1e-9);
+  assert.ok(Math.abs(wall.end.y - 0.5) < 1e-9);
+});
+
+test('C.2 Takeoff Report splits Foundation Poured Concrete into distinct Footing, Wall, and Slab rows with zero unmapped rows', () => {
+  const opts = {
+    ...DEFAULT_FOUNDATION_DRAFT_OPTIONS,
+    wallWidthFt: 8 / 12,
+    wallHeightFt: 8,
+    includeStripFooting: true,
+    includeGranularBase: false,
+  };
+  const rect = [
+    { x: 0, y: 0 },
+    { x: 20, y: 0 },
+    { x: 20, y: 10 },
+    { x: 0, y: 10 },
+  ];
+  const wallRes = commitFoundationWalls([], polygonToWallSegments(rect, opts.wallWidthFt, 'exterior'), opts, nextId);
+  const slabRes = commitFoundationSlab(wallRes.entities, rect, opts, nextId);
+  const padRes = commitFoundationPadFooting(
+    slabRes.entities,
+    [
+      { x: 8, y: 4 },
+      { x: 12, y: 4 },
+      { x: 12, y: 8 },
+      { x: 8, y: 8 },
+    ],
+    opts,
+    nextId
+  );
+
+  let doc = createProjectDocument(createBlankProject(), 'floor-1');
+  doc = addWorkspace(doc, 'fdn-1', 'Main Foundation', 'foundation');
+  doc = replaceSpecialistEntities(doc, 'fdn-1', padRes.entities);
+
+  const report = buildProjectTakeoffReport(doc, { scopeMode: 'project' });
+  const concreteRows = report.rows.filter(
+    (r) => r.tradePackageId === 'foundation_concrete' && r.measurementUnit === 'CY'
+  );
+
+  assert.equal(concreteRows.length, 3, 'Expected 3 distinct concrete rows (Footing, Wall, Slab)');
+  assert.ok(
+    concreteRows.every((r) => r.isMapped && !r.catalogueKey.startsWith('unmapped::')),
+    'Zero unmapped concrete rows allowed'
+  );
+
+  const footingRow = concreteRows.find((r) => r.catalogueKey === 'foundation.concrete.footing');
+  const wallRow = concreteRows.find((r) => r.catalogueKey === 'foundation.concrete.wall');
+  const slabRow = concreteRows.find((r) => r.catalogueKey === 'foundation.concrete.slab');
+
+  assert.ok(footingRow, 'Expected Foundation Footing Concrete row');
+  assert.ok(wallRow, 'Expected Foundation Wall Concrete row');
+  assert.ok(slabRow, 'Expected Foundation Slab Concrete row');
+
+  assert.equal(footingRow.constructionUse, 'Foundation Footing Concrete');
+  assert.equal(wallRow.constructionUse, 'Foundation Wall Concrete');
+  assert.equal(slabRow.constructionUse, 'Foundation Slab Concrete');
+
+  // Footing row must consolidate both strip footings and pad footing contributions
+  const footingCodes = new Set(footingRow.sourceProvenance.map((p) => p.specialistCode));
+  assert.ok(footingCodes.has('foundation.footing.strip.concrete'));
+  assert.ok(footingCodes.has('foundation.footing.pad.concrete'));
 });
