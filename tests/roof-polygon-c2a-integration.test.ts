@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
-import {confirm, reconstruct, realize, type Draft, type Step, type World} from '../src/components/roofPolygonDraft';
-import {polygonRoofPreviewIsCurrent, type RoofPolygonContext} from '../src/components/roofPolygonSession';
+import {reconstruct, realize, type Draft, type Dimension, type Step, type World} from '../src/engine/roofPolygonDraftCore';
 import {generateConfirmedRoof, isVerifiedPolygonRoof, verifyPolygonRoof, getDimensionalSupports, type VerifiedPolygonRoof} from '../src/engine/measurements/polygonRoof';
 import {buildPolygonRoofCandidate} from '../src/engine/measurements/polygonRoof/adapter';
-import {snapshotConfirmed} from '../src/engine/measurements/polygonRoof/confirmedSnapshot';
+import {snapshotConfirmed, confirmedEvidenceKey} from '../src/engine/measurements/polygonRoof/confirmedSnapshot';
 import {independent} from '../src/engine/roofPolygonDraftCore';
-import {text} from '../src/engine/roofPolygonDimensions';
+import {length, text} from '../src/engine/roofPolygonDimensions';
+
+function confirm(step:Omit<Dimension,'accepted'>):Dimension{
+  return Object.freeze({...step,accepted:Object.freeze(length(step.text,step.mode==='metric'))});
+}
 import {dimensionalInput} from '../src/engine/measurements/polygonRoof/dimensional';
 import {solve} from '../src/engine/measurements/polygonRoof/solver';
 import {measureRoof} from '../src/engine/measurements/roofMeasurements';
@@ -82,15 +85,9 @@ test('OST tracking preserves exact draft references, independent replay and auth
   assert.throws(() => independent(stationary), /invalid-evidence/);
   const exact = generate(world(snapshot), 6, snapshot);
   assert.ok(getDimensionalSupports(exact.geometry));
-  const context: RoofPolygonContext = {
-    projectId:'p', projectGeneration:0, workspaceId:'roof', entities:[], identities:new Set(), calibration:null,
-  };
-  const input = {ring:world(snapshot), pitch:6, revision:draft.revision, evidence:draft};
-  const preview = {geometry:exact.geometry, evidence:exact.evidence, context, entities:[], revision:draft.revision};
   const differentReference = {...draft, steps:draft.steps.map(step => step === tracking ? {...tracking, reference:'c'} : step)};
-  assert.deepEqual(world(differentReference),input.ring);
-  assert.ok(polygonRoofPreviewIsCurrent(preview,context,input));
-  assert.equal(polygonRoofPreviewIsCurrent(preview,context,{...input,evidence:differentReference}),false);
+  assert.deepEqual(world(differentReference),world(snapshot));
+  assert.notEqual(confirmedEvidenceKey(snapshotConfirmed(draft)), confirmedEvidenceKey(snapshotConfirmed(differentReference)));
   const projected = 32 + 8 * (1250 / 381);
   checkLedger(exact.geometry, {id:'OST tracking', pitch:6, expect:'ok', projected, gross:projected * Math.hypot(1, 0.5)});
   const pointer: Draft = {...snapshot, steps:[
@@ -184,22 +181,13 @@ test('P09 mixed exact input keeps original expressions, alignment attribution an
   checkLedger(result.geometry,fixture);
 });
 
-test('P11/P12 exact evidence, pitch, revision and workspace participate in existing Preview freshness', () => {
+test('P11/P12 exact evidence key distinguishes distinct draft recipes', () => {
   const ring = world(lDraft);
-  const {geometry,evidence} = generate(ring, 6, lDraft);
-  const context: RoofPolygonContext = {
-    projectId:'p', projectGeneration:0, workspaceId:'roof', entities:[], identities:new Set(), calibration:null,
-  };
-  const preview = {geometry,evidence,context,entities:[],revision:1};
-  const input = {ring,pitch:6,revision:1,evidence:lDraft};
-  assert.ok(polygonRoofPreviewIsCurrent(preview,context,input));
-  assert.equal(polygonRoofPreviewIsCurrent(preview,context,{...input,evidence:hydrate(reference('Q04').draft!)}), false);
-  assert.equal(polygonRoofPreviewIsCurrent(preview,context,{...input,evidence:hydrate(lFixture.metric!)}), false);
-  assert.equal(polygonRoofPreviewIsCurrent(preview,context,{...input,pitch:7}), false);
-  assert.equal(polygonRoofPreviewIsCurrent(preview,context,{...input,revision:2}), false);
-  assert.equal(polygonRoofPreviewIsCurrent(preview,{...context,workspaceId:'other'},input), false);
-  assert.equal(polygonRoofPreviewIsCurrent(preview,{...context,projectGeneration:1},input), false);
-  assert.equal(polygonRoofPreviewIsCurrent(preview,{...context,calibration:['pdf',0,0,1]},input), false);
+  const {evidence} = generate(ring, 6, lDraft);
+  assert.ok(evidence);
+  assert.equal(confirmedEvidenceKey(evidence!), confirmedEvidenceKey(snapshotConfirmed(lDraft)));
+  assert.notEqual(confirmedEvidenceKey(evidence!), confirmedEvidenceKey(snapshotConfirmed(hydrate(reference('Q04').draft!))));
+  assert.notEqual(confirmedEvidenceKey(evidence!), confirmedEvidenceKey(snapshotConfirmed(hydrate(lFixture.metric!))));
 });
 
 test('P13 controlled S10 rejection and own-property policy preserve detached evidence', () => {
