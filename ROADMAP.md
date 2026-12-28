@@ -172,8 +172,14 @@ All 3 stages of the owner-authorized architecture sequence plus **Roof Option B 
 
 ### Post-Overhaul High-Value Enhancements (Separately Gated — Queued Next)
 
-- **Copy Perimeter from Floor:** 1-click opt-in footprint copy from Floor into Foundation and Roof while keeping workspaces independent in Schema `v3`.
+- **Copy Perimeter from Floor (`feature/copy-perimeter-from-floor` — Next Up):** 1-click opt-in footprint copy from Floor into Foundation and Roof while keeping workspaces independent in Schema `v3`.
 - ~~**Roof Option B / Click-an-Edge Roof Flip (Hip ↔ Gable):**~~ — **Complete & Released in `v2.18.0`** ([PR #70](https://github.com/homeextent/planarmto/pull/70) `ef83724` → `v2.18.0` `main` `6c24d01`); Cross-Gable Tool remains separately gated.
+- **Foundation Concrete Block Walls & Helical Piers (`feature/foundation-block-and-piers`):** Relocate helical piers from Floor to Foundation and add a concrete block wall option.
+- **Site `C.1D` Canvas & Earthworks Migration (`feature/site-c1d-earthworks`):** Complete the Site `C.1D` canvas and migrate trenching, backfill, and excavation from Foundation to Site.
+- **Floor Wet-Room & Tile Package (`feature/floor-wet-room-tile-package`):** Heated floor Ditra/cable/thermostat/240V callout plus parametric custom shower glass, tile, and waterproofing.
+- **Floor Plumbing Fixtures Detail (`feature/floor-plumbing-fixtures-detail`):** Faucets and trim detail beyond basic sink/lavatory counts.
+- **Floor Stairs Landings & Turns (`feature/floor-stairs-landings`):** Mid-flight landings and L/U/winder stair turns.
+- **Floor Electrical Wiring Diagrams (`feature/floor-electrical-wiring-diagrams`):** Future toggleable light-to-switch wiring diagram overlay.
 - **Selectable Project Framing Presets:** Regional/project-type presets in `Project Settings` (e.g., *Ontario OBC 2x6 New Build*, *Interior Reno 2x4*, *Detached ADU / Garage*).
 - **2D Path-Drawn Railing Tool:** Lightweight path tool emitting guardrail/handrail `LF` and post counts (`EA`) into `C.2`.
 - **Deterministic, Undo-Safe AI Command Layer *(Future Consideration Only)*:** Optional future command interface routed strictly through existing deterministic workspace controllers.

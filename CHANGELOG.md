@@ -9,7 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Next queued post-overhaul feature: **Copy Perimeter from Floor** (and remaining separately gated post-overhaul enhancements).
+- Next queued post-overhaul feature: **Copy Perimeter from Floor** (`feature/copy-perimeter-from-floor`).
+- Separately gated post-overhaul roadmap items added to `ROADMAP.md` (documentation-only; no Schema `v3`, measurement, or `C.2` changes):
+  - `feature/foundation-block-and-piers` — move helical piers from Floor to Foundation; add concrete block wall option.
+  - `feature/site-c1d-earthworks` — complete Site `C.1D` canvas; migrate trenching, backfill, and excavation from Foundation.
+  - `feature/floor-wet-room-tile-package` — heated floor Ditra/cable/thermostat/240V callout + parametric custom shower glass/tile/waterproofing.
+  - `feature/floor-plumbing-fixtures-detail` — faucets and trim detail beyond sink/lavatory.
+  - `feature/floor-stairs-landings` — mid-flight landings and L/U/winder turns.
+  - `feature/floor-electrical-wiring-diagrams` — future toggleable light-to-switch wiring diagram overlay.
 
 ---
 
