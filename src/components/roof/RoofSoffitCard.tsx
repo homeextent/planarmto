@@ -16,13 +16,20 @@ import {
   parseFoundationDimension,
   type FoundationUnit,
 } from '../../engine/measurements/foundationUnits';
+import { resizeRectangle } from '../../engine/precisionDrafting';
+import {
+  applyStandalonePlaneOverhang,
+  DEFAULT_RESIDENTIAL_OVERHANG_FT,
+} from './roofDirectController';
 
 type SurfaceEntity = Extract<RoofEntity, { kind: 'roofSurface' }>;
+type PlaneEntity = Extract<RoofEntity, { kind: 'roofPlane' }>;
 
 export interface RoofSoffitCardProps {
   entities: readonly RoofEntity[];
   sourcePlaneIds: readonly string[];
   selectedManualSoffit: SurfaceEntity | null;
+  selectedStandalonePlane?: PlaneEntity | null;
   names: ReadonlyMap<string, string>;
   metric: boolean;
   onChange: (next: RoofEntity[]) => boolean;
@@ -35,6 +42,7 @@ export const RoofSoffitCard: React.FC<RoofSoffitCardProps> = ({
   entities,
   sourcePlaneIds,
   selectedManualSoffit,
+  selectedStandalonePlane = null,
   names,
   metric,
   onChange,
@@ -123,7 +131,35 @@ export const RoofSoffitCard: React.FC<RoofSoffitCardProps> = ({
     if (!open || !showPerEdge) onIdentifyEdges([]);
   }, [open, showPerEdge, onIdentifyEdges]);
 
-  if (!source && !selectedManualSoffit) return null;
+  const isStandaloneRectangularPlane = useMemo(() => {
+    if (!selectedStandalonePlane || selectedStandalonePlane.polygon.length !== 4) return false;
+    const w = Math.abs(selectedStandalonePlane.polygon[2].x - selectedStandalonePlane.polygon[0].x);
+    const h = Math.abs(selectedStandalonePlane.polygon[2].y - selectedStandalonePlane.polygon[0].y);
+    try {
+      resizeRectangle(selectedStandalonePlane.polygon, w, h);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [selectedStandalonePlane]);
+
+  const applyQuickStandaloneOverhang = () => {
+    if (!selectedStandalonePlane) return;
+    const res = applyStandalonePlaneOverhang(
+      entities,
+      selectedStandalonePlane.id,
+      DEFAULT_RESIDENTIAL_OVERHANG_FT,
+      uuidv4
+    );
+    if (res.ok === false) {
+      setFeedback(res.error);
+      return;
+    }
+    const ok = onChange(res.nextEntities);
+    setFeedback(ok ? null : 'Could not apply overhang and soffit.');
+  };
+
+  if (!source && !selectedManualSoffit && !isStandaloneRectangularPlane) return null;
 
   const commonUniform = (() => {
     const vals = fields.map((f) => depthInputs[f.key] ?? '');
@@ -221,7 +257,9 @@ export const RoofSoffitCard: React.FC<RoofSoffitCardProps> = ({
     ? `Manual soffit · ${selectedManualSoffit.surfaceBasis ?? 'Basis pending'}`
     : existingSoffitSurfaces.length > 0
       ? `${existingSoffitSurfaces.length} derived soffit ${existingSoffitSurfaces.length === 1 ? 'strip' : 'strips'}`
-      : 'No derived soffit yet';
+      : !source && isStandaloneRectangularPlane
+        ? 'Quick 16" overhang available'
+        : 'No derived soffit yet';
 
   return (
     <section
@@ -310,6 +348,22 @@ export const RoofSoffitCard: React.FC<RoofSoffitCardProps> = ({
                   />
                 </label>
               )}
+            </div>
+          )}
+
+          {!source && !selectedManualSoffit && isStandaloneRectangularPlane && (
+            <div className="space-y-2">
+              <p className="text-[11px] text-slate-300 leading-snug">
+                Auto-classify perimeter eaves and derive a standard{' '}
+                {metric ? '406 mm' : '16"'} overhang &amp; horizontal soffit in one step.
+              </p>
+              <button
+                type="button"
+                onClick={applyQuickStandaloneOverhang}
+                className="w-full rounded bg-teal-700 hover:bg-teal-600 px-2.5 py-1.5 text-xs font-medium text-white transition-colors"
+              >
+                {metric ? 'Apply 406 mm Overhang & Soffit' : 'Apply 16" Overhang & Soffit'}
+              </button>
             </div>
           )}
 

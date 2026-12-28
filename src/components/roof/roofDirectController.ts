@@ -19,7 +19,8 @@ import {
   type Depths,
   type DerivationSpec,
 } from '../../engine/measurements/roofDerivation';
-import { polygonDraftError, validateRoofTopology } from '../../engine/measurements/roofMeasurements';
+import { polygonDraftError, validateCommittedRoofTopology, validateRoofTopology } from '../../engine/measurements/roofMeasurements';
+import { resizeRectangle } from '../../engine/precisionDrafting';
 
 export const DEFAULT_RESIDENTIAL_OVERHANG_FT = 16 / 12;
 
@@ -378,6 +379,133 @@ export function commitRoofSurface(
     const nextEntities = [...existingEntities, surface];
     validateRoofTopology(nextEntities);
     return { ok: true, nextEntities, created: [surface] };
+  } catch (error) {
+    return { ok: false, error: sanitizeErrorMessage(error) };
+  }
+}
+
+/**
+ * 1-click residential overhang & derived soffit for a standalone rectangular roof plane.
+ * Auto-classifies any missing/unclassified exterior edges as eaves with fascia/gutter/soffit
+ * included (preserving any already-classified edges), then applies uniform overhang derivation
+ * in one atomic undoable transaction.
+ */
+export function applyStandalonePlaneOverhang(
+  existingEntities: readonly RoofEntity[],
+  planeId: string,
+  depthFt: number = DEFAULT_RESIDENTIAL_OVERHANG_FT,
+  allocateId: () => string = () => ''
+): RoofCommitResult {
+  try {
+    const plane = existingEntities.find(
+      (e): e is Extract<RoofEntity, { kind: 'roofPlane' }> =>
+        e.kind === 'roofPlane' && e.id === planeId
+    );
+    if (!plane || plane.roofGroupId) {
+      return { ok: false, error: 'Select a standalone rectangular roof plane.' };
+    }
+    if (plane.polygon.length !== 4) {
+      return { ok: false, error: 'Quick overhang applies to rectangular standalone planes. Use manual Soffit area for irregular shapes.' };
+    }
+    const w = Math.abs(plane.polygon[2].x - plane.polygon[0].x);
+    const h = Math.abs(plane.polygon[2].y - plane.polygon[0].y);
+    resizeRectangle(plane.polygon, w, h);
+
+    if (!Number.isFinite(depthFt) || depthFt < 0) {
+      return { ok: false, error: 'Enter a valid nonnegative overhang depth.' };
+    }
+
+    const nextId = makeUniqueAllocator(existingEntities, allocateId);
+    const eps = 1e-4;
+    const samePt = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y) <= eps;
+    const matchesSeg = (e: Extract<RoofEntity, { kind: 'roofEdge' }>, a: Point, b: Point) =>
+      (samePt(e.start, a) && samePt(e.end, b)) || (samePt(e.start, b) && samePt(e.end, a));
+
+    let working: RoofEntity[] = [...existingEntities];
+    const planeEdges = working.filter(
+      (e): e is Extract<RoofEntity, { kind: 'roofEdge' }> =>
+        e.kind === 'roofEdge' && e.planeIds.includes(plane.id)
+    );
+
+    for (let i = 0; i < plane.polygon.length; i++) {
+      const start = plane.polygon[i];
+      const end = plane.polygon[(i + 1) % plane.polygon.length];
+      const existing = planeEdges.find((e) => matchesSeg(e, start, end));
+      if (existing) {
+        working = working.map((e) => {
+          if (e.id !== existing.id || e.kind !== 'roofEdge') return e;
+          if (e.edgeType === 'unclassified') {
+            return {
+              ...e,
+              edgeType: 'eave',
+              applicability: { fascia: 'included', gutter: 'included', soffit: 'included' },
+            };
+          }
+          if ((e.applicability?.soffit ?? 'unspecified') === 'unspecified') {
+            return {
+              ...e,
+              applicability: { ...e.applicability, soffit: 'included' },
+            };
+          }
+          return e;
+        });
+      } else {
+        const id = nextId();
+        working.push({
+          id,
+          physicalId: id,
+          assemblyId: id,
+          source: { reference: 'Standalone plane quick overhang' },
+          kind: 'roofEdge',
+          start: { ...start },
+          end: { ...end },
+          planeIds: [plane.id],
+          edgeType: 'eave',
+          applicability: { fascia: 'included', gutter: 'included', soffit: 'included' },
+        });
+      }
+    }
+
+    const source = soffitDerivationSource(working, [plane.id]);
+    if (source.version !== 1) {
+      return { ok: false, error: 'Standalone quick overhang requires a rectangular plane boundary.' };
+    }
+    const existingGroup = working.find(
+      (e): e is Extract<RoofEntity, { kind: 'roofSurface' }> =>
+        e.kind === 'roofSurface' &&
+        e.purpose === 'soffit' &&
+        Boolean(e.derivation) &&
+        e.derivation!.planeIds.length === 1 &&
+        e.derivation!.planeIds[0] === plane.id
+    );
+    const groupId = existingGroup?.derivation?.groupId ?? 'roof-soffit:' + nextId();
+    const edgeIds = sides.flatMap((side) => source.boundary[side].edgeIds);
+    const spec: DerivationSpec = {
+      version: 1,
+      groupId,
+      purpose: 'soffit',
+      basis: 'horizontal',
+      planeIds: [plane.id],
+      edgeIds,
+      depths: {
+        north: depthFt,
+        east: depthFt,
+        south: depthFt,
+        west: depthFt,
+      } as Depths,
+      exclusions: [],
+      cornersConfirmed: true,
+      boundaryConfirmed: false,
+    };
+
+    const nextEntities = applySoffitDerivation(working, spec, nextId);
+    validateCommittedRoofTopology(nextEntities);
+    const existingIds = new Set(existingEntities.map((e) => e.id));
+    return {
+      ok: true,
+      nextEntities,
+      created: nextEntities.filter((e) => !existingIds.has(e.id)),
+    };
   } catch (error) {
     return { ok: false, error: sanitizeErrorMessage(error) };
   }

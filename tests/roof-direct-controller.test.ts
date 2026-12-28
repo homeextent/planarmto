@@ -6,11 +6,13 @@ import {
   resolveRoofPrimitive,
 } from '../src/components/roof/roofCanvasAdapter';
 import {
+  applyStandalonePlaneOverhang,
   commitPolygonRoofAssembly,
   commitRectangularRoofAssembly,
   commitRoofOpening,
   commitRoofPlane,
   commitRoofSurface,
+  DEFAULT_RESIDENTIAL_OVERHANG_FT,
   DEFAULT_ROOF_DRAFT_OPTIONS,
 } from '../src/components/roof/roofDirectController';
 import {
@@ -290,4 +292,47 @@ test('roofDirectController: standalone plane, opening containment, and manual su
   });
   assert.equal(snap.kind, 'vertex');
   assert.deepEqual(snap.point, { x: 20, y: 0 });
+});
+
+test('roofDirectController: applyStandalonePlaneOverhang auto-classifies eaves and derives 16" soffit atomically', () => {
+  const alloc = makeAllocator('standalone');
+  const planeRes = commitRoofPlane(
+    [],
+    [
+      { x: 0, y: 0 },
+      { x: 30, y: 0 },
+      { x: 30, y: 20 },
+      { x: 0, y: 20 },
+    ],
+    6,
+    alloc
+  );
+  assert.equal(planeRes.ok, true);
+  if (!planeRes.ok) return;
+  const planeId = planeRes.created[0].id;
+
+  const overhangRes = applyStandalonePlaneOverhang(
+    planeRes.nextEntities,
+    planeId,
+    DEFAULT_RESIDENTIAL_OVERHANG_FT,
+    alloc
+  );
+  assert.equal(overhangRes.ok, true);
+  if (!overhangRes.ok) return;
+
+  const edges = overhangRes.nextEntities.filter((e) => e.kind === 'roofEdge');
+  const soffits = overhangRes.nextEntities.filter(
+    (e) => e.kind === 'roofSurface' && e.purpose === 'soffit' && Boolean(e.derivation)
+  );
+  assert.equal(edges.length, 4);
+  assert.equal(soffits.length, 4);
+
+  const ledger = measureRoof('roof-1', overhangRes.nextEntities);
+  const soffitArea = ledger.rows
+    .filter((r) => r.code === 'roof.soffit.area' && r.status === 'measured')
+    .reduce((sum, r) => sum + (r.status === 'measured' ? r.quantity : 0), 0);
+  const expectedSoffit = 30 * 20 - (30 - 32 / 12) * (20 - 32 / 12);
+  assert.ok(Math.abs(soffitArea - expectedSoffit) < 1e-6);
+  assert.equal(ledger.warnings.some((w) => w.includes('boundary classification incomplete')), false);
+  assert.equal(ledger.warnings.some((w) => w.includes('Insulation area not quantified')), false);
 });

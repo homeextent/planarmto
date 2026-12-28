@@ -3,6 +3,7 @@ import './polygon-roof-normalization.test';
 import './roof-polygon-session.test';
 import './polygon-roof-adapter.test';
 import './polygon-roof.test';
+import './roof-end-flip.test';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {RoofEntity,Point} from '../src/engine/measurements/measurementTypes';
@@ -34,6 +35,17 @@ test('partial shared boundaries split at ownership transition',()=>{
 });
 test('unclassified perimeter remains explicitly incomplete',()=>{
  assert.ok(measureRoof('roof',[plane('p')]).warnings.some(w=>w.includes('boundary classification incomplete')));
+});
+test('Option B warning audit suppresses 3D junction elevation noise and optional insulation noise',()=>{
+ const a=plane('a',rect(0,0,40,15),6,270),b=plane('b',rect(0,15,40,15),6,90);
+ const ridge:RoofEntity={...base('r'),kind:'roofEdge',start:{x:0,y:15},end:{x:40,y:15},planeIds:['a','b'],edgeType:'ridge',applicability:{fascia:'excluded',gutter:'excluded',soffit:'excluded'}};
+ const res=measureRoof('roof',[a,b,ridge]);
+ assert.equal(res.warnings.some(w=>w.includes('junction elevation not verified')),false);
+ assert.equal(res.warnings.some(w=>w.includes('Insulation area not quantified')),false);
+ const excludedHip=generated(40,30).map(e=>e.kind==='roofEdge'?{...e,applicability:{fascia:'included' as const,gutter:'included' as const,soffit:'excluded' as const}}:e);
+ const excludedRes=measureRoof('roof',excludedHip);
+ assert.equal(excludedRes.warnings.some(w=>w.includes('Soffit area not quantified')),false);
+ assert.equal(excludedRes.warnings.some(w=>w.includes('Insulation area not quantified')),false);
 });
 test('canonical round trip and history retain specialist geometry and shared settings',()=>{
  const blank=createProjectDocument(createBlankProject(),'floor');

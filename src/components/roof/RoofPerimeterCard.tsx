@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { v4 as uuidv4 } from 'uuid';
-import { ChevronDown, ChevronRight } from 'lucide-react';
+import { ArrowLeftRight, ChevronDown, ChevronRight } from 'lucide-react';
 import type { Applicability, Point, RoofEntity } from '../../engine/measurements/measurementTypes';
 import type { RoofConstructionScope } from '../../engine/measurements/roofSelection';
 import {
@@ -10,6 +10,7 @@ import {
 } from '../../engine/measurements/roofConstructionProposal';
 import { reconcileDerivedSoffit } from '../../engine/measurements/roofDerivation';
 import { boundaryAt } from '../../engine/measurements/roofEditing';
+import { flipRoofAssemblyEnd, inspectRoofEndFlip } from '../../engine/measurements/roofEndFlip';
 import { formatRoofQuantity } from '../roofQuantityPresentation';
 
 type PlaneEntity = Extract<RoofEntity, { kind: 'roofPlane' }>;
@@ -115,6 +116,23 @@ export const RoofPerimeterCard: React.FC<RoofPerimeterCardProps> = ({
     selectedStandalonePlane !== null &&
     standaloneSegments.length > 0 &&
     classifiedStandaloneCount < standaloneSegments.length;
+
+  const flipCandidate = useMemo(() => {
+    if (!selectedEdge) return null;
+    const result = inspectRoofEndFlip(entities, selectedEdge.id);
+    return result.eligible ? result : null;
+  }, [entities, selectedEdge]);
+
+  const handleFlipEnd = () => {
+    if (!selectedEdge || !flipCandidate) return;
+    try {
+      const next = flipRoofAssemblyEnd(entities, selectedEdge.id, uuidv4);
+      const ok = onChange(next);
+      setFeedback(ok ? null : 'Could not flip roof end.');
+    } catch (error) {
+      setFeedback(error instanceof Error ? error.message : String(error));
+    }
+  };
 
   if (!selectedEdge && !hasBulkScope && !selectedStandalonePlane) return null;
 
@@ -276,6 +294,23 @@ export const RoofPerimeterCard: React.FC<RoofPerimeterCardProps> = ({
 
           {selectedEdge && (
             <div className="space-y-2">
+              {flipCandidate && (
+                <button
+                  type="button"
+                  onClick={handleFlipEnd}
+                  onMouseEnter={() => onIdentifyEdges?.(flipCandidate.highlightEdgeIds)}
+                  onMouseLeave={() => onIdentifyEdges?.([])}
+                  className="w-full flex items-center justify-center gap-1.5 rounded bg-amber-600/25 hover:bg-amber-600/40 border border-amber-500/70 px-2.5 py-1.5 text-xs font-semibold text-amber-200 transition-colors"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {flipCandidate.direction === 'hip_to_gable'
+                      ? 'Flip End to Gable'
+                      : 'Flip End to Hip'}
+                  </span>
+                </button>
+              )}
+
               <label className="block space-y-0.5">
                 <span className="text-[11px] text-slate-400">Edge Classification</span>
                 <select

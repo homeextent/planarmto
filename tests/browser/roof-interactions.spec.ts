@@ -324,3 +324,68 @@ test('Stage 3 Roof: opening containment/overlap guard, manual surfaces & classif
   await inspector.getByRole('button', { name: /Manual Thermal Insulation/ }).click();
   await expect(inspector.getByLabel('Manual insulation material')).toHaveValue('');
 });
+
+test('Roof Option B: Click-an-Edge Hip <-> Gable flip, single Undo, clean checks & standalone 1-click overhang', async ({
+  page,
+}) => {
+  const palette = page.getByRole('complementary', { name: 'Roof tool palette' });
+  const inspector = page.getByRole('complementary', { name: 'Roof inspector' });
+
+  // 1. Create a 40x30-like rectangular Hip roof directly
+  await palette.getByRole('button', { name: 'Create roof assembly', exact: true }).click();
+  await clickCanvas(page, 240, 200);
+  await clickCanvas(page, 520, 400);
+
+  // Verify Quantities tab has zero legacy insulation / 3D elevation noise
+  await inspector.getByRole('tab', { name: 'Quantities', exact: true }).click();
+  await expect(inspector.getByText(/Insulation area not quantified/i)).toHaveCount(0);
+  await expect(inspector.getByText(/junction elevation not verified/i)).toHaveCount(0);
+  await expect(inspector.getByText(/hip edge length/i)).toBeVisible();
+
+  // 2. Use sticky Flip Hip <-> Gable canvas tool to flip East eave (x = 520, y = 300) to Gable
+  const flipBtn = palette.getByRole('button', { name: 'Flip Hip ↔ Gable', exact: true });
+  await flipBtn.click();
+  await expect(flipBtn).toHaveAttribute('aria-pressed', 'true');
+  await clickCanvas(page, 520, 300);
+
+  // Rake edge length now appears in Quantities
+  await expect(inspector.getByText(/rake edge length/i)).toBeVisible();
+
+  // Single Ctrl+Z undo restores full Hip roof (0 rake edges)
+  await page.keyboard.press('Control+z');
+  await expect(inspector.getByText(/rake edge length/i)).toHaveCount(0);
+
+  // 3. Flip via inline button in Perimeter Construction when selecting an eligible eave
+  await page.keyboard.press('Escape');
+  await palette.getByRole('button', { name: 'Select & Move', exact: true }).click();
+  await clickCanvas(page, 520, 300);
+  await inspector.getByRole('tab', { name: 'Construction', exact: true }).click();
+  await inspector.getByRole('button', { name: /Perimeter Construction/ }).click();
+  const flipToGableBtn = inspector.getByRole('button', { name: 'Flip End to Gable', exact: true });
+  await expect(flipToGableBtn).toBeVisible();
+  await flipToGableBtn.click();
+  await inspector.getByRole('tab', { name: 'Quantities', exact: true }).click();
+  await expect(inspector.getByText(/rake edge length/i)).toBeVisible();
+
+  // Flip the gable end back to Hip via canvas tool
+  await flipBtn.click();
+  await clickCanvas(page, 520, 250);
+  await expect(inspector.getByText(/rake edge length/i)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // 4. Standalone rectangular plane: 1-click 16" Overhang & Soffit + non-blocking derived overlay
+  await palette.getByRole('button', { name: 'Rectangular roof plane', exact: true }).click();
+  await clickCanvas(page, 580, 200);
+  await clickCanvas(page, 760, 360);
+  await inspector.getByRole('tab', { name: 'Construction', exact: true }).click();
+  await inspector.getByRole('button', { name: /Overhangs & Derived Soffit/ }).click();
+  await inspector.getByRole('button', { name: /Apply 16" Overhang & Soffit/ }).click();
+  await expect(inspector.getByText(/4 derived soffit strips/)).toBeVisible();
+
+  // Derived soffit overlay must not block plane selection or Roof opening placement
+  await palette.getByRole('button', { name: 'ROOF COMPONENTS', exact: true }).click();
+  await palette.getByRole('button', { name: 'Roof opening', exact: true }).click();
+  await clickCanvas(page, 630, 240);
+  await clickCanvas(page, 690, 300);
+  await expect(inspector.getByText(/Roof opening/)).toBeVisible();
+});

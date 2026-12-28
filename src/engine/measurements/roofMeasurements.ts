@@ -147,7 +147,6 @@ export function measureRoof(workspaceId:string,entities:RoofEntity[]):{rows:Quan
    if(e.planeIds.length===2){
     const q=planes.find(p=>p.id===e.planeIds[1])!;
     if(edgeLength(e.start,e.end,q.pitchRise,q.slopeDegrees)===null)len=null;
-    if(p.elevationFt===null||q.elevationFt===null||len===null)warnings.push('Edge '+e.id+': junction elevation not verified');
    }
    add(e,'roof.edge.'+e.edgeType,'LF','actual classified edge',e.edgeType==='unclassified'?null:len);
    for(const [key,code] of [['fascia','roof.fascia'],['gutter','roof.gutter'],['soffit','roof.soffit.run']] as const){
@@ -165,8 +164,9 @@ export function measureRoof(workspaceId:string,entities:RoofEntity[]):{rows:Quan
   }
  }
  if(!planes.length)warnings.push('No roof planes measured');
- if(!entities.some(e=>e.kind==='roofEdge'))warnings.push('No classified edges measured');
- if(!entities.some(e=>e.kind==='roofSurface'&&e.purpose==='soffit'))warnings.push('Soffit area not quantified');
- if(!entities.some(e=>e.kind==='roofSurface'&&e.purpose==='insulation'))warnings.push('Insulation area not quantified');
+ if(planes.length&&!entities.some(e=>e.kind==='roofEdge'))warnings.push('No classified edges measured');
+ const exteriorEdges=edges.filter(e=>e.planeIds.length===1&&e.edgeType!=='unclassified');
+ const allExteriorSoffitExcluded=exteriorEdges.length>0&&exteriorEdges.every(e=>e.applicability?.soffit==='excluded');
+ if(planes.length&&!allExteriorSoffitExcluded&&!entities.some(e=>e.kind==='roofSurface'&&e.purpose==='soffit'))warnings.push('Soffit area not quantified');
  validateContributionSet(rows);return {rows,warnings};
 }

@@ -64,6 +64,7 @@ import {
   getUnderlayCalibrationDisplay,
 } from '../engine/pdfScaleCalibration';
 import { roofPoints, boundaryAt, moveRoofVertex, segmentDistance } from '../engine/measurements/roofEditing';
+import { flipRoofAssemblyEnd, inspectRoofEndFlip } from '../engine/measurements/roofEndFlip';
 import { ENDPOINT_CAPTURE_PX, ENDPOINT_RELEASE_PX, ObjectSnapTracking, type TrackingAxis, type TrackingReference } from '../engine/objectSnapTracking';
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import {
@@ -415,6 +416,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [roofSnapResult, setRoofSnapResult] = useState<DraftingSnapResult | null>(null);
   const [roofResolvedMods, setRoofResolvedMods] = useState<ResolvedDraftModifiers | null>(null);
   const [roofDraftError, setRoofDraftError] = useState('');
+  const [roofFlipHover, setRoofFlipHover] = useState<{
+    edgeIds: string[];
+    direction: 'hip_to_gable' | 'gable_to_hip';
+    anchor: Point2D;
+  } | null>(null);
+  useEffect(() => {
+    if (activeTool !== 'roof_flip_end') {
+      setRoofFlipHover(null);
+    }
+  }, [activeTool, roofEntities]);
   const activeRoofOptions = roofDraftOptions ?? DEFAULT_ROOF_DRAFT_OPTIONS;
   const [elevationDraftPoints, setElevationDraftPoints] = useState<Point2D[]>([]);
   const [elevationCursor, setElevationCursor] = useState<Point2D | null>(null);
@@ -3932,7 +3943,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           const t=e.slopeDegrees*Math.PI/180,dx=Math.cos(t),dy=Math.sin(t),x=center.x+dx*24,y=center.y+dy*24;
           ctx.beginPath();ctx.moveTo(center.x,center.y);ctx.lineTo(x,y);ctx.lineTo(x-dx*7-dy*5,y-dy*7+dx*5);ctx.moveTo(x,y);ctx.lineTo(x-dx*7+dy*5,y-dy*7-dx*5);ctx.stroke();
         }
-        if((selected||activeTool.startsWith('roof_'))&&'polygon' in e)for(const [i,p] of points.entries()){ctx.fillStyle=roofVertex===i?'#fbbf24':'#fff';ctx.fillRect(p.x-3,p.y-3,6,6);}
+        if((selected||activeTool.startsWith('roof_'))&&'polygon' in e&&!(e.kind==='roofSurface'&&Boolean(e.derivation)))for(const [i,p] of points.entries()){ctx.fillStyle=roofVertex===i?'#fbbf24':'#fff';ctx.fillRect(p.x-3,p.y-3,6,6);}
       }
       if(identifiedRoofEdges?.length){
         ctx.save();
@@ -3977,6 +3988,43 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ctx.textBaseline = 'middle';
           ctx.fillText(identifiedRoofSegment.label, mx, my);
         }
+        ctx.restore();
+      }
+      if (roofFlipHover && activeTool === 'roof_flip_end') {
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (const edge of roofEntities) {
+          if (edge.kind !== 'roofEdge' || !roofFlipHover.edgeIds.includes(edge.id)) continue;
+          const start = worldToScreen(edge.start.x, edge.start.y);
+          const end = worldToScreen(edge.end.x, edge.end.y);
+          ctx.beginPath();
+          ctx.moveTo(start.x, start.y);
+          ctx.lineTo(end.x, end.y);
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 8;
+          ctx.stroke();
+          ctx.strokeStyle = roofFlipHover.direction === 'hip_to_gable' ? '#fbbf24' : '#38bdf8';
+          ctx.lineWidth = 4;
+          ctx.stroke();
+        }
+        const label =
+          roofFlipHover.direction === 'hip_to_gable'
+            ? 'Click to flip → Gable'
+            : 'Click to flip → Hip';
+        const anchor = worldToScreen(roofFlipHover.anchor.x, roofFlipHover.anchor.y);
+        ctx.font = 'bold 11px sans-serif';
+        const tw = ctx.measureText(label).width;
+        const px = anchor.x;
+        const py = anchor.y - 22;
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(px - tw / 2 - 7, py - 10, tw + 14, 20);
+        ctx.strokeStyle = roofFlipHover.direction === 'hip_to_gable' ? '#fbbf24' : '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(px - tw / 2 - 7, py - 10, tw + 14, 20);
+        ctx.fillStyle = roofFlipHover.direction === 'hip_to_gable' ? '#fef08a' : '#bae6fd';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, px, py);
         ctx.restore();
       }
       if(roofMarquee){
@@ -4142,7 +4190,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     marqueeStart,
     marqueeEnd,
     foundationEntities,visibleFoundation,foundationWallMiterMap,foundationDraftOptions,foundationPrimitiveSpec,foundationCursor,foundationSnapResult,foundationVertices,foundationMarquee,
-    roofEntities, identifiedRoofEdges, identifiedRoofSegment, highlightedGableId, roofPrimitiveSpec, roofVertices, roofCursor, roofSnapResult, roofVertex, roofMarquee,
+    roofEntities, identifiedRoofEdges, identifiedRoofSegment, roofFlipHover, highlightedGableId, roofPrimitiveSpec, roofVertices, roofCursor, roofSnapResult, roofVertex, roofMarquee,
     floorPlacementActive, floorAcquired, floorLayerVisibility, wallFlipSide, floorPolygonDraft, closePerimeterHovered, activeWallPreset,
     isElevationWorkspace, elevationEntities, hoveredElevationId, canvasHoveredElevationId, elevationDraftPoints, elevationCursor, elevationSnap, elevationCloseHovered, elevationMarquee, elevationMovePreview,
   ]);
@@ -5253,6 +5301,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         if(onRoofChange([...roofEntities,entity])){setRoofDraftError('');onSelect({type:'roof',id});}
         return;
       }
+      if(activeTool==='roof_flip_end'){
+        const existing=roofEntities.find(q=>q.kind==='roofEdge'&&q.planeIds.length===1&&segmentDistance(rawWorld,q.start,q.end).distance<=tolerance);
+        if(!existing){setRoofDraftError('Click an exterior eave or gable rake edge to flip Hip ↔ Gable.');return;}
+        const inspection=inspectRoofEndFlip(roofEntities,existing.id);
+        if(inspection.eligible===false){setRoofDraftError(inspection.reason);return;}
+        try{
+          const next=flipRoofAssemblyEnd(roofEntities,existing.id,uuidv4);
+          if(onRoofChange(next)){setRoofDraftError('');setRoofFlipHover(null);}
+        }catch(err){
+          setRoofDraftError(err instanceof Error?err.message:String(err));
+        }
+        return;
+      }
       if(activeTool==='roof_vertex'){
         const entity=roofEntities.find(q=>q.id===selection.id);
         if(!entity||!('polygon' in entity)){alert('Select a roof polygon first.');return;}
@@ -5896,6 +5957,30 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       roofSession.setCursor(snap.point);
       return;
     }
+    if (roofEntities && activeTool === 'roof_flip_end') {
+      const tolerance = 12 / transform.scale;
+      const edge = roofEntities.find(
+        (q) =>
+          q.kind === 'roofEdge' &&
+          q.planeIds.length === 1 &&
+          segmentDistance(rawWorld, q.start, q.end).distance <= tolerance
+      );
+      if (edge) {
+        const inspection = inspectRoofEndFlip(roofEntities, edge.id);
+        setRoofFlipHover(
+          inspection.eligible
+            ? {
+                edgeIds: inspection.highlightEdgeIds,
+                direction: inspection.direction,
+                anchor: rawWorld,
+              }
+            : null
+        );
+      } else {
+        setRoofFlipHover(null);
+      }
+      return;
+    }
     // Check for underlay hover
     if (state.underlay && state.underlay.isVisible && !state.underlay.isLocked && underlayImageRef.current) {
       const uw = underlayImageRef.current.naturalWidth * state.underlay.feetPerPixel;
@@ -6509,7 +6594,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             : activeTool.startsWith('roof_')
               ? activeTool === 'roof_edge'
                 ? 'Click roof boundaries to classify edges continuously (ESC to exit)'
-                : activeTool === 'roof_vertex'
+                : activeTool === 'roof_flip_end'
+                  ? 'Click any exterior eave or gable rake to flip Hip ↔ Gable (ESC to exit)'
+                  : activeTool === 'roof_vertex'
                   ? 'Select vertex, then click new position'
                   : roofPrimitiveSpec?.primitive === 'rectangle'
                     ? roofVertices.length > 0

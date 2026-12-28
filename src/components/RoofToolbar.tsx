@@ -6,6 +6,7 @@ import {
 } from './roof/roofDirectController';
 import type { RoofConfig } from '../engine/measurements/roofGenerator';
 import {
+  ArrowLeftRight,
   ChevronDown,
   ChevronRight,
   Grid2x2,
@@ -76,6 +77,11 @@ export const RoofToolbar: React.FC<RoofToolbarProps> = ({
       tool: 'roof_generate',
       label: 'Create roof assembly',
       icon: <Layers className="w-4 h-4 text-sky-400" />,
+    },
+    {
+      tool: 'roof_flip_end',
+      label: 'Flip Hip ↔ Gable',
+      icon: <ArrowLeftRight className="w-4 h-4 text-amber-400" />,
     },
     {
       tool: 'roof_plane',
