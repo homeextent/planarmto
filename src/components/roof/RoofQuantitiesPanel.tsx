@@ -20,6 +20,7 @@ const ROOF_QUANTITY_LABELS: Record<string, string> = {
   'roof.gutter': 'Eavestrough (gutter) length',
   'roof.soffit.run': 'Soffit perimeter run',
   'roof.soffit': 'Soffit area',
+  'roof.soffit.area': 'Roof soffit area',
 };
 
 function quantityLabel(code: string): string {

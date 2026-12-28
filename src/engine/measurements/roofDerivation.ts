@@ -544,3 +544,82 @@ export function removeDerivedRoofGroup(entities:RoofEntity[],groupId:string):Roo
  validateRoofTopology(next);
  return next;
 }
+
+/**
+ * Reconcile derived soffit and thermal insulation groups when an assembly's
+ * plane/edge topology changes atomically (e.g., Hip <-> Gable end flip).
+ */
+export function reconcileDerivedSurfacesForTopologyChange(
+ previousEntities:readonly RoofEntity[],
+ updatedGeometryEntities:readonly RoofEntity[],
+ mapping:{
+  oldPlaneIds:readonly string[];
+  newPlaneIds:readonly string[];
+  replacedEdgeIds:readonly string[];
+  replacementEdgeIds:readonly string[];
+ },
+ id:()=>string,
+):RoofEntity[]{
+ const groups=new Map<string,Surface[]>();
+ for(const entity of previousEntities){
+  if(entity.kind!=='roofSurface'||!entity.derivation)continue;
+  if(!sameIds(entity.derivation.planeIds,[...mapping.oldPlaneIds]))continue;
+  const list=groups.get(entity.derivation.groupId)??[];
+  list.push(entity);
+  groups.set(entity.derivation.groupId,list);
+ }
+ if(!groups.size)return [...updatedGeometryEntities];
+
+ const replacedSet=new Set(mapping.replacedEdgeIds);
+ const matchedGroupIds=new Set(groups.keys());
+ const baseEntities=updatedGeometryEntities.filter(
+  e=>!(e.kind==='roofSurface'&&e.derivation&&matchedGroupIds.has(e.derivation.groupId)),
+ );
+ const rebuilt:Surface[]=[];
+
+ for(const previous of groups.values()){
+  const {pieceKey:_pk,pendingApplicability:_pa,...baseSpec}=previous[0].derivation!;
+  const nextPlaneIds=[...mapping.newPlaneIds];
+  const nextEdgeIds=[
+   ...baseSpec.edgeIds.filter(edgeId=>!replacedSet.has(edgeId)),
+   ...mapping.replacementEdgeIds,
+  ];
+  let nextSpec:DerivationSpec;
+  if(baseSpec.version===1){
+   nextSpec={
+    ...baseSpec,
+    planeIds:nextPlaneIds,
+    edgeIds:nextEdgeIds,
+    cornersConfirmed:baseSpec.purpose==='soffit'?true:baseSpec.cornersConfirmed,
+   };
+  }else if(baseSpec.purpose==='soffit'){
+   const inheritedDepth=baseSpec.edgeDepths.find(d=>replacedSet.has(d.edgeId))?.depthFt??0;
+   const nextEdgeDepths=[
+    ...baseSpec.edgeDepths.filter(d=>!replacedSet.has(d.edgeId)),
+    ...mapping.replacementEdgeIds.map(edgeId=>({edgeId,depthFt:inheritedDepth})),
+   ];
+   nextSpec={
+    ...baseSpec,
+    planeIds:nextPlaneIds,
+    edgeIds:nextEdgeIds,
+    edgeDepths:nextEdgeDepths,
+    cornersConfirmed:true,
+   };
+  }else{
+   const inheritedInset=baseSpec.edgeInsets.find(d=>replacedSet.has(d.edgeId))?.depthFt??0;
+   const nextEdgeInsets=[
+    ...baseSpec.edgeInsets.filter(d=>!replacedSet.has(d.edgeId)),
+    ...mapping.replacementEdgeIds.map(edgeId=>({edgeId,depthFt:inheritedInset})),
+   ];
+   nextSpec={
+    ...baseSpec,
+    planeIds:nextPlaneIds,
+    edgeIds:nextEdgeIds,
+    edgeInsets:nextEdgeInsets,
+   };
+  }
+  const expected=reconstructRoofSurfaces(baseEntities,nextSpec);
+  rebuilt.push(...buildDerivedSurfaces(nextSpec,expected,previous,id));
+ }
+ return [...baseEntities,...rebuilt];
+}

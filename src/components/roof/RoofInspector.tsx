@@ -328,6 +328,11 @@ export const RoofInspector: React.FC<RoofInspectorProps> = ({
                     entities={entities}
                     sourcePlaneIds={sourcePlaneIds}
                     selectedManualSoffit={selectedManualSoffit}
+                    selectedStandalonePlane={
+                      singleSelected?.kind === 'roofPlane' && !singleSelected.roofGroupId
+                        ? singleSelected
+                        : null
+                    }
                     names={names}
                     metric={metric}
                     onChange={onChange}
