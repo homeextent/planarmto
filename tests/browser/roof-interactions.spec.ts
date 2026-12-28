@@ -336,10 +336,12 @@ test('Roof Option B: Click-an-Edge Hip <-> Gable flip, single Undo, clean checks
   await clickCanvas(page, 240, 200);
   await clickCanvas(page, 520, 400);
 
-  // Verify Quantities tab has zero legacy insulation / 3D elevation noise
+  // Verify Quantities tab has zero legacy insulation / 3D elevation noise and human-readable soffit label
   await inspector.getByRole('tab', { name: 'Quantities', exact: true }).click();
   await expect(inspector.getByText(/Insulation area not quantified/i)).toHaveCount(0);
   await expect(inspector.getByText(/junction elevation not verified/i)).toHaveCount(0);
+  await expect(inspector.getByText('Roof soffit area', { exact: true })).toBeVisible();
+  await expect(inspector.getByText('roof.soffit.area', { exact: true })).toHaveCount(0);
   await expect(inspector.getByText(/hip edge length/i)).toBeVisible();
 
   // 2. Use sticky Flip Hip <-> Gable canvas tool to flip East eave (x = 520, y = 300) to Gable
