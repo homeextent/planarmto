@@ -20,7 +20,11 @@ import {
   isFoundationDrawingTool,
   resolveFoundationPrimitive,
 } from './foundation/foundationCanvasAdapter';
-import type { FoundationSpecialistTool } from '../engine/measurements/foundation/foundationGraphController';
+import {
+  offsetWallSegmentByReference,
+  type FoundationDraftOptions,
+  type FoundationSpecialistTool,
+} from '../engine/measurements/foundation/foundationGraphController';
 import {roofWindowSelection} from '../engine/measurements/roofSelection';
 import { v4 as uuidv4 } from 'uuid';
 import {foundationWindowSelection} from '../engine/measurements/foundationSelection';
@@ -168,6 +172,7 @@ interface CadCanvasProps {
   historyRevision: number;
   foundationEntities?: FoundationEntity[];
   foundationAreaMode?: 'rectangle' | 'polygon';
+  foundationDraftOptions?: FoundationDraftOptions;
   onFoundationChange?: (entities: FoundationEntity[]) => boolean;
   onFoundationCommitWalls?: (
     segments: Array<{ start: Point2D; end: Point2D }>,
@@ -373,6 +378,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onContextMenu,
   foundationEntities,
   foundationAreaMode = 'rectangle',
+  foundationDraftOptions,
   onFoundationCommitWalls,
   onFoundationCommitPerimeter,
   onFoundationCommitSlab,
@@ -3823,6 +3829,42 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ctx.fill();
           ctx.stroke();
         } else {
+          if (
+            activeTool === 'foundation_wall' &&
+            foundationDraftOptions &&
+            foundationVertices.length > 0 &&
+            foundationCursor
+          ) {
+            const seg = offsetWallSegmentByReference(
+              foundationVertices[foundationVertices.length - 1],
+              foundationCursor,
+              foundationDraftOptions.wallWidthFt,
+              foundationDraftOptions.wallReference
+            );
+            const cStart = worldToScreen(seg.start.x, seg.start.y);
+            const cEnd = worldToScreen(seg.end.x, seg.end.y);
+            ctx.save();
+            // Translucent wall thickness band centered on justified centerline
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+            ctx.lineWidth = Math.max(4, foundationDraftOptions.wallWidthFt * transform.scale);
+            ctx.lineCap = 'butt';
+            ctx.beginPath();
+            ctx.moveTo(cStart.x, cStart.y);
+            ctx.lineTo(cEnd.x, cEnd.y);
+            ctx.stroke();
+            if (foundationDraftOptions.wallReference !== 'centreline') {
+              // Justified centerline preview
+              ctx.strokeStyle = '#38bdf8';
+              ctx.lineWidth = 1.5;
+              ctx.setLineDash([4, 3]);
+              ctx.beginPath();
+              ctx.moveTo(cStart.x, cStart.y);
+              ctx.lineTo(cEnd.x, cEnd.y);
+              ctx.stroke();
+              ctx.setLineDash([]);
+            }
+            ctx.restore();
+          }
           const chain = [...foundationVertices, ...(foundationCursor ? [foundationCursor] : [])];
           ctx.beginPath();
           chain
@@ -4013,7 +4055,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     roomSnapFeedback,
     marqueeStart,
     marqueeEnd,
-    foundationEntities,visibleFoundation,foundationWallMiterMap,foundationPrimitiveSpec,foundationCursor,foundationSnapResult,foundationVertices,foundationMarquee,
+    foundationEntities,visibleFoundation,foundationWallMiterMap,foundationDraftOptions,foundationPrimitiveSpec,foundationCursor,foundationSnapResult,foundationVertices,foundationMarquee,
     roofEntities, identifiedRoofEdges, highlightedGableId, roofDraft, roofCursor, roofVertex, roofMode, roofTarget, roofAcquired, generationOutline, paintedRoofPreview, roofMarquee,
     floorPlacementActive, floorAcquired, floorLayerVisibility, wallFlipSide, floorPolygonDraft, closePerimeterHovered, activeWallPreset,
     isElevationWorkspace, elevationEntities, hoveredElevationId, canvasHoveredElevationId, elevationDraftPoints, elevationCursor, elevationSnap, elevationCloseHovered, elevationMarquee, elevationMovePreview,
@@ -4566,8 +4608,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     let ok = false;
     if (action.type === 'commit_line') {
       if (activeTool === 'foundation_wall') {
+        const seg = foundationDraftOptions
+          ? offsetWallSegmentByReference(
+              action.start,
+              action.end,
+              foundationDraftOptions.wallWidthFt,
+              foundationDraftOptions.wallReference
+            )
+          : { start: action.start, end: action.end };
         ok = Boolean(
-          onFoundationCommitWalls?.([{ start: action.start, end: action.end }], 'Foundation wall trace')
+          onFoundationCommitWalls?.([{ start: seg.start, end: seg.end }], 'Foundation wall trace')
         );
       } else if (activeTool === 'foundation_trench') {
         ok = Boolean(

@@ -272,26 +272,24 @@ export const FoundationToolbar: React.FC<FoundationToolbarProps> = ({
                         />
                       </label>
 
-                      {isPerimeterTool && (
-                        <label className="block space-y-0.5">
-                          <span className="text-[10px] text-slate-400">Trace Justification</span>
-                          <select
-                            aria-label="Default trace justification"
-                            value={draftOptions.wallReference}
-                            onChange={(e) =>
-                              onDraftOptionsChange({
-                                ...draftOptions,
-                                wallReference: e.target.value as WallPlacementReference,
-                              })
-                            }
-                            className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100"
-                          >
-                            <option value="exterior">Exterior face</option>
-                            <option value="centreline">Centreline</option>
-                            <option value="interior">Interior face</option>
-                          </select>
-                        </label>
-                      )}
+                      <label className="block space-y-0.5">
+                        <span className="text-[10px] text-slate-400">Trace Justification</span>
+                        <select
+                          aria-label="Default trace justification"
+                          value={draftOptions.wallReference}
+                          onChange={(e) =>
+                            onDraftOptionsChange({
+                              ...draftOptions,
+                              wallReference: e.target.value as WallPlacementReference,
+                            })
+                          }
+                          className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100"
+                        >
+                          <option value="exterior">Exterior face</option>
+                          <option value="centreline">Centreline</option>
+                          <option value="interior">Interior face</option>
+                        </select>
+                      </label>
 
                       <label className="flex items-center gap-2 pt-0.5 text-[11px] text-slate-200 cursor-pointer">
                         <input

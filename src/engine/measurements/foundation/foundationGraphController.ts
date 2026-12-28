@@ -89,6 +89,47 @@ export function isFoamInsulationMaterial(material: string): boolean {
 }
 
 /**
+ * Offset a single traced foundation wall segment perpendicular to its direction
+ * so the committed wall centerline aligns to the chosen trace justification
+ * (`exterior`, `centreline`, or `interior`).
+ *
+ * Uses the right-hand perpendicular `(-dy/len, dx/len)` in world XY (+Y down),
+ * matching `polygonToWallSegments` and Floor `offsetWallSegmentByJustification`.
+ */
+export function offsetWallSegmentByReference(
+  start: Point,
+  end: Point,
+  widthFt: number,
+  reference: WallPlacementReference
+): { start: Point; end: Point; offsetVector: Point } {
+  if (reference === 'centreline' || widthFt <= 0) {
+    return {
+      start: { x: start.x, y: start.y },
+      end: { x: end.x, y: end.y },
+      offsetVector: { x: 0, y: 0 },
+    };
+  }
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const len = Math.hypot(dx, dy);
+  if (len <= 1e-9) {
+    return {
+      start: { x: start.x, y: start.y },
+      end: { x: end.x, y: end.y },
+      offsetVector: { x: 0, y: 0 },
+    };
+  }
+  const sign = reference === 'exterior' ? 1 : -1;
+  const shift = widthFt * 0.5 * sign;
+  const offsetVector: Point = { x: (-dy / len) * shift, y: (dx / len) * shift };
+  return {
+    start: { x: start.x + offsetVector.x, y: start.y + offsetVector.y },
+    end: { x: end.x + offsetVector.x, y: end.y + offsetVector.y },
+    offsetVector,
+  };
+}
+
+/**
  * Convert a closed polygon outline (exterior or interior face reference) into
  * centerline wall segments. For `centreline`, returns consecutive polygon edges.
  */

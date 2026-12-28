@@ -462,6 +462,47 @@ const CATALOGUE_RULES: readonly CatalogueRule[] = [
 
   // --- FOUNDATION & CONCRETE ---
   {
+    match: (c, u) =>
+      (c === 'foundation.footing.strip.concrete' || c === 'foundation.footing.pad.concrete') &&
+      u === 'CY',
+    build: () => ({
+      catalogueKey: 'foundation.concrete.footing',
+      tradePackageId: 'foundation_concrete',
+      constructionUse: 'Foundation Footing Concrete',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'concrete_cy',
+      pricingBasisUnit: 'CY',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c, u) => c === 'foundation.wall.concrete' && u === 'CY',
+    build: () => ({
+      catalogueKey: 'foundation.concrete.wall',
+      tradePackageId: 'foundation_concrete',
+      constructionUse: 'Foundation Wall Concrete',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'concrete_cy',
+      pricingBasisUnit: 'CY',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c, u) => c === 'foundation.slab.concrete' && u === 'CY',
+    build: () => ({
+      catalogueKey: 'foundation.concrete.slab',
+      tradePackageId: 'foundation_concrete',
+      constructionUse: 'Foundation Slab Concrete',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'concrete_cy',
+      pricingBasisUnit: 'CY',
+      isMapped: true,
+    }),
+  },
+  {
     match: (c, u) => c.startsWith('foundation.') && c.includes('.concrete') && u === 'CY',
     build: () => ({
       catalogueKey: 'foundation.concrete',
