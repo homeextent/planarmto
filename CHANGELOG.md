@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Next queued post-overhaul feature: **Copy Perimeter from Floor** (and remaining separately gated post-overhaul enhancements).
+
+---
+
+## [2.18.0] - 2026-12-28 — Unified 2D CAD Core, Foundation Option B, Roof Floor-Style UI & Click-an-Edge Hip ↔ Gable Flip
+
 ### Roof Option B & Click-an-Edge Hip ↔ Gable Flip (`PR #70`)
 
 - **Deterministic Click-an-Edge Roof Flip Engine (`src/engine/measurements/roofEndFlip.ts`):** Added `inspectRoofEndFlip` and `flipRoofAssemblyEnd` supporting rectangular, square, half-hip, full-gable, and irregular orthogonal (`L`/`T`/`U`) roof assemblies. Reconciles planes, exterior/interior edges, inherited `physicalOverhang` depths, and v1/v2 derived soffit & thermal insulation footprints (`reconcileDerivedSurfacesForTopologyChange` in `src/engine/measurements/roofDerivation.ts`) in a single atomic transaction (`Ctrl+Z` undo), applying residential defaults on flipped gable rakes (`fascia`/`soffit: 'included'`, `gutter: 'excluded'`) while preserving overrides on unaffected edges.
@@ -27,8 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Stage 1 Complete — Shared 2D Drafting Core (`PR #66`)
 
 - **Added (`src/components/cad/*`):** Extracted the shared 2D CAD drafting core (`DraftingModifierController`, `DraftingSnapEngine`, `DraftSessionController`, `DimensionInputController`) unifying `Ortho 90°`, `Hold-S`, `OST` dual-ray intersections, and polygon closure across workspaces, with unit regression suite `tests/cad-drafting-core.test.ts` added as the 17th mandatory CI Node suite in `.github/workflows/validate.yml`. Merged into `staging` at `90fc929` (`feature/cad-shared-drafting-core` @ `e136e79` retained).
-
-- **Branch & Next-Stage Status:** Stages 1–3 + Roof Option B / Click-an-Edge Hip ↔ Gable Flip are complete on `staging` (`ef83724`); production `main` remains untouched at `v2.17.0` (`600f2ef`). Next queued post-overhaul feature: **Copy Perimeter from Floor** (and remaining separately gated post-overhaul enhancements).
+- **CI Qualification Alignment:** Added `tests/roof-direct-controller.test.ts` as the 18th mandatory CI Node suite in `.github/workflows/validate.yml` and updated `.agents/skills/validate-planarmto/SKILL.md`.
 
 ---
 
