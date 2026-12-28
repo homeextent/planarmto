@@ -1,4 +1,3 @@
-import { stableValue } from './measurements/foundationAssemblyValidation';
 import type { FoundationAssemblyRecord, FoundationPreset } from './measurements/foundationAssemblyModel';
 import type { ElevationAssemblyRecord, ElevationEntity } from './measurements/elevationModel';
 import type { ExteriorEnvelopeAuthorityPolicy } from './models/exteriorEnvelopeAuthority';
@@ -104,13 +103,6 @@ export function setScopeAssignment(doc: ProjectDocument, kind: import('./project
 }
 export function replaceSpecialistEntities(doc: ProjectDocument, id: string, measurements: import('./measurements/measurementTypes').SpecialistEntity[]): ProjectDocument {
   if(doc.activeWorkspaceId!==id) throw new Error('Inactive specialist workspace edit.');
-  const current=doc.workspaces.find(w=>w.id===id);
-  if(current?.foundationAssemblies?.length){
-    const old=new Map(current.measurements.map(e=>[e.id,e])),next=new Map(measurements.map(e=>[e.id,e]));
-    for(const parent of current.foundationAssemblies)for(const child of parent.children)
-      if(JSON.stringify(stableValue(old.get(child.entityId)))!==JSON.stringify(stableValue(next.get(child.entityId))))
-        throw Error('Use the parent assembly to edit its owned measurements.');
-  }
   return readProjectDocument({...doc,workspaces:doc.workspaces.map(w=>w.id===id?{...w,measurements}:w)});
 }
 

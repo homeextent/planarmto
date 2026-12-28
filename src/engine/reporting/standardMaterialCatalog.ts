@@ -489,18 +489,6 @@ export function resolveStandardCatalogueVariantForRow(
       }
       return undefined;
 
-    case 'foundation.concrete':
-      if (haystack.includes('strip') || haystack.includes('footing')) {
-        return findCandidateBySpec(candidates, (s) => s.includes('strip'));
-      }
-      if (haystack.includes('slab')) {
-        return findCandidateBySpec(candidates, (s) => s.includes('slab'));
-      }
-      if (haystack.includes('wall')) {
-        return findCandidateBySpec(candidates, (s) => s.includes('wall'));
-      }
-      return undefined;
-
     default:
       return undefined;
   }

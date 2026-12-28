@@ -57,8 +57,8 @@ async function verifyRotatedMultilineNoteOverGeometry(
     await canvas.click({ position: { x: 220, y: 180 } });
     await canvas.click({ position: { x: 580, y: 440 } });
   } else {
-    await page.getByText('Specialist drawing tools', { exact: true }).click();
-    await page.getByRole('button', { name: 'Slab', exact: true }).click();
+    await page.getByRole('button', { name: 'FOUNDATION COMPONENTS', exact: true }).click();
+    await page.getByRole('button', { name: 'Draw rectangular slab', exact: true }).click();
     await canvas.click({ position: { x: 220, y: 180 } });
     await canvas.click({ position: { x: 580, y: 440 } });
   }
@@ -173,33 +173,31 @@ test('UWS-SEL-01: Layer 3 unlocked Blueprint Underlay drag works on Roof and Fou
   expect(errors).toEqual([]);
 });
 
-test('UWS-SEL-01: Foundation draftBlocksDrawing blocks [T] shortcut while keeping [V] and annotation select/move available', async ({ page }) => {
+test('UWS-SEL-01: Foundation direct-commit keeps [T], [V], and annotation select/move immediately available without draft lockout', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
 
   await page.goto('/');
-  await addWorkspace(page, 'foundation', 'Draft Guard Foundation');
+  await addWorkspace(page, 'foundation', 'Direct Commit Foundation');
   const canvas = page.locator('canvas').first();
 
-  // Place a note before starting a construction draft
+  // Place a note before drafting a slab
   await page.keyboard.press('t');
   await canvas.click({ position: { x: 260, y: 220 } });
   const dialog = page.getByRole('dialog', { name: 'Text annotation properties' });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Close text annotation properties', exact: true }).click();
 
-  // Start a standard slab draft so draftBlocksDrawing becomes active
+  // Draw a rectangular slab — commits immediately with no draftBlocksDrawing lockout
   await page.getByRole('button', { name: 'FOUNDATION COMPONENTS', exact: true }).click();
   await page.getByRole('button', { name: 'Draw rectangular slab', exact: true }).click();
   await canvas.click({ position: { x: 350, y: 300 } });
   await canvas.click({ position: { x: 520, y: 420 } });
-  await page.getByRole('button', { name: 'Specify slab construction', exact: true }).click();
-  await expect(page.getByLabel('Uncommitted foundation trace')).toBeVisible();
+  await expect(page.getByLabel('Uncommitted foundation trace')).toHaveCount(0);
 
-  // [T] must be blocked during active construction draft
+  // [T] must be immediately available after direct-commit
   await page.keyboard.press('t');
-  await expect(page.getByRole('button', { name: 'Text Label / Note', exact: true })).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByRole('alert')).toContainText('Review, apply or cancel the active construction draft');
+  await expect(page.getByRole('button', { name: 'Text Label / Note', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   // [V] and Layer 1 annotation select/move must remain available
   await page.keyboard.press('v');

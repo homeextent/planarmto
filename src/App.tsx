@@ -1,10 +1,3 @@
-import { buildPolygonRoofCandidate } from './engine/measurements/polygonRoof/adapter';
-import { polygonRoofMessage, polygonRoofPreviewIsCurrent, roofPolygonAllocator, roofPolygonContext, type PolygonRoofInput, type PolygonRoofPreview } from './components/roofPolygonSession';
-import {foundationDeletionTarget} from './engine/measurements/foundationSelection';
-import { createTracedAssembly, FoundationAssemblyPanel, type TracedAssembly } from './components/FoundationAssemblyPanel';
-import { applyAssemblyPreview } from './engine/measurements/foundationAssemblyController';
-import type { AssemblyPreview, AssemblyTrace, FoundationPreset } from './engine/measurements/foundationAssemblyModel';
-import {planFoundationDeletion} from './engine/measurements/foundationDerivation';
 import {planRoofDeletion} from './engine/measurements/roofSelection';
 import { reconcileHistorySelection } from './engine/historySelection';
 import React, { useState, useCallback, useMemo, useEffect, useRef, lazy, Suspense } from 'react';
@@ -49,11 +42,36 @@ import { RateCustomizerModal } from './components/RateCustomizerModal';
 import { GlobalProjectSettingsModal } from './components/GlobalProjectSettingsModal';
 import { ProjectDirectoryModal } from './components/ProjectDirectoryModal';
 
-import { FoundationToolbar, FoundationInspector } from './components/FoundationWorkspace';
-import { RoofToolbar, RoofInspector } from './components/RoofWorkspace';
-import type { RoofEntity, FoundationEntity, SpecialistEntity } from './engine/measurements/measurementTypes';
+import { FoundationInspector } from './components/foundation/FoundationInspector';
+import {
+  FoundationToolbar,
+  DEFAULT_FOUNDATION_DRAFT_OPTIONS,
+  type FoundationDraftOptions,
+} from './components/FoundationToolbar';
+import {
+  commitFoundationPadFooting,
+  commitFoundationSlab,
+  commitFoundationSpecialist,
+  commitFoundationWalls,
+  deleteFoundationSelection,
+  polygonToWallSegments,
+  toggleSlabUnderLayer,
+  toggleWallDrainage,
+  toggleWallExteriorLayer,
+  toggleWallStripFooting,
+  updateFoundationEntities,
+  updateFoundationWalls,
+  type FoundationSpecialistTool,
+} from './engine/measurements/foundation/foundationGraphController';
+import {
+  RoofToolbar,
+  DEFAULT_ROOF_DRAFT_OPTIONS,
+  type RoofDraftOptions,
+} from './components/RoofToolbar';
+import { RoofInspector } from './components/roof/RoofInspector';
+import type { RoofEntity, FoundationEntity, SpecialistEntity, WallOpening } from './engine/measurements/measurementTypes';
 import { validateRoofTopology } from './engine/measurements/roofMeasurements';
-import { replaceElevationState, replaceExteriorEnvelopeAuthority, replaceFoundationPresets, replaceSpecialistEntities, replaceTakeoffReporting, restoreWorkspaceSnapshot, canReportProjectTakeoff, setScopeAssignment } from './engine/workspaceController';
+import { replaceElevationState, replaceExteriorEnvelopeAuthority, replaceSpecialistEntities, replaceTakeoffReporting, restoreWorkspaceSnapshot, canReportProjectTakeoff, setScopeAssignment } from './engine/workspaceController';
 import type { ProjectTakeoffPricingSnapshot, ProjectTakeoffReportingConfig } from './engine/models/takeoffReporting';
 import { buildAutoSeededPricingSnapshotFromMaster } from './engine/reporting/masterCatalogueStorage';
 import { TakeoffReportView } from './components/reporting/TakeoffReportView';
@@ -109,9 +127,6 @@ function AppContent() {
   const [recovery, setRecovery] = useState(() => getAutoSaveState());
   const activeWorkspace = document.workspaces.find(w => w.id === document.activeWorkspaceId)!;
   const foundationEntities = activeWorkspace.type === 'foundation' ? activeWorkspace.measurements as FoundationEntity[] : undefined;
-  const [foundationGhost,setFoundationGhost]=useState<{workspaceId:string;source:FoundationEntity[];members:FoundationEntity[]}|null>(null);
-  const [foundationFilter,setFoundationFilter]=useState<{workspaceId:string;kind:string}>({workspaceId:'',kind:'all'});
-  const visibleFoundationKind=foundationFilter.workspaceId===activeWorkspace.id?foundationFilter.kind:'all';
   const roofEntities = activeWorkspace.type === 'roof' ? activeWorkspace.measurements as RoofEntity[] : undefined;
   const isElevationWorkspace = activeWorkspace.type === 'elevation';
   const [highlightedGableId, setHighlightedGableId] = useState<string | null>(null);
@@ -198,11 +213,14 @@ function AppContent() {
   const histories = useRef(new Map<string, { history: WorkspaceSnapshot[]; redo: WorkspaceSnapshot[] }>());
 
   // Active drafting tool
-  const [traceEdit,setTraceEdit]=useState<{document:typeof document;trace:AssemblyTrace;onMove:(index:number,point:{x:number;y:number})=>void}>();
   const [activeTool, setActiveTool] = useState<ActiveTool>('select');
-  const [standardSlab,setStandardSlab]=useState(false);
-  const [standardPrimary,setStandardPrimary]=useState(false);
-  const [slabMode,setSlabMode]=useState<'rectangle'|'polygon'>('rectangle');
+  const [foundationAreaMode, setFoundationAreaMode] = useState<'rectangle' | 'polygon'>('rectangle');
+  const [foundationDraftOptions, setFoundationDraftOptions] = useState<FoundationDraftOptions>(
+    DEFAULT_FOUNDATION_DRAFT_OPTIONS
+  );
+  const [roofDraftOptions, setRoofDraftOptions] = useState<RoofDraftOptions>(
+    DEFAULT_ROOF_DRAFT_OPTIONS
+  );
 
   // Active wall preset for drafting
   const [activeWallPreset, setActiveWallPreset] = useState<WallPreset>('exterior_2x6');
@@ -211,16 +229,39 @@ function AppContent() {
   // Selection State
   const [selection, setSelection] = useState<SelectionState>({ type: 'none' });
   const [historyRevision, setHistoryRevision] = useState(0);
-  const [roofConstructionActivation, setRoofConstructionActivation] = useState<SelectionState>();
   const selectGeneratedRoof = (entities: readonly RoofEntity[]) => {
     const ids = entities.filter(entity => entity.kind==='roofPlane'||entity.kind==='roofEdge').map(entity=>entity.id);
-    const next: SelectionState = {type:'roof',ids};
-    setSelection(next);
-    setRoofConstructionActivation(next);
+    setSelection({type:'roof',ids});
   };
   const [roofEdgeIdentification, setRoofEdgeIdentification] = useState<{
     source: RoofEntity[]; selection: SelectionState; workspaceId: string; ids: string[];
   }>();
+  const [roofSegmentIdentification, setRoofSegmentIdentification] = useState<{
+    source: RoofEntity[];
+    selection: SelectionState;
+    workspaceId: string;
+    segment: { start: { x: number; y: number }; end: { x: number; y: number }; label?: string };
+  }>();
+  const handleIdentifyRoofEdges = useCallback(
+    (ids: string[]) => {
+      setRoofEdgeIdentification(
+        ids.length && roofEntities
+          ? { source: roofEntities, selection, workspaceId: activeWorkspace.id, ids }
+          : undefined
+      );
+    },
+    [roofEntities, selection, activeWorkspace.id]
+  );
+  const handleIdentifyRoofSegment = useCallback(
+    (segment: { start: { x: number; y: number }; end: { x: number; y: number }; label?: string } | null) => {
+      setRoofSegmentIdentification(
+        segment && roofEntities
+          ? { source: roofEntities, selection, workspaceId: activeWorkspace.id, segment }
+          : undefined
+      );
+    },
+    [roofEntities, selection, activeWorkspace.id]
+  );
 
   // Clipboard State
   const [clipboard, setClipboard] = useState<ClipboardState | null>(null);
@@ -673,49 +714,103 @@ function AppContent() {
     if(currentDocument.current!==document||activeWorkspace.type!=='foundation')return false;
     try{const updated=replaceSpecialistEntities(document,activeWorkspace.id,entities);setHistory(prev=>[...prev.slice(-30),{view:state,measurements:activeWorkspace.measurements,foundationAssemblies:activeWorkspace.foundationAssemblies}]);setRedoStack([]);currentDocument.current=updated;setDocument(updated);setIsDirty(true);setStorageWarning('');return true;}catch(err){setStorageWarning(err instanceof Error?err.message:String(err));return false;}
   },[document,activeWorkspace,state]);
-  const handleAssemblyApply = (preview:AssemblyPreview):boolean => {
-    if(currentDocument.current!==document||activeWorkspace.type!=='foundation')return false;
-    try{
-      const updated=applyAssemblyPreview(document,preview);
-      if(updated===document)return false;
-      setHistory(prev=>[...prev.slice(-30),{view:state,measurements:activeWorkspace.measurements,foundationAssemblies:activeWorkspace.foundationAssemblies}]);
-      setRedoStack([]);currentDocument.current=updated;setDocument(updated);setIsDirty(true);setStorageWarning('');
-      const parent=updated.workspaces.find(w=>w.id===activeWorkspace.id)?.foundationAssemblies?.find(a=>a.id===preview.assemblyId);
-      setSelection(parent?.children.length?{type:'foundation',ids:parent.children.map(c=>c.entityId)}:{type:'none'});
-      return true;
-    }catch(err){setStorageWarning(err instanceof Error?err.message:String(err));return false;}
-  };
-  const [pendingCorrectionOutline,setPendingCorrectionOutline]=useState<{workspaceId:string;points:AssemblyTrace['vertices'][number]['point'][]}>();
-  const [tracedAssemblies,setTracedAssemblies]=useState<Record<string,TracedAssembly>>({});
-  const activeTrace=tracedAssemblies[activeWorkspace.id];
-  const [primaryDrafts,setPrimaryDrafts]=useState<Record<string,FoundationEntity>>({});
-  const primaryDraft=primaryDrafts[activeWorkspace.id];
-  function clearPrimaryDraft(){
-    setPrimaryDrafts(drafts=>{
-      const {[activeWorkspace.id]:_removed,...remaining}=drafts;
-      return remaining;
-    });
-  }
 
-  const handleTracedAssembly = (...args:Parameters<typeof createTracedAssembly>) => {
-    if(activeTrace)throw Error('Apply or cancel the current construction draft first.');
-    const draft=createTracedAssembly(...args);
-    setTracedAssemblies(old=>({...old,[activeWorkspace.id]:draft}));
-    setSelection({type:'none'});
-  };
-  function clearTracedAssembly(){
-    setTracedAssemblies(old=>{
-      const {[activeWorkspace.id]:_removed,...remaining}=old;
-      return remaining;
-    });
-  }
-  const handleFoundationPresets = (presets:FoundationPreset[]):boolean => {
-    if(currentDocument.current!==document)return false;
-    try{
-      const updated=replaceFoundationPresets(document,presets);
-      currentDocument.current=updated;setDocument(updated);setIsDirty(true);setStorageWarning('');return true;
-    }catch(err){setStorageWarning(err instanceof Error?err.message:String(err));return false;}
-  };
+  const handleFoundationCommitWalls = useCallback(
+    (
+      segments: Array<{ start: { x: number; y: number }; end: { x: number; y: number } }>,
+      sourceReference?: string
+    ): boolean => {
+      if (!foundationEntities) return false;
+      const res = commitFoundationWalls(
+        foundationEntities,
+        segments,
+        foundationDraftOptions,
+        uuidv4,
+        sourceReference
+      );
+      if (!handleFoundationChange(res.entities)) return false;
+      if (res.selectedIds.length > 0) {
+        setSelection({ type: 'foundation', id: res.selectedIds[0], ids: res.selectedIds });
+      }
+      return true;
+    },
+    [foundationEntities, foundationDraftOptions, handleFoundationChange]
+  );
+
+  const handleFoundationCommitPerimeter = useCallback(
+    (vertices: Array<{ x: number; y: number }>, sourceReference: string): boolean => {
+      const segments = polygonToWallSegments(
+        vertices,
+        foundationDraftOptions.wallWidthFt,
+        foundationDraftOptions.wallReference
+      );
+      return handleFoundationCommitWalls(segments, sourceReference);
+    },
+    [foundationDraftOptions.wallWidthFt, foundationDraftOptions.wallReference, handleFoundationCommitWalls]
+  );
+
+  const handleFoundationCommitSlab = useCallback(
+    (polygon: readonly { x: number; y: number }[], sourceReference = 'Foundation slab'): boolean => {
+      if (!foundationEntities) return false;
+      const res = commitFoundationSlab(
+        foundationEntities,
+        polygon,
+        foundationDraftOptions,
+        uuidv4,
+        sourceReference
+      );
+      if (!handleFoundationChange(res.entities)) return false;
+      if (res.selectedIds.length > 0) {
+        setSelection({ type: 'foundation', id: res.selectedIds[0], ids: res.selectedIds });
+      }
+      return true;
+    },
+    [foundationEntities, foundationDraftOptions, handleFoundationChange]
+  );
+
+  const handleFoundationCommitPad = useCallback(
+    (polygon: readonly { x: number; y: number }[]): boolean => {
+      if (!foundationEntities) return false;
+      const res = commitFoundationPadFooting(
+        foundationEntities,
+        polygon,
+        foundationDraftOptions,
+        uuidv4
+      );
+      if (!handleFoundationChange(res.entities)) return false;
+      if (res.selectedIds.length > 0) {
+        setSelection({ type: 'foundation', id: res.selectedIds[0], ids: res.selectedIds });
+      }
+      return true;
+    },
+    [foundationEntities, foundationDraftOptions, handleFoundationChange]
+  );
+
+  const handleFoundationCommitSpecialist = useCallback(
+    (
+      tool: FoundationSpecialistTool,
+      geometry: {
+        start?: { x: number; y: number };
+        end?: { x: number; y: number };
+        polygon?: readonly { x: number; y: number }[];
+      }
+    ): boolean => {
+      if (!foundationEntities) return false;
+      const res = commitFoundationSpecialist(
+        foundationEntities,
+        tool,
+        geometry,
+        foundationDraftOptions,
+        uuidv4
+      );
+      if (!handleFoundationChange(res.entities)) return false;
+      if (res.selectedIds.length > 0) {
+        setSelection({ type: 'foundation', id: res.selectedIds[0], ids: res.selectedIds });
+      }
+      return true;
+    },
+    [foundationEntities, foundationDraftOptions, handleFoundationChange]
+  );
   const restoreSnapshot = useCallback((snapshot:WorkspaceSnapshot) => {
     const doc=currentDocument.current;
     const next=restoreWorkspaceSnapshot(doc,doc.activeWorkspaceId,snapshot);
@@ -725,7 +820,6 @@ function AppContent() {
     const restored=next.workspaces.find(workspace=>workspace.id===next.activeWorkspaceId)!;
     setSelection(current=>reconcileHistorySelection(current,restored,activeWorkspace));
     if(restored.type==='floor'||restored.type==='roof'||restored.type==='elevation')setHistoryRevision(revision=>revision+1);
-    if(restored.type==='roof')setRoofConstructionActivation(undefined);
   },[activeWorkspace]);
   const handleUndo = useCallback(() => {
     if (appMode === 'report') {
@@ -774,7 +868,6 @@ function AppContent() {
     }catch(err){setStorageWarning(err instanceof Error?err.message:String(err))}
   },[appMode,reportingRedoStack,redoStack,state,document,activeWorkspace,restoreSnapshot]);
 
-  const [assemblyDeletion,setAssemblyDeletion]=useState<{project:typeof document;workspaceId:string;parentId:string}>();
 
   // Handle Deleting Selected CAD Element
   const handleDeleteSelected = useCallback(() => {
@@ -803,28 +896,8 @@ function AppContent() {
     if(selection.type==='foundation'&&foundationEntities){
       const ids=selection.ids??(selection.id?[selection.id]:[]);
       if(!ids.length)return;
-      const owners=activeWorkspace.foundationAssemblies??[];
-      const target=foundationDeletionTarget(owners,ids);
-      if(primaryDraft||activeTrace){
-        setStorageWarning('Apply or cancel the active construction draft before deleting.');
-        return;
-      }
-      if(target.kind==='complete'){
-        setStorageWarning('');
-        setAssemblyDeletion({project:document,workspaceId:activeWorkspace.id,parentId:target.parent.id});
-        return;
-      }
-      if(target.kind!=='independent'){
-        setStorageWarning(target.kind==='partial'?'Select all assembly components in Geometry, then choose Delete assembly.':'Delete one complete assembly at a time. Select independent components separately.');
-        return;
-      }
-      const plan=planFoundationDeletion(foundationEntities,ids);
-      const affected=new Set(plan.removed.map(entity=>entity.id));
-      if(owners.some(parent=>parent.children.some(child=>affected.has(child.entityId)))){
-        setStorageWarning('An assembly depends on this selection. Resolve that dependency before deleting.');
-        return;
-      }
-      if(window.confirm('Delete '+ids.length+' selected foundation components and '+plan.dependentCount+' dependent components?')&&handleFoundationChange(plan.remaining))setSelection({type:'none'});
+      const remaining=deleteFoundationSelection(foundationEntities,ids);
+      if(handleFoundationChange(remaining))setSelection({type:'none'});
       return;
     }
     if(selection.type==='roof'&&roofEntities){
@@ -936,7 +1009,7 @@ function AppContent() {
     });
 
     setSelection({ type: 'none' });
-  }, [selection, state, handleStateChange, roofEntities, handleRoofChange, foundationEntities, handleFoundationChange, activeWorkspace, document, primaryDraft, activeTrace]);
+  }, [selection, state, handleStateChange, roofEntities, handleRoofChange, foundationEntities, handleFoundationChange, activeWorkspace, document]);
 
   // Clipboard Operations
   const handleCopy = useCallback(() => {
@@ -1078,41 +1151,7 @@ function AppContent() {
       rooms: state.rooms.filter(r => ids.has(r.id) && r.wallIds.every(id => walls.some(w => w.id === id))) });
   }, [selection, state, handlePaste]);
 
-  const polygonRoofDraftActive = useRef(false);
-  const reportPolygonRoofDraft = useCallback((active: boolean) => { polygonRoofDraftActive.current = active; }, []);
-  const confirmPolygonRoofInterruption = () => !polygonRoofDraftActive.current
-    || window.confirm('Discard the current polygon roof assembly draft?');
-  const roofPolygonSnapshot = useRef<{ document: ProjectDocument; generation: number; context: ReturnType<typeof roofPolygonContext> } | null>(null);
-  const readRoofPolygonContext = useCallback(() => {
-    const source = currentDocument.current;
-    const epoch = generation.current;
-    const existing = roofPolygonSnapshot.current;
-    if (existing?.document === source && existing.generation === epoch) return existing.context;
-    const context = roofPolygonContext(source, epoch);
-    roofPolygonSnapshot.current = { document: source, generation: epoch, context };
-    return context;
-  }, []);
-  const applyPolygonRoof = (preview: PolygonRoofPreview, input: PolygonRoofInput): string | null => {
-    const live = readRoofPolygonContext();
-    if (currentDocument.current !== document || !live || !polygonRoofPreviewIsCurrent(preview, live, input)) {
-      return 'Roof construction changed. Preview the assembly again.';
-    }
-    try {
-      const { entities } = buildPolygonRoofCandidate(preview.geometry, {
-        workspaceId: live.workspaceId, existingEntities: live.entities, allocateId: roofPolygonAllocator(live, uuidv4),
-      });
-      if (!handleRoofChange([...live.entities, ...entities])) return 'The roof assembly could not be applied. Review the current roof.';
-      selectGeneratedRoof(entities);
-      return null;
-    } catch (error) {
-      return polygonRoofMessage(error instanceof Error ? error.message : '');
-    }
-  };
-
   function resetWorkspaceInteraction() {
-    polygonRoofDraftActive.current = false;
-    setPendingCorrectionOutline(undefined);
-    setTraceEdit(undefined);
     generation.current++;
     setWorkspaceEpoch(n => n + 1);
     setSelection({ type: 'none' }); setContextMenu(null); setClipboard(null);
@@ -1121,8 +1160,6 @@ function AppContent() {
   }
   function installDocument(next: ProjectDocument, dirty: boolean, reset = true) {
     if (reset) {
-      setTracedAssemblies({});
-      setPrimaryDrafts({});
       histories.current.clear(); setHistory([]); setRedoStack([]); resetWorkspaceInteraction();
     }
     currentDocument.current = next; setDocument(next); setIsDirty(dirty);
@@ -1133,7 +1170,6 @@ function AppContent() {
       let next = operation(before);
       if (next === before) return;
       if (next.activeWorkspaceId !== before.activeWorkspaceId) {
-        if (!confirmPolygonRoofInterruption()) return;
         histories.current.set(before.activeWorkspaceId, { history, redo: redoStack });
         const h = histories.current.get(next.activeWorkspaceId);
         setHistory(h?.history || []); setRedoStack(h?.redo || []);
@@ -1149,7 +1185,6 @@ function AppContent() {
   function loadDocument(value: unknown, dirty = true) {
     const next = normalizeProjectInput(value);
     if (isDirty && !window.confirm('Replace the current unsaved project? Save or export it first if needed.')) return;
-    if (!confirmPolygonRoofInterruption()) return;
     installDocument(next, dirty);
     setIsProjectDirectoryOpen(false);
   }
@@ -1252,7 +1287,6 @@ function AppContent() {
   }, [handleCopy, handleCut, handlePaste, handleDuplicate, handleDeleteSelected, handleUndo, handleRedo, recovery, roofEntities, foundationEntities, isElevationWorkspace]);
 
   const handleNewBlankProject = async () => {
-    if (!confirmPolygonRoofInterruption()) return;
     if (isDirty && !window.confirm('Replace the current unsaved project?')) return;
     const origin = currentDocument.current;
     const token = generation.current;
@@ -1338,9 +1372,7 @@ function AppContent() {
     });
   }, []);
 
-  const draftBlocksDrawing=!!primaryDraft||!!activeTrace||pendingCorrectionOutline?.workspaceId===activeWorkspace.id||!!traceEdit;
   const [roofPlaneMode,setRoofPlaneMode]=useState<'rectangle'|'polygon'>('rectangle');
-  const [roofAssemblyHost,setRoofAssemblyHost]=useState<HTMLDivElement|null>(null);
   const [tapeReferenceRequest,setTapeReferenceRequest]=useState(0);
   const handleToolChange = useCallback((tool: ActiveTool) => {
     setStartCardDismissed(true);
@@ -1354,12 +1386,6 @@ function AppContent() {
       !candidateTool.startsWith('elevation_')
         ? 'select'
         : candidateTool;
-    if (nextTool !== activeTool && !confirmPolygonRoofInterruption()) return;
-    if(draftBlocksDrawing&&nextTool!=='select'){
-      setStorageWarning('Review, apply or cancel the active construction draft before starting another drawing operation.');
-      return;
-    }
-    setTraceEdit(undefined);
     if (requestedCalibrationRef) {
       setTapeReferenceRequest((n) => n + 1);
     }
@@ -1372,10 +1398,12 @@ function AppContent() {
       clearSnapSetting();
     }
     setActiveTool(nextTool);
+    setRoofEdgeIdentification(undefined);
+    setRoofSegmentIdentification(undefined);
     if (nextTool !== 'select' && nextTool !== 'ruler_measure' && nextTool !== 'roof_opening' && nextTool !== 'roof_vertex' && nextTool !== 'roof_generate') {
       setSelection({ type: 'none' });
     }
-  }, [activeTool, draftBlocksDrawing, isElevationWorkspace, state.settings, handleUpdateSettings, previousSnapSetting, clearSnapSetting]);
+  }, [activeTool, isElevationWorkspace, state.settings, handleUpdateSettings, previousSnapSetting, clearSnapSetting]);
 
   // Real-Time Material Take-Off calculation
   const emptyReport = useMemo(() => calculateMTO(createBlankProject()), []);
@@ -1491,11 +1519,23 @@ function AppContent() {
       {/* 2. MAIN 3-PANEL WORKSPACE */}
       <div className="flex-1 flex overflow-hidden relative">
         {/* Left CAD Tool Palette */}
-        {foundationEntities ? <FoundationToolbar activeTool={activeTool} draftBlocksDrawing={draftBlocksDrawing} onSelectTool={tool=>{
-          setStandardPrimary(false);
-          if(tool==='foundation_slab'){setSlabMode('rectangle');setStandardSlab(false);}
-          handleToolChange(tool);
-        }} onStandardPrimary={(tool,mode)=>{setStandardPrimary(true);setSlabMode(mode);handleToolChange(tool)}} onStandardSlab={mode=>{setStandardPrimary(false);setStandardSlab(true);setSlabMode(mode);handleToolChange('foundation_slab')}}/> : roofEntities ? <RoofToolbar activeTool={activeTool} planeMode={roofPlaneMode} onSelectTool={handleToolChange} onPlaneMode={mode=>{
+        {foundationEntities ? <FoundationToolbar
+          activeTool={activeTool}
+          areaMode={foundationAreaMode}
+          metric={state.settings.unitSystem === 'metric'}
+          draftOptions={foundationDraftOptions}
+          onDraftOptionsChange={setFoundationDraftOptions}
+          onSelectTool={(tool) => {
+            if (tool === 'foundation_slab' || tool === 'foundation_pad') {
+              setFoundationAreaMode('rectangle');
+            }
+            handleToolChange(tool);
+          }}
+          onSelectAreaTool={(tool, mode) => {
+            setFoundationAreaMode(mode);
+            handleToolChange(tool);
+          }}
+        /> : roofEntities ? <RoofToolbar activeTool={activeTool} planeMode={roofPlaneMode} draftOptions={roofDraftOptions} onDraftOptionsChange={setRoofDraftOptions} onSelectTool={handleToolChange} onPlaneMode={mode=>{
           setRoofPlaneMode(mode);
           handleToolChange('roof_plane');
         }}/> : isElevationWorkspace ? <ElevationToolbar activeTool={activeTool} onSelectTool={handleToolChange} assemblies={activeWorkspace.elevationAssemblies ?? []} draftOptions={elevationDraftOptions} onDraftOptionsChange={setElevationDraftOptions} /> : <Toolbar
@@ -1546,29 +1586,23 @@ function AppContent() {
             highlightedGableId={highlightedGableId}
             historyRevision={activeWorkspace.type==='floor'||activeWorkspace.type==='roof'||activeWorkspace.type==='elevation'?historyRevision:0}
             foundationEntities={foundationEntities}
-            foundationPreview={foundationGhost?.workspaceId===activeWorkspace.id&&foundationGhost.source===foundationEntities?foundationGhost.members:undefined}
-            foundationFilter={visibleFoundationKind}
-            slabMode={slabMode}
-            standardSlab={standardSlab}
-            standardPrimary={standardPrimary}
-            primaryDraft={primaryDraft}
-            onConfigurePrimary={draft=>{
-              setPrimaryDrafts(drafts=>({...drafts,[activeWorkspace.id]:draft}));
-              setSelection({type:'none'});
-            }}
+            foundationAreaMode={foundationAreaMode}
+            foundationDraftOptions={foundationDraftOptions}
             onFoundationChange={handleFoundationChange}
-            onConfigureTracedAssembly={handleTracedAssembly}
-            assemblyDraftOutline={activeTrace?.input.trace.vertices.map(v=>v.point)??(pendingCorrectionOutline?.workspaceId===activeWorkspace.id?pendingCorrectionOutline.points:undefined)}
-            traceCorrection={traceEdit?.document===document?traceEdit:undefined}
+            onFoundationCommitWalls={handleFoundationCommitWalls}
+            onFoundationCommitPerimeter={handleFoundationCommitPerimeter}
+            onFoundationCommitSlab={handleFoundationCommitSlab}
+            onFoundationCommitPad={handleFoundationCommitPad}
+            onFoundationCommitSpecialist={handleFoundationCommitSpecialist}
             roofEntities={roofEntities}
             identifiedRoofEdges={roofEdgeIdentification?.source===roofEntities &&
               roofEdgeIdentification?.selection===selection && roofEdgeIdentification.workspaceId===activeWorkspace.id
               ? roofEdgeIdentification.ids : undefined}
+            identifiedRoofSegment={roofSegmentIdentification?.source===roofEntities &&
+              roofSegmentIdentification?.selection===selection && roofSegmentIdentification.workspaceId===activeWorkspace.id
+              ? roofSegmentIdentification.segment : null}
             roofPlaneMode={roofPlaneMode}
-            roofAssemblyHost={roofAssemblyHost}
-            readRoofPolygonContext={readRoofPolygonContext}
-            reportPolygonRoofDraft={reportPolygonRoofDraft}
-            onApplyPolygonRoof={applyPolygonRoof}
+            roofDraftOptions={roofDraftOptions}
             onGeneratedRoof={selectGeneratedRoof}
             onRoofChange={handleRoofChange}
             commitDraftPlacement={commitDraftPlacement}
@@ -1616,26 +1650,39 @@ function AppContent() {
             )}
         </div>
 
-        {foundationEntities && <FoundationInspector primaryDraft={primaryDraft} onCancelPrimaryDraft={clearPrimaryDraft} assemblies={activeWorkspace.foundationAssemblies} activeConstructionDraft={!!activeTrace} ownedComponentIds={new Set(activeWorkspace.foundationAssemblies?.flatMap(parent=>parent.children.map(child=>child.entityId)))} assemblyControls={primaryDraft?null:<FoundationAssemblyPanel project={document} workspaceId={activeWorkspace.id} traced={activeTrace} deletionRequest={assemblyDeletion?.project===document&&assemblyDeletion.workspaceId===activeWorkspace.id?assemblyDeletion:undefined} onCancelTrace={clearTracedAssembly}
-          onDraftChange={draft=>setTracedAssemblies(old=>({...old,[activeWorkspace.id]:draft}))}
-          selectedIds={selection.type==='foundation'?selection.ids:undefined} selectedId={selection.type==='foundation'?(selection.id??selection.ids?.[0]):undefined} metric={state.settings.unitSystem==='metric'}
-          onTraceEdit={(trace,onMove)=>{
-            setActiveTool('select');
-            setTraceEdit(trace&&onMove?{document,trace,onMove:(index,point)=>{setTraceEdit(undefined);onMove(index,point)}}:undefined);
-          }} onApply={handleAssemblyApply} onPresets={handleFoundationPresets} onPreview={(members,outline)=>{
-            setPendingCorrectionOutline(outline?{workspaceId:activeWorkspace.id,points:outline}:undefined);
-            setFoundationGhost(members?{workspaceId:activeWorkspace.id,source:foundationEntities,members}:null);
+        {foundationEntities && <FoundationInspector
+          key={activeWorkspace.id}
+          workspaceId={activeWorkspace.id}
+          entities={foundationEntities}
+          selection={selection}
+          metric={state.settings.unitSystem === 'metric'}
+          onSelect={setSelection}
+          onDelete={handleDeleteSelected}
+          onUpdateWalls={(wallIds, patch: { widthFt?: number | null; heightFt?: number | null; material?: string; wallOpenings?: WallOpening[] }) => {
+            handleFoundationChange(updateFoundationWalls(foundationEntities, wallIds, patch));
           }}
-          onSelectChildren={ids=>setSelection(ids.length?{type:'foundation',ids}:{type:'none'})}/>} metric={state.settings.unitSystem==='metric'} key={activeWorkspace.id} onPreview={members=>setFoundationGhost(members?{workspaceId:activeWorkspace.id,source:foundationEntities,members}:null)} filter={visibleFoundationKind} onFilter={kind=>{setFoundationFilter({workspaceId:activeWorkspace.id,kind});setSelection({type:'none'})}} workspaceId={activeWorkspace.id} entities={foundationEntities} selection={selection} onChange={entities=>{
-          if(!handleFoundationChange(entities))return false;
-          if(primaryDraft&&entities.some(entity=>entity.id===primaryDraft.id)){
-            clearPrimaryDraft();
-            setSelection({type:'foundation',id:primaryDraft.id});
-          }
-          return true;
-        }} onSelect={setSelection} onDelete={handleDeleteSelected}/>}
-        {roofEntities && <RoofInspector historyRevision={historyRevision} activateConstruction={roofConstructionActivation===selection?selection:undefined} onAssemblyHost={setRoofAssemblyHost} key={activeWorkspace.id} metric={state.settings.unitSystem==='metric'} workspaceId={activeWorkspace.id} entities={roofEntities} selection={selection} onChange={handleRoofChange} onSelect={setSelection} onDelete={handleDeleteSelected}
-          onIdentifyEdges={ids=>setRoofEdgeIdentification(ids.length?{source:roofEntities,selection,workspaceId:activeWorkspace.id,ids}:undefined)}/>}
+          onToggleWallStripFooting={(wallIds, config) => {
+            handleFoundationChange(toggleWallStripFooting(foundationEntities, wallIds, config, uuidv4));
+          }}
+          onToggleWallExterior={(wallIds, purpose, config) => {
+            handleFoundationChange(toggleWallExteriorLayer(foundationEntities, wallIds, purpose, config, uuidv4));
+          }}
+          onToggleWallDrainage={(wallIds, config) => {
+            handleFoundationChange(toggleWallDrainage(foundationEntities, wallIds, config, uuidv4));
+          }}
+          onCreateInteriorSlab={(polygon) => {
+            handleFoundationCommitSlab(polygon, 'Closed-loop interior slab');
+          }}
+          onToggleSlabUnderLayer={(slabId, purpose, config) => {
+            handleFoundationChange(toggleSlabUnderLayer(foundationEntities, slabId, purpose, config, uuidv4));
+          }}
+          onUpdateEntities={(entityIds, updater) => {
+            handleFoundationChange(updateFoundationEntities(foundationEntities, entityIds, updater));
+          }}
+        />}
+        {roofEntities && <RoofInspector key={activeWorkspace.id} metric={state.settings.unitSystem==='metric'} workspaceId={activeWorkspace.id} entities={roofEntities} selection={selection} onChange={handleRoofChange} onSelect={setSelection} onDelete={handleDeleteSelected}
+          onIdentifyEdges={handleIdentifyRoofEdges}
+          onIdentifySegment={handleIdentifyRoofSegment}/>}
         {/* Right Real-time MTO Take-Off Matrix */}
         {reportable && <MtoMatrixPanel
           state={state}

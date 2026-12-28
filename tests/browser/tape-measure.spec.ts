@@ -179,18 +179,16 @@ test('UTM-R1: cross-workspace activation (Floor, Roof, Foundation), draft guard,
   await expect(page.getByRole('status', { name: 'Tape measure distance' })).toContainText(`10'-0"`);
   await clickCanvas(page, 490, 250);
 
-  // Active Foundation construction draft blocks M shortcut (UTM-D06)
+  // Foundation direct-commit slab does not lock out M shortcut
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'FOUNDATION COMPONENTS', exact: true }).click();
   await page.getByRole('button', { name: 'Draw rectangular slab', exact: true }).click();
   await clickCanvas(page, 250, 250);
   await clickCanvas(page, 450, 400);
-  await page.getByRole('button', { name: 'Specify slab construction', exact: true }).click();
-  await expect(page.getByLabel('Uncommitted foundation trace')).toBeVisible();
+  await expect(page.getByLabel('Uncommitted foundation trace')).toHaveCount(0);
   await page.keyboard.press('m');
-  await expect(foundationTapeBtn).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.getByRole('alert')).toContainText('Review, apply or cancel the active construction draft');
+  await expect(foundationTapeBtn).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('UTM-R1: underlay calibration review, snapped-point rejection, committed geometry warning, Cancel/Apply, Undo/Redo, and independent workspace underlays', async ({ page }) => {
