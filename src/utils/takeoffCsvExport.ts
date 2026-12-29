@@ -25,6 +25,8 @@ export interface TakeoffCsvExportOptions {
   pricingSummary?: ProjectPricingSummary;
   branding?: CompanyBranding;
   exportDateIso?: string;
+  /** ELEV-PHOTO-R1: Active workspace names backed by rectified site-photo underlays. */
+  photoUnderlayWorkspaceNames?: string[];
 }
 
 export function buildTakeoffExportTitle(report: ProjectTakeoffReport): string {
@@ -67,7 +69,12 @@ export function generateTakeoffCsv(options: TakeoffCsvExportOptions): string {
     pricingSummary,
     branding,
     exportDateIso = new Date().toISOString(),
+    photoUnderlayWorkspaceNames,
   } = options;
+
+  const hasPhotoUnderlays = Boolean(
+    photoUnderlayWorkspaceNames && photoUnderlayWorkspaceNames.length > 0
+  );
 
   const isSubset = exportRows.length < totalVisibleRowCount;
   const lines: string[] = [];
@@ -104,6 +111,9 @@ export function generateTakeoffCsv(options: TakeoffCsvExportOptions): string {
       : 'Unpriced Material Takeoff',
   ]);
   pushRow(['Completeness Status', report.completeness.status.toUpperCase()]);
+  if (hasPhotoUnderlays && photoUnderlayWorkspaceNames) {
+    pushRow(['Site Photo Underlays', photoUnderlayWorkspaceNames.join('; ')]);
+  }
   pushRow([]);
 
   // 2. Main Material Schedule
@@ -215,12 +225,20 @@ export function generateTakeoffCsv(options: TakeoffCsvExportOptions): string {
   }
 
   // 5. Unresolved Requirements & Conflicts
-  if (report.issues.length > 0) {
+  if (report.issues.length > 0 || hasPhotoUnderlays) {
     pushRow([]);
     pushRow(['Unresolved Requirements, Scale Gates & Conflicts']);
     pushRow(['Severity', 'Code', 'Workspace', 'Message']);
     for (const iss of report.issues) {
       pushRow([iss.severity, iss.code, iss.workspaceName ?? '', iss.message]);
+    }
+    if (hasPhotoUnderlays && photoUnderlayWorkspaceNames) {
+      pushRow([
+        'info',
+        'ELEV-PHOTO-R1',
+        photoUnderlayWorkspaceNames.join('; '),
+        'Exterior elevation measurements derived from rectified site photo underlay(s); verify critical dimensions on site before ordering.',
+      ]);
     }
   }
 

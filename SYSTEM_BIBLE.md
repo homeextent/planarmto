@@ -243,6 +243,16 @@ Future imports validate material identity, specification, currency and compatibl
 
 PlanarMTO remains the material measurement authority. TIG Estimating is the prospective comprehensive estimating authority. Future optional exchange may carry project/workspace IDs, stable material and measurement identities, specifications, units, net quantities, purchasing adjustments and adjusted quantities, source geometry/drawing references, completeness, exclusions and unresolved requirements. Priced schedules may include optional rates, material costs, date/source and pricing gaps. A receiving estimator may reconcile or replace rates while preserving measured quantities and preventing duplicate quantities, waste, pricing and other adjustments. Direct connectivity, APIs, shared data models or infrastructure, and platform consolidation require separate review and authorization. Interoperability carries no binding milestone or release dependency.
 
+#### Downstream TIG Estimating Handoff Contract
+
+**TIG Estimating** (`engine/planarmto_import.py`) directly consumes the `C.2` Takeoff CSV export (`src/utils/takeoffCsvExport.ts`), reading:
+- **Section 1 (Metadata Header Block):** Project/report metadata including `Site Photo Underlays`.
+- **Section 2 (Main Material Schedule):** Exact 15-column base schedule headers and 20-column priced schedule headers (columns 1–20).
+- **Section 4 (`Explicit Exclusions (With Reasons)`):** Explicit workspace and manual scope exclusions.
+- **Section 5 (`Unresolved Requirements, Scale Gates & Conflicts`):** Structured disclosures including `UWS-PRJ-08`, `EXT-AUTH-R1-A`, and `ELEV-PHOTO-R1`.
+
+**Protected Downstream Contract:** The exact column order of columns 1–20 in Section 2 and the Section 5 disclosure structure (`Severity`, `Code`, `Workspace`, `Message`) are a **protected downstream contract**. Any new metadata rows or disclosures added to the `C.2` Takeoff CSV export must remain strictly additive without reordering, renaming, or removing existing columns or disclosure fields.
+
 ## Architectural direction and governing principles — C.1C staging
 
 This section governs all subsequent development and takes precedence over older engine descriptions below. Historically, production v2.15.1 was a separate baseline; current production `main` is live at `v2.17.0` (`600f2ef`) with `RETAIL-SYNC-R1` (`v2.16.2`–`v2.16.3`) live alongside preserved legacy rate assets. Preserve valid historical floor formulas as regression references; do not infer roof, foundation or site quantities from floor gross area. Roof-specific measurement is integrated; generic CAD tools in foundation/site workspaces do not establish specialist measurement authority.
