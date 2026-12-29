@@ -7,7 +7,11 @@
  */
 
 import type { ActiveTool } from '../../types';
-import type { Point, SiteEntity } from '../../engine/measurements/measurementTypes';
+import {
+  getSiteLinePoints,
+  type Point,
+  type SiteEntity,
+} from '../../engine/measurements/measurementTypes';
 import type { TrackingReference } from '../../engine/objectSnapTracking';
 import {
   isSiteDeckChildEdge,
@@ -52,7 +56,7 @@ export function isSiteDrawingTool(tool: ActiveTool): boolean {
 /**
  * Map a Site drawing tool + active area sub-mode to a Stage 1 `DraftPrimitive`.
  * - Linear tools (`site_trench`, `site_retaining_wall`, `site_fence`, `site_curb`, `site_drainage`) →
- *   chained line segments (`requiresOrtho: false`, supports `Hold-S`).
+ *   continuous open `'polyline'` (`requiresOrtho: false`, supports `Hold-S`, Enter / double-click / `Finish run`).
  * - Area tools (`site_excavation`, `site_fill`, `site_hardscape`, `site_landscape`, `site_deck`) →
  *   opposite-corner free-form rectangle (`isRectangleDiagonal: true`, `UWS-DRF-07`) or
  *   free-form polygon (`requiresOrtho: false`).
@@ -68,8 +72,8 @@ export function resolveSitePrimitive(
     case 'site_curb':
     case 'site_drainage':
       return {
-        primitive: 'line',
-        chained: true,
+        primitive: 'polyline',
+        chained: false,
         constraint: { requiresOrtho: false, isRectangleDiagonal: false },
       };
     case 'site_excavation':
@@ -154,12 +158,26 @@ export function createSiteGeometryProvider(
           continue;
         }
       }
-      const excludedEnd =
-        excludeHandle?.entityId === e.id ? excludeHandle.endpoint : undefined;
-      if (excludedEnd !== 'start') addVertex(`${e.id}:s`, e.start);
-      if (excludedEnd !== 'end') addVertex(`${e.id}:e`, e.end);
-      if (!excludedEnd) {
-        segments.push([e.start, e.end]);
+      const pts = getSiteLinePoints(e);
+      let excludedIdx: number | undefined;
+      if (excludeHandle?.entityId === e.id) {
+        if (excludeHandle.vertexIndex !== undefined) {
+          excludedIdx = excludeHandle.vertexIndex;
+        } else if (excludeHandle.endpoint === 'start') {
+          excludedIdx = 0;
+        } else if (excludeHandle.endpoint === 'end') {
+          excludedIdx = pts.length - 1;
+        }
+      }
+      for (let i = 0; i < pts.length; i++) {
+        if (i !== excludedIdx) {
+          addVertex(`${e.id}:v:${i}`, pts[i]);
+        }
+      }
+      for (let i = 0; i < pts.length - 1; i++) {
+        if (i !== excludedIdx && i + 1 !== excludedIdx) {
+          segments.push([pts[i], pts[i + 1]]);
+        }
       }
     } else if (e.kind === 'siteCount') {
       addVertex(`${e.id}:p`, e.point);

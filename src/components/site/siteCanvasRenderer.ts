@@ -8,7 +8,11 @@
  * previews, Stage 1 snap markers / OST tracking guides, active draft previews, and marquee boxes.
  */
 
-import type { Point, SiteEntity } from '../../engine/measurements/measurementTypes';
+import {
+  getSiteLinePoints,
+  type Point,
+  type SiteEntity,
+} from '../../engine/measurements/measurementTypes';
 import type { DraftPrimitive, DraftingSnapResult } from '../cad';
 import { isPointInPolygon } from '../../engine/cadMath';
 import { rectanglePoints } from '../../engine/precisionDrafting';
@@ -21,6 +25,7 @@ import {
 } from '../../engine/measurements/site/siteController';
 import {
   SITE_DECK_EDGE_LABELS,
+  siteLineLength,
   type SiteCountPurpose,
   type SiteDeckEdgePurpose,
 } from '../../engine/measurements/site/siteMeasurements';
@@ -28,7 +33,7 @@ import { formatSiteQuantity } from '../../engine/measurements/site/siteTakeoff';
 
 export type SiteHandleTarget =
   | { entityId: string; kind: 'vertex'; index: number }
-  | { entityId: string; kind: 'endpoint'; end: 'start' | 'end' };
+  | { entityId: string; kind: 'line_vertex'; index: number };
 
 export interface SiteMovePreview {
   entities: readonly SiteEntity[];
@@ -67,11 +72,12 @@ export function hitTestSiteHandle(
       }
     }
   } else if (target.kind === 'siteLine' && !isSiteDeckChildEdge(target)) {
-    if (Math.hypot(target.start.x - world.x, target.start.y - world.y) <= tolerance) {
-      return { entityId: target.id, kind: 'endpoint', end: 'start' };
-    }
-    if (Math.hypot(target.end.x - world.x, target.end.y - world.y) <= tolerance) {
-      return { entityId: target.id, kind: 'endpoint', end: 'end' };
+    const pts = getSiteLinePoints(target);
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i];
+      if (Math.hypot(p.x - world.x, p.y - world.y) <= tolerance) {
+        return { entityId: target.id, kind: 'line_vertex', index: i };
+      }
     }
   }
   return null;
@@ -116,10 +122,16 @@ export function hitTestSiteEntity(
   const hitLine = reversed.find((e) => {
     if (e.kind !== 'siteLine' || isSiteDeckChildEdge(e)) return false;
     const fp = siteFootprint(e);
-    return (
-      (fp && isPointInPolygon(world, fp)) ||
-      segmentDistance(world, e.start, e.end).distance <= tolerance
-    );
+    if (fp && isPointInPolygon(world, fp)) return true;
+    const pts = getSiteLinePoints(e);
+    const halfWidth = e.widthFt && e.widthFt > 0 ? e.widthFt / 2 : 0;
+    const hitTol = Math.max(tolerance, halfWidth);
+    for (let i = 0; i < pts.length - 1; i++) {
+      if (segmentDistance(world, pts[i], pts[i + 1]).distance <= hitTol) {
+        return true;
+      }
+    }
+    return false;
   });
   if (hitLine) return hitLine;
 
@@ -149,7 +161,7 @@ export function siteWindowSelection(
       e.kind === 'siteRegion'
         ? e.polygon
         : e.kind === 'siteLine'
-          ? [e.start, e.end]
+          ? getSiteLinePoints(e)
           : [e.point];
     const match = crossing ? pts.some(inside) : pts.every(inside);
     if (match) hits.push(e.id);
@@ -443,6 +455,7 @@ function drawSnapGuidesAndMarker(
 export function renderSiteWorkspace(params: {
   ctx: CanvasRenderingContext2D;
   worldToScreen: (x: number, y: number) => Point;
+  scalePxPerFt?: number;
   entities: readonly SiteEntity[];
   selectedIds: readonly string[];
   hoveredEntityId: string | null;
@@ -464,6 +477,7 @@ export function renderSiteWorkspace(params: {
   const {
     ctx,
     worldToScreen,
+    scalePxPerFt,
     entities,
     selectedIds,
     hoveredEntityId,
@@ -486,6 +500,14 @@ export function renderSiteWorkspace(params: {
   const selectedSet = new Set(selectedIds);
   const identifiedEdgeSet = new Set(identifiedEdgeIds);
   const entityById = new Map(entities.map((e) => [e.id, e]));
+  const pxPerFt =
+    scalePxPerFt && scalePxPerFt > 0
+      ? scalePxPerFt
+      : (() => {
+          const p0 = worldToScreen(0, 0);
+          const p1 = worldToScreen(1, 0);
+          return Math.max(1, Math.hypot(p1.x - p0.x, p1.y - p0.y));
+        })();
 
   // 1. Committed Site entities: regions -> standalone lines -> deck child edges -> point counts (top)
   const ordered = [
@@ -609,47 +631,81 @@ export function renderSiteWorkspace(params: {
         ctx.fillText(pill, mx, my);
       }
     } else if (e.kind === 'siteLine') {
-      const fp = siteFootprint(e);
-      if (fp) {
-        const fpts = fp.map((p) => worldToScreen(p.x, p.y));
-        ctx.beginPath();
-        fpts.forEach((p, idx) => (idx ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
-        ctx.closePath();
-        ctx.fillStyle = style.fill;
-        ctx.fill();
-        ctx.strokeStyle = isSelected ? '#38bdf8' : style.stroke;
-        ctx.lineWidth = 1.25;
-        ctx.setLineDash([4, 3]);
-        ctx.stroke();
-        ctx.setLineDash([]);
+      const pts = getSiteLinePoints(e);
+      const spts = pts.map((p) => worldToScreen(p.x, p.y));
+
+      // Continuous trench physical-width ribbon (zero overlapping boxes at bends)
+      if (e.widthFt && e.widthFt > 0) {
+        const fp = siteFootprint(e);
+        if (fp) {
+          const fpts = fp.map((p) => worldToScreen(p.x, p.y));
+          ctx.beginPath();
+          fpts.forEach((p, idx) => (idx ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+          ctx.closePath();
+          ctx.fillStyle = style.fill;
+          ctx.fill();
+          ctx.strokeStyle = isSelected ? '#38bdf8' : style.stroke;
+          ctx.lineWidth = 1.25;
+          ctx.lineJoin = 'miter';
+          ctx.setLineDash([4, 3]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else if (spts.length >= 2) {
+          // Single-pass round-join stroke fallback for closed loops, tight hairpins, or short-leg bends
+          ctx.beginPath();
+          spts.forEach((p, idx) => (idx ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+          ctx.strokeStyle = style.fill;
+          ctx.lineWidth = Math.max(4, e.widthFt * pxPerFt);
+          ctx.lineJoin = 'round';
+          ctx.lineCap = 'butt';
+          ctx.stroke();
+        }
       }
-      const s = worldToScreen(e.start.x, e.start.y);
-      const t = worldToScreen(e.end.x, e.end.y);
+
+      // Single continuous stroked centreline / linear path
       ctx.beginPath();
-      ctx.moveTo(s.x, s.y);
-      ctx.lineTo(t.x, t.y);
+      spts.forEach((p, idx) => (idx ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
       ctx.strokeStyle = isSelected ? '#38bdf8' : isHovered ? '#fef08a' : style.stroke;
       ctx.lineWidth = isSelected ? (style.lineWidth ?? 2.5) + 1.25 : (style.lineWidth ?? 2.5);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
       if (style.dashed || isExcluded) ctx.setLineDash(style.dashPattern ?? [7, 4]);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Fence post dots along segment for clear visual distinction
+      // Fence post dots distributed across every leg without duplicating shared corner posts
       if (e.purpose === 'fence') {
-        const segPx = Math.hypot(t.x - s.x, t.y - s.y);
-        const steps = Math.max(2, Math.min(18, Math.floor(segPx / 28)));
         ctx.fillStyle = isSelected ? '#38bdf8' : style.stroke;
-        for (let i = 0; i <= steps; i++) {
-          const frac = i / steps;
-          ctx.beginPath();
-          ctx.arc(s.x + (t.x - s.x) * frac, s.y + (t.y - s.y) * frac, 2.5, 0, Math.PI * 2);
-          ctx.fill();
+        for (let seg = 0; seg < spts.length - 1; seg++) {
+          const a = spts[seg];
+          const b = spts[seg + 1];
+          const segPx = Math.hypot(b.x - a.x, b.y - a.y);
+          const steps = Math.max(2, Math.min(18, Math.floor(segPx / 28)));
+          const startStep = seg === 0 ? 0 : 1;
+          for (let j = startStep; j <= steps; j++) {
+            const frac = j / steps;
+            ctx.beginPath();
+            ctx.arc(a.x + (b.x - a.x) * frac, a.y + (b.y - a.y) * frac, 2.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
 
-      const mx = (s.x + t.x) / 2;
-      const my = (s.y + t.y) / 2;
-      const lenFt = Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y);
+      // Single clean callout pill centered on the longest leg (avoids colliding with bend handles)
+      let longestIdx = 0;
+      let longestLen = -1;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const segLen = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+        if (segLen > longestLen) {
+          longestLen = segLen;
+          longestIdx = i;
+        }
+      }
+      const sBest = spts[longestIdx];
+      const tBest = spts[longestIdx + 1];
+      const mx = (sBest.x + tBest.x) / 2;
+      const my = (sBest.y + tBest.y) / 2;
+      const lenFt = siteLineLength(e);
       const badge = `${siteEntityLabel(e)} · ${formatSiteQuantity(lenFt, 'LF', metric)}`;
       ctx.font = '600 10px monospace';
       const bw = ctx.measureText(badge).width + 10;
@@ -663,10 +719,10 @@ export function renderSiteWorkspace(params: {
       ctx.textBaseline = 'middle';
       ctx.fillText(badge, mx, my - 10);
 
-      // Subtle Start / End micro-labels on selected sloped trenches
+      // Exactly one Start badge at points[0] and one End badge at points[last] for selected sloped trenches
       if (e.purpose === 'trench' && e.depthMode === 'sloped' && (isSelected || isHovered)) {
-        drawEndMicroPill(ctx, s, 'Start', -14);
-        drawEndMicroPill(ctx, t, 'End', -14);
+        drawEndMicroPill(ctx, spts[0], 'Start', -14);
+        drawEndMicroPill(ctx, spts[spts.length - 1], 'End', -14);
       }
     } else if (e.kind === 'siteCount') {
       const sp = worldToScreen(e.point.x, e.point.y);
@@ -711,13 +767,12 @@ export function renderSiteWorkspace(params: {
           ctx.stroke();
         });
       } else if (sel.kind === 'siteLine' && !isSiteDeckChildEdge(sel)) {
-        (['start', 'end'] as const).forEach((endKey) => {
-          const pt = sel[endKey];
+        getSiteLinePoints(sel).forEach((pt, idx) => {
           const sp = worldToScreen(pt.x, pt.y);
           const hot =
             hoveredHandle?.entityId === sel.id &&
-            hoveredHandle.kind === 'endpoint' &&
-            hoveredHandle.end === endKey;
+            hoveredHandle.kind === 'line_vertex' &&
+            hoveredHandle.index === idx;
           ctx.beginPath();
           ctx.arc(sp.x, sp.y, hot ? 7 : 5.5, 0, Math.PI * 2);
           ctx.fillStyle = hot ? '#fbbf24' : '#ffffff';
@@ -752,11 +807,10 @@ export function renderSiteWorkspace(params: {
         ctx.fill();
         ctx.stroke();
       } else if (e.kind === 'siteLine') {
-        const s = worldToScreen(e.start.x, e.start.y);
-        const t = worldToScreen(e.end.x, e.end.y);
+        const lpts = getSiteLinePoints(e).map((p) => worldToScreen(p.x, p.y));
         ctx.beginPath();
-        ctx.moveTo(s.x, s.y);
-        ctx.lineTo(t.x, t.y);
+        lpts.forEach((p, idx) => (idx ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+        ctx.lineJoin = 'round';
         ctx.stroke();
       } else if (e.kind === 'siteCount') {
         const sp = worldToScreen(e.point.x, e.point.y);
@@ -818,18 +872,13 @@ export function renderSiteWorkspace(params: {
           ? formatSiteQuantity(projectedArea(ghostEntity.polygon), 'SF', metric)
           : 'Invalid polygon';
       } else if (ghostEntity.kind === 'siteLine') {
-        const s = worldToScreen(ghostEntity.start.x, ghostEntity.start.y);
-        const t = worldToScreen(ghostEntity.end.x, ghostEntity.end.y);
+        const lpts = getSiteLinePoints(ghostEntity).map((p) => worldToScreen(p.x, p.y));
         ctx.beginPath();
-        ctx.moveTo(s.x, s.y);
-        ctx.lineTo(t.x, t.y);
+        lpts.forEach((p, idx) => (idx ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+        ctx.lineJoin = 'round';
         ctx.stroke();
         badgeText = handlePreview.valid
-          ? formatSiteQuantity(
-              Math.hypot(ghostEntity.end.x - ghostEntity.start.x, ghostEntity.end.y - ghostEntity.start.y),
-              'LF',
-              metric
-            )
+          ? formatSiteQuantity(siteLineLength(ghostEntity), 'LF', metric)
           : 'Invalid length';
       }
       ctx.setLineDash([]);
@@ -892,6 +941,8 @@ export function renderSiteWorkspace(params: {
     preview
       .map((p) => worldToScreen(p.x, p.y))
       .forEach((p, idx) => (idx ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
     if (isRect && preview.length === 4) {
       ctx.closePath();
       ctx.fill();
@@ -923,13 +974,23 @@ export function renderSiteWorkspace(params: {
       const q = worldToScreen(draftCursor.x, draftCursor.y);
       ctx.fillStyle = '#e0f2fe';
       ctx.font = '12px monospace';
-      ctx.fillText(
-        isRect
-          ? `${formatLength(Math.abs(a.x - draftCursor.x))} × ${formatLength(Math.abs(a.y - draftCursor.y))}`
-          : formatLength(Math.hypot(draftCursor.x - a.x, draftCursor.y - a.y)),
-        q.x + 10,
-        q.y - 14
-      );
+      const segLen = Math.hypot(draftCursor.x - a.x, draftCursor.y - a.y);
+      let labelText: string;
+      if (isRect) {
+        labelText = `${formatLength(Math.abs(a.x - draftCursor.x))} × ${formatLength(Math.abs(a.y - draftCursor.y))}`;
+      } else if (draftPrimitive === 'polyline' && draftVertices.length >= 2) {
+        let placedLen = 0;
+        for (let i = 0; i < draftVertices.length - 1; i++) {
+          placedLen += Math.hypot(
+            draftVertices[i + 1].x - draftVertices[i].x,
+            draftVertices[i + 1].y - draftVertices[i].y
+          );
+        }
+        labelText = `${formatLength(segLen)} (Total ${formatLength(placedLen + segLen)})`;
+      } else {
+        labelText = formatLength(segLen);
+      }
+      ctx.fillText(labelText, q.x + 10, q.y - 14);
     }
     ctx.restore();
   }

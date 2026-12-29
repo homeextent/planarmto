@@ -24,6 +24,7 @@
  */
 
 import {
+  getSiteLinePoints,
   validateContributionSet,
   validateSpecialistEntities,
   type Point,
@@ -243,6 +244,17 @@ function edgeMatchesPolygonSegment(
   );
 }
 
+export function siteLineLength(
+  line: Pick<Extract<SiteEntity, { kind: 'siteLine' }>, 'start' | 'end' | 'points'>
+): number {
+  const pts = getSiteLinePoints(line);
+  let total = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    total += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+  }
+  return total;
+}
+
 export function validateSiteTopology(entities: SiteEntity[]): void {
   validateSpecialistEntities('site', entities);
   const byId = new Map(entities.map((e) => [e.id, e]));
@@ -257,8 +269,16 @@ export function validateSiteTopology(entities: SiteEntity[]): void {
         throw new Error('Site region must enclose a nonzero area: ' + e.id);
       }
     } else if (e.kind === 'siteLine') {
-      const len = Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y);
-      if (!Number.isFinite(len) || len <= 1e-8) {
+      const pts = getSiteLinePoints(e);
+      let totalLen = 0;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const segLen = Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+        if (!Number.isFinite(segLen) || segLen <= 1e-6) {
+          throw new Error('Invalid site line segment length: ' + e.id);
+        }
+        totalLen += segLen;
+      }
+      if (!Number.isFinite(totalLen) || totalLen <= 1e-6) {
         throw new Error('Invalid site line length: ' + e.id);
       }
       if (DECK_EDGE_PURPOSES.has(e.purpose)) {
@@ -371,7 +391,7 @@ export function measureSite(
 
   for (const e of active) {
     if (e.kind === 'siteLine') {
-      const lengthFt = Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y);
+      const lengthFt = siteLineLength(e);
 
       if (e.purpose === 'trench') {
         const preset: SiteTrenchPreset =

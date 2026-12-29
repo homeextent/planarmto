@@ -5,6 +5,7 @@ import {
   DraftingSnapEngine,
   DraftSessionController,
   cleanDraftPolygonVertices,
+  cleanDraftPolylinePoints,
   getHudOverrideLabel,
   resolveDraftDimension,
   resolveDraftModifiers,
@@ -296,6 +297,124 @@ test('DraftSessionController: line (chained), rectangle, polygon cleanup & doubl
     { x: 0, y: 0 },
   ]);
   assert.equal(cleaned.length, 4);
+});
+
+test('DraftSessionController: open polyline primitive (double-click, finishPolyline, 2-point run, closed loop, Escape/stepBack, keyboard Length)', () => {
+  const session = new DraftSessionController();
+  session.start('polyline');
+  assert.equal(session.canFinishPolyline, false);
+  assert.equal(session.finishPolyline().type, 'error');
+
+  // 1st click sets P0; double-click on P0 (< 6px / 300ms) is ignored without committing a 1-point run
+  assert.equal(
+    session.addPoint({ x: 0, y: 0 }, { screenX: 10, screenY: 10, timeMs: 0 }).type,
+    'point_added'
+  );
+  assert.equal(session.canFinishPolyline, false);
+  assert.equal(
+    session.addPoint({ x: 0.1, y: 0.1 }, { screenX: 11, screenY: 11, timeMs: 120 }).type,
+    'ignored_micro_vertex'
+  );
+
+  // Append P1 and P2, then commit via fast double-click on P2 without micro-vertex
+  assert.equal(
+    session.addPoint({ x: 20, y: 0 }, { screenX: 210, screenY: 10, timeMs: 500 }).type,
+    'point_added'
+  );
+  assert.equal(session.canFinishPolyline, true);
+  assert.equal(
+    session.addPoint({ x: 20, y: 15 }, { screenX: 210, screenY: 160, timeMs: 900 }).type,
+    'point_added'
+  );
+  const dblCommit = session.addPoint(
+    { x: 20.05, y: 15.05 },
+    { screenX: 211, screenY: 161, timeMs: 1050 }
+  );
+  assert.equal(dblCommit.type, 'commit_polyline');
+  if (dblCommit.type === 'commit_polyline') {
+    assert.deepEqual(dblCommit.points, [
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 20, y: 15 },
+    ]);
+  }
+  assert.equal(session.points.length, 0);
+
+  // Straight 2-point run commits cleanly via finishPolyline() (Enter / HUD Finish run)
+  session.addPoint({ x: 5, y: 5 }, { screenX: 50, screenY: 50, timeMs: 2000 });
+  session.addPoint({ x: 25, y: 5 }, { screenX: 250, screenY: 50, timeMs: 2400 });
+  const twoPt = session.finishPolyline();
+  assert.equal(twoPt.type, 'commit_polyline');
+  if (twoPt.type === 'commit_polyline') {
+    assert.deepEqual(twoPt.points, [
+      { x: 5, y: 5 },
+      { x: 25, y: 5 },
+    ]);
+  }
+
+  // Open polyline does NOT force-close on P0, so a 4-sided closed-loop fence returning to P0 commits cleanly
+  session.addPoint({ x: 0, y: 0 });
+  session.addPoint({ x: 40, y: 0 });
+  session.addPoint({ x: 40, y: 30 });
+  session.addPoint({ x: 0, y: 30 });
+  const backToStart = session.addPoint({ x: 0, y: 0 });
+  assert.equal(backToStart.type, 'point_added');
+  const loopCommit = session.finishPolyline();
+  assert.equal(loopCommit.type, 'commit_polyline');
+  if (loopCommit.type === 'commit_polyline') {
+    assert.equal(loopCommit.points.length, 5);
+    assert.deepEqual(loopCommit.points[0], { x: 0, y: 0 });
+    assert.deepEqual(loopCommit.points[4], { x: 0, y: 0 });
+  }
+
+  // stepBack() and cancel() preserve active 'polyline' primitive cleanly
+  session.addPoint({ x: 0, y: 0 });
+  session.addPoint({ x: 10, y: 0 });
+  session.addPoint({ x: 10, y: 10 });
+  assert.equal(session.stepBack(), true);
+  assert.equal(session.points.length, 2);
+  session.cancel();
+  assert.equal(session.points.length, 0);
+  assert.equal(session.getState().primitive, 'polyline');
+
+  // Sequential exact keyboard Length entry per leg via DimensionInputController
+  session.addPoint({ x: 0, y: 0 });
+  session.setCursor({ x: 5, y: 0.2 });
+  const leg1 = resolveDraftDimension(session.getState(), `24' 6"`, {
+    metric: false,
+    effectiveOrtho: true,
+  });
+  assert.equal(leg1.ok, true);
+  if (leg1.ok && leg1.kind === 'point') {
+    session.addPoint(leg1.point);
+    session.setCursor({ x: leg1.point.x, y: 10 });
+    const leg2 = resolveDraftDimension(session.getState(), '3048mm', {
+      metric: true,
+      effectiveOrtho: true,
+    });
+    assert.equal(leg2.ok, true);
+    if (leg2.ok && leg2.kind === 'point') {
+      session.addPoint(leg2.point);
+      const exactCommit = session.finishPolyline();
+      assert.equal(exactCommit.type, 'commit_polyline');
+      if (exactCommit.type === 'commit_polyline') {
+        assert.equal(exactCommit.points.length, 3);
+        assert.ok(Math.abs(exactCommit.points[1].x - 24.5) < 1e-6);
+        assert.ok(Math.abs(exactCommit.points[2].y - 10) < 1e-6);
+      }
+    }
+  }
+
+  // cleanDraftPolylinePoints strips consecutive duplicates while keeping collinear bends & closed loops
+  const cleanedPoly = cleanDraftPolylinePoints([
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+    { x: 5, y: 0 },
+    { x: 10, y: 0 },
+    { x: 10, y: 10 },
+    { x: 0, y: 0 },
+  ]);
+  assert.equal(cleanedPoly.length, 5);
 });
 
 // ---------------------------------------------------------------------------

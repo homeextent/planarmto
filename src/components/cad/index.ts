@@ -21,6 +21,7 @@ export {
 export {
   DraftSessionController,
   cleanDraftPolygonVertices,
+  cleanDraftPolylinePoints,
   type ClickMeta,
   type DraftPrimitive,
   type DraftSessionAction,

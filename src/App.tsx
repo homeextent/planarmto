@@ -77,9 +77,8 @@ import {
 import { SiteInspector } from './components/site/SiteInspector';
 import {
   commitSiteCount,
-  commitSiteLinear,
+  commitSitePolyline,
   commitSiteRegion,
-  commitSiteTrench,
   deleteSiteSelection,
   markOpenDeckEdgesAsRailing,
   updateSiteEntities,
@@ -883,29 +882,11 @@ function AppContent() {
     [siteEntities, siteDraftOptions, handleSiteChange]
   );
 
-  const handleSiteCommitTrench = useCallback(
-    (start: { x: number; y: number }, end: { x: number; y: number }, sourceReference?: string): boolean => {
-      if (!siteEntities) return false;
-      try {
-        const res = commitSiteTrench(siteEntities, start, end, siteDraftOptions, uuidv4, sourceReference);
-        if (!handleSiteChange(res.entities)) return false;
-        if (res.selectedIds.length > 0) {
-          setSelection({ type: 'site', id: res.selectedIds[0], ids: res.selectedIds });
-        }
-        return true;
-      } catch (err) {
-        setStorageWarning(err instanceof Error ? err.message : String(err));
-        return false;
-      }
-    },
-    [siteEntities, siteDraftOptions, handleSiteChange]
-  );
-
   const handleSiteCommitLinear = useCallback(
-    (tool: SiteLinearTool, start: { x: number; y: number }, end: { x: number; y: number }, sourceReference?: string): boolean => {
+    (tool: SiteLinearTool, points: readonly { x: number; y: number }[], sourceReference?: string): boolean => {
       if (!siteEntities) return false;
       try {
-        const res = commitSiteLinear(siteEntities, tool, start, end, siteDraftOptions, uuidv4, sourceReference);
+        const res = commitSitePolyline(siteEntities, tool, points, siteDraftOptions, uuidv4, sourceReference);
         if (!handleSiteChange(res.entities)) return false;
         if (res.selectedIds.length > 0) {
           setSelection({ type: 'site', id: res.selectedIds[0], ids: res.selectedIds });
@@ -1763,7 +1744,6 @@ function AppContent() {
             }
             onSiteChange={handleSiteChange}
             onSiteCommitRegion={handleSiteCommitRegion}
-            onSiteCommitTrench={handleSiteCommitTrench}
             onSiteCommitLinear={handleSiteCommitLinear}
             onSiteCommitCount={handleSiteCommitCount}
             roofEntities={roofEntities}

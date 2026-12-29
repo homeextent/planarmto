@@ -8,25 +8,27 @@
  */
 
 import type { ActiveTool } from '../../../types';
-import type {
-  Point,
-  SiteCountPreset,
-  SiteCurbPreset,
-  SiteDeckEdgePreset,
-  SiteDeckPreset,
-  SiteDrainagePreset,
-  SiteEntity,
-  SiteExcavationPreset,
-  SiteFencePreset,
-  SiteFillPreset,
-  SiteHardscapePreset,
-  SiteLandscapePreset,
-  SiteRetainingWallPreset,
-  SiteSubBaseMaterial,
-  SiteTrenchDepthMode,
-  SiteTrenchPreset,
+import {
+  getSiteLinePoints,
+  type Point,
+  type SiteCountPreset,
+  type SiteCurbPreset,
+  type SiteDeckEdgePreset,
+  type SiteDeckPreset,
+  type SiteDrainagePreset,
+  type SiteEntity,
+  type SiteExcavationPreset,
+  type SiteFencePreset,
+  type SiteFillPreset,
+  type SiteHardscapePreset,
+  type SiteLandscapePreset,
+  type SiteRetainingWallPreset,
+  type SiteSubBaseMaterial,
+  type SiteTrenchDepthMode,
+  type SiteTrenchPreset,
 } from '../measurementTypes';
 import { orientedStripFootprint } from '../foundationGeometry';
+import { simplePolygon } from '../roofMeasurements';
 import {
   SITE_COUNT_PURPOSE_LABELS,
   SITE_CURB_PRESET_LABELS,
@@ -273,16 +275,143 @@ export function siteEntityLabel(entity: SiteEntity): string {
   return `Site Region (${entity.purpose})`;
 }
 
+/**
+ * Build a single continuous, non-overlapping mitered ribbon polygon for a polyline
+ * of physical width `widthFt`.
+ *
+ * Returns `null` (signalling the renderer to use its single-pass round-join Canvas
+ * stroke fallback) for:
+ * - Closed loops (`points[0]` coincident with `points[last]`)
+ * - Sharp hairpins / reversals (`dot < -0.5`, turn angle > 120°)
+ * - Short legs where inner miter offsets invert relative to segment direction
+ * - Self-intersecting offset ribbons
+ *
+ * Straight-through collinear intermediate points (`180°` interior angle, `dot > 1 - 1e-6`)
+ * are offset cleanly without miter division artifacts.
+ */
+export function buildPolylineRibbonPolygon(
+  points: readonly Point[],
+  widthFt: number
+): Point[] | null {
+  if (points.length < 2 || !Number.isFinite(widthFt) || widthFt <= 1e-6) return null;
+  if (points.length === 2) {
+    try {
+      return orientedStripFootprint(points[0], points[1], widthFt);
+    } catch {
+      return null;
+    }
+  }
+
+  const n = points.length;
+  // Delegate closed-loop runs to single-pass Canvas stroke to avoid butt-seam overlap at P0===Plast
+  if (Math.hypot(points[0].x - points[n - 1].x, points[0].y - points[n - 1].y) <= 1e-4) {
+    return null;
+  }
+
+  const h = widthFt / 2;
+  const segCount = n - 1;
+  const tangents: Point[] = [];
+  const normals: Point[] = [];
+
+  for (let k = 0; k < segCount; k++) {
+    const dx = points[k + 1].x - points[k].x;
+    const dy = points[k + 1].y - points[k].y;
+    const len = Math.hypot(dx, dy);
+    if (!Number.isFinite(len) || len <= 1e-6) return null;
+    const ux = dx / len;
+    const uy = dy / len;
+    tangents.push({ x: ux, y: uy });
+    normals.push({ x: -uy, y: ux });
+  }
+
+  const leftChain: Point[] = [];
+  const rightChain: Point[] = [];
+
+  // Start butt cap
+  leftChain.push({
+    x: points[0].x + normals[0].x * h,
+    y: points[0].y + normals[0].y * h,
+  });
+  rightChain.push({
+    x: points[0].x - normals[0].x * h,
+    y: points[0].y - normals[0].y * h,
+  });
+
+  // Interior vertices
+  for (let i = 1; i < n - 1; i++) {
+    const uPrev = tangents[i - 1];
+    const uNext = tangents[i];
+    const nPrev = normals[i - 1];
+    const nNext = normals[i];
+    const dot = uPrev.x * uNext.x + uPrev.y * uNext.y;
+
+    if (dot > 1 - 1e-6) {
+      // Straight-through collinear intermediate point (180° interior angle)
+      leftChain.push({
+        x: points[i].x + nPrev.x * h,
+        y: points[i].y + nPrev.y * h,
+      });
+      rightChain.push({
+        x: points[i].x - nPrev.x * h,
+        y: points[i].y - nPrev.y * h,
+      });
+      continue;
+    }
+
+    // Reject sharp hairpins / 180° reversals -> single-pass round-join Canvas stroke fallback
+    if (dot < -0.5) {
+      return null;
+    }
+
+    const denom = 1 + (nPrev.x * nNext.x + nPrev.y * nNext.y);
+    if (!Number.isFinite(denom) || denom <= 0.45) {
+      return null;
+    }
+    const mx = nPrev.x + nNext.x;
+    const my = nPrev.y + nNext.y;
+    const scale = h / denom;
+    const lx = points[i].x + mx * scale;
+    const ly = points[i].y + my * scale;
+    const rx = points[i].x - mx * scale;
+    const ry = points[i].y - my * scale;
+    if (!Number.isFinite(lx) || !Number.isFinite(ly) || !Number.isFinite(rx) || !Number.isFinite(ry)) {
+      return null;
+    }
+    leftChain.push({ x: lx, y: ly });
+    rightChain.push({ x: rx, y: ry });
+  }
+
+  // End butt cap
+  const lastN = normals[segCount - 1];
+  leftChain.push({
+    x: points[n - 1].x + lastN.x * h,
+    y: points[n - 1].y + lastN.y * h,
+  });
+  rightChain.push({
+    x: points[n - 1].x - lastN.x * h,
+    y: points[n - 1].y - lastN.y * h,
+  });
+
+  // Guard against short-leg inner miter inversion
+  for (let k = 0; k < segCount; k++) {
+    const u = tangents[k];
+    const lDot = (leftChain[k + 1].x - leftChain[k].x) * u.x + (leftChain[k + 1].y - leftChain[k].y) * u.y;
+    const rDot = (rightChain[k + 1].x - rightChain[k].x) * u.x + (rightChain[k + 1].y - rightChain[k].y) * u.y;
+    if (lDot <= 1e-4 || rDot <= 1e-4) {
+      return null;
+    }
+  }
+
+  const polygon = [...leftChain, ...rightChain.reverse()];
+  return simplePolygon(polygon) ? polygon : null;
+}
+
 /** Physical 2D footprint polygon for hit-testing and trench ribbon rendering. */
 export function siteFootprint(entity: SiteEntity): Point[] | null {
   if (entity.kind === 'siteRegion') return entity.polygon;
   if (entity.kind === 'siteLine') {
     if (entity.widthFt && entity.widthFt > 0) {
-      try {
-        return orientedStripFootprint(entity.start, entity.end, entity.widthFt);
-      } catch {
-        return null;
-      }
+      return buildPolylineRibbonPolygon(getSiteLinePoints(entity), entity.widthFt);
     }
   }
   return null;
@@ -481,63 +610,57 @@ export function commitSiteDeck(
   return { entities: next, selectedIds: [deckId] };
 }
 
-export function commitSiteTrench(
-  existing: readonly SiteEntity[],
-  start: Point,
-  end: Point,
-  options: SiteDraftOptions,
-  createId: () => string,
-  sourceReference?: string
-): SiteCommitResult {
-  const id = createId();
-  const preset = options.trenchPreset;
-  const isSloped = options.trenchDepthMode === 'sloped';
-  const trench: SiteEntity = {
-    id,
-    physicalId: id,
-    assemblyId: id,
-    source: { reference: sourceReference ?? SITE_TRENCH_PRESET_LABELS[preset].short },
-    kind: 'siteLine',
-    purpose: 'trench',
-    start: { x: start.x, y: start.y },
-    end: { x: end.x, y: end.y },
-    widthFt: options.trenchWidthFt,
-    depthFt: isSloped ? (options.trenchDepthFt ?? options.trenchStartDepthFt) : options.trenchDepthFt,
-    ...(isSloped
-      ? {
-          depthMode: 'sloped' as const,
-          startDepthFt: options.trenchStartDepthFt,
-          endDepthFt: options.trenchEndDepthFt,
-        }
-      : { depthMode: 'uniform' as const }),
-    scopeApplicability: { status: 'included' },
-    site: {
-      version: 1,
-      preset,
-    },
-  };
-  const next = [...existing, trench];
-  validateSiteTopology(next);
-  return { entities: next, selectedIds: [id] };
-}
-
-export function commitSiteLinear(
+/**
+ * Commit a continuous standalone Site linear run (`siteLine`) from 2 or more ordered vertices.
+ * Populates `start = pts[0]`, `end = pts[pts.length - 1]`, and additive `points` for multi-bend runs (`pts.length > 2`).
+ */
+export function commitSitePolyline(
   existing: readonly SiteEntity[],
   tool: SiteLinearTool,
-  start: Point,
-  end: Point,
+  points: readonly Point[],
   options: SiteDraftOptions,
   createId: () => string,
   sourceReference?: string
 ): SiteCommitResult {
-  if (tool === 'site_trench') {
-    return commitSiteTrench(existing, start, end, options, createId, sourceReference);
+  if (points.length < 2) {
+    throw new Error('Site linear run requires at least 2 distinct points.');
   }
-
+  const pts = points.map((p) => ({ x: p.x, y: p.y }));
+  const start = { ...pts[0] };
+  const end = { ...pts[pts.length - 1] };
+  const polyField = pts.length > 2 ? { points: pts } : {};
   const id = createId();
-  let entity: SiteEntity;
 
-  if (tool === 'site_retaining_wall') {
+  let entity: SiteEntity;
+  if (tool === 'site_trench') {
+    const preset = options.trenchPreset;
+    const isSloped = options.trenchDepthMode === 'sloped';
+    entity = {
+      id,
+      physicalId: id,
+      assemblyId: id,
+      source: { reference: sourceReference ?? SITE_TRENCH_PRESET_LABELS[preset].short },
+      kind: 'siteLine',
+      purpose: 'trench',
+      start,
+      end,
+      ...polyField,
+      widthFt: options.trenchWidthFt,
+      depthFt: isSloped ? (options.trenchDepthFt ?? options.trenchStartDepthFt) : options.trenchDepthFt,
+      ...(isSloped
+        ? {
+            depthMode: 'sloped' as const,
+            startDepthFt: options.trenchStartDepthFt,
+            endDepthFt: options.trenchEndDepthFt,
+          }
+        : { depthMode: 'uniform' as const }),
+      scopeApplicability: { status: 'included' },
+      site: {
+        version: 1,
+        preset,
+      },
+    };
+  } else if (tool === 'site_retaining_wall') {
     const preset = options.retainingWallPreset;
     entity = {
       id,
@@ -546,8 +669,9 @@ export function commitSiteLinear(
       source: { reference: sourceReference ?? SITE_RETAINING_WALL_PRESET_LABELS[preset] },
       kind: 'siteLine',
       purpose: 'retainingWall',
-      start: { x: start.x, y: start.y },
-      end: { x: end.x, y: end.y },
+      start,
+      end,
+      ...polyField,
       heightFt: options.retainingWallHeightFt,
       scopeApplicability: { status: 'included' },
       site: { version: 1, preset },
@@ -561,8 +685,9 @@ export function commitSiteLinear(
       source: { reference: sourceReference ?? SITE_FENCE_PRESET_LABELS[preset] },
       kind: 'siteLine',
       purpose: 'fence',
-      start: { x: start.x, y: start.y },
-      end: { x: end.x, y: end.y },
+      start,
+      end,
+      ...polyField,
       heightFt: options.fenceHeightFt,
       scopeApplicability: { status: 'included' },
       site: { version: 1, preset },
@@ -576,8 +701,9 @@ export function commitSiteLinear(
       source: { reference: sourceReference ?? SITE_CURB_PRESET_LABELS[preset] },
       kind: 'siteLine',
       purpose: 'curb',
-      start: { x: start.x, y: start.y },
-      end: { x: end.x, y: end.y },
+      start,
+      end,
+      ...polyField,
       scopeApplicability: { status: 'included' },
       site: { version: 1, preset },
     };
@@ -590,8 +716,9 @@ export function commitSiteLinear(
       source: { reference: sourceReference ?? SITE_DRAINAGE_PRESET_LABELS[preset] },
       kind: 'siteLine',
       purpose: 'drainage',
-      start: { x: start.x, y: start.y },
-      end: { x: end.x, y: end.y },
+      start,
+      end,
+      ...polyField,
       scopeApplicability: { status: 'included' },
       site: { version: 1, preset },
     };
@@ -600,6 +727,29 @@ export function commitSiteLinear(
   const next = [...existing, entity];
   validateSiteTopology(next);
   return { entities: next, selectedIds: [id] };
+}
+
+export function commitSiteTrench(
+  existing: readonly SiteEntity[],
+  start: Point,
+  end: Point,
+  options: SiteDraftOptions,
+  createId: () => string,
+  sourceReference?: string
+): SiteCommitResult {
+  return commitSitePolyline(existing, 'site_trench', [start, end], options, createId, sourceReference);
+}
+
+export function commitSiteLinear(
+  existing: readonly SiteEntity[],
+  tool: SiteLinearTool,
+  start: Point,
+  end: Point,
+  options: SiteDraftOptions,
+  createId: () => string,
+  sourceReference?: string
+): SiteCommitResult {
+  return commitSitePolyline(existing, tool, [start, end], options, createId, sourceReference);
 }
 
 export function commitSiteCount(
@@ -813,7 +963,12 @@ export function translateSiteEntities(
       return { ...e, polygon: e.polygon.map(shift) };
     }
     if (e.kind === 'siteLine') {
-      return { ...e, start: shift(e.start), end: shift(e.end) };
+      return {
+        ...e,
+        start: shift(e.start),
+        end: shift(e.end),
+        ...(e.points ? { points: e.points.map(shift) } : {}),
+      };
     }
     return { ...e, point: shift(e.point) };
   });
@@ -913,14 +1068,15 @@ export function moveSiteRegionVertex(
 }
 
 /**
- * Directly drag the start or end handle of a selected standalone `siteLine`.
- * Explicitly blocks endpoint dragging on child Deck perimeter edges (`parentId` set).
- * Rejects collapsed zero-length segments.
+ * Directly drag any vertex (`points[0..n-1]`, start, end, or intermediate bend) of a
+ * selected standalone `siteLine`. Explicitly blocks dragging on child Deck perimeter
+ * edges (`parentId` set). Keeps `start` / `end` synchronized and rejects degenerate
+ * zero-length adjacent segments.
  */
-export function moveSiteLineEndpoint(
+export function moveSiteLineVertex(
   entities: readonly SiteEntity[],
   entityId: string,
-  endpoint: 'start' | 'end',
+  vertexIndex: number,
   nextPoint: Point
 ): SiteEditResult {
   const movedIds = new Set([entityId]);
@@ -935,7 +1091,7 @@ export function moveSiteLineEndpoint(
   ) {
     return {
       ok: false,
-      reason: 'Invalid site line endpoint.',
+      reason: 'Invalid site line vertex.',
       previewEntities: [...entities],
       movedIds,
       selectionIds,
@@ -952,15 +1108,58 @@ export function moveSiteLineEndpoint(
     };
   }
 
-  const nextStart = endpoint === 'start' ? { x: nextPoint.x, y: nextPoint.y } : target.start;
-  const nextEnd = endpoint === 'end' ? { x: nextPoint.x, y: nextPoint.y } : target.end;
+  const oldPoints = getSiteLinePoints(target);
+  if (!Number.isInteger(vertexIndex) || vertexIndex < 0 || vertexIndex >= oldPoints.length) {
+    return {
+      ok: false,
+      reason: 'Invalid site line vertex index.',
+      previewEntities: [...entities],
+      movedIds,
+      selectionIds,
+    };
+  }
+
+  const nextPoints = oldPoints.map((pt, idx) =>
+    idx === vertexIndex ? { x: nextPoint.x, y: nextPoint.y } : { x: pt.x, y: pt.y }
+  );
+  const nextStart = { ...nextPoints[0] };
+  const nextEnd = { ...nextPoints[nextPoints.length - 1] };
+  const preservePoints = nextPoints.length > 2 || target.points !== undefined;
+
   const next: SiteEntity[] = entities.map((e) =>
     e.id === entityId && e.kind === 'siteLine'
-      ? { ...e, start: nextStart, end: nextEnd }
+      ? {
+          ...e,
+          start: nextStart,
+          end: nextEnd,
+          ...(preservePoints ? { points: nextPoints } : {}),
+        }
       : e
   );
 
-  if (Math.hypot(nextEnd.x - nextStart.x, nextEnd.y - nextStart.y) <= 1e-4) {
+  // Reject collapsing either segment adjacent to the moved vertex
+  if (
+    vertexIndex > 0 &&
+    Math.hypot(
+      nextPoints[vertexIndex].x - nextPoints[vertexIndex - 1].x,
+      nextPoints[vertexIndex].y - nextPoints[vertexIndex - 1].y
+    ) <= 1e-4
+  ) {
+    return {
+      ok: false,
+      reason: 'Linear segment cannot collapse to zero length.',
+      previewEntities: next,
+      movedIds,
+      selectionIds,
+    };
+  }
+  if (
+    vertexIndex < nextPoints.length - 1 &&
+    Math.hypot(
+      nextPoints[vertexIndex + 1].x - nextPoints[vertexIndex].x,
+      nextPoints[vertexIndex + 1].y - nextPoints[vertexIndex].y
+    ) <= 1e-4
+  ) {
     return {
       ok: false,
       reason: 'Linear segment cannot collapse to zero length.',
@@ -983,6 +1182,25 @@ export function moveSiteLineEndpoint(
   }
 
   return { ok: true, entities: next, movedIds, selectionIds };
+}
+
+/**
+ * Directly drag the start or end handle of a selected standalone `siteLine`.
+ * Thin wrapper over `moveSiteLineVertex` preserved for 2-point caller compatibility.
+ */
+export function moveSiteLineEndpoint(
+  entities: readonly SiteEntity[],
+  entityId: string,
+  endpoint: 'start' | 'end',
+  nextPoint: Point
+): SiteEditResult {
+  const target = entities.find((e) => e.id === entityId);
+  if (!target || target.kind !== 'siteLine') {
+    return moveSiteLineVertex(entities, entityId, 0, nextPoint);
+  }
+  const pts = getSiteLinePoints(target);
+  const idx = endpoint === 'start' ? 0 : pts.length - 1;
+  return moveSiteLineVertex(entities, entityId, idx, nextPoint);
 }
 
 export function isSiteAreaTool(tool: ActiveTool): tool is SiteRegionTool {

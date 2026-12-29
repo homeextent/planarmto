@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   measureSite,
+  siteLineLength,
   validateSiteTopology,
 } from '../src/engine/measurements/site/siteMeasurements';
 import {
@@ -12,15 +13,18 @@ import {
 } from '../src/engine/measurements/site/siteTakeoff';
 import {
   DEFAULT_SITE_DRAFT_OPTIONS,
+  buildPolylineRibbonPolygon,
   commitSiteCount,
   commitSiteDeck,
   commitSiteLinear,
+  commitSitePolyline,
   commitSiteRegion,
   commitSiteTrench,
   deleteSiteSelection,
   getDeckChildEdges,
   markOpenDeckEdgesAsRailing,
   moveSiteLineEndpoint,
+  moveSiteLineVertex,
   moveSiteRegionVertex,
   setSiteDeckEdgePurpose,
   siteRegionDepthUsesShallowUnits,
@@ -35,7 +39,11 @@ import {
   isSitePointTool,
   resolveSitePrimitive,
 } from '../src/components/site/siteCanvasAdapter';
-import type { SiteEntity } from '../src/engine/measurements/measurementTypes';
+import {
+  getSiteLinePoints,
+  validateSpecialistEntities,
+  type SiteEntity,
+} from '../src/engine/measurements/measurementTypes';
 import { createBlankProject } from '../src/engine/samplePlans';
 import {
   createProjectDocument,
@@ -398,7 +406,8 @@ test('SITE-C1D-A: Rigid translation, direct corner-vertex & trench-endpoint hand
   // Adapter + UWS-DRF-02 shallow vs deep section unit checks
   assert.equal(isSiteDrawingTool('site_excavation'), true);
   assert.equal(resolveSitePrimitive('site_hardscape', 'rectangle')?.constraint.isRectangleDiagonal, true);
-  assert.equal(resolveSitePrimitive('site_trench', 'rectangle')?.chained, true);
+  assert.equal(resolveSitePrimitive('site_trench', 'rectangle')?.primitive, 'polyline');
+  assert.equal(resolveSitePrimitive('site_trench', 'rectangle')?.chained, false);
   const provider = createSiteGeometryProvider(entities, [], { entityId: regionId, vertexIndex: 1 });
   assert.ok(!provider.getVertices().some((v) => v.id === `${regionId}:v:1`));
 
@@ -664,7 +673,8 @@ test('SITE-C1D-B: Optional Sloped Trench (trapezoidal prism, Swap, missing end d
   assert.equal(isSitePointTool('site_count'), true);
   assert.equal(isSiteDeckEdgeTool('site_deck_edge'), true);
   assert.equal(resolveSitePrimitive('site_deck', 'rectangle')?.primitive, 'rectangle');
-  assert.equal(resolveSitePrimitive('site_fence', 'rectangle')?.chained, true);
+  assert.equal(resolveSitePrimitive('site_fence', 'rectangle')?.primitive, 'polyline');
+  assert.equal(resolveSitePrimitive('site_fence', 'rectangle')?.chained, false);
 });
 
 test('SITE-C1D-B: Site Decks & Synchronized Perimeter Edges (default open, classification, atomic move/vertex-reshape/delete/exclusion & child detachment guards)', () => {
@@ -781,4 +791,302 @@ test('SITE-C1D-B: Site Decks & Synchronized Perimeter Edges (default open, class
   });
   const headerLine = csv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
   assert.ok(headerLine && headerLine.split(',').length === 20);
+});
+
+test('SITE-POLY-R1: Continuous open polylines (multi-bend sloped trench, Swap, closed-loop fence, Deck 2-point lock, ribbon geometry, multi-vertex editing & C.2/TIG CSV)', () => {
+  let entities: SiteEntity[] = [];
+
+  // 1. Sloped 3-point L-shaped trench: (0,0) -> (18,0) -> (18,9) = 27' total x 3' W x (4'->6' avg 5') = 15.00 CY + 27.00 LF
+  const slopedCommit = commitSitePolyline(
+    entities,
+    'site_trench',
+    [
+      { x: 0, y: 0 },
+      { x: 18, y: 0 },
+      { x: 18, y: 9 },
+    ],
+    {
+      ...DEFAULT_SITE_DRAFT_OPTIONS,
+      trenchPreset: 'sanitary_storm',
+      trenchWidthFt: 3,
+      trenchDepthMode: 'sloped',
+      trenchStartDepthFt: 4,
+      trenchEndDepthFt: 6,
+    },
+    nextId
+  );
+  entities = slopedCommit.entities;
+  const slopedId = slopedCommit.selectedIds[0];
+  const slopedEnt = entities.find((e) => e.id === slopedId)!;
+  assert.equal(slopedEnt.kind, 'siteLine');
+  if (slopedEnt.kind === 'siteLine') {
+    assert.equal(getSiteLinePoints(slopedEnt).length, 3);
+    assert.deepEqual(slopedEnt.start, { x: 0, y: 0 });
+    assert.deepEqual(slopedEnt.end, { x: 18, y: 9 });
+    assert.ok(Math.abs(siteLineLength(slopedEnt) - 27) < 1e-9);
+  }
+
+  // Verify single continuous trapezoidal prism volume & Swap invariance
+  const initialSlopedRows = measureSite('ws-site', entities).rows;
+  assert.equal(initialSlopedRows.filter((r) => r.code === 'site.trench.sanitary_storm.cy').length, 1);
+  assert.equal(initialSlopedRows.filter((r) => r.code === 'site.trench.sanitary_storm.lf').length, 1);
+  const volRow = initialSlopedRows.find((r) => r.code === 'site.trench.sanitary_storm.cy')!;
+  const lenRow = initialSlopedRows.find((r) => r.code === 'site.trench.sanitary_storm.lf')!;
+  assert.ok(volRow.status === 'measured' && Math.abs(volRow.quantity - 15) < 1e-9);
+  assert.ok(lenRow.status === 'measured' && Math.abs(lenRow.quantity - 27) < 1e-9);
+
+  const swapped = updateSiteEntities(entities, [slopedId], (e) =>
+    e.kind === 'siteLine' ? { ...e, startDepthFt: e.endDepthFt, endDepthFt: e.startDepthFt } : e
+  );
+  const swappedVol = measureSite('ws-site', swapped).rows.find(
+    (r) => r.code === 'site.trench.sanitary_storm.cy'
+  )!;
+  assert.ok(swappedVol.status === 'measured' && Math.abs(swappedVol.quantity - 15) < 1e-9);
+
+  // 2. All other standalone linear tools with multi-bend polylines + 4-sided closed-loop yard fence
+  entities = commitSitePolyline(
+    entities,
+    'site_retaining_wall',
+    [
+      { x: 0, y: 20 },
+      { x: 20, y: 20 },
+      { x: 20, y: 30 },
+    ],
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, retainingWallPreset: 'concrete_retaining_wall', retainingWallHeightFt: 4 },
+    nextId
+  ).entities; // 30 LF -> 120 SF face area
+
+  const loopFenceCommit = commitSitePolyline(
+    entities,
+    'site_fence',
+    [
+      { x: 40, y: 0 },
+      { x: 80, y: 0 },
+      { x: 80, y: 30 },
+      { x: 40, y: 30 },
+      { x: 40, y: 0 },
+    ],
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, fencePreset: 'wood_privacy', fenceHeightFt: 6 },
+    nextId
+  ); // 140 LF closed loop where points[0] === points[4]
+  entities = loopFenceCommit.entities;
+
+  entities = commitSitePolyline(
+    entities,
+    'site_curb',
+    [
+      { x: 0, y: 40 },
+      { x: 15, y: 40 },
+      { x: 25, y: 40 },
+      { x: 25, y: 50 },
+    ],
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, curbPreset: 'poured_concrete_curb' },
+    nextId
+  ).entities; // 35 LF (includes collinear 180° point)
+
+  entities = commitSitePolyline(
+    entities,
+    'site_drainage',
+    [
+      { x: 0, y: 60 },
+      { x: 12, y: 60 },
+      { x: 12, y: 75 },
+      { x: 30, y: 75 },
+    ],
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, drainagePreset: 'french_drain_perforated' },
+    nextId
+  ).entities; // 45 LF (4 vertices, 3 segments)
+  const drainId = entities[entities.length - 1].id;
+
+  const measuredAll = measureSite('ws-site', entities);
+  const qtyOf = (code: string) => {
+    const r = measuredAll.rows.find((row) => row.code === code && row.status === 'measured');
+    assert.ok(r && r.status === 'measured', `Expected measured ${code}`);
+    return r.quantity;
+  };
+  assert.ok(Math.abs(qtyOf('site.retaining_wall.concrete.sf') - 120) < 1e-9);
+  assert.ok(Math.abs(qtyOf('site.retaining_wall.concrete.lf') - 30) < 1e-9);
+  assert.ok(Math.abs(qtyOf('site.fence.wood_privacy.lf') - 140) < 1e-9);
+  assert.ok(Math.abs(qtyOf('site.curb.concrete.lf') - 35) < 1e-9);
+  assert.ok(Math.abs(qtyOf('site.drainage.french_drain.lf') - 45) < 1e-9);
+
+  // 3. Schema v3 validation guards (Deck child edges strictly 2-point; endpoint sync & zero-length checks)
+  const deckCommit = commitSiteDeck(
+    [],
+    rect(0, 0, 12, 10),
+    DEFAULT_SITE_DRAFT_OPTIONS,
+    nextId
+  );
+  const deckEdge = getDeckChildEdges(deckCommit.entities, deckCommit.selectedIds[0])[0];
+  assert.throws(
+    () =>
+      validateSpecialistEntities('site', [
+        deckCommit.entities[0],
+        {
+          ...deckEdge,
+          points: [deckEdge.start, { x: 6, y: 1 }, deckEdge.end],
+        },
+      ]),
+    /site line/
+  );
+  assert.throws(
+    () =>
+      validateSpecialistEntities('site', [
+        {
+          ...(slopedEnt as Extract<SiteEntity, { kind: 'siteLine' }>),
+          start: { x: 5, y: 5 }, // mismatched start vs points[0]
+        },
+      ]),
+    /site line/
+  );
+  assert.throws(
+    () =>
+      validateSpecialistEntities('site', [
+        {
+          ...(slopedEnt as Extract<SiteEntity, { kind: 'siteLine' }>),
+          points: [
+            { x: 0, y: 0 },
+            { x: 0, y: 0 }, // zero-length consecutive segment
+            { x: 18, y: 9 },
+          ],
+        },
+      ]),
+    /site line/
+  );
+  assert.throws(
+    () =>
+      validateSpecialistEntities('site', [
+        {
+          ...(slopedEnt as Extract<SiteEntity, { kind: 'siteLine' }>),
+          points: [{ x: 0, y: 0 }], // < 2 points
+        },
+      ]),
+    /site line/
+  );
+
+  // 4. Ribbon geometry edge cases: 90° bend, 180° collinear intermediate point, closed loop & hairpin fallback
+  const lRibbon = buildPolylineRibbonPolygon(
+    [
+      { x: 0, y: 0 },
+      { x: 18, y: 0 },
+      { x: 18, y: 9 },
+    ],
+    3
+  );
+  assert.ok(lRibbon && lRibbon.length === 6, '3-point 90° bend should produce a clean 6-vertex mitered ribbon');
+  const collinearRibbon = buildPolylineRibbonPolygon(
+    [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 20, y: 0 },
+    ],
+    3
+  );
+  assert.ok(collinearRibbon && collinearRibbon.length === 6, 'Collinear 180° intermediate vertex should offset cleanly');
+  const closedLoopRibbon = buildPolylineRibbonPolygon(
+    [
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 20, y: 20 },
+      { x: 0, y: 20 },
+      { x: 0, y: 0 },
+    ],
+    3
+  );
+  assert.equal(closedLoopRibbon, null, 'Closed-loop trench delegates to single-pass round-join Canvas stroke');
+  const hairpinRibbon = buildPolylineRibbonPolygon(
+    [
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 2, y: 1 },
+    ],
+    3
+  );
+  assert.equal(hairpinRibbon, null, 'Sharp hairpin delegates to single-pass round-join Canvas stroke');
+
+  // 5. Multi-vertex Layer 2a handle drag (intermediate bend, start/end sync, degenerate guard, self-snap exclusion)
+  const movedBend = moveSiteLineVertex(entities, slopedId, 1, { x: 24, y: 0 });
+  assert.equal(movedBend.ok, true);
+  if (movedBend.ok) {
+    const updated = movedBend.entities.find((e) => e.id === slopedId)!;
+    assert.equal(updated.kind, 'siteLine');
+    if (updated.kind === 'siteLine') {
+      // (0,0)->(24,0) = 24, (24,0)->(18,9) = hypot(-6, 9)
+      const expectedLen = 24 + Math.hypot(-6, 9);
+      assert.ok(Math.abs(siteLineLength(updated) - expectedLen) < 1e-6);
+      assert.deepEqual(updated.start, { x: 0, y: 0 });
+      assert.deepEqual(updated.end, { x: 18, y: 9 });
+    }
+  }
+  const movedStart = moveSiteLineVertex(entities, slopedId, 0, { x: -6, y: 0 });
+  assert.equal(movedStart.ok, true);
+  if (movedStart.ok) {
+    const updated = movedStart.entities.find((e) => e.id === slopedId)!;
+    assert.ok(updated.kind === 'siteLine' && updated.start.x === -6 && updated.points?.[0].x === -6);
+  }
+  const collapsedAdj = moveSiteLineVertex(entities, slopedId, 1, { x: 0, y: 0 });
+  assert.equal(collapsedAdj.ok, false, 'Collapsing an adjacent polyline segment must be rejected');
+
+  // Geometry provider excludes dragged bend vertex AND both incident segments, retaining non-incident segments
+  const drainProvider = createSiteGeometryProvider(entities, [], { entityId: drainId, vertexIndex: 1 });
+  assert.ok(!drainProvider.getVertices().some((v) => v.id === `${drainId}:v:1`));
+  assert.ok(drainProvider.getVertices().some((v) => v.id === `${drainId}:v:0`));
+  assert.ok(drainProvider.getVertices().some((v) => v.id === `${drainId}:v:3`));
+  // Segment [2]->[3] of drainId is non-incident to vertex 1 and stays snappable
+  assert.ok(
+    drainProvider
+      .getSegments()
+      .some(([a, b]) => a.x === 12 && a.y === 75 && b.x === 30 && b.y === 75)
+  );
+
+  // 6. Rigid Layer 2b translation shifts start, end & all points[] atomically preserving exact math
+  const translated = translateSiteEntities(entities, [slopedId, loopFenceCommit.selectedIds[0]], 10, -5);
+  assert.equal(translated.ok, true);
+  if (translated.ok) {
+    const movedTrench = translated.entities.find((e) => e.id === slopedId)!;
+    assert.ok(
+      movedTrench.kind === 'siteLine' &&
+        movedTrench.start.x === 10 &&
+        movedTrench.start.y === -5 &&
+        movedTrench.points?.[1].x === 28 &&
+        movedTrench.points?.[1].y === -5 &&
+        movedTrench.end.x === 28 &&
+        movedTrench.end.y === 4
+    );
+    const afterQty = measureSite('ws-site', translated.entities).rows.find(
+      (r) => r.code === 'site.trench.sanitary_storm.cy' && r.status === 'measured'
+    )!;
+    assert.ok(afterQty.status === 'measured' && Math.abs(afterQty.quantity - 15) < 1e-9);
+  }
+
+  // 7. Schema v3 round-trip persistence + C.2 consolidation + 157-key Tier 2 pricing + 20-column TIG CSV
+  let doc = createProjectDocument(createBlankProject(), 'ws-floor');
+  doc = addWorkspace(doc, 'ws-site', 'Main Site', 'site');
+  doc = replaceSpecialistEntities(doc, 'ws-site', entities);
+  const roundTripped = deserializeProjectDocument(serializeProjectDocument(doc));
+  const persistedSloped = (roundTripped.workspaces.find((w) => w.id === 'ws-site')!.measurements as SiteEntity[]).find(
+    (e) => e.id === slopedId
+  );
+  assert.ok(persistedSloped && persistedSloped.kind === 'siteLine' && persistedSloped.points?.length === 3);
+
+  const report = buildProjectTakeoffReport(roundTripped);
+  assert.ok(report.rows.every((r) => r.isMapped && !r.materialVariantKey.startsWith('unmapped::')));
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 157);
+  const pricingEntries: Record<string, { materialRate: number; unit: any; source: 'master_profile' }> = {};
+  for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
+    pricingEntries[v.materialVariantKey] = { materialRate: 40, unit: v.unit, source: 'master_profile' };
+  }
+  const pricing = evaluateTakeoffMaterialPricing(report.rows, { currency: 'CAD', entries: pricingEntries });
+  assert.equal(pricing.completeness, 'complete');
+  assert.equal(pricing.unpricedRowCount, 0);
+  const csv = generateTakeoffCsv({
+    report,
+    exportRows: report.rows,
+    totalVisibleRowCount: report.rows.length,
+    includePricing: true,
+    pricingSummary: pricing,
+    exportDateIso: '2026-12-29T18:00:00Z',
+  });
+  const csvHeader = csv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
+  assert.ok(csvHeader && csvHeader.split(',').length === 20);
 });
