@@ -25,6 +25,7 @@ import {
 } from '../src/engine/reporting/materialCatalogue';
 import { computeRowPurchasingConversion } from '../src/engine/reporting/purchasingConversions';
 import { buildProjectTakeoffReport } from '../src/engine/reporting/projectTakeoffEngine';
+import { generateTakeoffCsv } from '../src/utils/takeoffCsvExport';
 import type { RoofEntity } from '../src/engine/measurements/measurementTypes';
 
 function makeRectangularFloorDoc() {
@@ -668,4 +669,107 @@ test('C.2A tradeWasteOverrides applies strictly to waste_applicable rows, preser
   assert.equal(studs.wasteSource, 'none');
   assert.equal(joists.wastePercent, 0);
   assert.equal(joists.wasteSource, 'none');
+});
+
+test('ELEV-PHOTO-R1 Takeoff CSV export carries site photo provenance metadata and Section 5 disclosure while preserving 15/20 schedule headers and byte-identical default output', () => {
+  const doc = makeRectangularFloorDoc();
+  const baseReport = buildProjectTakeoffReport(doc, { scopeMode: 'project' });
+  const exportDateIso = '2026-12-28T12:00:00.000Z';
+
+  // Ensure a clean report with zero issues for empty-Section-5 testing
+  const reportWithoutIssues = { ...baseReport, issues: [] };
+
+  const csvOmitted = generateTakeoffCsv({
+    report: reportWithoutIssues,
+    exportRows: reportWithoutIssues.rows,
+    totalVisibleRowCount: reportWithoutIssues.rows.length,
+    includePricing: false,
+    exportDateIso,
+  });
+  const csvEmptyArray = generateTakeoffCsv({
+    report: reportWithoutIssues,
+    exportRows: reportWithoutIssues.rows,
+    totalVisibleRowCount: reportWithoutIssues.rows.length,
+    includePricing: false,
+    exportDateIso,
+    photoUnderlayWorkspaceNames: [],
+  });
+
+  // Omitted and empty array must be 100% byte-identical and contain no photo disclosure or Section 5
+  assert.equal(csvEmptyArray, csvOmitted);
+  assert.ok(!csvOmitted.includes('Site Photo Underlays'));
+  assert.ok(!csvOmitted.includes('ELEV-PHOTO-R1'));
+  assert.ok(!csvOmitted.includes('Unresolved Requirements, Scale Gates & Conflicts'));
+
+  // With photo underlays on a report with no other issues (15-column unpriced mode)
+  const photoNames = ['Front Elevation', 'Rear Elevation'];
+  const csvWithPhotosUnpriced = generateTakeoffCsv({
+    report: reportWithoutIssues,
+    exportRows: reportWithoutIssues.rows,
+    totalVisibleRowCount: reportWithoutIssues.rows.length,
+    includePricing: false,
+    exportDateIso,
+    photoUnderlayWorkspaceNames: photoNames,
+  });
+
+  const unpricedLines = csvWithPhotosUnpriced.split('\n');
+  assert.ok(
+    unpricedLines.includes('Site Photo Underlays,Front Elevation; Rear Elevation'),
+    'Section 1 must include Site Photo Underlays metadata row'
+  );
+
+  // Verify 15-column unpriced schedule header is completely intact
+  const expected15Header =
+    'Trade Package,Origin,Material Variant Key,Material & Specification,Construction Use,Purchasing Attributes,Provenance,1. Net Measured Qty,Measured Unit,2. Waste %,3. Adjusted Qty,4. Final Purchase Qty,Purchase Unit,Conversion Confidence,Status';
+  assert.ok(
+    unpricedLines.includes(expected15Header),
+    '15-column unpriced schedule header must remain intact'
+  );
+
+  // Verify Section 5 is created and contains the ELEV-PHOTO-R1 informational row
+  const section5TitleIdx = unpricedLines.indexOf('"Unresolved Requirements, Scale Gates & Conflicts"');
+  assert.ok(section5TitleIdx > 0, 'Section 5 heading must be created when photo underlays are present');
+  assert.equal(unpricedLines[section5TitleIdx + 1], 'Severity,Code,Workspace,Message');
+  assert.equal(
+    unpricedLines[section5TitleIdx + 2],
+    'info,ELEV-PHOTO-R1,Front Elevation; Rear Elevation,Exterior elevation measurements derived from rectified site photo underlay(s); verify critical dimensions on site before ordering.'
+  );
+
+  // With photo underlays AND existing issues in 20-column priced mode
+  const reportWithExistingIssue = {
+    ...baseReport,
+    issues: [
+      {
+        severity: 'unresolved' as const,
+        code: 'TEST-UNRES-01',
+        workspaceName: 'Main Floor',
+        message: 'Sample pre-existing unresolved issue',
+      },
+    ],
+  };
+  const csvWithPhotosPriced = generateTakeoffCsv({
+    report: reportWithExistingIssue,
+    exportRows: reportWithExistingIssue.rows,
+    totalVisibleRowCount: reportWithExistingIssue.rows.length,
+    includePricing: true,
+    exportDateIso,
+    photoUnderlayWorkspaceNames: photoNames,
+  });
+  const pricedLines = csvWithPhotosPriced.split('\n');
+  const expected20Header =
+    `${expected15Header},Material Rate (CAD),Pricing Unit,Estimated Material Value (CAD),Pricing Status,Rate Source`;
+  assert.ok(
+    pricedLines.includes(expected20Header),
+    '20-column priced schedule header must remain intact'
+  );
+  const pricedSection5Idx = pricedLines.indexOf('"Unresolved Requirements, Scale Gates & Conflicts"');
+  assert.ok(pricedSection5Idx > 0);
+  assert.equal(
+    pricedLines[pricedSection5Idx + 2],
+    'unresolved,TEST-UNRES-01,Main Floor,Sample pre-existing unresolved issue'
+  );
+  assert.equal(
+    pricedLines[pricedSection5Idx + 3],
+    'info,ELEV-PHOTO-R1,Front Elevation; Rear Elevation,Exterior elevation measurements derived from rectified site photo underlay(s); verify critical dimensions on site before ordering.'
+  );
 });
