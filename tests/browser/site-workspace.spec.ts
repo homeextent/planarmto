@@ -110,12 +110,11 @@ test('SITE-C1D-A: direct-commit earthworks, trenches, hardscape (+ sub-base), la
   // Single Ctrl+Z reverts vertex handle drag cleanly
   await page.keyboard.press('Control+z');
 
-  // 6. Direct-commit Trench Excavation + direct endpoint handle drag
+  // 6. Direct-commit Trench Excavation (2-point polyline finished via Enter) + direct vertex handle drag
   await palette.getByRole('button', { name: 'Trench Excavation', exact: true }).click();
   await canvas.click({ position: { x: 160, y: 360 } });
   await canvas.click({ position: { x: 360, y: 360 } });
-  await page.keyboard.press('Escape');
-  await palette.getByRole('button', { name: 'Select & Move', exact: true }).click();
+  await page.keyboard.press('Enter');
 
   const afterTrench = siteOf(await siteSnapshot(page)).find((e) => e.kind === 'siteLine')!;
   expect(afterTrench && afterTrench.kind === 'siteLine').toBe(true);
@@ -185,12 +184,11 @@ test('SITE-C1D-B: Sloped trench (+ Swap), Retaining Wall, Fencing, Site Drainage
   const palette = page.getByRole('complementary', { name: 'Site tool palette' });
   const inspector = page.getByRole('complementary', { name: 'Site inspector' });
 
-  // 1. Sloped Trench: place trench, toggle Sloped (Start -> End), edit depths & click Swap
+  // 1. Sloped Trench: place trench (2-point polyline finished via Enter), toggle Sloped (Start -> End), edit depths & click Swap
   await palette.getByRole('button', { name: 'Trench Excavation', exact: true }).click();
   await canvas.click({ position: { x: 140, y: 120 } });
   await canvas.click({ position: { x: 320, y: 120 } });
-  await page.keyboard.press('Escape');
-  await palette.getByRole('button', { name: 'Select & Move', exact: true }).click();
+  await page.keyboard.press('Enter');
 
   const earthCard = inspector.locator('details[aria-label="Site earthworks card"]');
   await expect(earthCard).toBeVisible();
@@ -205,22 +203,22 @@ test('SITE-C1D-B: Sloped trench (+ Swap), Retaining Wall, Fencing, Site Drainage
   expect(afterSwap.kind === 'siteLine' && afterSwap.startDepthFt).toBeCloseTo(6, 5);
   expect(afterSwap.kind === 'siteLine' && afterSwap.endDepthFt).toBeCloseTo(3, 5);
 
-  // 2. Site Linear Structures: Retaining Wall + Fencing + Site Drainage
+  // 2. Site Linear Structures: Retaining Wall + Fencing + Site Drainage (committed via Enter)
   await palette.getByRole('button', { name: 'SITE STRUCTURES & DRAINAGE', exact: true }).click();
   await palette.getByRole('button', { name: 'Retaining Wall', exact: true }).click();
   await canvas.click({ position: { x: 140, y: 180 } });
   await canvas.click({ position: { x: 320, y: 180 } });
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
 
   await palette.getByRole('button', { name: 'Fencing', exact: true }).click();
   await canvas.click({ position: { x: 140, y: 230 } });
   await canvas.click({ position: { x: 320, y: 230 } });
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
 
   await palette.getByRole('button', { name: 'Site Drainage & Swale', exact: true }).click();
   await canvas.click({ position: { x: 140, y: 280 } });
   await canvas.click({ position: { x: 320, y: 280 } });
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Enter');
 
   // 3. Site Point Features (`siteCount`): Catch Basin single-click placement + rigid drag
   await palette.getByRole('button', { name: 'SITE FEATURES & POINTS', exact: true }).click();
@@ -302,6 +300,146 @@ test('SITE-C1D-B: Sloped trench (+ Swap), Retaining Wall, Fencing, Site Drainage
   await expect(page.getByText('Catch Basin / Yard Drain').first()).toBeVisible();
   await expect(page.getByText('Pressure-Treated Wood Deck').first()).toBeVisible();
   await expect(page.getByText('Deck Guardrail / Railing').first()).toBeVisible();
+
+  expect(errors).toEqual([]);
+});
+
+test('SITE-POLY-R1: Multi-bend sloped trench (Finish run, double-click, Enter), keyboard exact legs, bend handle drag + Ctrl+Z, rigid drag & Escape cancel', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  await page.goto('/');
+  await addSiteWorkspace(page, 'Site Polylines');
+
+  const canvas = page.locator('canvas').first();
+  const palette = page.getByRole('complementary', { name: 'Site tool palette' });
+  const inspector = page.getByRole('complementary', { name: 'Site inspector' });
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error('Missing canvas bounding box');
+
+  // 1. Multi-bend 3-vertex L-shaped sloped trench finished via HUD `Finish run` button
+  await palette.getByRole('button', { name: 'Trench Excavation', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Finish run', exact: true })).toHaveCount(0);
+  await canvas.click({ position: { x: 160, y: 140 } });
+  await expect(page.getByRole('button', { name: 'Finish run', exact: true })).toHaveCount(0);
+  await canvas.click({ position: { x: 320, y: 140 } });
+  await expect(page.getByRole('button', { name: 'Finish run', exact: true })).toBeVisible();
+  await canvas.click({ position: { x: 320, y: 260 } });
+  await page.getByRole('button', { name: 'Finish run', exact: true }).click();
+
+  // Auto-returns to Select & Move with the single 3-vertex trench selected
+  const earthCard = inspector.locator('details[aria-label="Site earthworks card"]');
+  await expect(earthCard).toBeVisible();
+  await expect(earthCard).toContainText('2 seg');
+
+  const snap1 = siteOf(await siteSnapshot(page));
+  expect(snap1.length).toBe(1);
+  const trench = snap1[0];
+  expect(trench.kind).toBe('siteLine');
+  if (trench.kind === 'siteLine') {
+    expect(trench.points?.length).toBe(3);
+    expect(trench.start).toEqual(trench.points?.[0]);
+    expect(trench.end).toEqual(trench.points?.[2]);
+  }
+
+  // Toggle Sloped (Start -> End) + Swap across entire continuous run & check Geometry tab
+  await earthCard.locator('summary').click();
+  await earthCard.getByRole('button', { name: 'Sloped (Start → End)', exact: true }).click();
+  await earthCard.getByLabel('Trench start depth').fill('4');
+  await earthCard.getByLabel('Trench end depth').fill('6');
+  await earthCard.getByRole('button', { name: 'Swap trench start and end depths', exact: true }).click();
+  await inspector.getByRole('tab', { name: 'Geometry', exact: true }).click();
+  await expect(inspector).toContainText('2 segments · 3 vertices');
+  await expect(inspector).toContainText('6 ft → 4 ft');
+
+  // 2. Direct Layer 2a intermediate bend handle drag at (320, 140) -> (392, 140) + single Ctrl+Z
+  const origBendX = trench.kind === 'siteLine' && trench.points ? trench.points[1].x : 0;
+  await dragOnCanvas(page, { x: 320, y: 140 }, { x: 392, y: 140 });
+  const afterBendDrag = siteOf(await siteSnapshot(page))[0];
+  expect(afterBendDrag.kind === 'siteLine' && afterBendDrag.points?.[1].x).toBeGreaterThan(origBendX + 1.5);
+  await page.keyboard.press('Control+z');
+  const afterBendUndo = siteOf(await siteSnapshot(page))[0];
+  expect(afterBendUndo.kind === 'siteLine' && afterBendUndo.points?.[1].x).toBeCloseTo(origBendX, 5);
+
+  // 3. Layer 2b rigid drag on the multi-bend trench shifts all 3 points rigidly
+  const origStartX = afterBendUndo.kind === 'siteLine' ? afterBendUndo.start.x : 0;
+  await dragOnCanvas(page, { x: 240, y: 140 }, { x: 288, y: 164 });
+  const afterRigid = siteOf(await siteSnapshot(page))[0];
+  if (afterRigid.kind === 'siteLine' && afterBendUndo.kind === 'siteLine' && afterRigid.points && afterBendUndo.points) {
+    const dx = afterRigid.start.x - origStartX;
+    expect(Math.abs(dx)).toBeGreaterThan(1);
+    expect(afterRigid.points[1].x - afterBendUndo.points[1].x).toBeCloseTo(dx, 4);
+    expect(afterRigid.points[2].x - afterBendUndo.points[2].x).toBeCloseTo(dx, 4);
+  }
+
+  // 4. Straight 2-point Retaining Wall committed cleanly via double-click (zero duplicate micro-vertex)
+  await palette.getByRole('button', { name: 'SITE STRUCTURES & DRAINAGE', exact: true }).click();
+  await palette.getByRole('button', { name: 'Retaining Wall', exact: true }).click();
+  await canvas.click({ position: { x: 160, y: 340 } });
+  await canvas.dblclick({ position: { x: 340, y: 340 } });
+  const afterRw = siteOf(await siteSnapshot(page)).filter((e) => e.kind === 'siteLine' && e.purpose === 'retainingWall');
+  expect(afterRw.length).toBe(1);
+  expect(afterRw[0].kind === 'siteLine' && afterRw[0].points).toBeUndefined();
+
+  // 5. Exact keyboard Length entry across bends (10' East + 8' South -> Enter commits single 18 LF fence)
+  await palette.getByRole('button', { name: 'Fencing', exact: true }).click();
+  await canvas.click({ position: { x: 200, y: 400 } });
+  await page.mouse.move(box.x + 340, box.y + 400);
+  await page.keyboard.type('10');
+  await page.keyboard.press('Enter');
+  await page.mouse.move(box.x + 440, box.y + 520);
+  await page.keyboard.type('8');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Enter');
+
+  const fences = siteOf(await siteSnapshot(page)).filter((e) => e.kind === 'siteLine' && e.purpose === 'fence');
+  expect(fences.length).toBe(1);
+  if (fences[0].kind === 'siteLine') {
+    expect(fences[0].points?.length).toBe(3);
+    const pts = fences[0].points!;
+    const totalLen =
+      Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y) +
+      Math.hypot(pts[2].x - pts[1].x, pts[2].y - pts[1].y);
+    expect(totalLen).toBeCloseTo(18, 3);
+  }
+
+  // 6. Escape mid-draft cancels in-progress polyline without mutating committed geometry or clearing selection
+  await palette.getByRole('button', { name: 'Site Drainage & Swale', exact: true }).click();
+  await canvas.click({ position: { x: 460, y: 340 } });
+  await canvas.click({ position: { x: 560, y: 340 } });
+  await expect(page.getByRole('button', { name: 'Finish run', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: 'Finish run', exact: true })).toHaveCount(0);
+  const afterCancel = siteOf(await siteSnapshot(page));
+  expect(afterCancel.filter((e) => e.kind === 'siteLine' && e.purpose === 'drainage').length).toBe(0);
+
+  // 7. Mixed linear multi-selection renders separate per-purpose Construction cards (never merges Retaining Wall + Curb + Drainage)
+  await palette.getByRole('button', { name: 'Curb & Edging', exact: true }).click();
+  await canvas.click({ position: { x: 460, y: 220 } });
+  await canvas.click({ position: { x: 580, y: 220 } });
+  await page.keyboard.press('Enter');
+
+  await palette.getByRole('button', { name: 'Site Drainage & Swale', exact: true }).click();
+  await canvas.click({ position: { x: 460, y: 280 } });
+  await canvas.click({ position: { x: 580, y: 280 } });
+  await page.keyboard.press('Enter');
+
+  await inspector.getByRole('tab', { name: 'Construction', exact: true }).click();
+  await canvas.click({ position: { x: 250, y: 340 } }); // Retaining Wall
+  await canvas.click({ position: { x: 520, y: 220 }, modifiers: ['Shift'] }); // Curb
+  await canvas.click({ position: { x: 520, y: 280 }, modifiers: ['Shift'] }); // Drainage
+
+  const linearCards = inspector.locator('details[aria-label="Site linear structure card"]');
+  await expect(linearCards).toHaveCount(3);
+  await expect(linearCards.nth(0)).toContainText('Concrete Retaining Wall');
+  await expect(linearCards.nth(0)).not.toContainText('Concrete Retaining Wall (3)');
+  await expect(linearCards.nth(1)).toContainText('Poured Concrete Curb');
+  await expect(linearCards.nth(2)).toContainText('French Drain / Perforated Pipe');
+
+  // 8. C.2 Takeoff Report renders continuous-run totals cleanly
+  await page.getByRole('button', { name: /Takeoff Report/i }).click();
+  await expect(page.getByText('Wood Privacy Fence').first()).toBeVisible();
+  await expect(page.getByText('Concrete Retaining Wall (Face Area)').first()).toBeVisible();
 
   expect(errors).toEqual([]);
 });

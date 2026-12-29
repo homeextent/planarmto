@@ -1,17 +1,19 @@
 import React from 'react';
-import type {
-  SiteCurbPreset,
-  SiteDrainagePreset,
-  SiteEntity,
-  SiteFencePreset,
-  SiteRetainingWallPreset,
-  SiteScopeApplicability,
+import {
+  getSiteLinePoints,
+  type SiteCurbPreset,
+  type SiteDrainagePreset,
+  type SiteEntity,
+  type SiteFencePreset,
+  type SiteRetainingWallPreset,
+  type SiteScopeApplicability,
 } from '../../engine/measurements/measurementTypes';
 import {
   SITE_CURB_PRESET_LABELS,
   SITE_DRAINAGE_PRESET_LABELS,
   SITE_FENCE_PRESET_LABELS,
   SITE_RETAINING_WALL_PRESET_LABELS,
+  siteLineLength,
 } from '../../engine/measurements/site/siteMeasurements';
 import { siteEntityLabel } from '../../engine/measurements/site/siteController';
 import { formatSiteDepthDisplay, formatSiteQuantity } from '../../engine/measurements/site/siteTakeoff';
@@ -44,10 +46,8 @@ export const SiteLinearStructureCard: React.FC<SiteLinearStructureCardProps> = (
 
   const preset = primary.site?.preset;
   const heightFt = primary.heightFt ?? null;
-  const totalLenFt = entities.reduce(
-    (sum, e) => sum + Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y),
-    0
-  );
+  const totalLenFt = entities.reduce((sum, e) => sum + siteLineLength(e), 0);
+  const singlePts = entities.length === 1 ? getSiteLinePoints(primary) : null;
 
   const status = primary.scopeApplicability?.status ?? 'included';
   const statusReason =
@@ -64,6 +64,9 @@ export const SiteLinearStructureCard: React.FC<SiteLinearStructureCardProps> = (
         : 'border-l-cyan-400';
 
   const summaryBits: string[] = [formatSiteQuantity(totalLenFt, 'LF', metric)];
+  if (singlePts && singlePts.length > 2) {
+    summaryBits.push(`${singlePts.length - 1} seg`);
+  }
   if (isRetaining) {
     summaryBits.push(`H ${formatSiteDepthDisplay(heightFt, false, metric)}`);
     if (heightFt !== null && heightFt > 0) {
@@ -97,6 +100,14 @@ export const SiteLinearStructureCard: React.FC<SiteLinearStructureCardProps> = (
       </summary>
 
       <div className="px-3 pb-3 pt-2 space-y-2.5 border-t border-slate-800">
+        {singlePts && singlePts.length > 2 && (
+          <div className="flex items-center justify-between text-[11px] rounded bg-slate-900/70 border border-slate-800 px-2 py-1">
+            <span className="text-slate-400">Traced Length</span>
+            <span className="font-mono text-sky-300">
+              {formatSiteQuantity(totalLenFt, 'LF', metric)} · {singlePts.length - 1} seg / {singlePts.length} pts
+            </span>
+          </div>
+        )}
         {isRetaining && (
           <>
             <label className="block space-y-0.5">

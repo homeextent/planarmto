@@ -160,6 +160,8 @@ export type SiteEntity = Identity & { site?: SiteMetadata; scopeApplicability?: 
       kind: 'siteLine';
       start: Point;
       end: Point;
+      /** Optional additive vertices `[p0, ..., pn-1]` for multi-bend standalone runs (`!parentId`). */
+      points?: Point[];
       purpose: 'trench'|'fence'|'curb'|'drainage'|'ledger'|'railing'|'open'|'retainingWall';
       parentId?: string;
       heightFt?: number | null;
@@ -171,6 +173,11 @@ export type SiteEntity = Identity & { site?: SiteMetadata; scopeApplicability?: 
     }
   | { kind: 'siteCount'; point: Point; purpose: 'post'|'bollard'|'catchBasin'; count: number }
 );
+export function getSiteLinePoints(
+  line: Pick<Extract<SiteEntity, { kind: 'siteLine' }>, 'start' | 'end' | 'points'>
+): Point[] {
+  return line.points && line.points.length >= 2 ? line.points : [line.start, line.end];
+}
 export type SpecialistEntity = RoofEntity | FoundationEntity | SiteEntity;
 export type QuantityUnit = 'SF'|'LF'|'CY'|'EA'|'SQ'|'BF';
 export type QuantityContribution = {
@@ -201,6 +208,29 @@ function polygon(p: unknown): p is Point[] {
   return Number.isFinite(area) && Math.abs(area)>1e-9;
 }
 const line = (e: Record<string,any>) => point(e.start) && point(e.end) && (e.start.x!==e.end.x || e.start.y!==e.end.y);
+function siteLineGeometryValid(e: Record<string, any>): boolean {
+  if (!point(e.start) || !point(e.end)) return false;
+  if (e.points === undefined) {
+    return e.start.x !== e.end.x || e.start.y !== e.end.y;
+  }
+  // Deck child perimeter edges (`parentId` or `ledger`/`railing`/`open`) remain strictly 2-point segments.
+  if (e.parentId !== undefined || ['ledger', 'railing', 'open'].includes(e.purpose)) {
+    return false;
+  }
+  if (!Array.isArray(e.points) || e.points.length < 2 || !e.points.every(point)) {
+    return false;
+  }
+  for (let i = 0; i < e.points.length - 1; i++) {
+    const a = e.points[i];
+    const b = e.points[i + 1];
+    if (Math.hypot(b.x - a.x, b.y - a.y) <= 1e-6) return false;
+  }
+  const first = e.points[0];
+  const last = e.points[e.points.length - 1];
+  if (Math.hypot(first.x - e.start.x, first.y - e.start.y) > 1e-4) return false;
+  if (Math.hypot(last.x - e.end.x, last.y - e.end.y) > 1e-4) return false;
+  return true;
+}
 export function validateSpecialistEntities(type: string, entities: unknown): asserts entities is SpecialistEntity[] {
   check(Array.isArray(entities),'entities missing');
   if(type==='floor') { check(entities.length===0,'floor cannot own specialist entities'); return; }
@@ -334,7 +364,7 @@ export function validateSpecialistEntities(type: string, entities: unknown): ass
       case 'padFooting': case 'slab': case 'foundationRegion': check(polygon(e.polygon)&&positiveOrMissing(e.depthFt)&&finiteOrMissing(e.elevationFt)&&['concrete','insulation','excavation','backfill','granular'].includes(e.purpose)&&(!['padFooting','slab'].includes(e.kind)||e.purpose==='concrete'),'foundation region'); break;
       case 'foundationLine': check(line(e)&&['drainage','waterproofing','insulation'].includes(e.purpose)&&(e.heightFt===undefined||num(e.heightFt)&&e.heightFt>0),'foundation linear feature'); break;
       case 'siteRegion': check(polygon(e.polygon)&&positiveOrMissing(e.depthFt)&&finiteOrMissing(e.elevationFt)&&['hardscape','excavation','fill','deck','landscape','reference'].includes(e.purpose),'site region'); break;
-      case 'siteLine': check(line(e)&&['trench','fence','curb','drainage','ledger','railing','open','retainingWall'].includes(e.purpose)&&(e.heightFt===undefined||positiveOrMissing(e.heightFt))&&(e.widthFt===undefined||positiveOrMissing(e.widthFt))&&(e.depthFt===undefined||positiveOrMissing(e.depthFt))&&(e.depthMode===undefined||(e.purpose==='trench'&&(e.depthMode==='uniform'||e.depthMode==='sloped')))&&(e.startDepthFt===undefined||(e.purpose==='trench'&&positiveOrMissing(e.startDepthFt)))&&(e.endDepthFt===undefined||(e.purpose==='trench'&&positiveOrMissing(e.endDepthFt)))&&(e.parentId===undefined||['ledger','railing','open'].includes(e.purpose)),'site line'); break;
+      case 'siteLine': check(siteLineGeometryValid(e)&&['trench','fence','curb','drainage','ledger','railing','open','retainingWall'].includes(e.purpose)&&(e.heightFt===undefined||positiveOrMissing(e.heightFt))&&(e.widthFt===undefined||positiveOrMissing(e.widthFt))&&(e.depthFt===undefined||positiveOrMissing(e.depthFt))&&(e.depthMode===undefined||(e.purpose==='trench'&&(e.depthMode==='uniform'||e.depthMode==='sloped')))&&(e.startDepthFt===undefined||(e.purpose==='trench'&&positiveOrMissing(e.startDepthFt)))&&(e.endDepthFt===undefined||(e.purpose==='trench'&&positiveOrMissing(e.endDepthFt)))&&(e.parentId===undefined||['ledger','railing','open'].includes(e.purpose)),'site line'); break;
       case 'siteCount': check(point(e.point)&&Number.isSafeInteger(e.count)&&e.count>0&&['post','bollard','catchBasin'].includes(e.purpose),'site count'); break;
     }
   }

@@ -1,6 +1,7 @@
 import React from 'react';
 import type { SiteEntity } from '../../engine/measurements/measurementTypes';
 import { projectedArea } from '../../engine/measurements/roofMeasurements';
+import { siteLineLength } from '../../engine/measurements/site/siteMeasurements';
 import {
   getDeckChildEdges,
   isSiteDeckChildEdge,
@@ -69,11 +70,7 @@ export const SiteOverviewCard: React.FC<SiteOverviewCardProps> = ({
             metricText = areaText;
           }
         } else if (e.kind === 'siteLine') {
-          metricText = formatSiteQuantity(
-            Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y),
-            'LF',
-            metric
-          );
+          metricText = formatSiteQuantity(siteLineLength(e), 'LF', metric);
         } else {
           metricText = `${e.count} EA`;
         }

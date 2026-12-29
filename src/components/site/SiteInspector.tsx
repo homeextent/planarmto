@@ -1,8 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Trash2, X } from 'lucide-react';
 import type { SelectionState } from '../../types';
-import type { SiteEntity } from '../../engine/measurements/measurementTypes';
+import {
+  getSiteLinePoints,
+  type SiteEntity,
+} from '../../engine/measurements/measurementTypes';
 import { projectedArea } from '../../engine/measurements/roofMeasurements';
+import { siteLineLength } from '../../engine/measurements/site/siteMeasurements';
 import {
   getDeckChildEdges,
   siteEntityLabel,
@@ -71,12 +75,29 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
     return entities.filter((e) => idSet.has(e.id));
   }, [entities, selectedIds]);
 
-  const selectedEarthworks = useMemo(
+  const selectedExcavations = useMemo(
     () =>
       selectedEntities.filter(
-        (e) =>
-          (e.kind === 'siteRegion' && (e.purpose === 'excavation' || e.purpose === 'fill')) ||
-          (e.kind === 'siteLine' && e.purpose === 'trench')
+        (e): e is Extract<SiteEntity, { kind: 'siteRegion' }> =>
+          e.kind === 'siteRegion' && e.purpose === 'excavation'
+      ),
+    [selectedEntities]
+  );
+
+  const selectedTrenches = useMemo(
+    () =>
+      selectedEntities.filter(
+        (e): e is Extract<SiteEntity, { kind: 'siteLine' }> =>
+          e.kind === 'siteLine' && e.purpose === 'trench'
+      ),
+    [selectedEntities]
+  );
+
+  const selectedFills = useMemo(
+    () =>
+      selectedEntities.filter(
+        (e): e is Extract<SiteEntity, { kind: 'siteRegion' }> =>
+          e.kind === 'siteRegion' && e.purpose === 'fill'
       ),
     [selectedEntities]
   );
@@ -99,15 +120,38 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
     [selectedEntities]
   );
 
-  const selectedLinearStructures = useMemo(
+  const selectedRetainingWalls = useMemo(
     () =>
       selectedEntities.filter(
         (e): e is Extract<SiteEntity, { kind: 'siteLine' }> =>
-          e.kind === 'siteLine' &&
-          (e.purpose === 'retainingWall' ||
-            e.purpose === 'fence' ||
-            e.purpose === 'curb' ||
-            e.purpose === 'drainage')
+          e.kind === 'siteLine' && e.purpose === 'retainingWall'
+      ),
+    [selectedEntities]
+  );
+
+  const selectedFences = useMemo(
+    () =>
+      selectedEntities.filter(
+        (e): e is Extract<SiteEntity, { kind: 'siteLine' }> =>
+          e.kind === 'siteLine' && e.purpose === 'fence'
+      ),
+    [selectedEntities]
+  );
+
+  const selectedCurbs = useMemo(
+    () =>
+      selectedEntities.filter(
+        (e): e is Extract<SiteEntity, { kind: 'siteLine' }> =>
+          e.kind === 'siteLine' && e.purpose === 'curb'
+      ),
+    [selectedEntities]
+  );
+
+  const selectedDrainage = useMemo(
+    () =>
+      selectedEntities.filter(
+        (e): e is Extract<SiteEntity, { kind: 'siteLine' }> =>
+          e.kind === 'siteLine' && e.purpose === 'drainage'
       ),
     [selectedEntities]
   );
@@ -220,9 +264,23 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
               />
             ) : (
               <>
-                {selectedEarthworks.length > 0 && (
+                {selectedExcavations.length > 0 && (
                   <SiteEarthworksCard
-                    entities={selectedEarthworks}
+                    entities={selectedExcavations}
+                    metric={metric}
+                    onUpdateEntities={onUpdateEntities}
+                  />
+                )}
+                {selectedTrenches.length > 0 && (
+                  <SiteEarthworksCard
+                    entities={selectedTrenches}
+                    metric={metric}
+                    onUpdateEntities={onUpdateEntities}
+                  />
+                )}
+                {selectedFills.length > 0 && (
+                  <SiteEarthworksCard
+                    entities={selectedFills}
                     metric={metric}
                     onUpdateEntities={onUpdateEntities}
                   />
@@ -241,9 +299,30 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                     onUpdateEntities={onUpdateEntities}
                   />
                 )}
-                {selectedLinearStructures.length > 0 && (
+                {selectedRetainingWalls.length > 0 && (
                   <SiteLinearStructureCard
-                    entities={selectedLinearStructures}
+                    entities={selectedRetainingWalls}
+                    metric={metric}
+                    onUpdateEntities={onUpdateEntities}
+                  />
+                )}
+                {selectedFences.length > 0 && (
+                  <SiteLinearStructureCard
+                    entities={selectedFences}
+                    metric={metric}
+                    onUpdateEntities={onUpdateEntities}
+                  />
+                )}
+                {selectedCurbs.length > 0 && (
+                  <SiteLinearStructureCard
+                    entities={selectedCurbs}
+                    metric={metric}
+                    onUpdateEntities={onUpdateEntities}
+                  />
+                )}
+                {selectedDrainage.length > 0 && (
+                  <SiteLinearStructureCard
+                    entities={selectedDrainage}
                     metric={metric}
                     onUpdateEntities={onUpdateEntities}
                   />
@@ -282,12 +361,9 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                 const perimLF =
                   entity.kind === 'siteRegion' ? polygonPerimeter(entity.polygon) : null;
                 const lengthFt =
-                  entity.kind === 'siteLine'
-                    ? Math.hypot(
-                        entity.end.x - entity.start.x,
-                        entity.end.y - entity.start.y
-                      )
-                    : null;
+                  entity.kind === 'siteLine' ? siteLineLength(entity) : null;
+                const linePts =
+                  entity.kind === 'siteLine' ? getSiteLinePoints(entity) : null;
                 const shallow =
                   entity.kind === 'siteRegion' &&
                   siteRegionDepthUsesShallowUnits(entity.purpose, entity.site?.preset);
@@ -367,6 +443,14 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                         <span className="text-slate-400">Traced Length</span>
                         <span className="font-mono text-sky-300">
                           {formatSiteQuantity(lengthFt, 'LF', metric)}
+                        </span>
+                      </div>
+                    )}
+                    {linePts && linePts.length > 2 && (
+                      <div className="flex justify-between text-xs">
+                        <span className="text-slate-400">Segments / Vertices</span>
+                        <span className="font-mono text-slate-200">
+                          {linePts.length - 1} segments · {linePts.length} vertices
                         </span>
                       </div>
                     )}

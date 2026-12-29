@@ -1,20 +1,22 @@
 import React from 'react';
 import { ArrowLeftRight } from 'lucide-react';
-import type {
-  SiteEntity,
-  SiteExcavationPreset,
-  SiteFillPreset,
-  SiteScopeApplicability,
-  SiteTrenchDepthMode,
-  SiteTrenchPreset,
+import {
+  getSiteLinePoints,
+  type SiteEntity,
+  type SiteExcavationPreset,
+  type SiteFillPreset,
+  type SiteScopeApplicability,
+  type SiteTrenchDepthMode,
+  type SiteTrenchPreset,
 } from '../../engine/measurements/measurementTypes';
 import {
   SITE_EXCAVATION_PRESET_LABELS,
   SITE_FILL_PRESET_LABELS,
   SITE_TRENCH_PRESET_LABELS,
+  siteLineLength,
 } from '../../engine/measurements/site/siteMeasurements';
 import { siteEntityLabel } from '../../engine/measurements/site/siteController';
-import { formatSiteDepthDisplay } from '../../engine/measurements/site/siteTakeoff';
+import { formatSiteDepthDisplay, formatSiteQuantity } from '../../engine/measurements/site/siteTakeoff';
 import { SiteDimensionInput } from './SiteDimensionInput';
 
 interface SiteEarthworksCardProps {
@@ -65,8 +67,20 @@ export const SiteEarthworksCard: React.FC<SiteEarthworksCardProps> = ({
       ? 'border-l-amber-400'
       : 'border-l-yellow-400';
 
+  const totalTrenchLenFt = isTrench
+    ? entities.reduce((sum, e) => sum + (e.kind === 'siteLine' ? siteLineLength(e) : 0), 0)
+    : 0;
+  const singleTrenchPts =
+    isTrench && entities.length === 1 && primary.kind === 'siteLine'
+      ? getSiteLinePoints(primary)
+      : null;
+
   const summaryBits: string[] = [];
   if (isTrench) {
+    summaryBits.push(formatSiteQuantity(totalTrenchLenFt, 'LF', metric));
+    if (singleTrenchPts && singleTrenchPts.length > 2) {
+      summaryBits.push(`${singleTrenchPts.length - 1} seg`);
+    }
     summaryBits.push(`W ${formatSiteDepthDisplay(widthFt, false, metric)}`);
     if (trenchDepthMode === 'sloped') {
       summaryBits.push(
@@ -157,6 +171,15 @@ export const SiteEarthworksCard: React.FC<SiteEarthworksCardProps> = ({
 
         {isTrench && (
           <>
+            <div className="flex items-center justify-between text-[11px] rounded bg-slate-900/70 border border-slate-800 px-2 py-1">
+              <span className="text-slate-400">Traced Length</span>
+              <span className="font-mono text-sky-300">
+                {formatSiteQuantity(totalTrenchLenFt, 'LF', metric)}
+                {singleTrenchPts && singleTrenchPts.length > 2
+                  ? ` · ${singleTrenchPts.length - 1} seg / ${singleTrenchPts.length} pts`
+                  : ''}
+              </span>
+            </div>
             <label className="block space-y-0.5">
               <span className="text-[10px] text-slate-400">Trench Preset</span>
               <select

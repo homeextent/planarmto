@@ -41,7 +41,7 @@ import {
 import {
   expandSiteMovingIds,
   isSiteAreaTool,
-  moveSiteLineEndpoint,
+  moveSiteLineVertex,
   moveSiteRegionVertex,
   nextDeckEdgePurpose,
   setSiteDeckEdgePurpose,
@@ -71,7 +71,13 @@ import {roofWindowSelection} from '../engine/measurements/roofSelection';
 import { v4 as uuidv4 } from 'uuid';
 import {foundationWindowSelection} from '../engine/measurements/foundationSelection';
 import {foundationArea,foundationPoints,foundationFootprint,foundationDetailOutlines,computeFoundationWallMiterPolygons} from '../engine/measurements/foundationDrafting';
-import type { RoofEntity, FoundationEntity, SiteEntity, SpecialistEntity } from '../engine/measurements/measurementTypes';
+import {
+  getSiteLinePoints,
+  type RoofEntity,
+  type FoundationEntity,
+  type SiteEntity,
+  type SpecialistEntity,
+} from '../engine/measurements/measurementTypes';
 import { validateRoofTopology } from '../engine/measurements/roofMeasurements';
 import { parseDimension, exactEndpoint, exactRectangleCorner, rectanglePoints, orthoPoint } from '../engine/precisionDrafting';
 import { hitTestAnnotations, layoutAnnotationPill } from '../engine/annotationGeometry';
@@ -245,11 +251,9 @@ interface CadCanvasProps {
     polygon: readonly Point2D[],
     sourceReference?: string
   ) => boolean;
-  onSiteCommitTrench?: (start: Point2D, end: Point2D, sourceReference?: string) => boolean;
   onSiteCommitLinear?: (
     tool: SiteLinearTool,
-    start: Point2D,
-    end: Point2D,
+    points: readonly Point2D[],
     sourceReference?: string
   ) => boolean;
   onSiteCommitCount?: (point: Point2D, sourceReference?: string) => boolean;
@@ -450,7 +454,6 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   identifiedSiteEdges,
   onSiteChange,
   onSiteCommitRegion,
-  onSiteCommitTrench,
   onSiteCommitLinear,
   onSiteCommitCount,
   roofEntities,identifiedRoofEdges,identifiedRoofSegment,roofPlaneMode,roofDraftOptions,onGeneratedRoof,
@@ -1302,9 +1305,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             }
           }
         } else if (e.kind === 'siteLine') {
-          targetVerts.push(e.start, e.end);
-          if (!isMoving) {
-            stationaryEdges.push([e.start, e.end]);
+          const pts = getSiteLinePoints(e);
+          for (let i = 0; i < pts.length; i++) {
+            targetVerts.push(pts[i]);
+            if (!isMoving && i < pts.length - 1) {
+              stationaryEdges.push([pts[i], pts[i + 1]]);
+            }
           }
         } else if (e.kind === 'siteCount') {
           targetVerts.push(e.point);
@@ -1378,8 +1384,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       );
       const entity = list.find((e) => e.id === target.entityId);
       const anchorPoints: Point2D[] = [];
-      if (entity?.kind === 'siteLine' && target.kind === 'endpoint') {
-        anchorPoints.push(target.end === 'start' ? entity.end : entity.start);
+      if (entity?.kind === 'siteLine' && target.kind === 'line_vertex') {
+        const pts = getSiteLinePoints(entity);
+        const neighborIdx = target.index > 0 ? target.index - 1 : 1;
+        if (pts[neighborIdx]) {
+          anchorPoints.push(pts[neighborIdx]);
+        }
       } else if (entity?.kind === 'siteRegion' && target.kind === 'vertex') {
         const prevIdx = (target.index - 1 + entity.polygon.length) % entity.polygon.length;
         anchorPoints.push(entity.polygon[prevIdx]);
@@ -1387,9 +1397,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const provider = createSiteGeometryProvider(
         list,
         anchorPoints,
-        target.kind === 'vertex'
-          ? { entityId: target.entityId, vertexIndex: target.index }
-          : { entityId: target.entityId, endpoint: target.end }
+        { entityId: target.entityId, vertexIndex: target.index }
       );
       setSiteResolvedMods(mods);
       return siteSnapEngine.resolve(rawWorld, provider, {
@@ -1418,7 +1426,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const res =
         drag.target.kind === 'vertex'
           ? moveSiteRegionVertex(siteEntities, drag.target.entityId, drag.target.index, snap.point)
-          : moveSiteLineEndpoint(siteEntities, drag.target.entityId, drag.target.end, snap.point);
+          : moveSiteLineVertex(siteEntities, drag.target.entityId, drag.target.index, snap.point);
       setSiteHandlePreview({
         entityId: drag.target.entityId,
         target: drag.target,
@@ -4930,6 +4938,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       renderSiteWorkspace({
         ctx,
         worldToScreen,
+        scalePxPerFt: transform.scale,
         entities: siteEntities,
         selectedIds:
           selection.type === 'site'
@@ -5813,6 +5822,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const sitePointTool = Boolean(siteEntities && isSitePointTool(activeTool));
   const siteDeckEdgeTool = Boolean(siteEntities && isSiteDeckEdgeTool(activeTool));
   const sitePolygon = siteTool && sitePrimitiveSpec?.primitive === 'polygon';
+  const sitePolyline = siteTool && sitePrimitiveSpec?.primitive === 'polyline';
 
   const resolveSiteMods = (shiftKey = false) => {
     if (shiftKey !== siteModifiers.isShiftHeld) {
@@ -5859,12 +5869,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
 
     let ok = false;
-    if (action.type === 'commit_line' && isSiteLinearTool(activeTool)) {
-      if (onSiteCommitLinear) {
-        ok = Boolean(onSiteCommitLinear(activeTool, action.start, action.end));
-      } else if (activeTool === 'site_trench') {
-        ok = Boolean(onSiteCommitTrench?.(action.start, action.end));
-      }
+    if (action.type === 'commit_polyline' && isSiteLinearTool(activeTool)) {
+      ok = Boolean(onSiteCommitLinear?.(activeTool, action.points));
+    } else if (action.type === 'commit_line' && isSiteLinearTool(activeTool)) {
+      ok = Boolean(onSiteCommitLinear?.(activeTool, [action.start, action.end]));
     } else if (
       (action.type === 'commit_rectangle' || action.type === 'commit_polygon') &&
       isSiteAreaTool(activeTool)
@@ -5879,7 +5887,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     setDimensionA('');
     setDimensionError('');
     draftDirection.current = null;
-    if (ok && !isSiteLinearTool(activeTool)) {
+    if (ok) {
       onToolChange('select');
     }
     return ok;
@@ -5888,6 +5896,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const finishSitePolygon = () => {
     if (!sitePolygon) return;
     dispatchSiteCommit(siteSession.closePolygon());
+  };
+
+  const finishSitePolyline = () => {
+    if (!sitePolyline) return;
+    dispatchSiteCommit(siteSession.finishPolyline());
   };
 
   const siteSnapHudActive =
@@ -5942,6 +5955,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       } else if (e.key === 'Enter' && !dimensionA && siteSession.canClosePolygon) {
         e.preventDefault();
         dispatchSiteCommit(siteSession.closePolygon());
+      } else if (e.key === 'Enter' && !dimensionA && siteSession.canFinishPolyline) {
+        e.preventDefault();
+        dispatchSiteCommit(siteSession.finishPolyline());
       } else if (e.key === 'Escape' && !dimensionA) {
         if (siteMoveRef.current || siteHandleDragRef.current || siteDrag.current) {
           e.preventDefault();
@@ -6117,7 +6133,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         });
         if (res.ok === false) throw Error(res.error);
         const targetPt = res.kind === 'rectangle' ? res.end : res.point;
-        dispatchSiteCommit(siteSession.addPoint(targetPt));
+        const action = siteSession.addPoint(targetPt);
+        const ok = dispatchSiteCommit(action);
+        if (ok && action.type === 'point_added') {
+          setDimensionA('');
+          setDimensionError('');
+          draftDirection.current = null;
+          setSiteCursor(targetPt);
+          siteSession.setCursor(targetPt);
+        }
         return;
       }
       if (roofTool) {
@@ -7953,7 +7977,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const res =
         drag.target.kind === 'vertex'
           ? moveSiteRegionVertex(siteEntities, drag.target.entityId, drag.target.index, snap.point)
-          : moveSiteLineEndpoint(siteEntities, drag.target.entityId, drag.target.end, snap.point);
+          : moveSiteLineVertex(siteEntities, drag.target.entityId, drag.target.index, snap.point);
       if (res.ok === false) {
         setSiteFeedback({ tone: 'error', message: res.reason });
         return;
@@ -8136,11 +8160,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       return;
     }
     if (isSiteLinearTool(activeTool)) {
-      siteSession.cancel();
-      setSiteVertices([]);
-      setSiteCursor(null);
-      setSiteSnapResult(null);
-      onToolChange('select');
+      if (siteSession.canFinishPolyline) {
+        dispatchSiteCommit(siteSession.finishPolyline());
+      }
       return;
     }
     if(activeTool.startsWith('roof_')||activeTool.startsWith('site_'))return;
@@ -8274,9 +8296,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                   : 'Click first corner'
                 : sitePolygon
                   ? 'Click vertices; close at first or Finish polygon (Enter)'
-                  : siteVertices.length > 0
-                    ? 'Click next endpoint or enter length (Double-click / ESC to finish)'
-                    : 'Click start point'
+                  : siteVertices.length >= 2
+                    ? 'Click next bend, or Double-click / Enter / Finish run (ESC to cancel)'
+                    : siteVertices.length === 1
+                      ? 'Click next point or enter length (ESC to cancel)'
+                      : 'Click start point'
             : sitePointTool
               ? 'Click anywhere to place site feature (ESC to exit)'
             : siteDeckEdgeTool
@@ -8364,6 +8388,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         {sitePolygon && siteVertices.length >= 3 && (
           <button type="button" className="bg-sky-700 hover:bg-sky-600 px-2 py-1 rounded text-white" onClick={finishSitePolygon}>
             Finish polygon
+          </button>
+        )}
+        {sitePolyline && siteVertices.length >= 2 && (
+          <button type="button" className="bg-sky-700 hover:bg-sky-600 px-2 py-1 rounded text-white" onClick={finishSitePolyline}>
+            Finish run
           </button>
         )}
         {roofSnapActive && roofResolvedMods && getHudOverrideLabel(roofResolvedMods) && (
@@ -8827,7 +8856,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       {/* Drafting dimensions and zoom controls */}
       <div className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2">
         {!isElevationWorkspace && Boolean(dimensionStart || recent) && (
-          <form className="bg-slate-900 border border-slate-700 rounded p-2 text-xs shadow-xl" onSubmit={e=>{e.preventDefault();commitDimensions()}}>
+          <form className="bg-slate-900 border border-slate-700 rounded p-2 text-xs shadow-xl" onSubmit={e=>{e.preventDefault();if(!dimensionA.trim()&&sitePolyline&&siteSession.canFinishPolyline){finishSitePolyline();return;}commitDimensions()}}>
             <label className="flex items-center gap-2">Dimensions ({state.settings.unitSystem==='metric'?'m':'ft'})
               <input aria-label="Dimensions" className="w-36 bg-slate-800 border rounded p-1" placeholder={(recent?.rectangle??rectangularDraft)?'Width,depth':'Length'} value={dimensionA} disabled={!recent&&!dimensionStart} onFocus={()=>{if(!draftDirection.current&&dimensionToward)draftDirection.current={...dimensionToward};}} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setDimensionA('');setDimensionError('');draftDirection.current=null;e.currentTarget.blur();}}} onChange={e=>{setDimensionA(e.target.value);}}/>
               <button type="submit" disabled={!dimensionA} className="bg-sky-700 disabled:opacity-40 rounded px-2 py-1">Apply</button>
