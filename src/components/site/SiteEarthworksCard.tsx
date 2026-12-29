@@ -1,0 +1,292 @@
+import React from 'react';
+import type {
+  SiteEntity,
+  SiteExcavationPreset,
+  SiteFillPreset,
+  SiteScopeApplicability,
+  SiteTrenchPreset,
+} from '../../engine/measurements/measurementTypes';
+import {
+  SITE_EXCAVATION_PRESET_LABELS,
+  SITE_FILL_PRESET_LABELS,
+  SITE_TRENCH_PRESET_LABELS,
+} from '../../engine/measurements/site/siteMeasurements';
+import { siteEntityLabel } from '../../engine/measurements/site/siteController';
+import { formatSiteDepthDisplay } from '../../engine/measurements/site/siteTakeoff';
+import { SiteDimensionInput } from './SiteDimensionInput';
+
+interface SiteEarthworksCardProps {
+  entities: readonly SiteEntity[];
+  metric: boolean;
+  onUpdateEntities: (
+    entityIds: string[],
+    updater: (entity: SiteEntity) => SiteEntity
+  ) => void;
+}
+
+export const SiteEarthworksCard: React.FC<SiteEarthworksCardProps> = ({
+  entities,
+  metric,
+  onUpdateEntities,
+}) => {
+  if (entities.length === 0) return null;
+  const primary = entities[0];
+  const ids = entities.map((e) => e.id);
+
+  const isTrench = primary.kind === 'siteLine' && primary.purpose === 'trench';
+  const isExcavation = primary.kind === 'siteRegion' && primary.purpose === 'excavation';
+  const isFill = primary.kind === 'siteRegion' && primary.purpose === 'fill';
+
+  const preset = primary.site?.preset;
+  const shallowExcavation = isExcavation && preset === 'topsoil_strip';
+  const depthFt =
+    primary.kind === 'siteRegion'
+      ? primary.depthFt
+      : primary.kind === 'siteLine'
+        ? (primary.depthFt ?? null)
+        : null;
+  const widthFt = primary.kind === 'siteLine' ? (primary.widthFt ?? null) : null;
+
+  const status = primary.scopeApplicability?.status ?? 'included';
+  const statusReason =
+    primary.scopeApplicability && 'reason' in primary.scopeApplicability
+      ? primary.scopeApplicability.reason
+      : '';
+
+  const accentBorder = isExcavation
+    ? 'border-l-rose-400'
+    : isTrench
+      ? 'border-l-amber-400'
+      : 'border-l-yellow-400';
+
+  const summaryBits: string[] = [];
+  if (isTrench) {
+    summaryBits.push(`W ${formatSiteDepthDisplay(widthFt, false, metric)}`);
+    summaryBits.push(`D ${formatSiteDepthDisplay(depthFt, false, metric)}`);
+  } else {
+    summaryBits.push(`Depth ${formatSiteDepthDisplay(depthFt, shallowExcavation, metric)}`);
+  }
+  if (status !== 'included') {
+    summaryBits.push(status === 'excluded' ? 'Excluded' : 'Pending');
+  }
+
+  return (
+    <details
+      aria-label="Site earthworks card"
+      className={`rounded-xl border border-slate-700 border-l-4 ${accentBorder} bg-slate-950/60 overflow-hidden group`}
+    >
+      <summary className="px-3 py-2.5 cursor-pointer list-none flex items-center justify-between gap-2 hover:bg-slate-800/50 transition-colors">
+        <div className="min-w-0">
+          <div className="text-xs font-semibold text-slate-100 truncate">
+            {siteEntityLabel(primary)}
+            {entities.length > 1 ? ` (${entities.length})` : ''}
+          </div>
+          <div className="text-[11px] text-slate-400 font-mono truncate">
+            {summaryBits.join(' · ')}
+          </div>
+        </div>
+        <span className="text-[10px] text-slate-400 group-open:rotate-90 transition-transform shrink-0">
+          ▸
+        </span>
+      </summary>
+
+      <div className="px-3 pb-3 pt-2 space-y-2.5 border-t border-slate-800">
+        {isExcavation && (
+          <>
+            <label className="block space-y-0.5">
+              <span className="text-[10px] text-slate-400">Excavation Preset</span>
+              <select
+                aria-label="Excavation preset"
+                value={(preset as SiteExcavationPreset) ?? 'bulk_basement'}
+                onChange={(e) => {
+                  const nextPreset = e.target.value as SiteExcavationPreset;
+                  onUpdateEntities(ids, (ent) =>
+                    ent.kind === 'siteRegion' && ent.purpose === 'excavation'
+                      ? {
+                          ...ent,
+                          depthFt:
+                            nextPreset === 'topsoil_strip'
+                              ? ent.depthFt !== null && ent.depthFt <= 2
+                                ? ent.depthFt
+                                : 6 / 12
+                              : ent.depthFt !== null && ent.depthFt >= 1
+                                ? ent.depthFt
+                                : 6,
+                          site: { version: 1, ...ent.site, preset: nextPreset },
+                        }
+                      : ent
+                  );
+                }}
+                className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100"
+              >
+                {(Object.entries(SITE_EXCAVATION_PRESET_LABELS) as [SiteExcavationPreset, string][]).map(
+                  ([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  )
+                )}
+              </select>
+            </label>
+            <SiteDimensionInput
+              label={shallowExcavation ? 'Strip Depth' : 'Excavation Depth'}
+              ariaLabel="Excavation depth"
+              valueFt={depthFt}
+              shallowSection={shallowExcavation}
+              metric={metric}
+              onChangeFt={(nextFt) =>
+                onUpdateEntities(ids, (ent) =>
+                  ent.kind === 'siteRegion' ? { ...ent, depthFt: nextFt } : ent
+                )
+              }
+            />
+          </>
+        )}
+
+        {isTrench && (
+          <>
+            <label className="block space-y-0.5">
+              <span className="text-[10px] text-slate-400">Trench Preset</span>
+              <select
+                aria-label="Trench preset"
+                value={(preset as SiteTrenchPreset) ?? 'general'}
+                onChange={(e) => {
+                  const nextPreset = e.target.value as SiteTrenchPreset;
+                  onUpdateEntities(ids, (ent) =>
+                    ent.kind === 'siteLine' && ent.purpose === 'trench'
+                      ? { ...ent, site: { version: 1, ...ent.site, preset: nextPreset } }
+                      : ent
+                  );
+                }}
+                className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100"
+              >
+                {(Object.entries(SITE_TRENCH_PRESET_LABELS) as [SiteTrenchPreset, { short: string }][]).map(
+                  ([k, v]) => (
+                    <option key={k} value={k}>
+                      {v.short}
+                    </option>
+                  )
+                )}
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <SiteDimensionInput
+                label="Trench Width"
+                ariaLabel="Trench width"
+                valueFt={widthFt}
+                shallowSection={false}
+                metric={metric}
+                onChangeFt={(nextFt) =>
+                  onUpdateEntities(ids, (ent) =>
+                    ent.kind === 'siteLine' ? { ...ent, widthFt: nextFt } : ent
+                  )
+                }
+              />
+              <SiteDimensionInput
+                label="Trench Depth"
+                ariaLabel="Trench depth"
+                valueFt={depthFt}
+                shallowSection={false}
+                metric={metric}
+                onChangeFt={(nextFt) =>
+                  onUpdateEntities(ids, (ent) =>
+                    ent.kind === 'siteLine' ? { ...ent, depthFt: nextFt } : ent
+                  )
+                }
+              />
+            </div>
+          </>
+        )}
+
+        {isFill && (
+          <>
+            <label className="block space-y-0.5">
+              <span className="text-[10px] text-slate-400">Fill Material</span>
+              <select
+                aria-label="Fill preset"
+                value={(preset as SiteFillPreset) ?? 'native_backfill'}
+                onChange={(e) => {
+                  const nextPreset = e.target.value as SiteFillPreset;
+                  onUpdateEntities(ids, (ent) =>
+                    ent.kind === 'siteRegion' && ent.purpose === 'fill'
+                      ? { ...ent, site: { version: 1, ...ent.site, preset: nextPreset } }
+                      : ent
+                  );
+                }}
+                className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100"
+              >
+                {(Object.entries(SITE_FILL_PRESET_LABELS) as [SiteFillPreset, string][]).map(
+                  ([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  )
+                )}
+              </select>
+            </label>
+            <SiteDimensionInput
+              label="Fill Depth"
+              ariaLabel="Fill depth"
+              valueFt={depthFt}
+              shallowSection={false}
+              metric={metric}
+              onChangeFt={(nextFt) =>
+                onUpdateEntities(ids, (ent) =>
+                  ent.kind === 'siteRegion' ? { ...ent, depthFt: nextFt } : ent
+                )
+              }
+            />
+          </>
+        )}
+
+        {/* Scope Applicability */}
+        <div className="pt-2 border-t border-slate-800 space-y-1.5">
+          <label className="block space-y-0.5">
+            <span className="text-[10px] text-slate-400">Scope Applicability</span>
+            <select
+              aria-label="Earthworks scope applicability"
+              value={status}
+              onChange={(e) => {
+                const nextStatus = e.target.value as SiteScopeApplicability['status'];
+                const nextScope: SiteScopeApplicability =
+                  nextStatus === 'included'
+                    ? { status: 'included' }
+                    : {
+                        status: nextStatus,
+                        reason:
+                          statusReason.trim() ||
+                          (nextStatus === 'excluded'
+                            ? 'Excluded by contractor'
+                            : 'Awaiting site confirmation'),
+                      };
+                onUpdateEntities(ids, (ent) => ({ ...ent, scopeApplicability: nextScope }));
+              }}
+              className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100"
+            >
+              <option value="included">Included in Takeoff</option>
+              <option value="pending">Pending Confirmation</option>
+              <option value="excluded">Excluded (With Reason)</option>
+            </select>
+          </label>
+          {status !== 'included' && (
+            <input
+              type="text"
+              aria-label="Earthworks scope reason"
+              value={statusReason}
+              placeholder="Reason required..."
+              onChange={(e) => {
+                const reason = e.target.value;
+                if (!reason.trim()) return;
+                onUpdateEntities(ids, (ent) => ({
+                  ...ent,
+                  scopeApplicability: { status, reason },
+                }));
+              }}
+              className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100"
+            />
+          )}
+        </div>
+      </div>
+    </details>
+  );
+};

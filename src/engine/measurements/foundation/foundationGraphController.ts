@@ -44,10 +44,6 @@ export interface FoundationDraftOptions {
   granularDepthFt: number;
   padDepthFt: number;
   padMaterial: string;
-  trenchWidthFt: number;
-  trenchDepthFt: number;
-  excavationDepthFt: number;
-  backfillDepthFt: number;
 }
 
 export const DEFAULT_FOUNDATION_DRAFT_OPTIONS: FoundationDraftOptions = {
@@ -68,10 +64,6 @@ export const DEFAULT_FOUNDATION_DRAFT_OPTIONS: FoundationDraftOptions = {
   granularDepthFt: 6 / 12,
   padDepthFt: 10 / 12,
   padMaterial: 'poured concrete',
-  trenchWidthFt: 3,
-  trenchDepthFt: 4,
-  excavationDepthFt: 4,
-  backfillDepthFt: 4,
 };
 
 export interface FoundationCommitResult {
@@ -79,11 +71,7 @@ export interface FoundationCommitResult {
   selectedIds: string[];
 }
 
-export type FoundationSpecialistTool =
-  | 'foundation_excavation'
-  | 'foundation_trench'
-  | 'foundation_backfill'
-  | 'foundation_granular';
+export type FoundationSpecialistTool = 'foundation_granular';
 
 export function isFoamInsulationMaterial(material: string): boolean {
   const norm = material.trim().toLowerCase();
@@ -847,91 +835,34 @@ export function commitFoundationPadFooting(
 }
 
 /**
- * Commit one of the 4 trimmed site/earthwork Specialist Drawing Tools:
- * - `foundation_excavation` (Area excavation)
- * - `foundation_trench` (Trench excavation)
- * - `foundation_backfill` (Backfill)
- * - `foundation_granular` (Standalone granular base)
+ * Commit standalone Foundation Granular Base (`foundation_granular`).
+ * Earthworks (Area excavation, Trench excavation, Backfill) live in Site (`SITE-C1D-A`).
  */
 export function commitFoundationSpecialist(
   existing: readonly FoundationEntity[],
-  tool: FoundationSpecialistTool,
+  _tool: FoundationSpecialistTool,
   geometry: { start?: Point; end?: Point; polygon?: readonly Point[] },
   options: FoundationDraftOptions,
   createId: () => string
 ): FoundationCommitResult {
   const id = createId();
-  if (tool === 'foundation_trench') {
-    if (!geometry.start || !geometry.end) {
-      return { entities: [...existing], selectedIds: [] };
-    }
-    const trench: FoundationEntity = {
-      id,
-      physicalId: id,
-      assemblyId: id,
-      source: { reference: 'Trench excavation' },
-      kind: 'foundationTrench',
-      start: { ...geometry.start },
-      end: { ...geometry.end },
-      widthFt: options.trenchWidthFt,
-      heightFt: options.trenchDepthFt,
-      elevationFt: null,
-      scopeApplicability: { status: 'included' },
-      foundation: {
-        version: 1,
-        wallGraphVersion: 2,
-        material: 'excavation',
-        centrelineConfirmed: true,
-      },
-    };
-    return { entities: [...existing, trench], selectedIds: [id] };
-  }
-
   if (!geometry.polygon || geometry.polygon.length < 3) {
     return { entities: [...existing], selectedIds: [] };
   }
 
-  const purpose =
-    tool === 'foundation_excavation'
-      ? 'excavation'
-      : tool === 'foundation_backfill'
-        ? 'backfill'
-        : 'granular';
-
   const depthFt =
-    purpose === 'excavation'
-      ? Number.isFinite(options.excavationDepthFt) && options.excavationDepthFt > 0
-        ? options.excavationDepthFt
-        : 4
-      : purpose === 'backfill'
-        ? Number.isFinite(options.backfillDepthFt) && options.backfillDepthFt > 0
-          ? options.backfillDepthFt
-          : 4
-        : Number.isFinite(options.granularDepthFt) && options.granularDepthFt > 0
-          ? options.granularDepthFt
-          : 0.5;
-
-  const material =
-    purpose === 'excavation'
-      ? 'excavation'
-      : purpose === 'backfill'
-        ? 'approved native backfill'
-        : options.granularMaterial?.trim() || 'clear crushed stone';
+    Number.isFinite(options.granularDepthFt) && options.granularDepthFt > 0
+      ? options.granularDepthFt
+      : 0.5;
+  const material = options.granularMaterial?.trim() || 'clear crushed stone';
 
   const region: FoundationEntity = {
     id,
     physicalId: id,
     assemblyId: id,
-    source: {
-      reference:
-        purpose === 'excavation'
-          ? 'Area excavation'
-          : purpose === 'backfill'
-            ? 'Backfill'
-            : 'Granular base',
-    },
+    source: { reference: 'Granular base' },
     kind: 'foundationRegion',
-    purpose,
+    purpose: 'granular',
     polygon: geometry.polygon.map((p) => ({ x: p.x, y: p.y })),
     depthFt,
     elevationFt: null,
@@ -940,7 +871,7 @@ export function commitFoundationSpecialist(
       version: 1,
       wallGraphVersion: 2,
       material,
-      ...(purpose === 'granular' ? { granularLayerId: `granular-${id}` } : {}),
+      granularLayerId: `granular-${id}`,
     },
   };
 

@@ -85,9 +85,36 @@ export type FoundationEntity = Identity & { foundation?:FoundationMetadata; scop
   | { kind:'foundationTrench'; start:Point; end:Point; widthFt:number|null; heightFt:number|null; elevationFt:number|null }
   | { kind: 'foundationLine'; start: Point; end: Point; purpose: 'drainage'|'waterproofing'|'insulation'; heightFt?: number }
 );
-export type SiteEntity = Identity & (
+export type SiteExcavationPreset = 'bulk_basement' | 'topsoil_strip';
+export type SiteTrenchPreset = 'water' | 'sanitary_storm' | 'hydro_gas' | 'general';
+export type SiteFillPreset =
+  | 'native_backfill'
+  | 'imported_structural_fill'
+  | 'granular_a'
+  | 'granular_b'
+  | 'clear_stone_3_4'
+  | 'topsoil';
+export type SiteHardscapePreset =
+  | 'asphalt_driveway'
+  | 'concrete_driveway_walkway'
+  | 'interlock_pavers'
+  | 'gravel_driveway';
+export type SiteLandscapePreset = 'sod_seeded_lawn' | 'mulch_planting_bed';
+export type SiteSubBaseMaterial = 'granular_a' | 'granular_b';
+export type SiteSubBaseSpec = { enabled: boolean; material: SiteSubBaseMaterial; depthFt: number | null };
+export type SiteTopsoilLayerSpec = { enabled: boolean; depthFt: number | null };
+export type SiteScopeApplicability = { status: 'included' } | { status: 'excluded' | 'pending'; reason: string };
+export type SiteMetadata = {
+  version: 1;
+  preset: SiteExcavationPreset | SiteTrenchPreset | SiteFillPreset | SiteHardscapePreset | SiteLandscapePreset;
+  label?: string;
+  includeConcreteVolume?: boolean;
+  subBase?: SiteSubBaseSpec;
+  topsoilLayer?: SiteTopsoilLayerSpec;
+};
+export type SiteEntity = Identity & { site?: SiteMetadata; scopeApplicability?: SiteScopeApplicability } & (
   | { kind: 'siteRegion'; polygon: Point[]; purpose: 'hardscape'|'excavation'|'fill'|'deck'|'landscape'|'reference'; depthFt: number | null; elevationFt: number | null }
-  | { kind: 'siteLine'; start: Point; end: Point; purpose: 'fence'|'curb'|'drainage'|'ledger'|'railing'|'open'|'retainingWall'; parentId?: string; heightFt?: number; widthFt?: number }
+  | { kind: 'siteLine'; start: Point; end: Point; purpose: 'trench'|'fence'|'curb'|'drainage'|'ledger'|'railing'|'open'|'retainingWall'; parentId?: string; heightFt?: number; widthFt?: number | null; depthFt?: number | null }
   | { kind: 'siteCount'; point: Point; purpose: 'post'|'bollard'|'catchBasin'; count: number }
 );
 export type SpecialistEntity = RoofEntity | FoundationEntity | SiteEntity;
@@ -134,7 +161,7 @@ export function validateSpecialistEntities(type: string, entities: unknown): ass
     check(!physicalKeys.has(key),'duplicate specialist physical identity'); physicalKeys.add(key);
     check(e.source.note===undefined||typeof e.source.note==='string','invalid source note');
     check(allowed[type as SpecialistKind].includes(e.kind),'entity incompatible with workspace');
-    if(e.scopeApplicability!==undefined){const a=e.scopeApplicability;check(type==='foundation'&&obj(a)&&(a.status==='included'?a.reason===undefined:['excluded','pending'].includes(a.status)&&str(a.reason)),'invalid foundation scope applicability');}
+    if(e.scopeApplicability!==undefined){const a=e.scopeApplicability;check((type==='foundation'||type==='site')&&obj(a)&&(a.status==='included'?a.reason===undefined:['excluded','pending'].includes(a.status)&&str(a.reason)),'invalid specialist scope applicability');}
     if(e.roofGroupId!==undefined)check((e.kind==='roofPlane'||e.kind==='roofEdge')&&str(e.roofGroupId),'invalid roof group identity');
     if(e.physicalOverhang!==undefined){
       const o=e.physicalOverhang;
@@ -205,6 +232,31 @@ export function validateSpecialistEntities(type: string, entities: unknown): ass
         check(e.kind==='foundationLine'&&e.purpose==='drainage'&&obj(d)&&(d.diameterFt===undefined||d.diameterFt===null||(num(d.diameterFt)&&d.diameterFt>0))&&(d.pipeMaterial===undefined||str(d.pipeMaterial))&&(d.perforation===undefined||d.perforation==='perforated'||d.perforation==='solid'),'invalid foundation drainage spec');
       }
     }
+    if(e.site!==undefined){
+      const s=e.site;
+      check(type==='site'&&obj(s)&&s.version===1,'invalid site metadata');
+      check(s.label===undefined||typeof s.label==='string','invalid site label');
+      const allowedPresets:Record<string,readonly string[]>={
+        'siteRegion:excavation':['bulk_basement','topsoil_strip'],
+        'siteLine:trench':['water','sanitary_storm','hydro_gas','general'],
+        'siteRegion:fill':['native_backfill','imported_structural_fill','granular_a','granular_b','clear_stone_3_4','topsoil'],
+        'siteRegion:hardscape':['asphalt_driveway','concrete_driveway_walkway','interlock_pavers','gravel_driveway'],
+        'siteRegion:landscape':['sod_seeded_lawn','mulch_planting_bed'],
+      };
+      const expected=allowedPresets[`${e.kind}:${e.purpose}`];
+      check(Boolean(expected&&expected.includes(s.preset)),'invalid site preset for entity purpose');
+      if(s.includeConcreteVolume!==undefined){
+        check(e.kind==='siteRegion'&&e.purpose==='hardscape'&&s.preset==='concrete_driveway_walkway'&&typeof s.includeConcreteVolume==='boolean','invalid site concrete volume flag');
+      }
+      if(s.subBase!==undefined){
+        const sb=s.subBase;
+        check(e.kind==='siteRegion'&&e.purpose==='hardscape'&&obj(sb)&&typeof sb.enabled==='boolean'&&['granular_a','granular_b'].includes(sb.material)&&positiveOrMissing(sb.depthFt),'invalid site sub-base spec');
+      }
+      if(s.topsoilLayer!==undefined){
+        const ts=s.topsoilLayer;
+        check(e.kind==='siteRegion'&&e.purpose==='landscape'&&obj(ts)&&typeof ts.enabled==='boolean'&&positiveOrMissing(ts.depthFt),'invalid site topsoil layer spec');
+      }
+    }
     switch(e.kind) {
       case 'roofPlane': check(polygon(e.polygon)&&pitch(e.pitchRise)&&finiteOrMissing(e.elevationFt)&&(e.slopeDegrees===null||(num(e.slopeDegrees)&&e.slopeDegrees>=0&&e.slopeDegrees<360)),'roof plane'); break;
       case 'roofEdge': check(line(e)&&Array.isArray(e.planeIds)&&e.planeIds.length>0&&e.planeIds.length<=2&&new Set(e.planeIds).size===e.planeIds.length&&['eave','rake','ridge','hip','valley','abutment','parapet','unclassified'].includes(e.edgeType),'roof edge'); check(e.applicability===undefined||(obj(e.applicability)&&Object.keys(e.applicability).every(k=>['fascia','gutter','soffit'].includes(k))&&Object.values(e.applicability).every(applicability)),'edge applicability'); break;
@@ -214,7 +266,7 @@ export function validateSpecialistEntities(type: string, entities: unknown): ass
       case 'padFooting': case 'slab': case 'foundationRegion': check(polygon(e.polygon)&&positiveOrMissing(e.depthFt)&&finiteOrMissing(e.elevationFt)&&['concrete','insulation','excavation','backfill','granular'].includes(e.purpose)&&(!['padFooting','slab'].includes(e.kind)||e.purpose==='concrete'),'foundation region'); break;
       case 'foundationLine': check(line(e)&&['drainage','waterproofing','insulation'].includes(e.purpose)&&(e.heightFt===undefined||num(e.heightFt)&&e.heightFt>0),'foundation linear feature'); break;
       case 'siteRegion': check(polygon(e.polygon)&&positiveOrMissing(e.depthFt)&&finiteOrMissing(e.elevationFt)&&['hardscape','excavation','fill','deck','landscape','reference'].includes(e.purpose),'site region'); break;
-      case 'siteLine': check(line(e)&&['fence','curb','drainage','ledger','railing','open','retainingWall'].includes(e.purpose)&&(e.heightFt===undefined||num(e.heightFt)&&e.heightFt>0)&&(e.widthFt===undefined||num(e.widthFt)&&e.widthFt>0),'site line'); break;
+      case 'siteLine': check(line(e)&&['trench','fence','curb','drainage','ledger','railing','open','retainingWall'].includes(e.purpose)&&(e.heightFt===undefined||num(e.heightFt)&&e.heightFt>0)&&(e.widthFt===undefined||positiveOrMissing(e.widthFt))&&(e.depthFt===undefined||positiveOrMissing(e.depthFt)),'site line'); break;
       case 'siteCount': check(point(e.point)&&Number.isSafeInteger(e.count)&&e.count>0&&['post','bollard','catchBasin'].includes(e.purpose),'site count'); break;
     }
   }

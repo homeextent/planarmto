@@ -3,7 +3,7 @@ import type {FoundationAssemblyRecord} from './foundationAssemblyModel';
 import type {FoundationEntity,QuantityContribution,QuantityUnit} from './measurementTypes';
 import {formatFoundationQuantity} from './foundationUnits';
 
-export type TakeoffCategory='Concrete'|'Granular materials'|'Insulation'|'Waterproofing'|'Drainage'|'Excavation'|'Backfill'|'Other materials'|'Informational';
+export type TakeoffCategory='Concrete'|'Granular materials'|'Insulation'|'Waterproofing'|'Drainage'|'Other materials'|'Informational';
 export type FoundationTakeoffRow={
   key:string;category:TakeoffCategory;code:string;material:string;unit:QuantityUnit;
   thicknessFt?:number|null;diameterFt?:number|null;pipeMaterial?:string;perforation?:string;
@@ -17,8 +17,6 @@ function categoryOf(code:string,unit:QuantityUnit):TakeoffCategory{
   if(code.includes('.insulation.'))return 'Insulation';
   if(code.includes('.waterproofing.'))return 'Waterproofing';
   if(code.includes('.drainage.'))return 'Drainage';
-  if(code.includes('.excavation.'))return 'Excavation';
-  if(code.includes('.backfill.'))return 'Backfill';
   return 'Other materials';
 }
 

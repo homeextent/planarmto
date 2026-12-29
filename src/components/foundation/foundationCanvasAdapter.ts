@@ -23,9 +23,6 @@ export function isFoundationDrawingTool(tool: ActiveTool): boolean {
     tool === 'foundation_wall' ||
     tool === 'foundation_pad' ||
     tool === 'foundation_slab' ||
-    tool === 'foundation_excavation' ||
-    tool === 'foundation_trench' ||
-    tool === 'foundation_backfill' ||
     tool === 'foundation_granular'
   );
 }
@@ -56,16 +53,8 @@ export function resolveFoundationPrimitive(
         chained: true,
         constraint: { requiresOrtho: false, isRectangleDiagonal: false },
       };
-    case 'foundation_trench':
-      return {
-        primitive: 'line',
-        chained: false,
-        constraint: { requiresOrtho: false, isRectangleDiagonal: false },
-      };
     case 'foundation_slab':
     case 'foundation_pad':
-    case 'foundation_excavation':
-    case 'foundation_backfill':
     case 'foundation_granular':
       return areaMode === 'polygon'
         ? {

@@ -392,7 +392,7 @@ test('RETAIL-SYNC-R1: preserveManualOverrides protects manual_override entries w
   assert.equal(overwritePreview.applicableEntries[keyManual]?.materialRate, 0.98);
 });
 
-test('RETAIL-SYNC-R1: 114-row real Ontario retail CSV sample structure (10 HD priced + 104 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
+test('RETAIL-SYNC-R1: 137-row Ontario retail CSV (114 original + 23 Site C1D-A, 10 HD priced + 127 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
   const hdSampleRates: Record<string, { rate: number; sku: string }> = {
     'lumber.subfloor_sheathing::3/4" t&g osb subfloor::standard::floor subfloor decking::SF': { rate: 0.98, sku: '1000427607' },
     'lumber.subfloor_sheathing::3/4" t&g plywood subfloor::standard::floor subfloor decking::SF': { rate: 1.92, sku: '1000404057' },
@@ -446,11 +446,46 @@ test('RETAIL-SYNC-R1: 114-row real Ontario retail CSV sample structure (10 HD pr
     { preserveManualOverrides: true }
   );
 
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 137);
   assert.equal(preview.counts.newEntries, 10);
-  assert.equal(preview.counts.skipped, 104);
+  assert.equal(preview.counts.skipped, 127);
   assert.equal(preview.counts.unitMismatches, 0);
   assert.equal(preview.counts.preservedManualOverrides, 0);
   assert.equal(Object.keys(preview.applicableEntries).length, 10);
+
+  // Backward-compatible 114-row retail feed CSV still imports cleanly with 0 mismatches
+  const legacy114Csv = exportMaterialCatalogueCsv(
+    STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(0, 114).map((v) => {
+      const hit = hdSampleRates[v.materialVariantKey];
+      return {
+        materialVariantKey: v.materialVariantKey,
+        catalogueKey: v.catalogueKey,
+        tradePackageLabel: v.tradePackageLabel,
+        specification: v.specification,
+        unit: v.unit,
+        entry: hit
+          ? {
+              materialRate: hit.rate,
+              unit: v.unit,
+              source: 'csv_import',
+              supplierName: 'Home Depot Canada',
+              supplierSku: hit.sku,
+              updatedAt: '2026-12-13',
+            }
+          : undefined,
+      };
+    })
+  );
+  const legacyPreview = previewMaterialCatalogueCsvImport(
+    legacy114Csv,
+    {},
+    expectedUnits,
+    '2026-12-13T12:00:00Z',
+    { preserveManualOverrides: true }
+  );
+  assert.equal(legacyPreview.counts.newEntries, 10);
+  assert.equal(legacyPreview.counts.skipped, 104);
+  assert.equal(legacyPreview.counts.unitMismatches, 0);
 
   // Confirm quoted 3/4" OSB key parsed verbatim with YYYY-MM-DD date and zero $0 coercions
   const osbKey = 'lumber.subfloor_sheathing::3/4" t&g osb subfloor::standard::floor subfloor decking::SF';

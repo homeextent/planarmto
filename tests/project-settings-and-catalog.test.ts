@@ -219,19 +219,34 @@ test('QA-B2-02: Vinyl Horizontal vs Board & Batten siding and Single-Hung/Double
   ]);
 });
 
-test('C.2C standard catalogue alignment: 114 mapped rows, zero unmapped/site_manual entries, Floor C.1E additions, and full CSV round-trip', () => {
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 114);
+test('C.2C + SITE-C1D-A standard catalogue alignment: 137 mapped rows (114 preserved + 23 Site), zero unmapped entries, and full CSV round-trip', () => {
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 137);
+
+  const nonSiteVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.filter(
+    (v) => !v.specialistCode.startsWith('site.')
+  );
+  const siteVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.filter((v) =>
+    v.specialistCode.startsWith('site.')
+  );
+  assert.equal(nonSiteVariants.length, 114);
+  assert.equal(siteVariants.length, 23);
 
   for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
     assert.ok(
       !v.catalogueKey.startsWith('unmapped::'),
       `Unexpected unmapped catalogueKey in standard seed: ${v.catalogueKey}`
     );
+  }
+  for (const v of nonSiteVariants) {
     assert.notEqual(
       v.tradePackageId,
       'site_manual',
-      `Unexpected site_manual trade package in standard seed: ${v.specification}`
+      `Unexpected site_manual trade package for non-Site standard seed: ${v.specification}`
     );
+  }
+  for (const v of siteVariants) {
+    assert.equal(v.tradePackageId, 'site_manual');
+    assert.ok(v.catalogueKey.startsWith('site.'), `Expected site.* catalogueKey: ${v.catalogueKey}`);
   }
 
   // Acoustic insulation maps canonically to insulation.interior_acoustic under insulation_thermal
@@ -317,8 +332,8 @@ test('C.2C standard catalogue alignment: 114 mapped rows, zero unmapped/site_man
   }
 
   const preview = previewMaterialCatalogueCsvImport(csv, {}, expectedUnits, '2026-12-10T12:00:00Z');
-  assert.equal(preview.counts.newEntries, 114);
+  assert.equal(preview.counts.newEntries, 137);
   assert.equal(preview.counts.unitMismatches, 0);
   assert.equal(preview.counts.skipped, 0);
-  assert.equal(Object.keys(preview.applicableEntries).length, 114);
+  assert.equal(Object.keys(preview.applicableEntries).length, 137);
 });

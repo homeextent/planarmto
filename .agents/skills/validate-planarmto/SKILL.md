@@ -16,7 +16,7 @@ npm run build
 ```
 
 ## Mode 2: Full Release & Integration Gate (Class B/C & PR Qualification)
-Matches `.github/workflows/validate.yml` — baseline: 18 Node suites (`539` Node tests) + `73` Chromium tests = `612` tests + isolated WordPress integration.
+Matches `.github/workflows/validate.yml` — 19 mandatory Node test suites + Playwright Chromium suite + isolated WordPress integration.
 
 ### Stage 1 — Lint & Node Test Suites
 ```bash
@@ -39,6 +39,7 @@ npx --no-install tsx --test tests/project-settings-and-catalog.test.ts
 npx --no-install tsx --test tests/elevation-photo-import.test.ts
 npx --no-install tsx --test tests/cad-drafting-core.test.ts
 npx --no-install tsx --test tests/roof-direct-controller.test.ts
+npx --no-install tsx --test tests/site-measurements.test.ts
 ```
 
 ### Stage 2 — Build & Audit

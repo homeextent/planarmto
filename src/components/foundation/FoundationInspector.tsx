@@ -290,7 +290,7 @@ export const FoundationInspector: React.FC<FoundationInspectorProps> = ({
           <div className="space-y-2">
             {selectedEntities.length === 0 ? (
               <div className="rounded-lg border border-slate-700/80 bg-slate-950/60 p-3 text-slate-400">
-                Select any foundation wall, slab, pad footing, or specialist earthwork shape to inspect traced geometry.
+                Select any foundation wall, slab, pad footing, or granular base shape to inspect traced geometry.
               </div>
             ) : (
               selectedEntities.map((entity) => {

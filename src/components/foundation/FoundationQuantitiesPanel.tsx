@@ -24,8 +24,6 @@ const CATEGORY_ORDER: TakeoffCategory[] = [
   'Insulation',
   'Waterproofing',
   'Drainage',
-  'Excavation',
-  'Backfill',
   'Other materials',
   'Informational',
 ];
