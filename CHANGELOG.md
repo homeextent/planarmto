@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Takeoff CSV `ELEV-PHOTO-R1` Provenance & TIG Estimating Handoff Contract (`PR #73`):** Integrated on `staging` at `63a9456` (`feature/takeoff-csv-photo-provenance` @ `07e8e26` retained). Adds `ELEV-PHOTO-R1` site photo underlay provenance metadata and Section 5 disclosures to `C.2` Takeoff CSV export (`src/utils/takeoffCsvExport.ts`) and documents the protected Downstream TIG Estimating Handoff Contract in `SYSTEM_BIBLE.md`.
 - Next queued post-overhaul feature: **Copy Perimeter from Floor** (`feature/copy-perimeter-from-floor`).
 - Separately gated post-overhaul roadmap items added to `ROADMAP.md` (documentation-only; no Schema `v3`, measurement, or `C.2` changes):
   - `feature/foundation-block-and-piers` — move helical piers from Floor to Foundation; add concrete block wall option.

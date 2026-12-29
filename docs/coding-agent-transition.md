@@ -10,11 +10,11 @@ The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-ta
 | --- | --- |
 | Live production `main` (`PR #72` merge, tag `v2.18.0` `b61a279`) | `6c24d011b1bcb26be24601628d59c7cc4657638b` (`v2.18.0`, schema `v3`) |
 | SiteGround deployment (`Deploy Production Plugin`) | Run [`52340768625`](https://github.com/homeextent/planarmto/actions/runs/52340768625) · succeeded |
-| Release `staging` application baseline (`PR #71` merge) | `5e553c053000d0a67d3d6b5567e8e45ad5bad449` (retained `feature/cad-shared-drafting-core` @ `e136e79`, `feature/foundation-2d-wall-graph` @ `b552fc1`, `origin/feature/roof-floor-style-overhaul` @ `7853594`, `release/v2.18.0` @ `66c256b`) |
+| Current `staging` application baseline (`PR #73` merge) | `63a9456874cb5a8309e0e1a49583bf0cd4c11d3a` (`feature/takeoff-csv-photo-provenance` @ `07e8e26` retained; `v2.18.0` prep `PR #71` @ `5e553c053000d0a67d3d6b5567e8e45ad5bad449`, `feature/cad-shared-drafting-core` @ `e136e79`, `feature/foundation-2d-wall-graph` @ `b552fc1`, `origin/feature/roof-floor-style-overhaul` @ `7853594`, `release/v2.18.0` @ `66c256b`) |
 | Release qualification CI (`Validate PlanarMTO`) | PR #71 [`52337759211`](https://github.com/homeextent/planarmto/actions/runs/52337759211) / `staging` [`52338926798`](https://github.com/homeextent/planarmto/actions/runs/52338926798), PR #72 [`52340038117`](https://github.com/homeextent/planarmto/actions/runs/52340038117) · **18 Node suites (`539` Node) + `73` Chromium = `612/612` + isolated WP integration** |
 | Owner live production acceptance | Live verification PASSED on `https://theinnovativegroup.ca/planarmto/` (WP Admin Plugins verified at **PlanarMTO `2.18.0`**, December 28, 2026) |
 | Next queued feature on `staging` | **Copy Perimeter from Floor** (and remaining separately gated post-overhaul enhancements) |
-| Owner-deferred / separately gated future enhancements | `EXT-AUTH-R1-B` (ID-backed `Hybrid` physical coverage allocation), `ELEV-R1-D` (Confirmed Derived Siding Accessories), Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`), `OST-C`, `ROOF-DER-03`, and Site `C.1D` |
+| Owner-deferred / separately gated future enhancements | `EXT-AUTH-R1-B` (ID-backed `Hybrid` physical coverage allocation), `ELEV-R1-D` (Confirmed Derived Siding Accessories), Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`), `ROOF-DER-03`, and Site `C.1D` |
 
 ## Prior production checkpoint (`v2.17.0` production release closeout)
 
