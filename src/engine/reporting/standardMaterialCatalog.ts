@@ -197,6 +197,28 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   { code: 'site.hardscape.gravel.cy', unit: 'CY', specification: 'Gravel Driveway Aggregate' },
   { code: 'site.landscape.lawn.sf', unit: 'SF', specification: 'Sod / Seeded Lawn' },
   { code: 'site.landscape.mulch.sf', unit: 'SF', specification: 'Mulch / Planting Bed' },
+
+  // --- 12. SITE STRUCTURES, DRAINAGE, POINT FEATURES & DECKS (SITE-C1D-B — 20 purchasable variants; 137 keys above untouched) ---
+  { code: 'site.retaining_wall.concrete.sf', unit: 'SF', specification: 'Concrete Retaining Wall (Face Area)' },
+  { code: 'site.retaining_wall.interlock_block.sf', unit: 'SF', specification: 'Interlock / Segmental Block Retaining Wall (Face Area)' },
+  { code: 'site.retaining_wall.timber_armour_stone.sf', unit: 'SF', specification: 'Timber / Armour Stone Retaining Wall (Face Area)' },
+  { code: 'site.fence.wood_privacy.lf', unit: 'LF', specification: 'Wood Privacy Fence' },
+  { code: 'site.fence.chain_link.lf', unit: 'LF', specification: 'Chain-Link Fence' },
+  { code: 'site.fence.ornamental_aluminum.lf', unit: 'LF', specification: 'Ornamental / Aluminum Fence' },
+  { code: 'site.fence.vinyl.lf', unit: 'LF', specification: 'Vinyl Fence' },
+  { code: 'site.curb.concrete.lf', unit: 'LF', specification: 'Poured Concrete Curb' },
+  { code: 'site.curb.landscape_edging.lf', unit: 'LF', specification: 'Landscape / Interlock Edging' },
+  { code: 'site.drainage.french_drain.lf', unit: 'LF', specification: 'French Drain / Perforated Pipe' },
+  { code: 'site.drainage.solid_storm.lf', unit: 'LF', specification: 'Solid Storm / Downspout Pipe' },
+  { code: 'site.drainage.graded_swale.lf', unit: 'LF', specification: 'Graded Drainage Swale' },
+  { code: 'site.count.catch_basin.ea', unit: 'EA', specification: 'Catch Basin / Yard Drain' },
+  { code: 'site.count.post.ea', unit: 'EA', specification: 'Fence / Gate / Site Post' },
+  { code: 'site.count.bollard.ea', unit: 'EA', specification: 'Bollard' },
+  { code: 'site.deck.pressure_treated.sf', unit: 'SF', specification: 'Pressure-Treated Wood Deck' },
+  { code: 'site.deck.composite_pvc.sf', unit: 'SF', specification: 'Composite / PVC Decking' },
+  { code: 'site.deck.cedar.sf', unit: 'SF', specification: 'Cedar Deck' },
+  { code: 'site.deck.ledger.lf', unit: 'LF', specification: 'Deck Ledger (House Attachment)' },
+  { code: 'site.deck.railing.lf', unit: 'LF', specification: 'Deck Guardrail / Railing' },
 ];
 
 export const STANDARD_MATERIAL_CATALOGUE_VARIANTS: readonly StandardCatalogueVariant[] =
@@ -539,6 +561,63 @@ export function resolveStandardCatalogueVariantForRow(
       }
       if (haystack.includes('clear') || haystack.includes('3/4')) {
         return findCandidateBySpec(candidates, (s) => s.includes('clear'));
+      }
+      return undefined;
+
+    case 'site.retaining_wall.face':
+      if (haystack.includes('interlock') || haystack.includes('segmental') || haystack.includes('block')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('interlock'));
+      }
+      if (haystack.includes('timber') || haystack.includes('armour')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('timber'));
+      }
+      if (haystack.includes('concrete')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('concrete'));
+      }
+      return undefined;
+
+    case 'site.fence':
+      if (haystack.includes('wood') || haystack.includes('privacy')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('wood'));
+      }
+      if (haystack.includes('chain')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('chain'));
+      }
+      if (haystack.includes('ornamental') || haystack.includes('aluminum')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('ornamental'));
+      }
+      if (haystack.includes('vinyl')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('vinyl'));
+      }
+      return undefined;
+
+    case 'site.curb':
+      if (haystack.includes('edging') || haystack.includes('landscape') || haystack.includes('interlock')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('edging'));
+      }
+      if (haystack.includes('concrete') || haystack.includes('curb')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('concrete'));
+      }
+      return undefined;
+
+    case 'site.drainage.pipe':
+      if (haystack.includes('french') || haystack.includes('perforated')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('french'));
+      }
+      if (haystack.includes('solid') || haystack.includes('storm') || haystack.includes('downspout')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('solid'));
+      }
+      return undefined;
+
+    case 'site.deck.surface':
+      if (haystack.includes('composite') || haystack.includes('pvc')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('composite'));
+      }
+      if (haystack.includes('cedar')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('cedar'));
+      }
+      if (haystack.includes('pressure') || haystack.includes('treated')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('pressure'));
       }
       return undefined;
 

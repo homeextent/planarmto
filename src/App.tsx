@@ -76,10 +76,14 @@ import {
 } from './components/SiteToolbar';
 import { SiteInspector } from './components/site/SiteInspector';
 import {
+  commitSiteCount,
+  commitSiteLinear,
   commitSiteRegion,
   commitSiteTrench,
   deleteSiteSelection,
+  markOpenDeckEdgesAsRailing,
   updateSiteEntities,
+  type SiteLinearTool,
   type SiteRegionTool,
 } from './engine/measurements/site/siteController';
 import { validateSiteTopology } from './engine/measurements/site/siteMeasurements';
@@ -237,6 +241,10 @@ function AppContent() {
   const [siteDraftOptions, setSiteDraftOptions] = useState<SiteDraftOptions>(
     DEFAULT_SITE_DRAFT_OPTIONS
   );
+  const [siteEdgeIdentification, setSiteEdgeIdentification] = useState<{
+    workspaceId: string;
+    ids: string[];
+  } | null>(null);
   const [roofDraftOptions, setRoofDraftOptions] = useState<RoofDraftOptions>(
     DEFAULT_ROOF_DRAFT_OPTIONS
   );
@@ -891,6 +899,51 @@ function AppContent() {
       }
     },
     [siteEntities, siteDraftOptions, handleSiteChange]
+  );
+
+  const handleSiteCommitLinear = useCallback(
+    (tool: SiteLinearTool, start: { x: number; y: number }, end: { x: number; y: number }, sourceReference?: string): boolean => {
+      if (!siteEntities) return false;
+      try {
+        const res = commitSiteLinear(siteEntities, tool, start, end, siteDraftOptions, uuidv4, sourceReference);
+        if (!handleSiteChange(res.entities)) return false;
+        if (res.selectedIds.length > 0) {
+          setSelection({ type: 'site', id: res.selectedIds[0], ids: res.selectedIds });
+        }
+        return true;
+      } catch (err) {
+        setStorageWarning(err instanceof Error ? err.message : String(err));
+        return false;
+      }
+    },
+    [siteEntities, siteDraftOptions, handleSiteChange]
+  );
+
+  const handleSiteCommitCount = useCallback(
+    (point: { x: number; y: number }, sourceReference?: string): boolean => {
+      if (!siteEntities) return false;
+      try {
+        const res = commitSiteCount(siteEntities, point, siteDraftOptions, uuidv4, sourceReference);
+        if (!handleSiteChange(res.entities)) return false;
+        if (res.selectedIds.length > 0) {
+          setSelection({ type: 'site', id: res.selectedIds[0], ids: res.selectedIds });
+        }
+        return true;
+      } catch (err) {
+        setStorageWarning(err instanceof Error ? err.message : String(err));
+        return false;
+      }
+    },
+    [siteEntities, siteDraftOptions, handleSiteChange]
+  );
+
+  const handleIdentifySiteEdges = useCallback(
+    (ids: string[]) => {
+      setSiteEdgeIdentification(
+        ids.length > 0 ? { workspaceId: activeWorkspace.id, ids } : null
+      );
+    },
+    [activeWorkspace.id]
   );
 
   const restoreSnapshot = useCallback((snapshot:WorkspaceSnapshot) => {
@@ -1635,6 +1688,10 @@ function AppContent() {
             setSiteAreaMode(mode);
             handleToolChange(tool);
           }}
+          onSelectCountTool={(purpose) => {
+            setSiteDraftOptions((prev) => ({ ...prev, countPurpose: purpose }));
+            handleToolChange('site_count');
+          }}
           onAreaModeChange={setSiteAreaMode}
         /> : roofEntities ? <RoofToolbar activeTool={activeTool} planeMode={roofPlaneMode} draftOptions={roofDraftOptions} onDraftOptionsChange={setRoofDraftOptions} onSelectTool={handleToolChange} onPlaneMode={mode=>{
           setRoofPlaneMode(mode);
@@ -1697,9 +1754,18 @@ function AppContent() {
             onFoundationCommitSpecialist={handleFoundationCommitSpecialist}
             siteEntities={siteEntities}
             siteAreaMode={siteAreaMode}
+            siteCountPurpose={siteDraftOptions.countPurpose}
+            siteDeckEdgeClickMode={siteDraftOptions.deckEdgeClickMode}
+            identifiedSiteEdges={
+              siteEdgeIdentification?.workspaceId === activeWorkspace.id
+                ? siteEdgeIdentification.ids
+                : undefined
+            }
             onSiteChange={handleSiteChange}
             onSiteCommitRegion={handleSiteCommitRegion}
             onSiteCommitTrench={handleSiteCommitTrench}
+            onSiteCommitLinear={handleSiteCommitLinear}
+            onSiteCommitCount={handleSiteCommitCount}
             roofEntities={roofEntities}
             identifiedRoofEdges={roofEdgeIdentification?.source===roofEntities &&
               roofEdgeIdentification?.selection===selection && roofEdgeIdentification.workspaceId===activeWorkspace.id
@@ -1804,6 +1870,14 @@ function AppContent() {
               setStorageWarning(err instanceof Error ? err.message : String(err));
             }
           }}
+          onMarkOpenDeckEdgesAsRailing={(deckIds) => {
+            try {
+              handleSiteChange(markOpenDeckEdgesAsRailing(siteEntities, deckIds));
+            } catch (err) {
+              setStorageWarning(err instanceof Error ? err.message : String(err));
+            }
+          }}
+          onIdentifyEdges={handleIdentifySiteEdges}
         />}
         {/* Right Real-time MTO Take-Off Matrix */}
         {reportable && <MtoMatrixPanel

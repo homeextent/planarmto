@@ -1,9 +1,11 @@
 import React from 'react';
+import { ArrowLeftRight } from 'lucide-react';
 import type {
   SiteEntity,
   SiteExcavationPreset,
   SiteFillPreset,
   SiteScopeApplicability,
+  SiteTrenchDepthMode,
   SiteTrenchPreset,
 } from '../../engine/measurements/measurementTypes';
 import {
@@ -46,6 +48,10 @@ export const SiteEarthworksCard: React.FC<SiteEarthworksCardProps> = ({
         ? (primary.depthFt ?? null)
         : null;
   const widthFt = primary.kind === 'siteLine' ? (primary.widthFt ?? null) : null;
+  const trenchDepthMode: SiteTrenchDepthMode =
+    primary.kind === 'siteLine' && primary.depthMode === 'sloped' ? 'sloped' : 'uniform';
+  const startDepthFt = primary.kind === 'siteLine' ? (primary.startDepthFt ?? null) : null;
+  const endDepthFt = primary.kind === 'siteLine' ? (primary.endDepthFt ?? null) : null;
 
   const status = primary.scopeApplicability?.status ?? 'included';
   const statusReason =
@@ -62,7 +68,13 @@ export const SiteEarthworksCard: React.FC<SiteEarthworksCardProps> = ({
   const summaryBits: string[] = [];
   if (isTrench) {
     summaryBits.push(`W ${formatSiteDepthDisplay(widthFt, false, metric)}`);
-    summaryBits.push(`D ${formatSiteDepthDisplay(depthFt, false, metric)}`);
+    if (trenchDepthMode === 'sloped') {
+      summaryBits.push(
+        `D ${formatSiteDepthDisplay(startDepthFt, false, metric)} → ${formatSiteDepthDisplay(endDepthFt, false, metric)}`
+      );
+    } else {
+      summaryBits.push(`D ${formatSiteDepthDisplay(depthFt, false, metric)}`);
+    }
   } else {
     summaryBits.push(`Depth ${formatSiteDepthDisplay(depthFt, shallowExcavation, metric)}`);
   }
@@ -169,32 +181,132 @@ export const SiteEarthworksCard: React.FC<SiteEarthworksCardProps> = ({
                 )}
               </select>
             </label>
-            <div className="grid grid-cols-2 gap-2">
-              <SiteDimensionInput
-                label="Trench Width"
-                ariaLabel="Trench width"
-                valueFt={widthFt}
-                shallowSection={false}
-                metric={metric}
-                onChangeFt={(nextFt) =>
-                  onUpdateEntities(ids, (ent) =>
-                    ent.kind === 'siteLine' ? { ...ent, widthFt: nextFt } : ent
-                  )
-                }
-              />
-              <SiteDimensionInput
-                label="Trench Depth"
-                ariaLabel="Trench depth"
-                valueFt={depthFt}
-                shallowSection={false}
-                metric={metric}
-                onChangeFt={(nextFt) =>
-                  onUpdateEntities(ids, (ent) =>
-                    ent.kind === 'siteLine' ? { ...ent, depthFt: nextFt } : ent
-                  )
-                }
-              />
+            <div className="space-y-1">
+              <span className="text-[10px] text-slate-400">Trench Depth Mode</span>
+              <div className="grid grid-cols-2 gap-1" role="group" aria-label="Trench depth mode">
+                {(['uniform', 'sloped'] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={trenchDepthMode === mode}
+                    onClick={() => {
+                      onUpdateEntities(ids, (ent) => {
+                        if (ent.kind !== 'siteLine' || ent.purpose !== 'trench') return ent;
+                        if (mode === 'sloped') {
+                          return {
+                            ...ent,
+                            depthMode: 'sloped',
+                            startDepthFt: ent.startDepthFt ?? ent.depthFt ?? null,
+                            endDepthFt: ent.endDepthFt ?? ent.depthFt ?? null,
+                          };
+                        }
+                        return {
+                          ...ent,
+                          depthMode: 'uniform',
+                          depthFt: ent.depthFt ?? ent.startDepthFt ?? null,
+                        };
+                      });
+                    }}
+                    className={`rounded px-2 py-1 text-[11px] font-medium border transition-colors ${
+                      trenchDepthMode === mode
+                        ? 'bg-amber-600/30 border-amber-400 text-amber-200'
+                        : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {mode === 'uniform' ? 'Uniform' : 'Sloped (Start → End)'}
+                  </button>
+                ))}
+              </div>
             </div>
+
+            {trenchDepthMode === 'sloped' ? (
+              <div className="space-y-2">
+                <SiteDimensionInput
+                  label="Trench Width"
+                  ariaLabel="Trench width"
+                  valueFt={widthFt}
+                  shallowSection={false}
+                  metric={metric}
+                  onChangeFt={(nextFt) =>
+                    onUpdateEntities(ids, (ent) =>
+                      ent.kind === 'siteLine' ? { ...ent, widthFt: nextFt } : ent
+                    )
+                  }
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <SiteDimensionInput
+                    label="Start Depth"
+                    ariaLabel="Trench start depth"
+                    valueFt={startDepthFt}
+                    shallowSection={false}
+                    metric={metric}
+                    onChangeFt={(nextFt) =>
+                      onUpdateEntities(ids, (ent) =>
+                        ent.kind === 'siteLine' ? { ...ent, startDepthFt: nextFt } : ent
+                      )
+                    }
+                  />
+                  <SiteDimensionInput
+                    label="End Depth"
+                    ariaLabel="Trench end depth"
+                    valueFt={endDepthFt}
+                    shallowSection={false}
+                    metric={metric}
+                    onChangeFt={(nextFt) =>
+                      onUpdateEntities(ids, (ent) =>
+                        ent.kind === 'siteLine' ? { ...ent, endDepthFt: nextFt } : ent
+                      )
+                    }
+                  />
+                </div>
+                <button
+                  type="button"
+                  aria-label="Swap trench start and end depths"
+                  onClick={() =>
+                    onUpdateEntities(ids, (ent) =>
+                      ent.kind === 'siteLine' && ent.purpose === 'trench'
+                        ? {
+                            ...ent,
+                            startDepthFt: ent.endDepthFt ?? null,
+                            endDepthFt: ent.startDepthFt ?? null,
+                          }
+                        : ent
+                    )
+                  }
+                  className="w-full flex items-center justify-center gap-1.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 py-1 text-[11px] font-medium text-slate-200"
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                  Swap Start ↔ End Depths
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-2">
+                <SiteDimensionInput
+                  label="Trench Width"
+                  ariaLabel="Trench width"
+                  valueFt={widthFt}
+                  shallowSection={false}
+                  metric={metric}
+                  onChangeFt={(nextFt) =>
+                    onUpdateEntities(ids, (ent) =>
+                      ent.kind === 'siteLine' ? { ...ent, widthFt: nextFt } : ent
+                    )
+                  }
+                />
+                <SiteDimensionInput
+                  label="Trench Depth"
+                  ariaLabel="Trench depth"
+                  valueFt={depthFt}
+                  shallowSection={false}
+                  metric={metric}
+                  onChangeFt={(nextFt) =>
+                    onUpdateEntities(ids, (ent) =>
+                      ent.kind === 'siteLine' ? { ...ent, depthFt: nextFt } : ent
+                    )
+                  }
+                />
+              </div>
+            )}
           </>
         )}
 

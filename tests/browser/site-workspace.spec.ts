@@ -173,3 +173,135 @@ test('SITE-C1D-A: direct-commit earthworks, trenches, hardscape (+ sub-base), la
 
   expect(errors).toEqual([]);
 });
+
+test('SITE-C1D-B: Sloped trench (+ Swap), Retaining Wall, Fencing, Site Drainage, Point Features (place + rigid drag), Deck (+ synced perimeter edge classification, vertex reshape, Undo/Redo) & C.2 Takeoff Report', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  await page.goto('/');
+  await addSiteWorkspace(page, 'Site Phase 2');
+
+  const canvas = page.locator('canvas').first();
+  const palette = page.getByRole('complementary', { name: 'Site tool palette' });
+  const inspector = page.getByRole('complementary', { name: 'Site inspector' });
+
+  // 1. Sloped Trench: place trench, toggle Sloped (Start -> End), edit depths & click Swap
+  await palette.getByRole('button', { name: 'Trench Excavation', exact: true }).click();
+  await canvas.click({ position: { x: 140, y: 120 } });
+  await canvas.click({ position: { x: 320, y: 120 } });
+  await page.keyboard.press('Escape');
+  await palette.getByRole('button', { name: 'Select & Move', exact: true }).click();
+
+  const earthCard = inspector.locator('details[aria-label="Site earthworks card"]');
+  await expect(earthCard).toBeVisible();
+  await earthCard.locator('summary').click();
+  await earthCard.getByRole('button', { name: 'Sloped (Start → End)', exact: true }).click();
+  await earthCard.getByLabel('Trench start depth').fill('3');
+  await earthCard.getByLabel('Trench end depth').fill('6');
+  await earthCard.getByRole('button', { name: 'Swap trench start and end depths', exact: true }).click();
+
+  const afterSwap = siteOf(await siteSnapshot(page)).find((e) => e.kind === 'siteLine' && e.purpose === 'trench')!;
+  expect(afterSwap.kind === 'siteLine' && afterSwap.depthMode).toBe('sloped');
+  expect(afterSwap.kind === 'siteLine' && afterSwap.startDepthFt).toBeCloseTo(6, 5);
+  expect(afterSwap.kind === 'siteLine' && afterSwap.endDepthFt).toBeCloseTo(3, 5);
+
+  // 2. Site Linear Structures: Retaining Wall + Fencing + Site Drainage
+  await palette.getByRole('button', { name: 'SITE STRUCTURES & DRAINAGE', exact: true }).click();
+  await palette.getByRole('button', { name: 'Retaining Wall', exact: true }).click();
+  await canvas.click({ position: { x: 140, y: 180 } });
+  await canvas.click({ position: { x: 320, y: 180 } });
+  await page.keyboard.press('Escape');
+
+  await palette.getByRole('button', { name: 'Fencing', exact: true }).click();
+  await canvas.click({ position: { x: 140, y: 230 } });
+  await canvas.click({ position: { x: 320, y: 230 } });
+  await page.keyboard.press('Escape');
+
+  await palette.getByRole('button', { name: 'Site Drainage & Swale', exact: true }).click();
+  await canvas.click({ position: { x: 140, y: 280 } });
+  await canvas.click({ position: { x: 320, y: 280 } });
+  await page.keyboard.press('Escape');
+
+  // 3. Site Point Features (`siteCount`): Catch Basin single-click placement + rigid drag
+  await palette.getByRole('button', { name: 'SITE FEATURES & POINTS', exact: true }).click();
+  await palette.getByRole('button', { name: 'Catch Basin / Yard Drain', exact: true }).click();
+  // Idle Dimensions HUD must stay hidden in single-click point placement
+  await expect(page.getByLabel('Dimensions', { exact: true })).toHaveCount(0);
+  await canvas.click({ position: { x: 200, y: 340 } });
+  await page.keyboard.press('Escape');
+
+  const ptBefore = siteOf(await siteSnapshot(page)).find((e) => e.kind === 'siteCount')!;
+  expect(ptBefore && ptBefore.kind === 'siteCount' && ptBefore.purpose).toBe('catchBasin');
+  const origPtX = ptBefore.kind === 'siteCount' ? ptBefore.point.x : 0;
+  await dragOnCanvas(page, { x: 200, y: 340 }, { x: 270, y: 340 });
+  const ptAfter = siteOf(await siteSnapshot(page)).find((e) => e.kind === 'siteCount')!;
+  expect(ptAfter.kind === 'siteCount' && ptAfter.point.x).toBeGreaterThan(origPtX + 1.5);
+
+  // 4. Site Deck + Synchronized Perimeter Edges (default 'open', classify Ledger + Set Open -> Railing, vertex reshape & Undo/Redo)
+  await palette.getByRole('button', { name: 'DECKS & RAILINGS', exact: true }).click();
+  await palette.getByRole('button', { name: 'Rectangular Deck', exact: true }).click();
+  await canvas.click({ position: { x: 420, y: 140 } });
+  await canvas.click({ position: { x: 600, y: 260 } });
+
+  const deckCard = inspector.locator('details[aria-label="Site deck card"]');
+  await expect(deckCard).toBeVisible();
+  await expect(deckCard).not.toHaveAttribute('open', '');
+  await deckCard.locator('summary').click();
+
+  // Classify Edge 1 as Ledger, then 1-click Set Open -> Railing
+  const edge1Group = deckCard.getByRole('group', { name: 'Deck edge 1 classification' });
+  await edge1Group.getByRole('button', { name: 'Ledger', exact: true }).click();
+  await deckCard.getByRole('button', { name: 'Set Open → Railing', exact: true }).click();
+
+  // Verify 1 Ledger + 3 Railing child edges synced with parent Deck
+  const afterDeckClassify = siteOf(await siteSnapshot(page));
+  const deckRegion = afterDeckClassify.find((e) => e.kind === 'siteRegion' && e.purpose === 'deck')!;
+  const deckEdges = afterDeckClassify.filter((e) => e.kind === 'siteLine' && e.parentId === deckRegion.id);
+  expect(deckEdges.length).toBe(4);
+  expect(deckEdges.filter((e) => e.purpose === 'ledger').length).toBe(1);
+  expect(deckEdges.filter((e) => e.purpose === 'railing').length).toBe(3);
+
+  // Direct corner-vertex drag on top-left corner of Deck (420, 140) -> (380, 140) keeps child edges synced & preserves classifications
+  const origLedgerEdge = deckEdges.find((e) => e.purpose === 'ledger')!;
+  const origLedgerLen = origLedgerEdge.kind === 'siteLine'
+    ? Math.hypot(origLedgerEdge.end.x - origLedgerEdge.start.x, origLedgerEdge.end.y - origLedgerEdge.start.y)
+    : 0;
+  await dragOnCanvas(page, { x: 420, y: 140 }, { x: 380, y: 140 });
+  const afterReshape = siteOf(await siteSnapshot(page));
+  const reshapedLedger = afterReshape.find((e) => e.id === origLedgerEdge.id)!;
+  expect(reshapedLedger.kind === 'siteLine' && reshapedLedger.purpose).toBe('ledger');
+  if (reshapedLedger.kind === 'siteLine') {
+    const newLedgerLen = Math.hypot(
+      reshapedLedger.end.x - reshapedLedger.start.x,
+      reshapedLedger.end.y - reshapedLedger.start.y
+    );
+    expect(newLedgerLen).toBeGreaterThan(origLedgerLen + 1);
+  }
+
+  // Single Ctrl+Z reverts vertex reshape cleanly while retaining Deck selection (UX-HIST-01)
+  await page.keyboard.press('Control+z');
+  await expect(deckCard).toBeVisible();
+
+  // 5. Verify Quantities tab shows all Phase 2 codes cleanly with zero Unquantified badges
+  await inspector.getByRole('tab', { name: 'Quantities', exact: true }).click();
+  const qPanel = inspector.getByLabel('Site quantities panel');
+  await expect(qPanel).toContainText('site.retaining_wall.concrete.sf');
+  await expect(qPanel).toContainText('site.fence.wood_privacy.lf');
+  await expect(qPanel).toContainText('site.drainage.french_drain.lf');
+  await expect(qPanel).toContainText('site.count.catch_basin.ea');
+  await expect(qPanel).toContainText('site.deck.pressure_treated.sf');
+  await expect(qPanel).toContainText('site.deck.ledger.lf');
+  await expect(qPanel).toContainText('site.deck.railing.lf');
+  await expect(qPanel.getByText('Unquantified (')).toHaveCount(0);
+
+  // 6. Verify C.2 Takeoff Report renders all Phase 2 rows cleanly
+  await page.getByRole('button', { name: /Takeoff Report/i }).click();
+  await expect(page.getByText('Concrete Retaining Wall (Face Area)').first()).toBeVisible();
+  await expect(page.getByText('Wood Privacy Fence').first()).toBeVisible();
+  await expect(page.getByText('French Drain / Perforated Pipe').first()).toBeVisible();
+  await expect(page.getByText('Catch Basin / Yard Drain').first()).toBeVisible();
+  await expect(page.getByText('Pressure-Treated Wood Deck').first()).toBeVisible();
+  await expect(page.getByText('Deck Guardrail / Railing').first()).toBeVisible();
+
+  expect(errors).toEqual([]);
+});

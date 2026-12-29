@@ -12,18 +12,27 @@ import {
 } from '../src/engine/measurements/site/siteTakeoff';
 import {
   DEFAULT_SITE_DRAFT_OPTIONS,
+  commitSiteCount,
+  commitSiteDeck,
+  commitSiteLinear,
   commitSiteRegion,
   commitSiteTrench,
   deleteSiteSelection,
+  getDeckChildEdges,
+  markOpenDeckEdgesAsRailing,
   moveSiteLineEndpoint,
   moveSiteRegionVertex,
+  setSiteDeckEdgePurpose,
   siteRegionDepthUsesShallowUnits,
   translateSiteEntities,
   updateSiteEntities,
 } from '../src/engine/measurements/site/siteController';
 import {
   createSiteGeometryProvider,
+  isSiteDeckEdgeTool,
   isSiteDrawingTool,
+  isSiteLinearTool,
+  isSitePointTool,
   resolveSitePrimitive,
 } from '../src/components/site/siteCanvasAdapter';
 import type { SiteEntity } from '../src/engine/measurements/measurementTypes';
@@ -432,4 +441,344 @@ test('SITE-C1D-A: Rigid translation, direct corner-vertex & trench-endpoint hand
   }));
   assert.equal(updated[0].site?.label, 'Main Driveway');
   assert.ok(groupSiteTakeoff(measureSite('ws-site', updated).rows, updated).length > 0);
+});
+
+test('SITE-C1D-B: Optional Sloped Trench (trapezoidal prism, Swap, missing end depth -> unquantified) & Site Linear Structures (Retaining Walls, Fencing, Curbs, Drainage)', () => {
+  let entities: SiteEntity[] = [];
+
+  // 1. Sloped Sanitary/Storm trench: 27' long x 3' wide x (4' -> 6' avg 5') = 405 CF / 27 = 15 CY + 27 LF
+  const slopedRes = commitSiteTrench(
+    entities,
+    { x: 0, y: 0 },
+    { x: 27, y: 0 },
+    {
+      ...DEFAULT_SITE_DRAFT_OPTIONS,
+      trenchPreset: 'sanitary_storm',
+      trenchWidthFt: 3,
+      trenchDepthMode: 'sloped',
+      trenchStartDepthFt: 4,
+      trenchEndDepthFt: 6,
+    },
+    nextId
+  );
+  entities = slopedRes.entities;
+  const slopedId = slopedRes.selectedIds[0];
+
+  // Missing endDepthFt -> unquantified (never 0)
+  const missingEnd = updateSiteEntities(entities, [slopedId], (e) =>
+    e.kind === 'siteLine' ? { ...e, endDepthFt: null } : e
+  );
+  const missingMeasured = measureSite('ws-site', missingEnd);
+  const missingVol = missingMeasured.rows.find((r) => r.code === 'site.trench.sanitary_storm.cy');
+  assert.equal(missingVol?.status, 'unquantified');
+  const presentLen = missingMeasured.rows.find((r) => r.code === 'site.trench.sanitary_storm.lf');
+  assert.equal(presentLen?.status, 'measured');
+
+  // Swapping Start <-> End depths preserves exact trapezoidal volume
+  const swapped = updateSiteEntities(entities, [slopedId], (e) =>
+    e.kind === 'siteLine' ? { ...e, startDepthFt: e.endDepthFt, endDepthFt: e.startDepthFt } : e
+  );
+  const swappedVol = measureSite('ws-site', swapped).rows.find(
+    (r) => r.code === 'site.trench.sanitary_storm.cy' && r.status === 'measured'
+  );
+  assert.ok(swappedVol && swappedVol.status === 'measured' && Math.abs(swappedVol.quantity - 15) < 1e-9);
+
+  // 2. Retaining Wall (Interlock Block): 30' x 4' = 120 SF purchasable + 30 LF informational reference
+  const rwRes = commitSiteLinear(
+    entities,
+    'site_retaining_wall',
+    { x: 0, y: 10 },
+    { x: 30, y: 10 },
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, retainingWallPreset: 'interlock_block_retaining_wall', retainingWallHeightFt: 4 },
+    nextId
+  );
+  entities = rwRes.entities;
+  const rwId = rwRes.selectedIds[0];
+
+  // Missing retaining wall height -> unquantified SF (never 0), LF informational remains measured
+  const rwNoHeight = updateSiteEntities(entities, [rwId], (e) =>
+    e.kind === 'siteLine' ? { ...e, heightFt: null } : e
+  );
+  const rwNoHeightMeasured = measureSite('ws-site', rwNoHeight);
+  assert.equal(
+    rwNoHeightMeasured.rows.find((r) => r.code === 'site.retaining_wall.interlock_block.sf')?.status,
+    'unquantified'
+  );
+  assert.equal(
+    rwNoHeightMeasured.rows.find((r) => r.code === 'site.retaining_wall.interlock_block.lf')?.status,
+    'measured'
+  );
+
+  // 3. Fencing: Wood Privacy 50' @ 6' height + Chain-Link 40' with omitted height (still measures LF!)
+  entities = commitSiteLinear(
+    entities,
+    'site_fence',
+    { x: 0, y: 20 },
+    { x: 50, y: 20 },
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, fencePreset: 'wood_privacy', fenceHeightFt: 6 },
+    nextId
+  ).entities;
+  entities = commitSiteLinear(
+    entities,
+    'site_fence',
+    { x: 0, y: 25 },
+    { x: 40, y: 25 },
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, fencePreset: 'chain_link', fenceHeightFt: null },
+    nextId
+  ).entities;
+
+  // 4. Curbs & Edging: Concrete Curb 35' + Landscape Edging 25'
+  entities = commitSiteLinear(
+    entities,
+    'site_curb',
+    { x: 0, y: 30 },
+    { x: 35, y: 30 },
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, curbPreset: 'poured_concrete_curb' },
+    nextId
+  ).entities;
+  entities = commitSiteLinear(
+    entities,
+    'site_curb',
+    { x: 0, y: 35 },
+    { x: 25, y: 35 },
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, curbPreset: 'landscape_interlock_edging' },
+    nextId
+  ).entities;
+
+  // 5. Site Drainage & Swales: French Drain 60' + Solid Storm 45' + Graded Swale 80'
+  entities = commitSiteLinear(
+    entities,
+    'site_drainage',
+    { x: 0, y: 40 },
+    { x: 60, y: 40 },
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, drainagePreset: 'french_drain_perforated' },
+    nextId
+  ).entities;
+  entities = commitSiteLinear(
+    entities,
+    'site_drainage',
+    { x: 0, y: 45 },
+    { x: 45, y: 45 },
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, drainagePreset: 'solid_storm_downspout' },
+    nextId
+  ).entities;
+  entities = commitSiteLinear(
+    entities,
+    'site_drainage',
+    { x: 0, y: 50 },
+    { x: 80, y: 50 },
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, drainagePreset: 'graded_drainage_swale' },
+    nextId
+  ).entities;
+
+  // 6. Site Point Features (`siteCount`): Catch Basin (2), Post (6), Bollard (3)
+  entities = commitSiteCount(
+    entities,
+    { x: 10, y: 55 },
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, countPurpose: 'catchBasin', countQuantity: 2 },
+    nextId
+  ).entities;
+  const postCommit = commitSiteCount(
+    entities,
+    { x: 20, y: 55 },
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, countPurpose: 'post', countQuantity: 6 },
+    nextId
+  );
+  entities = postCommit.entities;
+  entities = commitSiteCount(
+    entities,
+    { x: 30, y: 55 },
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, countPurpose: 'bollard', countQuantity: 3 },
+    nextId
+  ).entities;
+
+  // Rigid translation on a siteCount point updates coordinates cleanly
+  const movedPost = translateSiteEntities(entities, postCommit.selectedIds, 5, -5);
+  assert.equal(movedPost.ok, true);
+  if (movedPost.ok) {
+    const movedEnt = movedPost.entities.find((e) => e.id === postCommit.selectedIds[0]);
+    assert.ok(movedEnt && movedEnt.kind === 'siteCount' && movedEnt.point.x === 25 && movedEnt.point.y === 50);
+  }
+
+  // Verify C.2 report consolidation, zero unmapped::, zero foundation drainage collision, zero double-pricing
+  let doc = createProjectDocument(createBlankProject(), 'ws-floor');
+  doc = addWorkspace(doc, 'ws-site', 'Main Site', 'site');
+  doc = replaceSpecialistEntities(doc, 'ws-site', entities);
+  const roundTripped = deserializeProjectDocument(serializeProjectDocument(doc));
+  const report = buildProjectTakeoffReport(roundTripped);
+
+  assert.ok(
+    report.rows.every((r) => r.isMapped && !r.materialVariantKey.startsWith('unmapped::')),
+    'All Phase 2 Site rows must map canonically with zero unmapped:: entries'
+  );
+  // Site drainage MUST route to site_manual, never foundation_concrete!
+  const frenchDrainRow = report.rows.find((r) => r.specification === 'French Drain / Perforated Pipe');
+  assert.ok(frenchDrainRow, 'Expected French Drain / Perforated Pipe row');
+  assert.equal(frenchDrainRow.tradePackageId, 'site_manual');
+  assert.equal(frenchDrainRow.catalogueKey, 'site.drainage.pipe');
+  const swaleRow = report.rows.find((r) => r.specification === 'Graded Drainage Swale');
+  assert.ok(swaleRow && swaleRow.wasteConversionPolicy === 'discrete_count_no_default_waste');
+
+  // Retaining wall LF routes strictly to informationalRows, SF is purchasable
+  const rwInfo = report.informationalRows.find((r) =>
+    r.specialistCodes.includes('site.retaining_wall.interlock_block.lf')
+  );
+  assert.ok(rwInfo && Math.abs(rwInfo.quantity - 30) < 1e-9);
+  assert.ok(
+    !report.rows.some((r) =>
+      r.sourceProvenance.some((p) => p.specialistCode === 'site.retaining_wall.interlock_block.lf')
+    ),
+    'Retaining wall LF must never appear in purchasable rows'
+  );
+  const rwSfRow = report.rows.find(
+    (r) => r.specification === 'Interlock / Segmental Block Retaining Wall (Face Area)'
+  );
+  assert.ok(rwSfRow && Math.abs(rwSfRow.measuredSubtotal - 120) < 1e-9);
+
+  // Fence height flows into purchasingAttributes without breaking Tier 2 pricing!
+  const woodFenceRow = report.rows.find((r) => r.specification === 'Wood Privacy Fence');
+  assert.ok(woodFenceRow && woodFenceRow.purchasingAttributes === 'Height: 6 ft');
+  const chainFenceRow = report.rows.find((r) => r.specification === 'Chain-Link Fence');
+  assert.ok(chainFenceRow && chainFenceRow.purchasingAttributes === 'Standard');
+
+  // Point counts measured cleanly
+  assert.equal(report.rows.find((r) => r.specification === 'Catch Basin / Yard Drain')?.measuredSubtotal, 2);
+  assert.equal(report.rows.find((r) => r.specification === 'Fence / Gate / Site Post')?.measuredSubtotal, 6);
+  assert.equal(report.rows.find((r) => r.specification === 'Bollard')?.measuredSubtotal, 3);
+
+  // Tier 2 retail pricing resolves 100% of Phase 2 rows against the 157-key Master Catalogue
+  const pricingEntries: Record<string, { materialRate: number; unit: any; source: 'master_profile' }> = {};
+  for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
+    pricingEntries[v.materialVariantKey] = { materialRate: 25, unit: v.unit, source: 'master_profile' };
+  }
+  const pricing = evaluateTakeoffMaterialPricing(report.rows, { currency: 'CAD', entries: pricingEntries });
+  assert.equal(pricing.completeness, 'complete');
+  assert.equal(pricing.unpricedRowCount, 0);
+  assert.equal(pricing.unitMismatchRowCount, 0);
+
+  // Adapter checks for Phase 2 tools
+  assert.equal(isSiteLinearTool('site_retaining_wall'), true);
+  assert.equal(isSiteLinearTool('site_fence'), true);
+  assert.equal(isSiteLinearTool('site_curb'), true);
+  assert.equal(isSiteLinearTool('site_drainage'), true);
+  assert.equal(isSitePointTool('site_count'), true);
+  assert.equal(isSiteDeckEdgeTool('site_deck_edge'), true);
+  assert.equal(resolveSitePrimitive('site_deck', 'rectangle')?.primitive, 'rectangle');
+  assert.equal(resolveSitePrimitive('site_fence', 'rectangle')?.chained, true);
+});
+
+test('SITE-C1D-B: Site Decks & Synchronized Perimeter Edges (default open, classification, atomic move/vertex-reshape/delete/exclusion & child detachment guards)', () => {
+  // Commit 20' x 12' Pressure-Treated Wood Deck -> 240 SF + 4 auto-generated 'open' child edges
+  const commit = commitSiteDeck(
+    [],
+    rect(0, 0, 20, 12),
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, deckPreset: 'pressure_treated_wood' },
+    nextId
+  );
+  let entities = commit.entities;
+  const deckId = commit.selectedIds[0];
+  const initialEdges = getDeckChildEdges(entities, deckId);
+  assert.equal(initialEdges.length, 4);
+  assert.ok(initialEdges.every((e) => e.purpose === 'open' && e.parentId === deckId));
+
+  // Default 'open' edges emit zero ledger/railing material rows (no silent assumptions!)
+  const initialMeasured = measureSite('ws-site', entities);
+  assert.equal(initialMeasured.rows.length, 1);
+  assert.equal(initialMeasured.rows[0].code, 'site.deck.pressure_treated.sf');
+  assert.equal(initialMeasured.rows[0].status === 'measured' ? initialMeasured.rows[0].quantity : 0, 240);
+
+  // Classify Edge 1 (top, 20') as Ledger, then 1-click Mark Remaining Open -> Railing (12 + 20 + 12 = 44 LF)
+  entities = setSiteDeckEdgePurpose(entities, initialEdges[0].id, 'ledger');
+  entities = markOpenDeckEdgesAsRailing(entities, [deckId]);
+  const classifiedEdges = getDeckChildEdges(entities, deckId);
+  assert.equal(classifiedEdges[0].purpose, 'ledger');
+  assert.equal(classifiedEdges[1].purpose, 'railing');
+  assert.equal(classifiedEdges[2].purpose, 'railing');
+  assert.equal(classifiedEdges[3].purpose, 'railing');
+
+  const measuredAfterClassify = measureSite('ws-site', entities);
+  const ledgerQty = measuredAfterClassify.rows.find((r) => r.code === 'site.deck.ledger.lf');
+  const railingTotal = measuredAfterClassify.rows
+    .filter((r) => r.code === 'site.deck.railing.lf' && r.status === 'measured')
+    .reduce((sum, r) => sum + (r.status === 'measured' ? r.quantity : 0), 0);
+  assert.ok(ledgerQty && ledgerQty.status === 'measured' && Math.abs(ledgerQty.quantity - 20) < 1e-9);
+  assert.ok(Math.abs(railingTotal - 44) < 1e-9);
+
+  // Rigid translation on Deck atomically translates all 4 child edges
+  const movedDeck = translateSiteEntities(entities, [deckId], 10, 5);
+  assert.equal(movedDeck.ok, true);
+  if (movedDeck.ok) {
+    assert.equal(movedDeck.movedIds.size, 5); // 1 deck + 4 child edges
+    const movedEdges = getDeckChildEdges(movedDeck.entities, deckId);
+    assert.deepEqual(movedEdges[0].start, { x: 10, y: 5 });
+    assert.deepEqual(movedEdges[0].end, { x: 30, y: 5 });
+    assert.equal(movedEdges[0].purpose, 'ledger');
+    entities = movedDeck.entities;
+  }
+
+  // Standalone drag or endpoint drag on a child deck edge MUST be rejected!
+  const standaloneMove = translateSiteEntities(entities, [initialEdges[0].id], 5, 0);
+  assert.equal(standaloneMove.ok, false);
+  const standaloneEndpoint = moveSiteLineEndpoint(entities, initialEdges[0].id, 'end', { x: 50, y: 5 });
+  assert.equal(standaloneEndpoint.ok, false);
+
+  // Corner-vertex drag on Deck (move vertex 1 from (30, 5) -> (36, 5)) atomically recomputes incident edges & preserves purposes
+  const reshaped = moveSiteRegionVertex(entities, deckId, 1, { x: 36, y: 5 });
+  assert.equal(reshaped.ok, true);
+  if (reshaped.ok) {
+    const reshapedEdges = getDeckChildEdges(reshaped.entities, deckId);
+    assert.equal(reshapedEdges[0].purpose, 'ledger');
+    assert.equal(reshapedEdges[1].purpose, 'railing');
+    // Top ledger edge grew from 20' -> 26'
+    const newLedgerLen = Math.hypot(
+      reshapedEdges[0].end.x - reshapedEdges[0].start.x,
+      reshapedEdges[0].end.y - reshapedEdges[0].start.y
+    );
+    assert.ok(Math.abs(newLedgerLen - 26) < 1e-6);
+    // Right edge (36,5) -> (30,17) = hypot(6, 12)
+    const newRightLen = Math.hypot(
+      reshapedEdges[1].end.x - reshapedEdges[1].start.x,
+      reshapedEdges[1].end.y - reshapedEdges[1].start.y
+    );
+    assert.ok(Math.abs(newRightLen - Math.hypot(6, 12)) < 1e-6);
+    entities = reshaped.entities;
+  }
+
+  // Excluding parent Deck suppresses all child Ledger/Railing rows cleanly
+  const excludedDeckEntities = updateSiteEntities(entities, [deckId], (e) => ({
+    ...e,
+    scopeApplicability: { status: 'excluded', reason: 'Deck deferred to phase 2' },
+  }));
+  assert.equal(measureSite('ws-site', excludedDeckEntities).rows.length, 0);
+
+  // Standalone deletion of a child edge is blocked; deleting parent Deck cascades atomically to all 4 child edges
+  const blockedChildDelete = deleteSiteSelection(entities, [initialEdges[0].id]);
+  assert.equal(blockedChildDelete.length, 5);
+  const cascadedDelete = deleteSiteSelection(entities, [deckId]);
+  assert.equal(cascadedDelete.length, 0);
+
+  // C.2 Takeoff + 20-column TIG CSV verification with Deck + Ledger + Railing
+  let doc = createProjectDocument(createBlankProject(), 'ws-floor');
+  doc = addWorkspace(doc, 'ws-site', 'Main Site', 'site');
+  doc = replaceSpecialistEntities(doc, 'ws-site', entities);
+  const report = buildProjectTakeoffReport(doc);
+  assert.ok(report.rows.some((r) => r.specification === 'Pressure-Treated Wood Deck'));
+  assert.ok(report.rows.some((r) => r.specification === 'Deck Ledger (House Attachment)'));
+  assert.ok(report.rows.some((r) => r.specification === 'Deck Guardrail / Railing'));
+  const pricingEntries: Record<string, { materialRate: number; unit: any; source: 'master_profile' }> = {};
+  for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
+    pricingEntries[v.materialVariantKey] = { materialRate: 30, unit: v.unit, source: 'master_profile' };
+  }
+  const pricing = evaluateTakeoffMaterialPricing(report.rows, { currency: 'CAD', entries: pricingEntries });
+  assert.equal(pricing.completeness, 'complete');
+  const csv = generateTakeoffCsv({
+    report,
+    exportRows: report.rows,
+    totalVisibleRowCount: report.rows.length,
+    includePricing: true,
+    pricingSummary: pricing,
+    exportDateIso: '2026-12-29T16:30:00Z',
+  });
+  const headerLine = csv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
+  assert.ok(headerLine && headerLine.split(',').length === 20);
 });

@@ -22,10 +22,14 @@ import {
 } from './roof/roofCanvasAdapter';
 import {
   createSiteGeometryProvider,
+  isSiteDeckEdgeTool,
   isSiteDrawingTool,
+  isSiteLinearTool,
+  isSitePointTool,
   resolveSitePrimitive,
 } from './site/siteCanvasAdapter';
 import {
+  hitTestSiteDeckEdge,
   hitTestSiteEntity,
   hitTestSiteHandle,
   renderSiteWorkspace,
@@ -35,11 +39,18 @@ import {
   type SiteMovePreview,
 } from './site/siteCanvasRenderer';
 import {
+  expandSiteMovingIds,
+  isSiteAreaTool,
   moveSiteLineEndpoint,
   moveSiteRegionVertex,
+  nextDeckEdgePurpose,
+  setSiteDeckEdgePurpose,
   translateSiteEntities,
+  type SiteDeckEdgeClickMode,
+  type SiteLinearTool,
   type SiteRegionTool,
 } from '../engine/measurements/site/siteController';
+import type { SiteCountPurpose } from '../engine/measurements/site/siteMeasurements';
 import {
   commitPolygonRoofAssembly,
   commitRectangularRoofAssembly,
@@ -225,6 +236,9 @@ interface CadCanvasProps {
   ) => boolean;
   siteEntities?: SiteEntity[];
   siteAreaMode?: 'rectangle' | 'polygon';
+  siteCountPurpose?: SiteCountPurpose;
+  siteDeckEdgeClickMode?: SiteDeckEdgeClickMode;
+  identifiedSiteEdges?: readonly string[];
   onSiteChange?: (entities: SiteEntity[]) => boolean;
   onSiteCommitRegion?: (
     tool: SiteRegionTool,
@@ -232,6 +246,13 @@ interface CadCanvasProps {
     sourceReference?: string
   ) => boolean;
   onSiteCommitTrench?: (start: Point2D, end: Point2D, sourceReference?: string) => boolean;
+  onSiteCommitLinear?: (
+    tool: SiteLinearTool,
+    start: Point2D,
+    end: Point2D,
+    sourceReference?: string
+  ) => boolean;
+  onSiteCommitCount?: (point: Point2D, sourceReference?: string) => boolean;
   roofEntities?: RoofEntity[];
   identifiedRoofEdges?: readonly string[];
   identifiedRoofSegment?: { start: Point2D; end: Point2D; label?: string } | null;
@@ -424,9 +445,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onFoundationCommitSpecialist,
   siteEntities,
   siteAreaMode = 'rectangle' as const,
+  siteCountPurpose = 'catchBasin' as const,
+  siteDeckEdgeClickMode = 'cycle' as const,
+  identifiedSiteEdges,
   onSiteChange,
   onSiteCommitRegion,
   onSiteCommitTrench,
+  onSiteCommitLinear,
+  onSiteCommitCount,
   roofEntities,identifiedRoofEdges,identifiedRoofSegment,roofPlaneMode,roofDraftOptions,onGeneratedRoof,
   onRoofChange,
   commitDraftPlacement,
@@ -992,6 +1018,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [siteHandlePreview, setSiteHandlePreview] = useState<SiteHandleDragPreview | null>(null);
   const [canvasHoveredSiteId, setCanvasHoveredSiteId] = useState<string | null>(null);
   const [canvasHoveredSiteHandle, setCanvasHoveredSiteHandle] = useState<SiteHandleTarget | null>(null);
+  const [canvasHoveredSiteDeckEdgeId, setCanvasHoveredSiteDeckEdgeId] = useState<string | null>(null);
   const [siteFeedback, setSiteFeedback] = useState<{
     tone: 'info' | 'error';
     message: string;
@@ -1016,6 +1043,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     clearSiteDrag();
     setCanvasHoveredSiteId(null);
     setCanvasHoveredSiteHandle(null);
+    setCanvasHoveredSiteDeckEdgeId(null);
   }, [activeTool, siteEntities, clearSiteDrag]);
   useEffect(() => {
     setSiteFeedback(null);
@@ -1258,7 +1286,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       scalePxPerFt: number
     ) => {
       const list = siteEntities ?? [];
-      const movedSet = new Set(dragIds);
+      const movedSet = expandSiteMovingIds(list, dragIds);
       const draggedVerts: Point2D[] = [];
       const stationaryVerts: Point2D[] = [];
       const stationaryEdges: [Point2D, Point2D][] = [];
@@ -1278,6 +1306,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           if (!isMoving) {
             stationaryEdges.push([e.start, e.end]);
           }
+        } else if (e.kind === 'siteCount') {
+          targetVerts.push(e.point);
         }
       }
       return resolveRigidDragDelta(
@@ -4907,6 +4937,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             : [],
         hoveredEntityId: canvasHoveredSiteId,
         hoveredHandle: canvasHoveredSiteHandle,
+        identifiedEdgeIds: identifiedSiteEdges,
+        hoveredDeckEdgeId: canvasHoveredSiteDeckEdgeId,
+        pointPreview:
+          isSitePointTool(activeTool) && siteCursor
+            ? { point: siteCursor, purpose: siteCountPurpose }
+            : null,
         activeTool,
         draftPrimitive: sitePrimitiveSpec?.primitive ?? null,
         draftVertices: siteVertices,
@@ -4940,7 +4976,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     marqueeEnd,
     foundationEntities,visibleFoundation,foundationWallMiterMap,foundationDraftOptions,foundationPrimitiveSpec,foundationCursor,foundationSnapResult,foundationVertices,foundationMarquee,foundationMovePreview,
     roofEntities, identifiedRoofEdges, identifiedRoofSegment, roofFlipHover, highlightedGableId, roofPrimitiveSpec, roofVertices, roofCursor, roofSnapResult, roofVertex, roofMarquee, roofMovePreview,
-    siteEntities, canvasHoveredSiteId, canvasHoveredSiteHandle, sitePrimitiveSpec, siteVertices, siteCursor, siteSnapResult, siteMarquee, siteMovePreview, siteHandlePreview,
+    siteEntities, canvasHoveredSiteId, canvasHoveredSiteHandle, identifiedSiteEdges, canvasHoveredSiteDeckEdgeId, siteCountPurpose, sitePrimitiveSpec, siteVertices, siteCursor, siteSnapResult, siteMarquee, siteMovePreview, siteHandlePreview,
     floorPlacementActive, floorAcquired, floorLayerVisibility, wallFlipSide, floorPolygonDraft, closePerimeterHovered, activeWallPreset,
     isElevationWorkspace, elevationEntities, hoveredElevationId, canvasHoveredElevationId, elevationDraftPoints, elevationCursor, elevationSnap, elevationCloseHovered, elevationMarquee, elevationMovePreview,
   ]);
@@ -5774,6 +5810,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   ]);
 
   const siteTool = Boolean(siteEntities && isSiteDrawingTool(activeTool));
+  const sitePointTool = Boolean(siteEntities && isSitePointTool(activeTool));
+  const siteDeckEdgeTool = Boolean(siteEntities && isSiteDeckEdgeTool(activeTool));
   const sitePolygon = siteTool && sitePrimitiveSpec?.primitive === 'polygon';
 
   const resolveSiteMods = (shiftKey = false) => {
@@ -5821,14 +5859,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
 
     let ok = false;
-    if (action.type === 'commit_line' && activeTool === 'site_trench') {
-      ok = Boolean(onSiteCommitTrench?.(action.start, action.end));
+    if (action.type === 'commit_line' && isSiteLinearTool(activeTool)) {
+      if (onSiteCommitLinear) {
+        ok = Boolean(onSiteCommitLinear(activeTool, action.start, action.end));
+      } else if (activeTool === 'site_trench') {
+        ok = Boolean(onSiteCommitTrench?.(action.start, action.end));
+      }
     } else if (
       (action.type === 'commit_rectangle' || action.type === 'commit_polygon') &&
-      (activeTool === 'site_excavation' ||
-        activeTool === 'site_fill' ||
-        activeTool === 'site_hardscape' ||
-        activeTool === 'site_landscape')
+      isSiteAreaTool(activeTool)
     ) {
       const pts = action.type === 'commit_rectangle' ? action.corners : action.vertices;
       ok = Boolean(onSiteCommitRegion?.(activeTool, pts));
@@ -5840,7 +5879,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     setDimensionA('');
     setDimensionError('');
     draftDirection.current = null;
-    if (ok && activeTool !== 'site_trench') {
+    if (ok && !isSiteLinearTool(activeTool)) {
       onToolChange('select');
     }
     return ok;
@@ -5852,9 +5891,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const siteSnapHudActive =
-    siteTool || Boolean(siteMovePreview) || Boolean(siteHandlePreview);
+    siteTool || sitePointTool || Boolean(siteMovePreview) || Boolean(siteHandlePreview);
   const siteKeyListenerActive =
-    siteSnapHudActive || Boolean(siteEntities && activeTool === 'select');
+    siteSnapHudActive || siteDeckEdgeTool || Boolean(siteEntities && activeTool === 'select');
 
   useEffect(() => {
     if (!siteKeyListenerActive) return;
@@ -5920,6 +5959,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           setSiteFeedback(null);
           return;
         }
+        if (sitePointTool || siteDeckEdgeTool) {
+          e.preventDefault();
+          setSiteCursor(null);
+          setSiteSnapResult(null);
+          setCanvasHoveredSiteDeckEdgeId(null);
+          setSiteFeedback(null);
+          onToolChange('select');
+          return;
+        }
         if (activeTool === 'select' && selection.type === 'site') {
           e.preventDefault();
           onSelect({ type: 'none' });
@@ -5983,6 +6031,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     };
   }, [
     siteKeyListenerActive,
+    sitePointTool,
+    siteDeckEdgeTool,
     siteModifiers,
     siteSession,
     sitePrimitiveSpec,
@@ -5992,6 +6042,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     activeTool,
     selection.type,
     onSelect,
+    onToolChange,
     state.settings.orthoMode,
     state.settings.gridSnap,
     state.settings.gridSnapSize,
@@ -6351,7 +6402,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       return;
     }
-    if (siteEntities && (siteTool || activeTool === 'select')) {
+    if (siteEntities && (siteTool || sitePointTool || siteDeckEdgeTool || activeTool === 'select')) {
       setSiteFeedback(null);
       if (siteTool) {
         const snap = resolveSitePoint(rawWorld, e.shiftKey);
@@ -6363,6 +6414,36 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           { isClosingVertex: snap.isClosingVertex }
         );
         dispatchSiteCommit(action);
+      } else if (sitePointTool) {
+        const snap = resolveSitePoint(rawWorld, e.shiftKey);
+        setSiteSnapResult(snap);
+        setSiteCursor(snap.point);
+        onSiteCommitCount?.(snap.point);
+      } else if (siteDeckEdgeTool) {
+        const tol = 12 / transform.scale;
+        const edgeHit = hitTestSiteDeckEdge(rawWorld, siteEntities, tol);
+        if (!edgeHit) {
+          setSiteFeedback({
+            tone: 'info',
+            message: 'Click a deck perimeter edge to classify (Open / Railing / Ledger).',
+          });
+          return;
+        }
+        const nextPurpose =
+          siteDeckEdgeClickMode === 'cycle'
+            ? nextDeckEdgePurpose(edgeHit.purpose)
+            : siteDeckEdgeClickMode;
+        try {
+          const nextEntities = setSiteDeckEdgePurpose(siteEntities, edgeHit.id, nextPurpose);
+          if (onSiteChange?.(nextEntities)) {
+            onSelect({ type: 'site', id: edgeHit.parentId });
+          }
+        } catch (err) {
+          setSiteFeedback({
+            tone: 'error',
+            message: err instanceof Error ? err.message : String(err),
+          });
+        }
       } else {
         const tol = 10 / transform.scale;
         // Layer 2a: Direct corner-vertex / trench-endpoint handle drag on single selected Site entity
@@ -7290,6 +7371,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       siteSession.setCursor(snap.point);
       return;
     }
+    if (sitePointTool) {
+      const snap = resolveSitePoint(rawWorld, e.shiftKey);
+      setSiteSnapResult(snap);
+      setSiteCursor(snap.point);
+      return;
+    }
+    if (siteDeckEdgeTool && siteEntities) {
+      const edgeHit = hitTestSiteDeckEdge(rawWorld, siteEntities, 12 / transform.scale);
+      const nextId = edgeHit?.id ?? null;
+      setCanvasHoveredSiteDeckEdgeId((prev) => (prev === nextId ? prev : nextId));
+      return;
+    }
     if (roofTool) {
       const snap = resolveRoofPoint(rawWorld, e.shiftKey);
       setRoofSnapResult(snap);
@@ -8042,7 +8135,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       return;
     }
-    if (activeTool === 'site_trench') {
+    if (isSiteLinearTool(activeTool)) {
       siteSession.cancel();
       setSiteVertices([]);
       setSiteCursor(null);
@@ -8142,6 +8235,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           setCanvasHoveredRoofId(null);
           setCanvasHoveredSiteId(null);
           setCanvasHoveredSiteHandle(null);
+          setCanvasHoveredSiteDeckEdgeId(null);
         }}
         onDoubleClick={handleDoubleClick}
         onContextMenu={(e) => {
@@ -8181,8 +8275,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 : sitePolygon
                   ? 'Click vertices; close at first or Finish polygon (Enter)'
                   : siteVertices.length > 0
-                    ? 'Click next trench endpoint or enter length (Double-click / ESC to finish)'
-                    : 'Click trench start point'
+                    ? 'Click next endpoint or enter length (Double-click / ESC to finish)'
+                    : 'Click start point'
+            : sitePointTool
+              ? 'Click anywhere to place site feature (ESC to exit)'
+            : siteDeckEdgeTool
+              ? 'Click deck perimeter edges to classify Open / Railing / Ledger (ESC to exit)'
             : activeTool.startsWith('roof_')
               ? activeTool === 'roof_edge'
                 ? 'Click roof boundaries to classify edges continuously (ESC to exit)'
@@ -8227,7 +8325,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               : tapeMeasure.phase === 'measured'
               ? 'Tape Measure: Click to start next measurement (ESC to clear)'
               : 'Tape Measure: Click two points to measure distance'
-            : foundationEntities?'Select & Move foundation components · Drag to move · Shift-click toggles · Drag empty space for marquee':siteEntities?'Select & Move site regions & trenches · Drag to move · Drag handles to reshape · Shift-click toggles':roofEntities?'Select & Move roof assemblies & entities · Drag to move · Shift-click toggles · Drag empty space for marquee':'Select & Move (Click wall, node, room, stamp, or note)'}
+            : foundationEntities?'Select & Move foundation components · Drag to move · Shift-click toggles · Drag empty space for marquee':siteEntities?'Select & Move site components · Drag to move · Drag handles to reshape · Shift-click toggles':roofEntities?'Select & Move roof assemblies & entities · Drag to move · Shift-click toggles · Drag empty space for marquee':'Select & Move (Click wall, node, room, stamp, or note)'}
         </span>
         <div className="w-[1px] h-3.5 bg-slate-700 mx-1" />
         {foundationSnapHudActive && foundationResolvedMods && getHudOverrideLabel(foundationResolvedMods) && (

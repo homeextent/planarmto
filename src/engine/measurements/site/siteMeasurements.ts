@@ -1,30 +1,44 @@
 /**
- * SITE-C1D-A — Authoritative Site Phase 1 & Earthworks Measurement Engine.
+ * SITE-C1D-A & SITE-C1D-B — Authoritative Site Workspace Measurement Engine.
  *
- * Pure full-precision measurement solver for Site Phase 1 entities:
+ * Pure full-precision measurement solver for Site Phase 1 & Phase 2 entities:
+ * Phase 1 (SITE-C1D-A):
  * - Area Excavation (`siteRegion`, `purpose: 'excavation'`): Bulk / Basement (`CY`), Topsoil Strip (`CY` + `SF` reference)
- * - Trench Excavation (`siteLine`, `purpose: 'trench'`): Water, Sanitary/Storm, Hydro/Gas, General (`CY` + `LF`)
+ * - Trench Excavation (`siteLine`, `purpose: 'trench'`): Uniform OR optional Sloped (Start → End) trapezoidal prism (`CY` + `LF`)
  * - Backfill & Site Granular / Fill (`siteRegion`, `purpose: 'fill'`): Native Backfill, Imported Structural Fill, Granular A/B, 3/4" Clear Stone, Topsoil (`CY`)
  * - Hardscape & Paving (`siteRegion`, `purpose: 'hardscape'`): Asphalt (`SF`), Concrete (`SF` + opt-in `CY`), Pavers (`SF`), Gravel (`CY` + `SF` reference), plus opt-in derived Sub-Base Granular (`CY`)
  * - Grading / Landscape (`siteRegion`, `purpose: 'landscape'`): Sod/Seeded Lawn (`SF`), Mulch/Planting Bed (`SF`), plus opt-in derived Topsoil (`CY`)
  *
+ * Phase 2 (SITE-C1D-B):
+ * - Retaining Walls (`siteLine`, `purpose: 'retainingWall'`): Face Area (`SF` = length × height; missing height → `unquantified`) + Linear Run (`LF` informational reference)
+ * - Fencing (`siteLine`, `purpose: 'fence'`): Linear Run (`LF`, optional `heightFt` surfaced in geometry/attributes without blocking `LF`)
+ * - Curbs & Edging (`siteLine`, `purpose: 'curb'`): Linear Run (`LF`)
+ * - Site Drainage & Swales (`siteLine`, `purpose: 'drainage'`): Linear Run (`LF`)
+ * - Site Point Features (`siteCount`, `purpose: 'catchBasin' | 'post' | 'bollard'`): Count (`EA`)
+ * - Site Decks (`siteRegion`, `purpose: 'deck'`) + Synchronized Perimeter Edges (`siteLine`, `parentId`, `purpose: 'ledger' | 'railing' | 'open'`): Deck Area (`SF`), Ledger (`LF`), Railing (`LF`), Open (no material emitted)
+ *
  * Guarantees:
  * - Canonical feet & Float64 precision internally; rounding strictly at presentation boundaries.
- * - Missing depth/width emits `status: 'unquantified'` — never `0`.
- * - Excluded entities retain geometry and emit zero quantities.
- * - Phase 2 entities (`deck`, `reference`, non-trench `siteLine`, `siteCount`) are preserved cleanly without error.
+ * - Missing depth/width/height emits `status: 'unquantified'` — never `0`.
+ * - Excluded entities (including child edges of excluded Decks) retain geometry and emit zero quantities.
  */
 
 import {
   validateContributionSet,
   validateSpecialistEntities,
+  type Point,
   type QuantityContribution,
   type QuantityUnit,
+  type SiteCurbPreset,
+  type SiteDeckPreset,
+  type SiteDrainagePreset,
   type SiteEntity,
   type SiteExcavationPreset,
+  type SiteFencePreset,
   type SiteFillPreset,
   type SiteHardscapePreset,
   type SiteLandscapePreset,
+  type SiteRetainingWallPreset,
   type SiteTrenchPreset,
 } from '../measurementTypes';
 import { projectedArea, simplePolygon } from '../roofMeasurements';
@@ -95,7 +109,54 @@ export const SITE_LANDSCAPE_PRESET_LABELS: Record<SiteLandscapePreset, string> =
   mulch_planting_bed: 'Mulch / Planting Bed',
 };
 
+export const SITE_RETAINING_WALL_PRESET_LABELS: Record<SiteRetainingWallPreset, string> = {
+  concrete_retaining_wall: 'Concrete Retaining Wall',
+  interlock_block_retaining_wall: 'Interlock / Segmental Block Retaining Wall',
+  timber_armour_stone_retaining_wall: 'Timber / Armour Stone Retaining Wall',
+};
+
+export const SITE_FENCE_PRESET_LABELS: Record<SiteFencePreset, string> = {
+  wood_privacy: 'Wood Privacy Fence',
+  chain_link: 'Chain-Link Fence',
+  ornamental_aluminum: 'Ornamental / Aluminum Fence',
+  vinyl_fence: 'Vinyl Fence',
+};
+
+export const SITE_CURB_PRESET_LABELS: Record<SiteCurbPreset, string> = {
+  poured_concrete_curb: 'Poured Concrete Curb',
+  landscape_interlock_edging: 'Landscape / Interlock Edging',
+};
+
+export const SITE_DRAINAGE_PRESET_LABELS: Record<SiteDrainagePreset, string> = {
+  french_drain_perforated: 'French Drain / Perforated Pipe',
+  solid_storm_downspout: 'Solid Storm / Downspout Pipe',
+  graded_drainage_swale: 'Graded Drainage Swale',
+};
+
+export type SiteCountPurpose = Extract<SiteEntity, { kind: 'siteCount' }>['purpose'];
+
+export const SITE_COUNT_PURPOSE_LABELS: Record<SiteCountPurpose, string> = {
+  catchBasin: 'Catch Basin / Yard Drain',
+  post: 'Fence / Gate / Site Post',
+  bollard: 'Bollard',
+};
+
+export const SITE_DECK_PRESET_LABELS: Record<SiteDeckPreset, string> = {
+  pressure_treated_wood: 'Pressure-Treated Wood Deck',
+  composite_pvc: 'Composite / PVC Decking',
+  cedar_deck: 'Cedar Deck',
+};
+
+export type SiteDeckEdgePurpose = 'open' | 'railing' | 'ledger';
+
+export const SITE_DECK_EDGE_LABELS: Record<SiteDeckEdgePurpose, string> = {
+  open: 'Open Edge (No Railing)',
+  railing: 'Guardrail / Railing',
+  ledger: 'Ledger (House Attachment)',
+};
+
 export const SITE_CODE_SPECIFICATIONS: Record<string, string> = {
+  // Phase 1 (SITE-C1D-A)
   'site.excavation.bulk.cy': 'Bulk / Basement Excavation',
   'site.excavation.topsoil_strip.cy': 'Topsoil Strip Excavation',
   'site.excavation.topsoil_strip.sf': 'Topsoil Strip Surface Area (Reference)',
@@ -124,17 +185,69 @@ export const SITE_CODE_SPECIFICATIONS: Record<string, string> = {
   'site.landscape.lawn.sf': 'Sod / Seeded Lawn',
   'site.landscape.mulch.sf': 'Mulch / Planting Bed',
   'site.landscape.topsoil.cy': 'Screened Topsoil',
+
+  // Phase 2 (SITE-C1D-B)
+  'site.retaining_wall.concrete.sf': 'Concrete Retaining Wall (Face Area)',
+  'site.retaining_wall.interlock_block.sf': 'Interlock / Segmental Block Retaining Wall (Face Area)',
+  'site.retaining_wall.timber_armour_stone.sf': 'Timber / Armour Stone Retaining Wall (Face Area)',
+  'site.retaining_wall.concrete.lf': 'Concrete Retaining Wall Run (Reference)',
+  'site.retaining_wall.interlock_block.lf': 'Interlock / Segmental Block Retaining Wall Run (Reference)',
+  'site.retaining_wall.timber_armour_stone.lf': 'Timber / Armour Stone Retaining Wall Run (Reference)',
+  'site.fence.wood_privacy.lf': 'Wood Privacy Fence',
+  'site.fence.chain_link.lf': 'Chain-Link Fence',
+  'site.fence.ornamental_aluminum.lf': 'Ornamental / Aluminum Fence',
+  'site.fence.vinyl.lf': 'Vinyl Fence',
+  'site.curb.concrete.lf': 'Poured Concrete Curb',
+  'site.curb.landscape_edging.lf': 'Landscape / Interlock Edging',
+  'site.drainage.french_drain.lf': 'French Drain / Perforated Pipe',
+  'site.drainage.solid_storm.lf': 'Solid Storm / Downspout Pipe',
+  'site.drainage.graded_swale.lf': 'Graded Drainage Swale',
+  'site.count.catch_basin.ea': 'Catch Basin / Yard Drain',
+  'site.count.post.ea': 'Fence / Gate / Site Post',
+  'site.count.bollard.ea': 'Bollard',
+  'site.deck.pressure_treated.sf': 'Pressure-Treated Wood Deck',
+  'site.deck.composite_pvc.sf': 'Composite / PVC Decking',
+  'site.deck.cedar.sf': 'Cedar Deck',
+  'site.deck.ledger.lf': 'Deck Ledger (House Attachment)',
+  'site.deck.railing.lf': 'Deck Guardrail / Railing',
 };
 
+const SITE_INFORMATIONAL_CODES = new Set<string>([
+  'site.excavation.topsoil_strip.sf',
+  'site.hardscape.gravel.sf',
+  'site.retaining_wall.concrete.lf',
+  'site.retaining_wall.interlock_block.lf',
+  'site.retaining_wall.timber_armour_stone.lf',
+]);
+
 export function isSiteInformationalCode(code: string): boolean {
+  return SITE_INFORMATIONAL_CODES.has(code);
+}
+
+const DECK_EDGE_PURPOSES = new Set(['ledger', 'railing', 'open']);
+const DECK_EDGE_EPS = 1e-4;
+
+function pointsClose(a: Point, b: Point): boolean {
+  return Math.hypot(a.x - b.x, a.y - b.y) <= DECK_EDGE_EPS;
+}
+
+function edgeMatchesPolygonSegment(
+  start: Point,
+  end: Point,
+  a: Point,
+  b: Point
+): boolean {
   return (
-    code === 'site.excavation.topsoil_strip.sf' ||
-    code === 'site.hardscape.gravel.sf'
+    (pointsClose(start, a) && pointsClose(end, b)) ||
+    (pointsClose(start, b) && pointsClose(end, a))
   );
 }
 
 export function validateSiteTopology(entities: SiteEntity[]): void {
   validateSpecialistEntities('site', entities);
+  const byId = new Map(entities.map((e) => [e.id, e]));
+  const seenDeckEdgeIndices = new Map<string, Set<number>>();
+
   for (const e of entities) {
     if (e.kind === 'siteRegion') {
       if (!simplePolygon(e.polygon)) {
@@ -148,6 +261,31 @@ export function validateSiteTopology(entities: SiteEntity[]): void {
       if (!Number.isFinite(len) || len <= 1e-8) {
         throw new Error('Invalid site line length: ' + e.id);
       }
+      if (DECK_EDGE_PURPOSES.has(e.purpose)) {
+        const parent = e.parentId ? byId.get(e.parentId) : undefined;
+        if (!parent || parent.kind !== 'siteRegion' || parent.purpose !== 'deck') {
+          throw new Error('Deck perimeter edge missing parent deck: ' + e.id);
+        }
+        const n = parent.polygon.length;
+        const idx = e.site?.deckEdgeIndex;
+        if (idx !== undefined) {
+          if (idx < 0 || idx >= n) {
+            throw new Error('Deck perimeter edge index out of range: ' + e.id);
+          }
+          const seen = seenDeckEdgeIndices.get(parent.id) ?? new Set<number>();
+          if (seen.has(idx)) {
+            throw new Error('Duplicate deck perimeter edge index: ' + e.id);
+          }
+          seen.add(idx);
+          seenDeckEdgeIndices.set(parent.id, seen);
+
+          const a = parent.polygon[idx];
+          const b = parent.polygon[(idx + 1) % n];
+          if (!edgeMatchesPolygonSegment(e.start, e.end, a, b)) {
+            throw new Error('Deck perimeter edge out of sync with parent polygon: ' + e.id);
+          }
+        }
+      }
     }
   }
 }
@@ -157,6 +295,8 @@ export function measureSite(
   entities: SiteEntity[]
 ): SiteMeasurementResult {
   validateSiteTopology(entities);
+
+  const byId = new Map(entities.map((e) => [e.id, e]));
 
   const scopeDiagnostics: SiteScopeDiagnostic[] = entities.map((e) => ({
     elementId: e.id,
@@ -168,7 +308,29 @@ export function measureSite(
       : {}),
   }));
 
-  const active = entities.filter((e) => e.scopeApplicability?.status !== 'excluded');
+  const isEffectivelyExcluded = (e: SiteEntity): boolean => {
+    if (e.scopeApplicability?.status === 'excluded') return true;
+    if (e.kind === 'siteLine' && e.parentId) {
+      const parent = byId.get(e.parentId);
+      if (parent?.scopeApplicability?.status === 'excluded') return true;
+    }
+    return false;
+  };
+
+  const effectivePendingReason = (e: SiteEntity): string | null => {
+    if (e.scopeApplicability?.status === 'pending') {
+      return e.scopeApplicability.reason;
+    }
+    if (e.kind === 'siteLine' && e.parentId) {
+      const parent = byId.get(e.parentId);
+      if (parent?.scopeApplicability?.status === 'pending') {
+        return parent.scopeApplicability.reason;
+      }
+    }
+    return null;
+  };
+
+  const active = entities.filter((e) => !isEffectivelyExcluded(e));
   const rows: QuantityContribution[] = [];
   const warnings: string[] = [];
 
@@ -192,9 +354,10 @@ export function measureSite(
     };
     let finalValue = value;
     let finalReason = reason;
-    if (e.scopeApplicability?.status === 'pending') {
+    const pendingReason = effectivePendingReason(e);
+    if (pendingReason !== null) {
       finalValue = null;
-      finalReason = 'Scope pending: ' + e.scopeApplicability.reason;
+      finalReason = 'Scope pending: ' + pendingReason;
     }
     rows.push(
       finalValue === null
@@ -208,55 +371,197 @@ export function measureSite(
 
   for (const e of active) {
     if (e.kind === 'siteLine') {
-      if (e.purpose !== 'trench') {
-        warnings.push(`${e.id}: Phase 2 site linear feature (${e.purpose}) is outside Phase 1 measurement scope.`);
+      const lengthFt = Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y);
+
+      if (e.purpose === 'trench') {
+        const preset: SiteTrenchPreset =
+          (e.site?.preset as SiteTrenchPreset | undefined) ?? 'general';
+        const lengthCode = `site.trench.${preset}.lf`;
+        const volumeCode = `site.trench.${preset}.cy`;
+
+        // Trench run length (LF) is always measured for valid segments
+        add(e, lengthCode, 'LF', 'traced trench centreline length', lengthFt);
+
+        const isSloped = e.depthMode === 'sloped';
+        const missingParts: string[] = [];
+        if (e.widthFt === null || e.widthFt === undefined || e.widthFt <= 0) {
+          missingParts.push('trench width');
+        }
+
+        if (isSloped) {
+          if (e.startDepthFt === null || e.startDepthFt === undefined || e.startDepthFt <= 0) {
+            missingParts.push('start depth');
+          }
+          if (e.endDepthFt === null || e.endDepthFt === undefined || e.endDepthFt <= 0) {
+            missingParts.push('end depth');
+          }
+          if (missingParts.length > 0) {
+            add(
+              e,
+              volumeCode,
+              'CY',
+              'trench length × width × average sloped depth',
+              null,
+              `Enter ${missingParts.join(' and ')}`
+            );
+          } else {
+            const avgDepthFt = (e.startDepthFt! + e.endDepthFt!) / 2;
+            const volumeCy = (lengthFt * e.widthFt! * avgDepthFt) / 27;
+            add(
+              e,
+              volumeCode,
+              'CY',
+              'trench length × width × average sloped depth',
+              volumeCy
+            );
+          }
+        } else {
+          if (e.depthFt === null || e.depthFt === undefined || e.depthFt <= 0) {
+            missingParts.push('trench depth');
+          }
+          if (missingParts.length > 0) {
+            add(
+              e,
+              volumeCode,
+              'CY',
+              'trench length × width × depth',
+              null,
+              `Enter ${missingParts.join(' and ')}`
+            );
+          } else {
+            const volumeCy = (lengthFt * e.widthFt! * e.depthFt!) / 27;
+            add(e, volumeCode, 'CY', 'trench length × width × depth', volumeCy);
+          }
+        }
         continue;
       }
-      const preset: SiteTrenchPreset =
-        (e.site?.preset as SiteTrenchPreset | undefined) ?? 'general';
-      const lengthFt = Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y);
-      const lengthCode = `site.trench.${preset}.lf`;
-      const volumeCode = `site.trench.${preset}.cy`;
 
-      // Trench run length (LF) is always measured for valid segments
-      add(e, lengthCode, 'LF', 'traced trench centreline length', lengthFt);
+      if (e.purpose === 'retainingWall') {
+        const preset: SiteRetainingWallPreset =
+          (e.site?.preset as SiteRetainingWallPreset | undefined) ?? 'concrete_retaining_wall';
+        const suffix =
+          preset === 'interlock_block_retaining_wall'
+            ? 'interlock_block'
+            : preset === 'timber_armour_stone_retaining_wall'
+              ? 'timber_armour_stone'
+              : 'concrete';
+        const faceCode = `site.retaining_wall.${suffix}.sf`;
+        const runCode = `site.retaining_wall.${suffix}.lf`;
 
-      // Trench volume (CY) requires explicit widthFt & depthFt
-      const missingParts: string[] = [];
-      if (e.widthFt === null || e.widthFt === undefined || e.widthFt <= 0) {
-        missingParts.push('trench width');
-      }
-      if (e.depthFt === null || e.depthFt === undefined || e.depthFt <= 0) {
-        missingParts.push('trench depth');
-      }
-      if (missingParts.length > 0) {
+        // Informational linear run reference (prevents double-pricing against SF face area)
         add(
           e,
-          volumeCode,
-          'CY',
-          'trench length × width × depth',
-          null,
-          `Enter ${missingParts.join(' and ')}`
+          runCode,
+          'LF',
+          'retaining wall run length (informational)',
+          lengthFt
         );
-      } else {
-        const volumeCy = (lengthFt * e.widthFt! * e.depthFt!) / 27;
-        add(e, volumeCode, 'CY', 'trench length × width × depth', volumeCy);
+
+        // Purchasable face area (SF = length × height); missing height -> unquantified, never 0
+        if (e.heightFt === null || e.heightFt === undefined || e.heightFt <= 0) {
+          add(
+            e,
+            faceCode,
+            'SF',
+            'retaining wall length × height',
+            null,
+            'Enter retaining wall height'
+          );
+        } else {
+          add(
+            e,
+            faceCode,
+            'SF',
+            'retaining wall length × height',
+            lengthFt * e.heightFt
+          );
+        }
+        continue;
       }
+
+      if (e.purpose === 'fence') {
+        const preset: SiteFencePreset =
+          (e.site?.preset as SiteFencePreset | undefined) ?? 'wood_privacy';
+        const suffix =
+          preset === 'chain_link'
+            ? 'chain_link'
+            : preset === 'ornamental_aluminum'
+              ? 'ornamental_aluminum'
+              : preset === 'vinyl_fence'
+                ? 'vinyl'
+                : 'wood_privacy';
+        add(e, `site.fence.${suffix}.lf`, 'LF', 'traced fence run length', lengthFt);
+        continue;
+      }
+
+      if (e.purpose === 'curb') {
+        const preset: SiteCurbPreset =
+          (e.site?.preset as SiteCurbPreset | undefined) ?? 'poured_concrete_curb';
+        const code =
+          preset === 'landscape_interlock_edging'
+            ? 'site.curb.landscape_edging.lf'
+            : 'site.curb.concrete.lf';
+        add(e, code, 'LF', 'traced curb / edging run length', lengthFt);
+        continue;
+      }
+
+      if (e.purpose === 'drainage') {
+        const preset: SiteDrainagePreset =
+          (e.site?.preset as SiteDrainagePreset | undefined) ?? 'french_drain_perforated';
+        const code =
+          preset === 'solid_storm_downspout'
+            ? 'site.drainage.solid_storm.lf'
+            : preset === 'graded_drainage_swale'
+              ? 'site.drainage.graded_swale.lf'
+              : 'site.drainage.french_drain.lf';
+        add(e, code, 'LF', 'traced site drainage run length', lengthFt);
+        continue;
+      }
+
+      if (e.purpose === 'ledger') {
+        add(e, 'site.deck.ledger.lf', 'LF', 'deck house-attachment ledger edge length', lengthFt);
+        continue;
+      }
+
+      if (e.purpose === 'railing') {
+        add(e, 'site.deck.railing.lf', 'LF', 'deck perimeter guardrail / railing length', lengthFt);
+        continue;
+      }
+
+      // `purpose === 'open'`: Open Deck Edge (No Railing) — emits zero material rows.
       continue;
     }
 
     if (e.kind === 'siteCount') {
-      warnings.push(`${e.id}: Phase 2 site count feature (${e.purpose}) is outside Phase 1 measurement scope.`);
+      const code =
+        e.purpose === 'catchBasin'
+          ? 'site.count.catch_basin.ea'
+          : e.purpose === 'bollard'
+            ? 'site.count.bollard.ea'
+            : 'site.count.post.ea';
+      add(e, code, 'EA', 'placed site feature count', e.count);
       continue;
     }
 
     // `siteRegion`
-    if (e.purpose === 'deck' || e.purpose === 'reference') {
-      warnings.push(`${e.id}: Phase 2 site region (${e.purpose}) is outside Phase 1 measurement scope.`);
+    if (e.purpose === 'reference') {
       continue;
     }
 
     const areaSF = projectedArea(e.polygon);
+
+    if (e.purpose === 'deck') {
+      const preset: SiteDeckPreset =
+        (e.site?.preset as SiteDeckPreset | undefined) ?? 'pressure_treated_wood';
+      const code =
+        preset === 'composite_pvc'
+          ? 'site.deck.composite_pvc.sf'
+          : preset === 'cedar_deck'
+            ? 'site.deck.cedar.sf'
+            : 'site.deck.pressure_treated.sf';
+      add(e, code, 'SF', 'traced deck footprint area', areaSF);
+      continue;
+    }
 
     if (e.purpose === 'excavation') {
       const preset: SiteExcavationPreset =

@@ -219,8 +219,8 @@ test('QA-B2-02: Vinyl Horizontal vs Board & Batten siding and Single-Hung/Double
   ]);
 });
 
-test('C.2C + SITE-C1D-A standard catalogue alignment: 137 mapped rows (114 preserved + 23 Site), zero unmapped entries, and full CSV round-trip', () => {
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 137);
+test('C.2C + SITE-C1D-A/B standard catalogue alignment: 157 mapped rows (114 preserved + 43 Site), zero unmapped entries, and full CSV round-trip', () => {
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 157);
 
   const nonSiteVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.filter(
     (v) => !v.specialistCode.startsWith('site.')
@@ -229,7 +229,7 @@ test('C.2C + SITE-C1D-A standard catalogue alignment: 137 mapped rows (114 prese
     v.specialistCode.startsWith('site.')
   );
   assert.equal(nonSiteVariants.length, 114);
-  assert.equal(siteVariants.length, 23);
+  assert.equal(siteVariants.length, 43);
 
   for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
     assert.ok(
@@ -332,8 +332,8 @@ test('C.2C + SITE-C1D-A standard catalogue alignment: 137 mapped rows (114 prese
   }
 
   const preview = previewMaterialCatalogueCsvImport(csv, {}, expectedUnits, '2026-12-10T12:00:00Z');
-  assert.equal(preview.counts.newEntries, 137);
+  assert.equal(preview.counts.newEntries, 157);
   assert.equal(preview.counts.unitMismatches, 0);
   assert.equal(preview.counts.skipped, 0);
-  assert.equal(Object.keys(preview.applicableEntries).length, 137);
+  assert.equal(Object.keys(preview.applicableEntries).length, 157);
 });

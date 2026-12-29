@@ -392,7 +392,7 @@ test('RETAIL-SYNC-R1: preserveManualOverrides protects manual_override entries w
   assert.equal(overwritePreview.applicableEntries[keyManual]?.materialRate, 0.98);
 });
 
-test('RETAIL-SYNC-R1: 137-row Ontario retail CSV (114 original + 23 Site C1D-A, 10 HD priced + 127 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
+test('RETAIL-SYNC-R1: 157-row Ontario retail CSV (114 original + 43 Site C1D-A/B, 10 HD priced + 147 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
   const hdSampleRates: Record<string, { rate: number; sku: string }> = {
     'lumber.subfloor_sheathing::3/4" t&g osb subfloor::standard::floor subfloor decking::SF': { rate: 0.98, sku: '1000427607' },
     'lumber.subfloor_sheathing::3/4" t&g plywood subfloor::standard::floor subfloor decking::SF': { rate: 1.92, sku: '1000404057' },
@@ -446,9 +446,9 @@ test('RETAIL-SYNC-R1: 137-row Ontario retail CSV (114 original + 23 Site C1D-A, 
     { preserveManualOverrides: true }
   );
 
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 137);
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 157);
   assert.equal(preview.counts.newEntries, 10);
-  assert.equal(preview.counts.skipped, 127);
+  assert.equal(preview.counts.skipped, 147);
   assert.equal(preview.counts.unitMismatches, 0);
   assert.equal(preview.counts.preservedManualOverrides, 0);
   assert.equal(Object.keys(preview.applicableEntries).length, 10);
