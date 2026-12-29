@@ -43,9 +43,6 @@ function foundationToolIcon(tool: ActiveTool): React.ReactNode {
       return <Square className="w-4 h-4 text-emerald-400" />;
     case 'foundation_slab':
       return <Layout className="w-4 h-4 text-teal-400" />;
-    case 'foundation_trench':
-    case 'foundation_excavation':
-    case 'foundation_backfill':
     case 'foundation_granular':
       return <Layers className="w-4 h-4 text-amber-400" />;
     case 'select':
@@ -80,11 +77,8 @@ const PAD_THICKNESS_PRESETS = [
   { ft: 16 / 12, imperial: '16"', metric: '400 mm' },
 ] as const;
 
-/** Trimmed site/earthwork specialist tools not owned by a wall or slab. */
+/** Standalone under-slab / foundation granular specialist tool (earthworks live in Site). */
 const SPECIALIST_TOOLS: ReadonlyArray<readonly [ActiveTool, string]> = [
-  ['foundation_excavation', 'Area excavation'],
-  ['foundation_trench', 'Trench excavation'],
-  ['foundation_backfill', 'Backfill'],
   ['foundation_granular', 'Granular base'],
 ];
 

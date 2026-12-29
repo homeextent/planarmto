@@ -262,7 +262,7 @@ test('Foundation Option B: stepped foundation wall heights + Footing Step Drop r
   );
 });
 
-test('Foundation Option B: per-wall attached layers, unquantified integrity & C.2 12-code retail pricing parity', () => {
+test('Foundation Option B: per-wall attached layers, unquantified integrity & C.2 10-code retail pricing parity (earthworks migrated to Site)', () => {
   const opts = {
     ...DEFAULT_FOUNDATION_DRAFT_OPTIONS,
     wallWidthFt: 8 / 12,
@@ -323,7 +323,7 @@ test('Foundation Option B: per-wall attached layers, unquantified integrity & C.
   const sRes = commitFoundationSlab(entities, loops[0].interiorPolygon, opts, nextId);
   entities = sRes.entities;
 
-  // 4. Add pad footing + excavation + backfill
+  // 4. Add pad footing + standalone granular base (earthworks migrated to Site SITE-C1D-A)
   entities = commitFoundationPadFooting(
     entities,
     [
@@ -337,34 +337,20 @@ test('Foundation Option B: per-wall attached layers, unquantified integrity & C.
   ).entities;
   entities = commitFoundationSpecialist(
     entities,
-    'foundation_excavation',
+    'foundation_granular',
     {
       polygon: [
-        { x: -2, y: -2 },
-        { x: 22, y: -2 },
-        { x: 22, y: 12 },
-        { x: -2, y: 12 },
-      ],
-    },
-    opts,
-    nextId
-  ).entities;
-  entities = commitFoundationSpecialist(
-    entities,
-    'foundation_backfill',
-    {
-      polygon: [
-        { x: -2, y: -2 },
-        { x: 0, y: -2 },
-        { x: 0, y: 12 },
-        { x: -2, y: 12 },
+        { x: 22, y: 0 },
+        { x: 28, y: 0 },
+        { x: 28, y: 6 },
+        { x: 22, y: 6 },
       ],
     },
     opts,
     nextId
   ).entities;
 
-  // Verify all 12 canonical C.2 foundation.* codes are measured
+  // Verify all 10 retained canonical C.2 foundation.* codes are measured
   const measured = measureFoundation('ws-fdn', entities);
   assert.equal(measured.warnings.length, 0);
   const codes = new Set(
@@ -381,12 +367,43 @@ test('Foundation Option B: per-wall attached layers, unquantified integrity & C.
     'foundation.insulation.foam',
     'foundation.waterproofing.area',
     'foundation.drainage.length',
-    'foundation.excavation.volume',
-    'foundation.backfill.volume',
   ];
   for (const code of expectedCodes) {
     assert.ok(codes.has(code), `Missing expected C.2 quantity code: ${code}`);
   }
+
+  // Verify legacy dev-era foundationTrench / excavation / backfill emit a migration warning and zero earthwork rows (no double-counting with Site)
+  const legacyEarthworks: FoundationEntity[] = [
+    {
+      id: 'legacy_trench',
+      physicalId: 'legacy_trench',
+      assemblyId: 'legacy_trench',
+      source: { reference: 'Legacy trench' },
+      kind: 'foundationTrench',
+      start: { x: 0, y: 0 },
+      end: { x: 10, y: 0 },
+      widthFt: 3,
+      heightFt: 4,
+      elevationFt: null,
+      foundation: { version: 1, wallGraphVersion: 2, material: 'excavation', centrelineConfirmed: true },
+    },
+    {
+      id: 'legacy_excav',
+      physicalId: 'legacy_excav',
+      assemblyId: 'legacy_excav',
+      source: { reference: 'Legacy excavation' },
+      kind: 'foundationRegion',
+      purpose: 'excavation',
+      polygon: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }],
+      depthFt: 4,
+      elevationFt: null,
+      foundation: { version: 1, wallGraphVersion: 2, material: 'excavation' },
+    },
+  ];
+  const legacyRes = measureFoundation('ws-fdn', legacyEarthworks);
+  assert.equal(legacyRes.rows.length, 0);
+  assert.equal(legacyRes.warnings.length, 2);
+  assert.match(legacyRes.warnings[0], /Site workspace/i);
 
   // Verify drainage attributes flow into foundationTakeoff
   const grouped = groupFoundationTakeoff(measured.rows, entities, []);

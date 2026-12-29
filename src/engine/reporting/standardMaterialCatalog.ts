@@ -172,6 +172,31 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   { code: 'floor.mep.hvac.heat_pump_outdoor.count', unit: 'EA', specification: 'Air-Source Heat Pump' },
   { code: 'floor.mep.hvac.hrv_erv.count', unit: 'EA', specification: 'HRV / ERV Fresh Air Ventilator' },
   { code: 'floor.mep.hvac.gas_fireplace.count', unit: 'EA', specification: 'Direct-Vent Gas Fireplace' },
+
+  // --- 11. SITE & EARTHWORKS (SITE-C1D-A — 23 purchasable variants; 114 existing keys above untouched) ---
+  { code: 'site.excavation.bulk.cy', unit: 'CY', specification: 'Bulk / Basement Excavation' },
+  { code: 'site.excavation.topsoil_strip.cy', unit: 'CY', specification: 'Topsoil Strip Excavation' },
+  { code: 'site.trench.water.cy', unit: 'CY', specification: 'Utility Trench Excavation — Water' },
+  { code: 'site.trench.water.lf', unit: 'LF', specification: 'Utility Trench Run — Water' },
+  { code: 'site.trench.sanitary_storm.cy', unit: 'CY', specification: 'Utility Trench Excavation — Sanitary / Storm' },
+  { code: 'site.trench.sanitary_storm.lf', unit: 'LF', specification: 'Utility Trench Run — Sanitary / Storm' },
+  { code: 'site.trench.hydro_gas.cy', unit: 'CY', specification: 'Utility Trench Excavation — Hydro / Gas' },
+  { code: 'site.trench.hydro_gas.lf', unit: 'LF', specification: 'Utility Trench Run — Hydro / Gas' },
+  { code: 'site.trench.general.cy', unit: 'CY', specification: 'General Trench Excavation' },
+  { code: 'site.trench.general.lf', unit: 'LF', specification: 'General Trench Run' },
+  { code: 'site.fill.native_backfill.cy', unit: 'CY', specification: 'Native Backfill' },
+  { code: 'site.fill.imported_structural_fill.cy', unit: 'CY', specification: 'Imported Structural Fill' },
+  { code: 'site.fill.granular_a.cy', unit: 'CY', specification: "Granular 'A' Base Aggregate" },
+  { code: 'site.fill.granular_b.cy', unit: 'CY', specification: "Granular 'B' Sub-Base Aggregate" },
+  { code: 'site.fill.clear_stone_3_4.cy', unit: 'CY', specification: '3/4" Clear Crushed Stone (Site)' },
+  { code: 'site.fill.topsoil.cy', unit: 'CY', specification: 'Screened Topsoil' },
+  { code: 'site.hardscape.asphalt.sf', unit: 'SF', specification: 'Asphalt Driveway Paving' },
+  { code: 'site.hardscape.concrete.sf', unit: 'SF', specification: 'Poured Concrete Driveway / Walkway (Area)' },
+  { code: 'site.hardscape.concrete.cy', unit: 'CY', specification: 'Poured Concrete Driveway / Walkway (Volume)' },
+  { code: 'site.hardscape.pavers.sf', unit: 'SF', specification: 'Interlock Concrete Pavers' },
+  { code: 'site.hardscape.gravel.cy', unit: 'CY', specification: 'Gravel Driveway Aggregate' },
+  { code: 'site.landscape.lawn.sf', unit: 'SF', specification: 'Sod / Seeded Lawn' },
+  { code: 'site.landscape.mulch.sf', unit: 'SF', specification: 'Mulch / Planting Bed' },
 ];
 
 export const STANDARD_MATERIAL_CATALOGUE_VARIANTS: readonly StandardCatalogueVariant[] =
@@ -486,6 +511,34 @@ export function resolveStandardCatalogueVariantForRow(
         if (haystack.includes('hybrid')) return findCandidateBySpec(candidates, (s) => s.includes('hybrid'));
         if (haystack.includes('40 gal')) return findCandidateBySpec(candidates, (s) => s.includes('40 gal'));
         if (haystack.includes('50 gal')) return findCandidateBySpec(candidates, (s) => s.includes('50 gal'));
+      }
+      return undefined;
+
+    case 'site.trench.volume':
+    case 'site.trench.length':
+      if (haystack.includes('sanitary') || haystack.includes('storm')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('sanitary'));
+      }
+      if (haystack.includes('hydro') || haystack.includes('gas')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('hydro'));
+      }
+      if (haystack.includes('water')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('water'));
+      }
+      if (haystack.includes('general')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('general'));
+      }
+      return undefined;
+
+    case 'site.fill.granular':
+      if (haystack.includes("granular 'a'") || haystack.includes('granular_a')) {
+        return findCandidateBySpec(candidates, (s) => s.includes("granular 'a'"));
+      }
+      if (haystack.includes("granular 'b'") || haystack.includes('granular_b')) {
+        return findCandidateBySpec(candidates, (s) => s.includes("granular 'b'"));
+      }
+      if (haystack.includes('clear') || haystack.includes('3/4')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('clear'));
       }
       return undefined;
 

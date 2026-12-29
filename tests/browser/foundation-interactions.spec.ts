@@ -108,7 +108,7 @@ test('Foundation Option B: direct-commit rectangle foundation, 1-click interior 
   expect(errors).toEqual([]);
 });
 
-test('Foundation Option B: 3-wall addition with angled walls, standalone slab, pad footing & trimmed 4 specialist tools', async ({ page }) => {
+test('Foundation Option B: 3-wall addition with angled walls, standalone slab, pad footing & Granular base (earthworks migrated to Site)', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (err) => errors.push(err.message));
 
@@ -118,12 +118,12 @@ test('Foundation Option B: 3-wall addition with angled walls, standalone slab, p
   const palette = page.getByRole('complementary', { name: 'Foundation tool palette' });
   const inspector = page.getByRole('complementary', { name: 'Foundation inspector' });
 
-  // Verify trimmed 4-tool SPECIALIST DRAWING TOOLS
+  // Verify Granular base retained and earthwork tools migrated to Site (SITE-C1D-A)
   await palette.getByRole('button', { name: 'Specialist drawing tools', exact: true }).click();
-  await expect(palette.getByRole('button', { name: 'Area excavation', exact: true })).toBeVisible();
-  await expect(palette.getByRole('button', { name: 'Trench excavation', exact: true })).toBeVisible();
-  await expect(palette.getByRole('button', { name: 'Backfill', exact: true })).toBeVisible();
   await expect(palette.getByRole('button', { name: 'Granular base', exact: true })).toBeVisible();
+  await expect(palette.getByRole('button', { name: 'Area excavation', exact: true })).toHaveCount(0);
+  await expect(palette.getByRole('button', { name: 'Trench excavation', exact: true })).toHaveCount(0);
+  await expect(palette.getByRole('button', { name: 'Backfill', exact: true })).toHaveCount(0);
   await expect(palette.getByRole('button', { name: 'Waterproofing', exact: true })).toHaveCount(0);
   await expect(palette.getByRole('button', { name: 'Drainage', exact: true })).toHaveCount(0);
 
@@ -147,8 +147,8 @@ test('Foundation Option B: 3-wall addition with angled walls, standalone slab, p
   await canvas.click({ position: { x: 330, y: 240 } });
   await canvas.click({ position: { x: 370, y: 280 } });
 
-  // Draw Area excavation specialist tool and verify Geometry tab shows Traced Area
-  await palette.getByRole('button', { name: 'Area excavation', exact: true }).click();
+  // Draw Granular base specialist tool and verify Geometry tab shows Traced Area
+  await palette.getByRole('button', { name: 'Granular base', exact: true }).click();
   await canvas.click({ position: { x: 210, y: 170 } });
   await canvas.click({ position: { x: 550, y: 350 } });
   await inspector.getByRole('tab', { name: 'Geometry', exact: true }).click();
@@ -160,7 +160,7 @@ test('Foundation Option B: 3-wall addition with angled walls, standalone slab, p
   await expect(qPanel).toContainText('foundation.wall.concrete');
   await expect(qPanel).toContainText('foundation.slab.concrete');
   await expect(qPanel).toContainText('foundation.footing.pad.concrete');
-  await expect(qPanel).toContainText('foundation.excavation.volume');
+  await expect(qPanel).toContainText('foundation.granular.volume');
   await expect(qPanel.getByText('Pending')).toHaveCount(0);
 
   expect(errors).toEqual([]);

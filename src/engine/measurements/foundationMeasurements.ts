@@ -20,7 +20,6 @@ import { foundationCoverage } from './foundationCoverage';
 import { validateFoundationTopology } from './foundationTopology';
 import {
   buildLinearGraph,
-  pointDist,
   type LinearFoundationEntity,
 } from './foundation/foundationWallGraph';
 import { solveLinearGraphVolumes } from './foundation/foundationCornerMath';
@@ -147,20 +146,29 @@ export function measureFoundation(
       continue;
     }
 
+    // SITE-C1D-A: Earthworks (excavation, trenching, backfill) moved to Site workspace to prevent double-counting.
+    if (
+      e.kind === 'foundationTrench' ||
+      (e.kind === 'foundationRegion' && (e.purpose === 'excavation' || e.purpose === 'backfill'))
+    ) {
+      warnings.push(
+        `${e.id}: Earthworks (excavation/trenching/backfill) moved to the Site workspace; recreate in a Site workspace to quantify.`
+      );
+      continue;
+    }
+
     const code =
-      e.kind === 'foundationTrench'
-        ? 'foundation.excavation.volume'
-        : e.kind === 'foundationWall'
-          ? 'foundation.wall.concrete'
-          : e.kind === 'stripFooting'
-            ? 'foundation.footing.strip.concrete'
-            : e.kind === 'padFooting'
-              ? 'foundation.footing.pad.concrete'
-              : e.kind === 'slab'
-                ? 'foundation.slab.concrete'
-                : 'purpose' in e && e.purpose === 'concrete'
-                  ? 'foundation.region.concrete'
-                  : 'foundation.' + ('purpose' in e ? e.purpose : 'unknown') + '.volume';
+      e.kind === 'foundationWall'
+        ? 'foundation.wall.concrete'
+        : e.kind === 'stripFooting'
+          ? 'foundation.footing.strip.concrete'
+          : e.kind === 'padFooting'
+            ? 'foundation.footing.pad.concrete'
+            : e.kind === 'slab'
+              ? 'foundation.slab.concrete'
+              : 'purpose' in e && e.purpose === 'concrete'
+                ? 'foundation.region.concrete'
+                : 'foundation.' + ('purpose' in e ? e.purpose : 'unknown') + '.volume';
 
     const isConcrete = code.endsWith('.concrete');
     let reason: string | undefined;
@@ -217,40 +225,7 @@ export function measureFoundation(
       continue;
     }
 
-    if (e.kind === 'foundationTrench') {
-      if (e.widthFt === null || e.widthFt <= 0) {
-        reason ??= 'Enter the trench width';
-      }
-      if (e.heightFt === null || e.heightFt <= 0) {
-        reason ??= 'Enter the trench depth';
-      }
-      const lengthFt = pointDist(e.start, e.end);
-      const volumeCF =
-        !reason && e.widthFt !== null && e.heightFt !== null
-          ? lengthFt * e.widthFt * e.heightFt
-          : null;
-
-      detailBreakdown.push({
-        elementId: e.id,
-        grossCY: volumeCF === null ? null : volumeCF / 27,
-        deductionCY: volumeCF === null ? null : 0,
-        additionalCY: volumeCF === null ? null : 0,
-        netCY: volumeCF === null ? null : volumeCF / 27,
-      });
-
-      add(
-        e,
-        code,
-        'CY',
-        'trench length × width × depth',
-        volumeCF === null ? null : volumeCF / 27,
-        reason
-      );
-      if (reason) warnings.push(e.id + ': ' + reason);
-      continue;
-    }
-
-    // Polygon regions: `slab`, `padFooting`, `foundationRegion` (excavation, backfill, granular, concrete)
+    // Polygon regions: `slab`, `padFooting`, `foundationRegion` (granular, concrete)
     if ('polygon' in e) {
       const validPoly = simplePolygon(e.polygon);
       if (!validPoly) {

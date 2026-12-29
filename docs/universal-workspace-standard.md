@@ -483,37 +483,37 @@ Legend:
 
 | Requirement or group | Foundation | Roof | Floor | Elevation | Site | Governing evidence or gate |
 |---|---|---|---|---|---|---|
-| Existing PDF import and manual calibration | S | S | S | S | F | Existing shared project infrastructure; protected |
-| UWS-PRJ batch assignment and architectural presets | S | S | S | S | S | Integrated on `staging` via [PR #23](https://github.com/homeextent/planarmto/pull/23) (`PDF-ASSIGN-R1`, Issue #14, `49b25933235676ed1e9736de10dcfb49c467fc6d`) & [PR #37](https://github.com/homeextent/planarmto/pull/37) (`UX-POLISH-R1`); Site container only (drafting deferred) |
-| GUI-02, 03, 05 — Graphical cards, accents and summaries | A | A | A | A | F | Foundation Option B (PR #67–#68); Roof Stage 3 (PR #69); Floor C.1S-B2 (PR #19) & C.1E (PR #20); Elevation ELEV-R1-A–B (PR #33–#34) |
-| GUI-01, 06 — Organization and visual consistency | A | A | A | A | F | Foundation Option B (PR #67–#68); Roof Stage 3 (PR #69); Floor C.1S-B2 (PR #19) & C.1E (PR #20); Elevation ELEV-R1-A–C |
-| GUI-04, 07, 08 — Applicability and contextual controls | A | A | A | A | F | Foundation Option B (PR #67–#68); Roof Stage 3 (PR #69); Floor C.1S-B2 & C.1E modular inspector; Elevation ELEV-R1-B |
-| GUI-09 — Graphical geometry identification | P | A | P | A | F | DER-F & Roof Stage 3 / Option B; Elevation surface/region/opening highlights; applicable workspace reconciliation |
-| GUI-10, 11, 12 — Drafts, navigation and feedback | P | A | P | A | F | DER-D/F & Roof Stage 3; Elevation ELEV-R1-B; applicable workspace reconciliation |
-| GUI-13 — Creation and editing consistency | A | A | P | A | F | System Bible; accepted construction workflows |
-| GUI-14 — Platform-wide Floor workspace styling baseline | A | A | A | A | F | Floor C.1E (PR #20); Elevation ELEV-R1-A–C (PR #33–#35); Foundation Option B Stage 2 (PR #67–#68); Roof Stage 3 (PR #69) |
-| GUI-15 — Universal left canvas tool palette standard | A | A | A | A | F | Integrated across all 4 active workspaces via [PR #43](https://github.com/homeextent/planarmto/pull/43) (`7f755da13d7b05621e58d4b914b31015863da6ee`), preserved in Stages 2–3 (`PR #67`–`#69`) |
-| ANN-01 — Universal Text Label / Note tool & properties popover | A | A | A | A | F | Integrated across all 4 active workspaces via [PR #44](https://github.com/homeextent/planarmto/pull/44) (`9b2e64a123256309bfe29754f0ac5d696c14a1bd`) |
-| SEL-01 — Universal 3-layer Select & Move & `V`/`T` shortcuts | A | A | A | A | F | Integrated across all 4 active workspaces via [PR #45](https://github.com/homeextent/planarmto/pull/45) (`89a9bbaef9759763b60d61f11b10c86fab9911f2`) |
-| DRF-01 — Exact dimensional drafting | P | A | A | D | F | C1A; C1B-R1/D09; C2A-P-R1/F01; Floor Tape Measure restored (`UTM-R1`, PR #21); `DimensionInputController` exported in Stage 1 (`PR #66`) but not yet wired in `CadCanvas.tsx` for Foundation; Elevation keyboard drafting separately gated |
-| DRF-02 — Dimension presentation | P | A | A | A | F | ROOF-UI-03; Floor C.1E exact dimensional presentation; Elevation ELEV-R1-B |
-| DRF-03 — Object Snap Tracking | A | A | A | A | F | OST-A & Roof Stage 3 (PR #69); OST-B (PR #18); Elevation OST (PR #34); Foundation Option B Stage 1 & 2 (`PR #66`–`#67`, `foundationCanvasAdapter.ts`) |
-| DRF-04 — Temporary hold-S override | A | A | A | A | F | Accepted across all 4 active workspaces via Stage 1 `DraftingModifierController` (`PR #66`–`#69`), OST-A/B, and ELEV-R1-B/C |
-| DRF-05 — Selection and editing | A | A | A | A | F | Accepted workspace behavior; Floor C.1S-B2 & C.1E; Elevation ELEV-R1-C (PR #35); UWS-SEL-01 (PR #45); Stages 2–3 |
-| DRF-06 — History selection retention | D | A | A | A | F | UX-HIST-01; Elevation ELEV-R1-B/C; Foundation Option B selection-clearing preserved (`historySelection.ts`) |
-| DRF-07 — Primitive drawing tool geometry & snapping contracts | A | A | A | A | F | Codified in `UX-POLISH-R1` ([PR #37](https://github.com/homeextent/planarmto/pull/37), `fd5ae9e8f68137be722828c4c1c64de62c04fe04`) |
-| CON-01, 02 — Geometry reuse and supported relationships | A | A | A | A | F | Foundation Option B (PR #67–#68); DER-B through DER-F & Roof Option B; Floor C.1E shell & rooms; Elevation host/region/division |
-| CON-03, 04, 05 — Defaults, independence and exceptions | A | A | A | A | F | Foundation Option B (PR #67–#68); Roof Stage 3 & Option B; Floor C.1E defaults & overrides; Elevation assembly defaults |
-| CON-06, 07, 08 — Reviewed changes and lifecycle | A | A | P | A | F | Existing specialist transaction and measurement authority |
-| MEA-01 — Authoritative material measurement | A | A | A | A | F | Foundation Option B (PR #67–#68); Roof C.1S-B1; Floor C.1E (PR #20); Elevation ELEV-R1-B (PR #34); EXT-AUTH-R1-A (PR #36) |
-| MEA-02, 03 — Precision and provenance | A | A | A | A | F | Existing engine authority; Floor C.1E (PR #20); Elevation ELEV-R1-B; C.2A–C.2C reporting |
-| MEA-04, 05, 06 — Applicability, ownership and grouping | A | A | A | A | F | Specialist measurement contracts; Floor C.1E; EXT-AUTH-R1-A; C.2A–C.2C integrated |
-| MEA-07 — Informational equivalents | A | A | A | A | F | Accepted quantity reporting conventions; Floor C.1E spray foam BF; C.2A non-additive routing |
-| MEA-08 — Financial separation | P | A | A | A | F | Original C.1S product decisions; Floor C.1E & Elevation zero-pricing ledgers; C.2B–C.2C independent Material Catalogue |
+| Existing PDF import and manual calibration | S | S | S | S | S | Existing shared project infrastructure; protected |
+| UWS-PRJ batch assignment and architectural presets | S | S | S | S | S | Integrated on `staging` via [PR #23](https://github.com/homeextent/planarmto/pull/23) (`PDF-ASSIGN-R1`, Issue #14, `49b25933235676ed1e9736de10dcfb49c467fc6d`) & [PR #37](https://github.com/homeextent/planarmto/pull/37) (`UX-POLISH-R1`); active in Site Phase 1 (`SITE-C1D-A`) |
+| GUI-02, 03, 05 — Graphical cards, accents and summaries | A | A | A | A | A | Foundation Option B (PR #67–#68); Roof Stage 3 (PR #69); Floor C.1S-B2 (PR #19) & C.1E (PR #20); Elevation ELEV-R1-A–B (PR #33–#34); Site Phase 1 (`SITE-C1D-A`) |
+| GUI-01, 06 — Organization and visual consistency | A | A | A | A | A | Foundation Option B (PR #67–#68); Roof Stage 3 (PR #69); Floor C.1S-B2 (PR #19) & C.1E (PR #20); Elevation ELEV-R1-A–C; Site Phase 1 (`SITE-C1D-A`) |
+| GUI-04, 07, 08 — Applicability and contextual controls | A | A | A | A | A | Foundation Option B (PR #67–#68); Roof Stage 3 (PR #69); Floor C.1S-B2 & C.1E modular inspector; Elevation ELEV-R1-B; Site Phase 1 (`SITE-C1D-A`) |
+| GUI-09 — Graphical geometry identification | P | A | P | A | A | DER-F & Roof Stage 3 / Option B; Elevation surface/region/opening highlights; Site Phase 1 (`SITE-C1D-A`) hover/selection/handles |
+| GUI-10, 11, 12 — Drafts, navigation and feedback | P | A | P | A | A | DER-D/F & Roof Stage 3; Elevation ELEV-R1-B; Site Phase 1 (`SITE-C1D-A`) direct-commit feedback & non-blocking tabs |
+| GUI-13 — Creation and editing consistency | A | A | P | A | A | System Bible; accepted construction workflows; Site Phase 1 (`SITE-C1D-A`) symmetric tool options & inspector editors |
+| GUI-14 — Platform-wide Floor workspace styling baseline | A | A | A | A | A | Floor C.1E (PR #20); Elevation ELEV-R1-A–C (PR #33–#35); Foundation Option B Stage 2 (PR #67–#68); Roof Stage 3 (PR #69); Site Phase 1 (`SITE-C1D-A`) |
+| GUI-15 — Universal left canvas tool palette standard | A | A | A | A | A | Integrated across Floor/Elevation/Roof/Foundation via [PR #43](https://github.com/homeextent/planarmto/pull/43) & Stages 2–3 (`PR #67`–`#69`), extended to Site (`SiteToolbar.tsx`, `SITE-C1D-A`) |
+| ANN-01 — Universal Text Label / Note tool & properties popover | A | A | A | A | A | Integrated across all 5 active workspaces (`PR #44`, extended to Site in `SITE-C1D-A`) |
+| SEL-01 — Universal 3-layer Select & Move & `V`/`T` shortcuts | A | A | A | A | A | Integrated across all 5 active workspaces (`PR #45`, `CAD-EDIT-R1` PR #74, and Site Phase 1 `SITE-C1D-A` rigid drag + direct vertex/endpoint handles) |
+| DRF-01 — Exact dimensional drafting | P | A | A | D | A | C1A; C1B-R1/D09; C2A-P-R1/F01; Floor Tape Measure restored (`UTM-R1`, PR #21); Site Phase 1 (`SITE-C1D-A`) wired onto `DimensionInputController` |
+| DRF-02 — Dimension presentation | P | A | A | A | A | ROOF-UI-03; Floor C.1E; Elevation ELEV-R1-B; Site Phase 1 (`SITE-C1D-A` shallow `in`/`mm` vs deep `ft`/`m` canonical-feet inputs) |
+| DRF-03 — Object Snap Tracking | A | A | A | A | A | OST-A & Roof Stage 3 (PR #69); OST-B (PR #18); Elevation OST (PR #34); Foundation Stage 1–2 (`PR #66`–`#67`); Site Phase 1 (`SITE-C1D-A`, `siteCanvasAdapter.ts`) |
+| DRF-04 — Temporary hold-S override | A | A | A | A | A | Accepted across all 5 active workspaces via Stage 1 `DraftingModifierController` (`PR #66`–`#69`, `SITE-C1D-A`) |
+| DRF-05 — Selection and editing | A | A | A | A | A | Accepted workspace behavior; Floor C.1S-B2 & C.1E; Elevation ELEV-R1-C (PR #35); UWS-SEL-01 (PR #45); Stages 2–3; Site Phase 1 (`SITE-C1D-A`) |
+| DRF-06 — History selection retention | D | A | A | A | A | UX-HIST-01; Elevation ELEV-R1-B/C; Site Phase 1 (`SITE-C1D-A` in `historySelection.ts`); Foundation selection-clearing preserved |
+| DRF-07 — Primitive drawing tool geometry & snapping contracts | A | A | A | A | A | Codified in `UX-POLISH-R1` ([PR #37](https://github.com/homeextent/planarmto/pull/37)); adopted in Site Phase 1 (`SITE-C1D-A`) |
+| CON-01, 02 — Geometry reuse and supported relationships | A | A | A | A | A | Foundation Option B; DER-B–F & Roof Option B; Floor C.1E; Elevation; Site Phase 1 (`SITE-C1D-A` derived Sub-Base Granular & Topsoil layers) |
+| CON-03, 04, 05 — Defaults, independence and exceptions | A | A | A | A | A | Foundation Option B; Roof Stage 3 & Option B; Floor C.1E; Elevation; Site Phase 1 (`SITE-C1D-A` opt-in layers & explicit exclusions) |
+| CON-06, 07, 08 — Reviewed changes and lifecycle | A | A | P | A | A | Existing specialist transaction and measurement authority; Site Phase 1 (`SITE-C1D-A`) |
+| MEA-01 — Authoritative material measurement | A | A | A | A | P | Foundation Option B; Roof C.1S-B1; Floor C.1E; Elevation ELEV-R1-B; Site Phase 1 (`SITE-C1D-A` earthworks/hardscape/landscape; Phase 2 `SITE-C1D-B` deferred) |
+| MEA-02, 03 — Precision and provenance | A | A | A | A | A | Existing engine authority; Floor C.1E; Elevation ELEV-R1-B; Site Phase 1 (`SITE-C1D-A`); C.2A–C.2C reporting |
+| MEA-04, 05, 06 — Applicability, ownership and grouping | A | A | A | A | A | Specialist measurement contracts; Floor C.1E; EXT-AUTH-R1-A; Site Phase 1 (`SITE-C1D-A`); C.2A–C.2C integrated |
+| MEA-07 — Informational equivalents | A | A | A | A | A | Floor C.1E spray foam BF; Site Phase 1 (`site.excavation.topsoil_strip.sf` & `site.hardscape.gravel.sf` routed non-additively to `informationalRows`) |
+| MEA-08 — Financial separation | P | A | A | A | A | Original C.1S decisions; Floor/Elevation/Site zero-pricing ledgers; C.2B–C.2C independent Material Catalogue (137 standard variants) |
 | MEA-09 — Floor material measurement boundary | Not applicable | Not applicable | A | Not applicable | Not applicable | Floor C.1E (PR #20) — 23 implemented numbered FMTO-R1 families |
-| INT-01, 07, 08 — Isolation, persistence and architecture | A | A | A | A | F | Schema v3 and existing project architecture |
-| INT-02, 03, 04 — Reviewed transactions and validity | A | A | P | A | F | Existing workspace transaction contracts |
-| INT-05, 06 — Direct editing and unrelated scope protection | A | A | P | A | F | Existing workspace-specific transaction contracts |
+| INT-01, 07, 08 — Isolation, persistence and architecture | A | A | A | A | A | Schema v3 and existing project architecture (`SITE-C1D-A` additive `SiteMetadata` & `siteLine` `trench`) |
+| INT-02, 03, 04 — Reviewed transactions and validity | A | A | P | A | A | Existing workspace transaction contracts; Site Phase 1 (`validateSiteTopology`) |
+| INT-05, 06 — Direct editing and unrelated scope protection | A | A | P | A | A | Existing workspace-specific transaction contracts; Site Phase 1 rigid drag & direct vertex/endpoint handles |
 
 Accepted classifications refer to applicable supported functionality, not universal conformance across every possible tool or specialist construction condition.
 

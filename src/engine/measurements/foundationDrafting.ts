@@ -12,9 +12,6 @@ export const foundationTools = [
   ['foundation_wall', 'Foundation wall'],
   ['foundation_pad', 'Pad footing'],
   ['foundation_slab', 'Slab'],
-  ['foundation_excavation', 'Area excavation'],
-  ['foundation_trench', 'Trench excavation'],
-  ['foundation_backfill', 'Backfill'],
   ['foundation_granular', 'Granular base'],
 ] as const;
 
@@ -22,8 +19,6 @@ export const foundationArea = (tool: ActiveTool) =>
   [
     'foundation_pad',
     'foundation_slab',
-    'foundation_excavation',
-    'foundation_backfill',
     'foundation_granular',
   ].includes(tool);
 
