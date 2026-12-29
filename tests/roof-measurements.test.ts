@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type {RoofEntity,Point} from '../src/engine/measurements/measurementTypes';
 import {measureRoof,projectedArea,roofPolygonContained,simplePolygon,edgeLength,validateRoofTopology,slopeFactor} from '../src/engine/measurements/roofMeasurements';
-import {boundaryAt,moveRoofVertex,snapRoofPoint} from '../src/engine/measurements/roofEditing';
+import {boundaryAt,moveRoofVertex,snapRoofPoint,isRoofVertexEditable,resolveRoofMovingIds,translateRoofEntities} from '../src/engine/measurements/roofEditing';
 const rect=(x:number,y:number,w:number,h:number):Point[]=>[{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}];
 const base=(id:string)=>({id,physicalId:id,assemblyId:id,source:{reference:'fixture'}});
 const plane=(id:string,polygon=rect(0,0,40,30),pitchRise:number|null=6,slopeDegrees:number|null=90):Extract<RoofEntity,{kind:'roofPlane'}>=>({...base(id),kind:'roofPlane',polygon,pitchRise,slopeDegrees,elevationFt:null});
@@ -1131,4 +1131,106 @@ test('DER-F-R2 residential eligibility proposes only independently untouched sys
  const unknownScope=roofConstructionScope(unknown,unknown.map(e=>e.id));
  assert.ok(unknownScope);
  assert.deepEqual(roofResidentialDraft(unknown,unknownScope),{});
+});
+
+test('CAD-EDIT-R1: Roof rigid translation expands assemblies, shifts derived thermal exclusions with fractional offsets, slides solo openings, and scopes Edit vertex',()=>{
+ // 1. Orthogonal L-shape Roof Assembly with BOTH derived v2 soffit AND derived v2 thermal insulation (with world-space exclusions)
+ const lSource=generatedDerB(derB_L,'included');
+ const soffitSpec=derBSpec(lSource,2);
+ let alloc=0;
+ const withSoffit=applySoffitDerivation(lSource,soffitSpec,()=>'cad-r1-sof-'+ ++alloc);
+ const lPlaneIds=ids(withSoffit);
+ const lSoffitSrc=soffitDerivationSource(withSoffit,lPlaneIds);
+ assert.equal(lSoffitSrc.version,2);
+ if(lSoffitSrc.version!==2)throw Error('Expected v2 orthogonal roof source');
+ const thermalSpec={
+  version:2 as const,
+  groupId:'cad-r1-thermal-group',
+  planeIds:lPlaneIds,
+  edgeIds:lSoffitSrc.segments.map(s=>s.edgeId),
+  edgeInsets:lSoffitSrc.segments.map(s=>({edgeId:s.edgeId,depthFt:2})),
+  purpose:'insulation' as const,
+  basis:'horizontal' as const,
+  boundaryConfirmed:true,
+  material:'blown fiberglass',
+  thicknessFt:1,
+  exclusions:[{xmin:4,ymin:4,xmax:10,ymax:10}],
+ };
+ const fullOrthogonal=replaceDerivedRoofGroup(withSoffit,thermalSpec,()=>'cad-r1-ins-'+ ++alloc);
+ const beforeOrthQty=measureRoof('roof',fullOrthogonal).rows;
+
+ // Dragging a single plane of the generated L-assembly expands to all planes, edges, derived soffit & derived thermal surfaces
+ const onePlane=fullOrthogonal.find(e=>e.kind==='roofPlane')!;
+ const dx=3.375,dy=-2.625; // Non-integer fractional offset to verify floating-point stability in validateDerivedRoofSurfaces
+ const movedOrth=translateRoofEntities(fullOrthogonal,[onePlane.id],dx,dy);
+ assert.equal(movedOrth.ok,true);
+ if(movedOrth.ok){
+  assert.equal(movedOrth.movedIds.size,fullOrthogonal.length);
+  assert.equal(movedOrth.selectionIds.length,lSource.length);
+  const movedThermal=movedOrth.entities.find(e=>e.kind==='roofSurface'&&e.purpose==='insulation'&&e.derivation?.version===2)!;
+  assert.ok(movedThermal.kind==='roofSurface'&&movedThermal.derivation&&'exclusions' in movedThermal.derivation);
+  near(movedThermal.derivation.exclusions[0].xmin,4+dx);
+  near(movedThermal.derivation.exclusions[0].ymin,4+dy);
+  near(movedThermal.derivation.exclusions[0].xmax,10+dx);
+  near(movedThermal.derivation.exclusions[0].ymax,10+dy);
+  const afterOrthQty=measureRoof('roof',movedOrth.entities).rows;
+  assert.equal(afterOrthQty.length,beforeOrthQty.length);
+  for(let i=0;i<beforeOrthQty.length;i++){
+   const bRow=beforeOrthQty[i],aRow=afterOrthQty[i];
+   assert.equal(aRow.code,bRow.code);
+   assert.equal(aRow.status,bRow.status);
+   if(bRow.status==='measured'&&aRow.status==='measured'){
+    near(aRow.quantity,bRow.quantity);
+   }
+  }
+ }
+
+ // 2. Standalone manual plane + child opening + standalone manual surface + solo opening contained slide
+ const manualPlane=plane('manual-p1',rect(0,0,20,12),6,90);
+ const otherPlane=plane('manual-p2',rect(30,0,20,12),6,90);
+ const opening:RoofEntity={...base('manual-open'),kind:'roofOpening',planeId:manualPlane.id,polygon:rect(2,2,4,3),deduction:'included'};
+ const manualSurface:RoofEntity={...base('manual-surf'),kind:'roofSurface',purpose:'soffit',polygon:rect(0,15,10,2),surfaceBasis:'horizontal',pitchRise:0};
+ const scene=[manualPlane,otherPlane,opening,manualSurface];
+
+ // Solo opening drag stays contained inside parent plane; moving out of bounds fails cleanly
+ const goodSlide=translateRoofEntities(scene,[opening.id],3,2);
+ assert.equal(goodSlide.ok,true);
+ if(goodSlide.ok){
+  assert.deepEqual([...goodSlide.movedIds],[opening.id]);
+  assert.deepEqual(goodSlide.selectionIds,[opening.id]);
+ }
+ const badSlide=translateRoofEntities(scene,[opening.id],25,0);
+ assert.equal(badSlide.ok,false);
+
+ // Dragging standalone manual plane carries its child opening, preserves single-plane selection ID, and blocks overlap with otherPlane
+ const planeMove=translateRoofEntities(scene,[manualPlane.id],4,5);
+ assert.equal(planeMove.ok,true);
+ if(planeMove.ok){
+  assert.ok(planeMove.movedIds.has(manualPlane.id));
+  assert.ok(planeMove.movedIds.has(opening.id));
+  assert.deepEqual(planeMove.selectionIds,[manualPlane.id]);
+  const afterCov=measureRoof('roof',planeMove.entities).rows.find(r=>r.elementId===manualPlane.id&&r.code==='roof.covering');
+  const beforeCov=measureRoof('roof',scene).rows.find(r=>r.elementId===manualPlane.id&&r.code==='roof.covering');
+  assert.ok(afterCov?.status==='measured'&&beforeCov?.status==='measured');
+  if(afterCov?.status==='measured'&&beforeCov?.status==='measured'){
+   near(afterCov.quantity,beforeCov.quantity);
+  }
+ }
+ const overlapMove=translateRoofEntities(scene,[manualPlane.id],25,0);
+ assert.equal(overlapMove.ok,false);
+
+ // 3. Edit vertex scoping (`isRoofVertexEditable`)
+ assert.equal(isRoofVertexEditable(manualPlane),true);
+ assert.equal(isRoofVertexEditable(manualSurface),true);
+ assert.equal(isRoofVertexEditable(opening),true);
+ assert.equal(isRoofVertexEditable(onePlane),false);
+ const derivedSoffit=fullOrthogonal.find(e=>e.kind==='roofSurface'&&Boolean(e.derivation))!;
+ const asmEdge=fullOrthogonal.find(e=>e.kind==='roofEdge')!;
+ assert.equal(isRoofVertexEditable(derivedSoffit),false);
+ assert.equal(isRoofVertexEditable(asmEdge),false);
+
+ // resolveRoofMovingIds preserves manual surface individually
+ const surfRes=resolveRoofMovingIds(scene,[manualSurface.id]);
+ assert.deepEqual([...surfRes.movedIds],[manualSurface.id]);
+ assert.deepEqual(surfRes.selectionIds,[manualSurface.id]);
 });

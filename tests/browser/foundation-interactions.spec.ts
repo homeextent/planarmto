@@ -1,4 +1,33 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import type { ProjectDocument } from '../../src/engine/projectDocument';
+import type { FoundationEntity } from '../../src/engine/measurements/measurementTypes';
+
+async function foundationSnapshot(page: Page): Promise<ProjectDocument> {
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByTitle('Save Project JSON', { exact: true }).click(),
+  ]);
+  const path = await download.path();
+  if (!path) throw new Error('Missing JSON download');
+  return JSON.parse(await readFile(path, 'utf8'));
+}
+
+const foundationOf = (doc: ProjectDocument) =>
+  doc.workspaces.find((w) => w.type === 'foundation')!.measurements as FoundationEntity[];
+
+async function dragOnCanvas(
+  page: Page,
+  from: { x: number; y: number },
+  to: { x: number; y: number }
+) {
+  const box = await page.locator('canvas').first().boundingBox();
+  if (!box) throw new Error('Missing canvas bounding box');
+  await page.mouse.move(box.x + from.x, box.y + from.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + to.x, box.y + to.y, { steps: 6 });
+  await page.mouse.up();
+}
 
 async function addFoundationWorkspace(page: Page, name = 'Main Foundation') {
   await page.getByRole('button', { name: '+ Add workspace', exact: true }).click();
@@ -133,6 +162,119 @@ test('Foundation Option B: 3-wall addition with angled walls, standalone slab, p
   await expect(qPanel).toContainText('foundation.footing.pad.concrete');
   await expect(qPanel).toContainText('foundation.excavation.volume');
   await expect(qPanel.getByText('Pending')).toHaveCount(0);
+
+  expect(errors).toEqual([]);
+});
+
+test('CAD-EDIT-R1: Foundation rigid Select & Move drag (walls + attached layers & slab + under-layers), Escape cancel, single Undo/Redo & idle Dimensions HUD', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  await page.goto('/');
+  await addFoundationWorkspace(page, 'Rigid Move Foundation');
+  const canvas = page.locator('canvas').first();
+  const palette = page.getByRole('complementary', { name: 'Foundation tool palette' });
+  const inspector = page.getByRole('complementary', { name: 'Foundation inspector' });
+
+  // 1. Idle Dimensions input must be hidden in Select & Move
+  await expect(page.getByLabel('Dimensions', { exact: true })).toHaveCount(0);
+
+  // 2. Dimensions input appears during active drafting and hides again on commit
+  await palette.getByRole('button', { name: 'Rectangle foundation', exact: true }).click();
+  await canvas.click({ position: { x: 240, y: 180 } });
+  await expect(page.getByLabel('Dimensions', { exact: true })).toBeVisible();
+  await canvas.click({ position: { x: 480, y: 340 } });
+  await expect(page.getByLabel('Dimensions', { exact: true })).toHaveCount(0);
+
+  // Add exterior waterproofing so walls carry multiple attached child layers
+  await inspector.getByRole('button', { name: /Waterproofing & Exterior Insulation/ }).click();
+  await inspector.getByLabel('Enable exterior waterproofing').check();
+
+  // Record baseline wall + attached footing/waterproofing coordinates & quantities
+  await inspector.getByRole('tab', { name: 'Quantities', exact: true }).click();
+  const qPanel = inspector.getByLabel('Foundation quantities panel');
+  const beforeQuantitiesText = await qPanel.textContent();
+  const beforeDoc = await foundationSnapshot(page);
+  const beforeEntities = foundationOf(beforeDoc);
+  const beforeWalls = beforeEntities.filter((e) => e.kind === 'foundationWall');
+  expect(beforeWalls.length).toBe(4);
+  const origWall0Start = 'start' in beforeWalls[0] ? { ...beforeWalls[0].start } : { x: 0, y: 0 };
+
+  // 3. Escape mid-drag cancels without mutating committed geometry
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error('Missing canvas bounding box');
+  await page.mouse.move(box.x + 360, box.y + 180);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 440, box.y + 240, { steps: 5 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  const afterEscWalls = foundationOf(await foundationSnapshot(page)).filter(
+    (e) => e.kind === 'foundationWall'
+  );
+  expect('start' in afterEscWalls[0] && afterEscWalls[0].start).toEqual(origWall0Start);
+
+  // 4. Drag the 4 selected walls together: all 4 walls + attached footings + waterproofing move atomically
+  await dragOnCanvas(page, { x: 360, y: 180 }, { x: 456, y: 228 });
+  const afterMoveEntities = foundationOf(await foundationSnapshot(page));
+  const afterMoveWalls = afterMoveEntities.filter((e) => e.kind === 'foundationWall');
+  const movedW0 = afterMoveWalls.find((w) => w.id === beforeWalls[0].id)!;
+  expect('start' in movedW0).toBe(true);
+  if ('start' in movedW0) {
+    expect(Math.hypot(movedW0.start.x - origWall0Start.x, movedW0.start.y - origWall0Start.y)).toBeGreaterThan(2);
+    // Attached footing and waterproofing must stay strictly aligned with parent wall
+    for (const child of afterMoveEntities.filter(
+      (e) => e.foundation?.attachedToWallId === movedW0.id
+    )) {
+      expect('start' in child).toBe(true);
+      if ('start' in child) {
+        expect(child.start.x).toBeCloseTo(movedW0.start.x, 6);
+        expect(child.start.y).toBeCloseTo(movedW0.start.y, 6);
+      }
+    }
+  }
+  // Quantities remain strictly invariant after rigid move
+  expect(await qPanel.textContent()).toEqual(beforeQuantitiesText);
+
+  // 5. Single Ctrl+Z restores original coordinates; Ctrl+Y redoes
+  await page.keyboard.press('Control+z');
+  const undoneWall0 = foundationOf(await foundationSnapshot(page)).find(
+    (e) => e.id === beforeWalls[0].id
+  )!;
+  expect('start' in undoneWall0 && undoneWall0.start.x).toBeCloseTo(origWall0Start.x, 6);
+  expect('start' in undoneWall0 && undoneWall0.start.y).toBeCloseTo(origWall0Start.y, 6);
+
+  await page.keyboard.press('Control+y');
+  const redoneWall0 = foundationOf(await foundationSnapshot(page)).find(
+    (e) => e.id === beforeWalls[0].id
+  )!;
+  if ('start' in movedW0 && 'start' in redoneWall0) {
+    expect(redoneWall0.start.x).toBeCloseTo(movedW0.start.x, 6);
+    expect(redoneWall0.start.y).toBeCloseTo(movedW0.start.y, 6);
+  }
+
+  // 6. Standalone slab with attached granular base drags atomically without detaching under-layer
+  await palette.getByRole('button', { name: 'FOUNDATION COMPONENTS', exact: true }).click();
+  await palette.getByRole('button', { name: 'Draw rectangular slab', exact: true }).click();
+  await canvas.click({ position: { x: 140, y: 380 } });
+  await canvas.click({ position: { x: 260, y: 460 } });
+  const beforeSlab = foundationOf(await foundationSnapshot(page)).find((e) => e.kind === 'slab')!;
+  const origSlabPt0 = 'polygon' in beforeSlab ? { ...beforeSlab.polygon[0] } : { x: 0, y: 0 };
+
+  await dragOnCanvas(page, { x: 200, y: 420 }, { x: 272, y: 444 });
+  const afterSlabEntities = foundationOf(await foundationSnapshot(page));
+  const movedSlab = afterSlabEntities.find((e) => e.id === beforeSlab.id)!;
+  expect('polygon' in movedSlab).toBe(true);
+  if ('polygon' in movedSlab) {
+    expect(Math.hypot(movedSlab.polygon[0].x - origSlabPt0.x, movedSlab.polygon[0].y - origSlabPt0.y)).toBeGreaterThan(1.5);
+    const attachedGranular = afterSlabEntities.find(
+      (e) => e.foundation?.attachedToWallId === movedSlab.id
+    )!;
+    expect(attachedGranular && 'polygon' in attachedGranular).toBe(true);
+    if (attachedGranular && 'polygon' in attachedGranular) {
+      expect(attachedGranular.polygon[0].x).toBeCloseTo(movedSlab.polygon[0].x, 6);
+      expect(attachedGranular.polygon[0].y).toBeCloseTo(movedSlab.polygon[0].y, 6);
+    }
+  }
 
   expect(errors).toEqual([]);
 });

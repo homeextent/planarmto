@@ -13,8 +13,10 @@
  */
 
 import type { FoundationEntity, Point, WallOpening } from '../measurementTypes';
-import { getVariableOffsetPolygon } from '../../cadMath';
+import { getVariableOffsetPolygon, isPointInPolygon } from '../../cadMath';
+import { validateFoundationTopology } from '../foundationTopology';
 import {
+  detectClosedWallLoops,
   partitionFoundationWalls,
   pointDist,
   signedPolygonArea,
@@ -980,4 +982,287 @@ export function deleteFoundationSelection(
     }
   }
   return existing.filter((e) => !toDelete.has(e.id));
+}
+
+export interface FoundationMoveResolution {
+  /** Deduplicated canonical parent IDs after resolving attached children up to their parents. */
+  canonicalIds: string[];
+  /** Complete atomic set of entity IDs that must move together (parents + all attached children). */
+  movedIds: Set<string>;
+}
+
+/**
+ * Resolve the atomic set of foundation entities to translate together for a rigid
+ * `Select & Move` drag (`CAD-EDIT-R1`):
+ * - Any clicked/selected attached child (`attachedToWallId`) resolves UP to its parent
+ *   wall or slab so attached footings, exterior layers, drainage, and slab under-layers
+ *   never detach from their host geometry.
+ * - Transitive children (`attachedToWallId`) and any legacy linked derivation groups
+ *   (`stripSource`, `envelopeSource`, `drainageSource`) are expanded atomically.
+ */
+export function resolveFoundationMovingIds(
+  entities: readonly FoundationEntity[],
+  selectedIds: readonly string[]
+): FoundationMoveResolution {
+  const byId = new Map(entities.map((e) => [e.id, e]));
+  const canonicalIds: string[] = [];
+  const canonicalSet = new Set<string>();
+
+  const resolveParentId = (startId: string): string | null => {
+    let currId: string | undefined = startId;
+    const seen = new Set<string>();
+    while (currId && byId.has(currId) && !seen.has(currId)) {
+      seen.add(currId);
+      const entity = byId.get(currId)!;
+      const parentId = entity.foundation?.attachedToWallId;
+      if (parentId && byId.has(parentId)) {
+        currId = parentId;
+      } else {
+        return currId;
+      }
+    }
+    return currId && byId.has(currId) ? currId : null;
+  };
+
+  for (const id of selectedIds) {
+    const resolved = resolveParentId(id);
+    if (resolved && !canonicalSet.has(resolved)) {
+      canonicalSet.add(resolved);
+      canonicalIds.push(resolved);
+    }
+  }
+
+  const movedIds = new Set<string>(canonicalIds);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    // Collect active legacy derivation group IDs from currently moving entities
+    const linkedGroups = new Set<string>();
+    for (const id of movedIds) {
+      const f = byId.get(id)?.foundation;
+      if (f?.stripSource?.groupId) linkedGroups.add(f.stripSource.groupId);
+      if (f?.envelopeSource?.groupId) linkedGroups.add(f.envelopeSource.groupId);
+      if (f?.drainageSource?.groupId) linkedGroups.add(f.drainageSource.groupId);
+    }
+
+    for (const e of entities) {
+      const f = e.foundation;
+      if (movedIds.has(e.id)) {
+        // If a legacy derived item is moving, ensure its source wall(s)/slab(s) move too
+        const sourceRefs: string[] = [
+          ...(f?.stripSource ? [f.stripSource.wallId, ...(f.stripSource.wallIds ?? [])] : []),
+          ...(f?.envelopeSource
+            ? [
+                f.envelopeSource.sourceId,
+                ...(f.envelopeSource.sourceIds ?? []),
+                ...(f.envelopeSource.perimeterWallIds ?? []),
+              ]
+            : []),
+          ...(f?.drainageSource?.wallIds ?? []),
+        ];
+        for (const refId of sourceRefs) {
+          if (byId.has(refId) && !movedIds.has(refId)) {
+            movedIds.add(refId);
+            changed = true;
+          }
+        }
+        continue;
+      }
+
+      const parentId = f?.attachedToWallId;
+      if (parentId && movedIds.has(parentId)) {
+        movedIds.add(e.id);
+        changed = true;
+        continue;
+      }
+
+      const strip = f?.stripSource;
+      if (
+        strip &&
+        (linkedGroups.has(strip.groupId) ||
+          movedIds.has(strip.wallId) ||
+          strip.wallIds?.some((wid) => movedIds.has(wid)))
+      ) {
+        movedIds.add(e.id);
+        changed = true;
+        continue;
+      }
+
+      const env = f?.envelopeSource;
+      if (
+        env &&
+        (linkedGroups.has(env.groupId) ||
+          movedIds.has(env.sourceId) ||
+          env.sourceIds?.some((sid) => movedIds.has(sid)) ||
+          env.perimeterWallIds?.some((wid) => movedIds.has(wid)))
+      ) {
+        movedIds.add(e.id);
+        changed = true;
+        continue;
+      }
+
+      const drain = f?.drainageSource;
+      if (
+        drain &&
+        (linkedGroups.has(drain.groupId) || drain.wallIds.some((wid) => movedIds.has(wid)))
+      ) {
+        movedIds.add(e.id);
+        changed = true;
+      }
+    }
+  }
+
+  return { canonicalIds, movedIds };
+}
+
+/**
+ * Returns true if the dragged walls form a closed loop enclosing a stationary
+ * (unselected) concrete slab, so the UI can show a non-blocking tip without
+ * blocking or mutating the rigid move.
+ */
+export function hasUnselectedEnclosedSlab(
+  entities: readonly FoundationEntity[],
+  movedIds: ReadonlySet<string>
+): boolean {
+  const movedWalls = entities.filter(
+    (e): e is WallEntity => e.kind === 'foundationWall' && movedIds.has(e.id)
+  );
+  if (movedWalls.length < 3) return false;
+  const stationarySlabs = entities.filter(
+    (e): e is SlabEntity => e.kind === 'slab' && !movedIds.has(e.id)
+  );
+  if (stationarySlabs.length === 0) return false;
+
+  const loops = detectClosedWallLoops(movedWalls);
+  if (loops.length === 0) return false;
+
+  for (const slab of stationarySlabs) {
+    if (slab.polygon.length < 3) continue;
+    const cx = slab.polygon.reduce((sum, p) => sum + p.x, 0) / slab.polygon.length;
+    const cy = slab.polygon.reduce((sum, p) => sum + p.y, 0) / slab.polygon.length;
+    const centroid = { x: cx, y: cy };
+    if (loops.some((loop) => isPointInPolygon(centroid, loop.centerlinePolygon))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export type FoundationTranslateResult =
+  | {
+      ok: true;
+      entities: FoundationEntity[];
+      movedIds: Set<string>;
+      canonicalIds: string[];
+      movedUnlinkedLoopOverSlab: boolean;
+    }
+  | {
+      ok: false;
+      reason: string;
+      previewEntities: FoundationEntity[];
+      movedIds: Set<string>;
+      canonicalIds: string[];
+    };
+
+/**
+ * Atomically translate selected Foundation entities (plus all attached wall/slab
+ * child layers and world-space detail polygons) by `(dx, dy)` in canonical feet.
+ * Validates the candidate via `validateFoundationTopology` before succeeding.
+ */
+export function translateFoundationEntities(
+  entities: readonly FoundationEntity[],
+  selectedIds: readonly string[],
+  dx: number,
+  dy: number
+): FoundationTranslateResult {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) {
+    return {
+      ok: false,
+      reason: 'Invalid translation offset.',
+      previewEntities: [...entities],
+      movedIds: new Set(),
+      canonicalIds: [],
+    };
+  }
+
+  const { canonicalIds, movedIds } = resolveFoundationMovingIds(entities, selectedIds);
+  if (movedIds.size === 0) {
+    return {
+      ok: false,
+      reason: 'Select foundation geometry to move.',
+      previewEntities: [...entities],
+      movedIds,
+      canonicalIds,
+    };
+  }
+
+  const shiftPoint = (p: Point): Point => ({ x: p.x + dx, y: p.y + dy });
+
+  const next: FoundationEntity[] = entities.map((e) => {
+    if (!movedIds.has(e.id)) return e;
+    const f = e.foundation;
+    const nextFoundation = f
+      ? {
+          ...f,
+          ...(f.perimeterReference
+            ? {
+                perimeterReference: {
+                  ...f.perimeterReference,
+                  points: f.perimeterReference.points.map(shiftPoint),
+                },
+              }
+            : {}),
+          ...(f.slabOpenings
+            ? {
+                slabOpenings: f.slabOpenings.map((o) => ({
+                  ...o,
+                  polygon: o.polygon.map(shiftPoint),
+                })),
+              }
+            : {}),
+          ...(f.slabThickenings
+            ? {
+                slabThickenings: f.slabThickenings.map((t) => ({
+                  ...t,
+                  polygon: t.polygon.map(shiftPoint),
+                })),
+              }
+            : {}),
+        }
+      : undefined;
+
+    if ('polygon' in e) {
+      return {
+        ...e,
+        polygon: e.polygon.map(shiftPoint),
+        ...(nextFoundation ? { foundation: nextFoundation } : {}),
+      };
+    }
+    return {
+      ...e,
+      start: shiftPoint(e.start),
+      end: shiftPoint(e.end),
+      ...(nextFoundation ? { foundation: nextFoundation } : {}),
+    };
+  });
+
+  try {
+    validateFoundationTopology(next);
+  } catch (err) {
+    return {
+      ok: false,
+      reason: err instanceof Error ? err.message : String(err),
+      previewEntities: next,
+      movedIds,
+      canonicalIds,
+    };
+  }
+
+  return {
+    ok: true,
+    entities: next,
+    movedIds,
+    canonicalIds,
+    movedUnlinkedLoopOverSlab: hasUnselectedEnclosedSlab(entities, movedIds),
+  };
 }

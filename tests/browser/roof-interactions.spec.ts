@@ -391,3 +391,113 @@ test('Roof Option B: Click-an-Edge Hip <-> Gable flip, single Undo, clean checks
   await clickCanvas(page, 690, 300);
   await expect(inspector.getByText(/Roof opening/)).toBeVisible();
 });
+
+test('CAD-EDIT-R1: Roof rigid Select & Move drag (generated assembly + manual plane), scoped Edit vertex with zero window.alert & idle Dimensions HUD', async ({ page }) => {
+  const dialogs: string[] = [];
+  page.on('dialog', async (dialog) => {
+    dialogs.push(dialog.message());
+    await dialog.dismiss();
+  });
+
+  const palette = page.getByRole('complementary', { name: 'Roof tool palette' });
+  const inspector = page.getByRole('complementary', { name: 'Roof inspector' });
+  const canvas = page.locator('canvas').first();
+
+  // 1. Idle Dimensions input must be hidden in Select & Move
+  await expect(page.getByLabel('Dimensions', { exact: true })).toHaveCount(0);
+
+  // 2. Generate rectangular hip Roof Assembly (auto-includes 16" derived soffit)
+  await palette.getByRole('button', { name: 'Create roof assembly', exact: true }).click();
+  await clickCanvas(page, 220, 180);
+  await expect(page.getByLabel('Dimensions', { exact: true })).toBeVisible();
+  await clickCanvas(page, 460, 340);
+  await expect(page.getByLabel('Dimensions', { exact: true })).toHaveCount(0);
+
+  // Record baseline assembly geometry & quantities
+  await inspector.getByRole('tab', { name: 'Quantities', exact: true }).click();
+  const qPanel = inspector.getByLabel('Roof quantities', { exact: true });
+  const beforeQuantitiesText = await qPanel.textContent();
+  const beforeEntities = roofOf(await roofSnapshot(page));
+  const beforePlane0 = beforeEntities.find((e) => e.kind === 'roofPlane')!;
+  const origPlanePt0 = 'polygon' in beforePlane0 ? { ...beforePlane0.polygon[0] } : { x: 0, y: 0 };
+
+  // 3. Clicking Edit vertex on generated Roof Assembly shows inline alert guidance and fires ZERO window.alert dialogs
+  await palette.getByRole('button', { name: 'Specialist Drawing Tools', exact: true }).click();
+  await palette.getByRole('button', { name: 'Edit vertex', exact: true }).click();
+  await clickCanvas(page, 340, 260);
+  const roofAlert = page.getByRole('alert').filter({ hasText: /Select & Move \(V\)/i });
+  await expect(roofAlert).toBeVisible();
+  // Ensure inline alert wraps cleanly inside its border with zero horizontal text overflow
+  const overflowCheck = await roofAlert.evaluate((el) => ({
+    scrollWidth: el.scrollWidth,
+    clientWidth: el.clientWidth,
+  }));
+  expect(overflowCheck.scrollWidth).toBeLessThanOrEqual(overflowCheck.clientWidth + 1);
+  expect(dialogs).toEqual([]);
+
+  // 4. Switch to Select & Move (V) and rigidly drag the entire Roof Assembly
+  await palette.getByRole('button', { name: 'Select & Move', exact: true }).click();
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error('Missing canvas bounding box');
+
+  // Escape mid-drag cancels cleanly
+  await page.mouse.move(box.x + 340, box.y + 260);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 420, box.y + 320, { steps: 5 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  const afterEscPlane0 = roofOf(await roofSnapshot(page)).find((e) => e.id === beforePlane0.id)!;
+  expect('polygon' in afterEscPlane0 && afterEscPlane0.polygon[0]).toEqual(origPlanePt0);
+
+  // Actual rigid drag moves planes, edges, and derived soffit together in 1 Undo/Redo commit
+  await page.mouse.move(box.x + 340, box.y + 260);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 436, box.y + 308, { steps: 6 });
+  await page.mouse.up();
+
+  const movedEntities = roofOf(await roofSnapshot(page));
+  const movedPlane0 = movedEntities.find((e) => e.id === beforePlane0.id)!;
+  expect('polygon' in movedPlane0).toBe(true);
+  if ('polygon' in movedPlane0) {
+    const dx = movedPlane0.polygon[0].x - origPlanePt0.x;
+    const dy = movedPlane0.polygon[0].y - origPlanePt0.y;
+    expect(Math.hypot(dx, dy)).toBeGreaterThan(2);
+    // Derived soffit surface must have shifted by exact same (dx, dy)
+    const origSoffit = beforeEntities.find((e) => e.kind === 'roofSurface' && e.purpose === 'soffit')!;
+    const movedSoffit = movedEntities.find((e) => e.id === origSoffit.id)!;
+    if ('polygon' in origSoffit && 'polygon' in movedSoffit) {
+      expect(movedSoffit.polygon[0].x - origSoffit.polygon[0].x).toBeCloseTo(dx, 6);
+      expect(movedSoffit.polygon[0].y - origSoffit.polygon[0].y).toBeCloseTo(dy, 6);
+    }
+  }
+  expect(await qPanel.textContent()).toEqual(beforeQuantitiesText);
+
+  // Single Ctrl+Z restores exact original assembly coordinates
+  await page.keyboard.press('Control+z');
+  const undonePlane0 = roofOf(await roofSnapshot(page)).find((e) => e.id === beforePlane0.id)!;
+  expect('polygon' in undonePlane0 && undonePlane0.polygon[0].x).toBeCloseTo(origPlanePt0.x, 6);
+  expect('polygon' in undonePlane0 && undonePlane0.polygon[0].y).toBeCloseTo(origPlanePt0.y, 6);
+
+  // 5. Standalone manual roofPlane: Edit vertex moves corner cleanly without pre-selecting & zero window.alert dialogs
+  await palette.getByRole('button', { name: 'Rectangular roof plane', exact: true }).click();
+  await clickCanvas(page, 560, 180);
+  await clickCanvas(page, 680, 280);
+  // Clear selection so we prove direct click works without pre-selecting
+  await page.keyboard.press('Escape');
+  const beforeManual = roofOf(await roofSnapshot(page)).find(
+    (e) => e.kind === 'roofPlane' && !e.roofGroupId
+  )!;
+  const origCorner1 = 'polygon' in beforeManual ? { ...beforeManual.polygon[1] } : { x: 0, y: 0 };
+
+  await palette.getByRole('button', { name: 'Edit vertex', exact: true }).click();
+  // Click top-right corner (680, 180) and move it right to (740, 180)
+  await clickCanvas(page, 680, 180);
+  await clickCanvas(page, 740, 180);
+
+  const afterManual = roofOf(await roofSnapshot(page)).find((e) => e.id === beforeManual.id)!;
+  expect('polygon' in afterManual).toBe(true);
+  if ('polygon' in afterManual) {
+    expect(afterManual.polygon[1].x).toBeGreaterThan(origCorner1.x + 1);
+  }
+  expect(dialogs).toEqual([]);
+});
