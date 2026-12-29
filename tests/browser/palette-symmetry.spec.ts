@@ -111,5 +111,22 @@ test('UWS-GUI-15: Floor, Elevation, Roof, and Foundation share symmetric w-64 le
   await landscapeGroupBtn.click();
   await expect(sitePalette.getByRole('button', { name: 'Rectangular Grading / Landscape', exact: true })).toBeVisible();
 
+  const structuresGroupBtn = sitePalette.getByRole('button', { name: 'SITE STRUCTURES & DRAINAGE', exact: true });
+  await expect(structuresGroupBtn).toHaveAttribute('aria-expanded', 'false');
+  await structuresGroupBtn.click();
+  await expect(sitePalette.getByRole('button', { name: 'Retaining Wall', exact: true })).toBeVisible();
+  await expect(sitePalette.getByRole('button', { name: 'Fencing', exact: true })).toBeVisible();
+
+  const decksGroupBtn = sitePalette.getByRole('button', { name: 'DECKS & RAILINGS', exact: true });
+  await expect(decksGroupBtn).toHaveAttribute('aria-expanded', 'false');
+  await decksGroupBtn.click();
+  await expect(sitePalette.getByRole('button', { name: 'Rectangular Deck', exact: true })).toBeVisible();
+  await expect(sitePalette.getByRole('button', { name: 'Classify Deck Edge', exact: true })).toBeVisible();
+
+  const pointsGroupBtn = sitePalette.getByRole('button', { name: 'SITE FEATURES & POINTS', exact: true });
+  await expect(pointsGroupBtn).toHaveAttribute('aria-expanded', 'false');
+  await pointsGroupBtn.click();
+  await expect(sitePalette.getByRole('button', { name: 'Catch Basin / Yard Drain', exact: true })).toBeVisible();
+
   expect(errors).toEqual([]);
 });

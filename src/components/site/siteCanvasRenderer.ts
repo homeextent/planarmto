@@ -1,9 +1,11 @@
 /**
- * SITE-C1D-A — Pure Site Workspace Canvas Rendering & Hit-Testing Module.
+ * SITE-C1D-A & SITE-C1D-B — Pure Site Workspace Canvas Rendering & Hit-Testing Module.
  *
- * Renders Site regions, physical-width trench ribbons, direct corner-vertex and
- * trench-endpoint handles, rigid-drag & handle-drag ghost previews, Stage 1 snap
- * markers / OST tracking guides, active draft previews, and marquee selection boxes.
+ * Renders Site regions (including Decks with synchronized Ledger/Railing/Open perimeter edges),
+ * physical-width trench ribbons (with Start/End labels when sloped), linear structures
+ * (retaining walls, fencing, curbs, site drainage), top-layer point features (`siteCount`),
+ * direct corner-vertex & standalone-line endpoint handles, rigid-drag & handle-drag ghost
+ * previews, Stage 1 snap markers / OST tracking guides, active draft previews, and marquee boxes.
  */
 
 import type { Point, SiteEntity } from '../../engine/measurements/measurementTypes';
@@ -12,7 +14,16 @@ import { isPointInPolygon } from '../../engine/cadMath';
 import { rectanglePoints } from '../../engine/precisionDrafting';
 import { projectedArea } from '../../engine/measurements/roofMeasurements';
 import { segmentDistance } from '../../engine/measurements/roofEditing';
-import { siteEntityLabel, siteFootprint } from '../../engine/measurements/site/siteController';
+import {
+  isSiteDeckChildEdge,
+  siteEntityLabel,
+  siteFootprint,
+} from '../../engine/measurements/site/siteController';
+import {
+  SITE_DECK_EDGE_LABELS,
+  type SiteCountPurpose,
+  type SiteDeckEdgePurpose,
+} from '../../engine/measurements/site/siteMeasurements';
 import { formatSiteQuantity } from '../../engine/measurements/site/siteTakeoff';
 
 export type SiteHandleTarget =
@@ -55,7 +66,7 @@ export function hitTestSiteHandle(
         return { entityId: target.id, kind: 'vertex', index: i };
       }
     }
-  } else if (target.kind === 'siteLine') {
+  } else if (target.kind === 'siteLine' && !isSiteDeckChildEdge(target)) {
     if (Math.hypot(target.start.x - world.x, target.start.y - world.y) <= tolerance) {
       return { entityId: target.id, kind: 'endpoint', end: 'start' };
     }
@@ -66,15 +77,44 @@ export function hitTestSiteHandle(
   return null;
 }
 
+export function hitTestSiteDeckEdge(
+  world: Point,
+  entities: readonly SiteEntity[],
+  tolerance: number
+): (Extract<SiteEntity, { kind: 'siteLine' }> & { purpose: SiteDeckEdgePurpose; parentId: string }) | undefined {
+  let best:
+    | (Extract<SiteEntity, { kind: 'siteLine' }> & { purpose: SiteDeckEdgePurpose; parentId: string })
+    | undefined;
+  let bestDist = tolerance;
+  for (const e of entities) {
+    if (!isSiteDeckChildEdge(e)) continue;
+    const d = segmentDistance(world, e.start, e.end).distance;
+    if (d <= bestDist) {
+      bestDist = d;
+      best = e;
+    }
+  }
+  return best;
+}
+
 export function hitTestSiteEntity(
   world: Point,
   entities: readonly SiteEntity[],
   tolerance: number
 ): SiteEntity | undefined {
   const reversed = [...entities].reverse();
-  // Prefer linear trenches over overlapping area polygons
+
+  // 1. Highest priority: Site Point Features (`siteCount`) so markers over polygons/lines are cleanly selectable
+  const hitCount = reversed.find(
+    (e) =>
+      e.kind === 'siteCount' &&
+      Math.hypot(e.point.x - world.x, e.point.y - world.y) <= tolerance * 1.25
+  );
+  if (hitCount) return hitCount;
+
+  // 2. Standalone linear entities (skip child deck edges so clicking deck edges selects the parent Deck)
   const hitLine = reversed.find((e) => {
-    if (e.kind !== 'siteLine') return false;
+    if (e.kind !== 'siteLine' || isSiteDeckChildEdge(e)) return false;
     const fp = siteFootprint(e);
     return (
       (fp && isPointInPolygon(world, fp)) ||
@@ -83,6 +123,7 @@ export function hitTestSiteEntity(
   });
   if (hitLine) return hitLine;
 
+  // 3. Site Regions (including Decks)
   return reversed.find(
     (e) => e.kind === 'siteRegion' && isPointInPolygon(world, e.polygon)
   );
@@ -103,6 +144,7 @@ export function siteWindowSelection(
 
   const hits: string[] = [];
   for (const e of entities) {
+    if (isSiteDeckChildEdge(e)) continue;
     const pts: Point[] =
       e.kind === 'siteRegion'
         ? e.polygon
@@ -119,12 +161,82 @@ function styleForSiteEntity(entity: SiteEntity): {
   stroke: string;
   fill: string;
   dashed?: boolean;
+  dashPattern?: number[];
+  lineWidth?: number;
 } {
   if (entity.kind === 'siteLine') {
+    if (entity.purpose === 'trench') {
+      return {
+        stroke: '#f59e0b',
+        fill: 'rgba(245, 158, 11, 0.22)',
+      };
+    }
+    if (entity.purpose === 'retainingWall') {
+      return {
+        stroke: '#fb923c',
+        fill: 'rgba(251, 146, 60, 0.22)',
+        lineWidth: 4.5,
+      };
+    }
+    if (entity.purpose === 'fence') {
+      return {
+        stroke: '#a3e635',
+        fill: 'rgba(163, 230, 53, 0.18)',
+        lineWidth: 2.5,
+      };
+    }
+    if (entity.purpose === 'curb') {
+      return {
+        stroke: '#cbd5e1',
+        fill: 'rgba(203, 213, 225, 0.18)',
+        lineWidth: 3.5,
+      };
+    }
+    if (entity.purpose === 'drainage') {
+      return {
+        stroke: '#22d3ee',
+        fill: 'rgba(34, 211, 238, 0.18)',
+        dashed: true,
+        dashPattern: [7, 4],
+        lineWidth: 2.75,
+      };
+    }
+    if (entity.purpose === 'ledger') {
+      return {
+        stroke: '#f43f5e',
+        fill: 'rgba(244, 63, 94, 0.2)',
+        lineWidth: 4.25,
+      };
+    }
+    if (entity.purpose === 'railing') {
+      return {
+        stroke: '#2dd4bf',
+        fill: 'rgba(45, 212, 191, 0.2)',
+        lineWidth: 3.5,
+      };
+    }
+    if (entity.purpose === 'open') {
+      return {
+        stroke: '#94a3b8',
+        fill: 'rgba(148, 163, 184, 0.12)',
+        dashed: true,
+        dashPattern: [5, 4],
+        lineWidth: 1.5,
+      };
+    }
     return {
       stroke: '#f59e0b',
       fill: 'rgba(245, 158, 11, 0.22)',
     };
+  }
+  if (entity.kind === 'siteCount') {
+    if (entity.purpose === 'catchBasin') {
+      return { stroke: '#06b6d4', fill: 'rgba(6, 182, 212, 0.28)' };
+    }
+    if (entity.purpose === 'bollard') {
+      return { stroke: '#f97316', fill: 'rgba(249, 115, 22, 0.30)' };
+    }
+    return { stroke: '#a78bfa', fill: 'rgba(167, 139, 250, 0.30)' };
   }
   if (entity.kind === 'siteRegion') {
     if (entity.purpose === 'excavation') {
@@ -152,11 +264,122 @@ function styleForSiteEntity(entity: SiteEntity): {
         fill: 'rgba(16, 185, 129, 0.17)',
       };
     }
+    if (entity.purpose === 'deck') {
+      return {
+        stroke: '#a855f7',
+        fill: 'rgba(168, 85, 247, 0.16)',
+      };
+    }
   }
   return {
     stroke: '#94a3b8',
     fill: 'rgba(148, 163, 184, 0.15)',
   };
+}
+
+function drawCountMarker(
+  ctx: CanvasRenderingContext2D,
+  sp: Point,
+  purpose: SiteCountPurpose,
+  stroke: string,
+  fill: string,
+  isSelected: boolean,
+  isHovered: boolean,
+  count?: number
+): void {
+  ctx.save();
+  if (isSelected || isHovered) {
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, isSelected ? 13 : 11, 0, Math.PI * 2);
+    ctx.fillStyle = isSelected ? 'rgba(56, 189, 248, 0.24)' : 'rgba(224, 242, 254, 0.16)';
+    ctx.fill();
+    ctx.strokeStyle = isSelected ? '#38bdf8' : '#e0f2fe';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+
+  if (purpose === 'catchBasin') {
+    // Square grate icon
+    const r = 7;
+    ctx.fillStyle = fill;
+    ctx.fillRect(sp.x - r, sp.y - r, r * 2, r * 2);
+    ctx.strokeStyle = isSelected ? '#38bdf8' : stroke;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(sp.x - r, sp.y - r, r * 2, r * 2);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(sp.x - r + 2, sp.y - 2);
+    ctx.lineTo(sp.x + r - 2, sp.y - 2);
+    ctx.moveTo(sp.x - r + 2, sp.y + 2);
+    ctx.lineTo(sp.x + r - 2, sp.y + 2);
+    ctx.stroke();
+  } else if (purpose === 'bollard') {
+    // Bold ring + filled core
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, 7.5, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = isSelected ? '#38bdf8' : stroke;
+    ctx.lineWidth = 2.25;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, 3, 0, Math.PI * 2);
+    ctx.fillStyle = stroke;
+    ctx.fill();
+  } else {
+    // Post: circle + crosshair
+    ctx.beginPath();
+    ctx.arc(sp.x, sp.y, 6.5, 0, Math.PI * 2);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.strokeStyle = isSelected ? '#38bdf8' : stroke;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(sp.x - 4, sp.y);
+    ctx.lineTo(sp.x + 4, sp.y);
+    ctx.moveTo(sp.x, sp.y - 4);
+    ctx.lineTo(sp.x, sp.y + 4);
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+  }
+
+  if (count !== undefined && count > 1) {
+    const tag = `×${count}`;
+    ctx.font = 'bold 10px monospace';
+    const tw = ctx.measureText(tag).width + 6;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+    ctx.fillRect(sp.x + 8, sp.y - 14, tw, 14);
+    ctx.strokeStyle = isSelected ? '#38bdf8' : stroke;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(sp.x + 8, sp.y - 14, tw, 14);
+    ctx.fillStyle = '#f8fafc';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tag, sp.x + 8 + tw / 2, sp.y - 7);
+  }
+  ctx.restore();
+}
+
+function drawEndMicroPill(
+  ctx: CanvasRenderingContext2D,
+  pt: Point,
+  text: string,
+  offsetY: number
+): void {
+  ctx.save();
+  ctx.font = 'bold 9px system-ui, sans-serif';
+  const tw = ctx.measureText(text).width + 8;
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+  ctx.fillRect(pt.x - tw / 2, pt.y + offsetY - 7, tw, 14);
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(pt.x - tw / 2, pt.y + offsetY - 7, tw, 14);
+  ctx.fillStyle = '#fef3c7';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, pt.x, pt.y + offsetY);
+  ctx.restore();
 }
 
 function drawSnapGuidesAndMarker(
@@ -224,6 +447,9 @@ export function renderSiteWorkspace(params: {
   selectedIds: readonly string[];
   hoveredEntityId: string | null;
   hoveredHandle: SiteHandleTarget | null;
+  identifiedEdgeIds?: readonly string[];
+  hoveredDeckEdgeId?: string | null;
+  pointPreview?: { point: Point; purpose: SiteCountPurpose } | null;
   activeTool: string;
   draftPrimitive: DraftPrimitive | null;
   draftVertices: readonly Point[];
@@ -242,6 +468,9 @@ export function renderSiteWorkspace(params: {
     selectedIds,
     hoveredEntityId,
     hoveredHandle,
+    identifiedEdgeIds = [],
+    hoveredDeckEdgeId = null,
+    pointPreview = null,
     activeTool,
     draftPrimitive,
     draftVertices,
@@ -255,20 +484,33 @@ export function renderSiteWorkspace(params: {
   } = params;
 
   const selectedSet = new Set(selectedIds);
+  const identifiedEdgeSet = new Set(identifiedEdgeIds);
+  const entityById = new Map(entities.map((e) => [e.id, e]));
 
-  // 1. Committed Site entities (regions first, trenches on top)
+  // 1. Committed Site entities: regions -> standalone lines -> deck child edges -> point counts (top)
   const ordered = [
-    ...entities.filter((e) => e.kind !== 'siteLine'),
-    ...entities.filter((e) => e.kind === 'siteLine'),
+    ...entities.filter((e) => e.kind === 'siteRegion'),
+    ...entities.filter((e) => e.kind === 'siteLine' && !isSiteDeckChildEdge(e)),
+    ...entities.filter((e) => isSiteDeckChildEdge(e)),
+    ...entities.filter((e) => e.kind === 'siteCount'),
   ];
 
   for (const e of ordered) {
     const isSelected = selectedSet.has(e.id);
     const isHovered = hoveredEntityId === e.id && activeTool === 'select';
+    const isDeckEdge = isSiteDeckChildEdge(e);
+    const parentDeck = isDeckEdge ? entityById.get(e.parentId) : undefined;
+    const isParentSelected = Boolean(parentDeck && selectedSet.has(parentDeck.id));
+    const isIdentifiedEdge = isDeckEdge && (identifiedEdgeSet.has(e.id) || hoveredDeckEdgeId === e.id);
     const isDimmed =
       Boolean(movePreview?.movedIds.has(e.id)) ||
-      Boolean(handlePreview && handlePreview.entityId === e.id);
-    const isExcluded = e.scopeApplicability?.status === 'excluded';
+      Boolean(
+        handlePreview &&
+          (handlePreview.entityId === e.id || (isDeckEdge && handlePreview.entityId === e.parentId))
+      );
+    const isExcluded =
+      e.scopeApplicability?.status === 'excluded' ||
+      parentDeck?.scopeApplicability?.status === 'excluded';
     const style = styleForSiteEntity(e);
 
     ctx.save();
@@ -310,6 +552,62 @@ export function renderSiteWorkspace(params: {
         ctx.fillStyle = '#cbd5e1';
         ctx.fillText(sub, cx, cy + 7);
       }
+    } else if (isDeckEdge) {
+      const s = worldToScreen(e.start.x, e.start.y);
+      const t = worldToScreen(e.end.x, e.end.y);
+      const mx = (s.x + t.x) / 2;
+      const my = (s.y + t.y) / 2;
+      const edgeNum = (e.site?.deckEdgeIndex ?? 0) + 1;
+
+      if (isIdentifiedEdge) {
+        ctx.beginPath();
+        ctx.moveTo(s.x, s.y);
+        ctx.lineTo(t.x, t.y);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+        ctx.lineWidth = 10;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(t.x, t.y);
+      ctx.strokeStyle = isIdentifiedEdge ? '#38bdf8' : style.stroke;
+      ctx.lineWidth = isIdentifiedEdge ? 4.5 : (style.lineWidth ?? 2.5);
+      if ((style.dashed || isExcluded) && !isIdentifiedEdge) {
+        ctx.setLineDash(style.dashPattern ?? [5, 4]);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Show L / R pill for classified edges, or full Edge # badge when identified/hovered
+      if (isIdentifiedEdge) {
+        const lenFt = Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y);
+        const callout = `Edge ${edgeNum} · ${SITE_DECK_EDGE_LABELS[e.purpose].split(' ')[0]} · ${formatSiteQuantity(lenFt, 'LF', metric)}`;
+        ctx.font = 'bold 10px monospace';
+        const bw = ctx.measureText(callout).width + 12;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+        ctx.fillRect(mx - bw / 2, my - 20, bw, 18);
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 1.25;
+        ctx.strokeRect(mx - bw / 2, my - 20, bw, 18);
+        ctx.fillStyle = '#e0f2fe';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(callout, mx, my - 11);
+      } else if (e.purpose === 'ledger' || e.purpose === 'railing') {
+        const pill = e.purpose === 'ledger' ? 'L' : 'R';
+        ctx.font = 'bold 10px system-ui, sans-serif';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.fillRect(mx - 9, my - 9, 18, 18);
+        ctx.strokeStyle = isParentSelected ? '#38bdf8' : style.stroke;
+        ctx.lineWidth = 1.25;
+        ctx.strokeRect(mx - 9, my - 9, 18, 18);
+        ctx.fillStyle = e.purpose === 'ledger' ? '#fda4af' : '#99f6e4';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(pill, mx, my);
+      }
     } else if (e.kind === 'siteLine') {
       const fp = siteFootprint(e);
       if (fp) {
@@ -331,8 +629,23 @@ export function renderSiteWorkspace(params: {
       ctx.moveTo(s.x, s.y);
       ctx.lineTo(t.x, t.y);
       ctx.strokeStyle = isSelected ? '#38bdf8' : isHovered ? '#fef08a' : style.stroke;
-      ctx.lineWidth = isSelected ? 3.5 : 2.5;
+      ctx.lineWidth = isSelected ? (style.lineWidth ?? 2.5) + 1.25 : (style.lineWidth ?? 2.5);
+      if (style.dashed || isExcluded) ctx.setLineDash(style.dashPattern ?? [7, 4]);
       ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Fence post dots along segment for clear visual distinction
+      if (e.purpose === 'fence') {
+        const segPx = Math.hypot(t.x - s.x, t.y - s.y);
+        const steps = Math.max(2, Math.min(18, Math.floor(segPx / 28)));
+        ctx.fillStyle = isSelected ? '#38bdf8' : style.stroke;
+        for (let i = 0; i <= steps; i++) {
+          const frac = i / steps;
+          ctx.beginPath();
+          ctx.arc(s.x + (t.x - s.x) * frac, s.y + (t.y - s.y) * frac, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
 
       const mx = (s.x + t.x) / 2;
       const my = (s.y + t.y) / 2;
@@ -349,6 +662,29 @@ export function renderSiteWorkspace(params: {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(badge, mx, my - 10);
+
+      // Subtle Start / End micro-labels on selected sloped trenches
+      if (e.purpose === 'trench' && e.depthMode === 'sloped' && (isSelected || isHovered)) {
+        drawEndMicroPill(ctx, s, 'Start', -14);
+        drawEndMicroPill(ctx, t, 'End', -14);
+      }
+    } else if (e.kind === 'siteCount') {
+      const sp = worldToScreen(e.point.x, e.point.y);
+      drawCountMarker(ctx, sp, e.purpose, style.stroke, style.fill, isSelected, isHovered, e.count);
+      if (isSelected || isHovered) {
+        const label = `${siteEntityLabel(e)} (${e.count})`;
+        ctx.font = '600 10px system-ui, sans-serif';
+        const bw = ctx.measureText(label).width + 10;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+        ctx.fillRect(sp.x - bw / 2, sp.y + 12, bw, 16);
+        ctx.strokeStyle = isSelected ? '#38bdf8' : style.stroke;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(sp.x - bw / 2, sp.y + 12, bw, 16);
+        ctx.fillStyle = '#f8fafc';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, sp.x, sp.y + 20);
+      }
     }
 
     ctx.restore();
@@ -374,7 +710,7 @@ export function renderSiteWorkspace(params: {
           ctx.lineWidth = 2;
           ctx.stroke();
         });
-      } else if (sel.kind === 'siteLine') {
+      } else if (sel.kind === 'siteLine' && !isSiteDeckChildEdge(sel)) {
         (['start', 'end'] as const).forEach((endKey) => {
           const pt = sel[endKey];
           const sp = worldToScreen(pt.x, pt.y);
@@ -421,6 +757,12 @@ export function renderSiteWorkspace(params: {
         ctx.beginPath();
         ctx.moveTo(s.x, s.y);
         ctx.lineTo(t.x, t.y);
+        ctx.stroke();
+      } else if (e.kind === 'siteCount') {
+        const sp = worldToScreen(e.point.x, e.point.y);
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, 8, 0, Math.PI * 2);
+        ctx.fill();
         ctx.stroke();
       }
     }
@@ -589,6 +931,25 @@ export function renderSiteWorkspace(params: {
         q.y - 14
       );
     }
+    ctx.restore();
+  }
+
+  // 7. Single-Click Point Feature Ghost Preview (`site_count`)
+  if (pointPreview) {
+    const sp = worldToScreen(pointPreview.point.x, pointPreview.point.y);
+    ctx.save();
+    ctx.globalAlpha = 0.78;
+    const st = styleForSiteEntity({
+      id: '__preview',
+      physicalId: '__preview',
+      assemblyId: '__preview',
+      source: { reference: 'preview' },
+      kind: 'siteCount',
+      purpose: pointPreview.purpose,
+      point: pointPreview.point,
+      count: 1,
+    });
+    drawCountMarker(ctx, sp, pointPreview.purpose, st.stroke, st.fill, false, true);
     ctx.restore();
   }
 

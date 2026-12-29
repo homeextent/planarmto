@@ -1,5 +1,5 @@
 /**
- * SITE-C1D-A — Unit-Safe Site Takeoff Grouping & Presentation Formatting.
+ * SITE-C1D-A & SITE-C1D-B — Unit-Safe Site Takeoff Grouping & Presentation Formatting.
  *
  * Groups canonical Site ledger contributions without recalculating geometry or
  * weakening unquantified/pending disclosures. Display rounding happens strictly
@@ -22,6 +22,10 @@ export type SiteTakeoffCategory =
   | 'Backfill & Granular Fill'
   | 'Hardscape & Paving'
   | 'Grading & Landscape'
+  | 'Retaining Walls & Structures'
+  | 'Fencing, Curbs & Drainage'
+  | 'Site Features & Counts'
+  | 'Decks & Perimeter Railings'
   | 'Informational Reference';
 
 export const SITE_TAKEOFF_CATEGORY_ORDER: readonly SiteTakeoffCategory[] = [
@@ -30,6 +34,10 @@ export const SITE_TAKEOFF_CATEGORY_ORDER: readonly SiteTakeoffCategory[] = [
   'Backfill & Granular Fill',
   'Hardscape & Paving',
   'Grading & Landscape',
+  'Retaining Walls & Structures',
+  'Fencing, Curbs & Drainage',
+  'Site Features & Counts',
+  'Decks & Perimeter Railings',
   'Informational Reference',
 ];
 
@@ -38,6 +46,8 @@ export interface SiteTakeoffRow {
   category: SiteTakeoffCategory;
   code: string;
   specification: string;
+  /** Optional purchasing attribute detail (e.g., Fence height) without altering canonical specification. */
+  heightFt?: number | null;
   unit: QuantityUnit;
   informational: boolean;
   quantity: number;
@@ -50,16 +60,40 @@ function categoryOfSiteCode(code: string): SiteTakeoffCategory {
   if (isSiteInformationalCode(code)) return 'Informational Reference';
   if (code.startsWith('site.excavation.')) return 'Area Excavation';
   if (code.startsWith('site.trench.')) return 'Trench Excavation';
-  if (code.startsWith('site.fill.') || code.startsWith('site.subbase.') || code === 'site.landscape.topsoil.cy') {
+  if (
+    code.startsWith('site.fill.') ||
+    code.startsWith('site.subbase.') ||
+    code === 'site.landscape.topsoil.cy'
+  ) {
     return 'Backfill & Granular Fill';
   }
   if (code.startsWith('site.hardscape.')) return 'Hardscape & Paving';
   if (code.startsWith('site.landscape.')) return 'Grading & Landscape';
+  if (code.startsWith('site.retaining_wall.')) return 'Retaining Walls & Structures';
+  if (
+    code.startsWith('site.fence.') ||
+    code.startsWith('site.curb.') ||
+    code.startsWith('site.drainage.')
+  ) {
+    return 'Fencing, Curbs & Drainage';
+  }
+  if (code.startsWith('site.count.')) return 'Site Features & Counts';
+  if (code.startsWith('site.deck.')) return 'Decks & Perimeter Railings';
   return 'Informational Reference';
 }
 
 export function describeSiteCode(code: string): string {
   return SITE_CODE_SPECIFICATIONS[code] ?? code;
+}
+
+export function formatSiteFencePurchasingAttributes(
+  heightFt: number | null | undefined,
+  metric: boolean
+): string | undefined {
+  if (heightFt === null || heightFt === undefined || !Number.isFinite(heightFt) || heightFt <= 0) {
+    return undefined;
+  }
+  return `Height: ${formatSiteDepthDisplay(heightFt, false, metric)}`;
 }
 
 export function groupSiteTakeoff(
@@ -72,11 +106,27 @@ export function groupSiteTakeoff(
   for (const record of ledger) {
     const entity = byId.get(record.elementId);
     if (!entity || entity.scopeApplicability?.status === 'excluded') continue;
+    if (entity.kind === 'siteLine' && entity.parentId) {
+      const parent = byId.get(entity.parentId);
+      if (parent?.scopeApplicability?.status === 'excluded') continue;
+    }
 
     const informational = isSiteInformationalCode(record.code);
     const category = categoryOfSiteCode(record.code);
     const specification = describeSiteCode(record.code);
-    const key = JSON.stringify([record.code, record.unit, specification, informational]);
+    const fenceHeightKey =
+      entity.kind === 'siteLine' && entity.purpose === 'fence'
+        ? entity.heightFt !== undefined && entity.heightFt !== null && Number.isFinite(entity.heightFt)
+          ? Number(entity.heightFt.toFixed(4))
+          : null
+        : undefined;
+    const key = JSON.stringify([
+      record.code,
+      record.unit,
+      specification,
+      informational,
+      fenceHeightKey ?? null,
+    ]);
 
     const row =
       grouped.get(key) ?? {
@@ -84,6 +134,7 @@ export function groupSiteTakeoff(
         category,
         code: record.code,
         specification,
+        ...(fenceHeightKey !== undefined ? { heightFt: fenceHeightKey } : {}),
         unit: record.unit,
         informational,
         quantity: 0,
@@ -132,7 +183,7 @@ export function formatSiteQuantity(
 
 /**
  * Format a shallow section thickness (`UWS-DRF-02`: inches in imperial, mm in metric)
- * or deep earthwork dimension (`ft` in imperial, `m` in metric).
+ * or deep earthwork / structural dimension (`ft` in imperial, `m` in metric).
  */
 export function formatSiteDepthDisplay(
   depthFt: number | null | undefined,

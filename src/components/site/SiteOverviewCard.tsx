@@ -1,7 +1,11 @@
 import React from 'react';
 import type { SiteEntity } from '../../engine/measurements/measurementTypes';
 import { projectedArea } from '../../engine/measurements/roofMeasurements';
-import { siteEntityLabel } from '../../engine/measurements/site/siteController';
+import {
+  getDeckChildEdges,
+  isSiteDeckChildEdge,
+  siteEntityLabel,
+} from '../../engine/measurements/site/siteController';
 import { formatSiteQuantity } from '../../engine/measurements/site/siteTakeoff';
 
 interface SiteOverviewCardProps {
@@ -15,7 +19,9 @@ export const SiteOverviewCard: React.FC<SiteOverviewCardProps> = ({
   metric,
   onSelectIds,
 }) => {
-  if (entities.length === 0) {
+  const topLevel = entities.filter((e) => !isSiteDeckChildEdge(e));
+
+  if (topLevel.length === 0) {
     return (
       <section
         aria-label="Site overview"
@@ -23,13 +29,13 @@ export const SiteOverviewCard: React.FC<SiteOverviewCardProps> = ({
       >
         <div className="font-semibold text-slate-100">Site &amp; Earthworks Overview</div>
         <p className="text-[11px] text-slate-400 leading-relaxed">
-          Trace <span className="text-rose-300 font-medium">Area Excavation</span>,{' '}
-          <span className="text-amber-300 font-medium">Trench Excavation</span>,{' '}
-          <span className="text-yellow-300 font-medium">Backfill &amp; Fill</span>,{' '}
-          <span className="text-sky-300 font-medium">Hardscape &amp; Paving</span>, or{' '}
-          <span className="text-emerald-300 font-medium">Grading &amp; Landscape</span>.
+          Trace <span className="text-rose-300 font-medium">Earthworks &amp; Trenches</span>,{' '}
+          <span className="text-sky-300 font-medium">Hardscape &amp; Landscape</span>,{' '}
+          <span className="text-orange-300 font-medium">Retaining Walls, Fencing, Curbs &amp; Drainage</span>,{' '}
+          <span className="text-violet-300 font-medium">Decks &amp; Railings</span>, or place{' '}
+          <span className="text-cyan-300 font-medium">Site Point Features</span>.
           Use <span className="text-sky-300 font-medium">Select &amp; Move [V]</span> to drag
-          shapes or reshape corner/endpoint handles directly.
+          components or reshape handles directly.
         </p>
       </section>
     );
@@ -41,26 +47,36 @@ export const SiteOverviewCard: React.FC<SiteOverviewCardProps> = ({
       className="rounded-xl border border-slate-700/80 bg-slate-950/60 p-3 space-y-1.5"
     >
       <div className="flex items-center justify-between">
-        <span className="font-semibold text-slate-200">Site Components ({entities.length})</span>
+        <span className="font-semibold text-slate-200">Site Components ({topLevel.length})</span>
         <button
           type="button"
-          onClick={() => onSelectIds(entities.map((e) => e.id))}
+          onClick={() => onSelectIds(topLevel.map((e) => e.id))}
           className="text-[10px] font-medium text-sky-300 hover:text-sky-200"
         >
           Select all
         </button>
       </div>
-      {entities.map((e) => {
-        const metricText =
-          e.kind === 'siteRegion'
-            ? formatSiteQuantity(projectedArea(e.polygon), 'SF', metric)
-            : e.kind === 'siteLine'
-              ? formatSiteQuantity(
-                  Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y),
-                  'LF',
-                  metric
-                )
-              : `${e.count} EA`;
+      {topLevel.map((e) => {
+        let metricText: string;
+        if (e.kind === 'siteRegion') {
+          const areaText = formatSiteQuantity(projectedArea(e.polygon), 'SF', metric);
+          if (e.purpose === 'deck') {
+            const edges = getDeckChildEdges(entities, e.id);
+            const l = edges.filter((ed) => ed.purpose === 'ledger').length;
+            const r = edges.filter((ed) => ed.purpose === 'railing').length;
+            metricText = l || r ? `${areaText} · ${l}L/${r}R` : areaText;
+          } else {
+            metricText = areaText;
+          }
+        } else if (e.kind === 'siteLine') {
+          metricText = formatSiteQuantity(
+            Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y),
+            'LF',
+            metric
+          );
+        } else {
+          metricText = `${e.count} EA`;
+        }
         return (
           <button
             key={e.id}

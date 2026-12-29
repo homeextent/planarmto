@@ -87,6 +87,7 @@ export type FoundationEntity = Identity & { foundation?:FoundationMetadata; scop
 );
 export type SiteExcavationPreset = 'bulk_basement' | 'topsoil_strip';
 export type SiteTrenchPreset = 'water' | 'sanitary_storm' | 'hydro_gas' | 'general';
+export type SiteTrenchDepthMode = 'uniform' | 'sloped';
 export type SiteFillPreset =
   | 'native_backfill'
   | 'imported_structural_fill'
@@ -100,21 +101,74 @@ export type SiteHardscapePreset =
   | 'interlock_pavers'
   | 'gravel_driveway';
 export type SiteLandscapePreset = 'sod_seeded_lawn' | 'mulch_planting_bed';
+export type SiteRetainingWallPreset =
+  | 'concrete_retaining_wall'
+  | 'interlock_block_retaining_wall'
+  | 'timber_armour_stone_retaining_wall';
+export type SiteFencePreset =
+  | 'wood_privacy'
+  | 'chain_link'
+  | 'ornamental_aluminum'
+  | 'vinyl_fence';
+export type SiteCurbPreset =
+  | 'poured_concrete_curb'
+  | 'landscape_interlock_edging';
+export type SiteDrainagePreset =
+  | 'french_drain_perforated'
+  | 'solid_storm_downspout'
+  | 'graded_drainage_swale';
+export type SiteCountPreset =
+  | 'catch_basin_yard_drain'
+  | 'fence_gate_site_post'
+  | 'bollard';
+export type SiteDeckPreset =
+  | 'pressure_treated_wood'
+  | 'composite_pvc'
+  | 'cedar_deck';
+export type SiteDeckEdgePreset =
+  | 'deck_edge_open'
+  | 'deck_railing'
+  | 'deck_ledger';
 export type SiteSubBaseMaterial = 'granular_a' | 'granular_b';
 export type SiteSubBaseSpec = { enabled: boolean; material: SiteSubBaseMaterial; depthFt: number | null };
 export type SiteTopsoilLayerSpec = { enabled: boolean; depthFt: number | null };
 export type SiteScopeApplicability = { status: 'included' } | { status: 'excluded' | 'pending'; reason: string };
 export type SiteMetadata = {
   version: 1;
-  preset: SiteExcavationPreset | SiteTrenchPreset | SiteFillPreset | SiteHardscapePreset | SiteLandscapePreset;
+  preset:
+    | SiteExcavationPreset
+    | SiteTrenchPreset
+    | SiteFillPreset
+    | SiteHardscapePreset
+    | SiteLandscapePreset
+    | SiteRetainingWallPreset
+    | SiteFencePreset
+    | SiteCurbPreset
+    | SiteDrainagePreset
+    | SiteCountPreset
+    | SiteDeckPreset
+    | SiteDeckEdgePreset;
   label?: string;
   includeConcreteVolume?: boolean;
   subBase?: SiteSubBaseSpec;
   topsoilLayer?: SiteTopsoilLayerSpec;
+  deckEdgeIndex?: number;
 };
 export type SiteEntity = Identity & { site?: SiteMetadata; scopeApplicability?: SiteScopeApplicability } & (
   | { kind: 'siteRegion'; polygon: Point[]; purpose: 'hardscape'|'excavation'|'fill'|'deck'|'landscape'|'reference'; depthFt: number | null; elevationFt: number | null }
-  | { kind: 'siteLine'; start: Point; end: Point; purpose: 'trench'|'fence'|'curb'|'drainage'|'ledger'|'railing'|'open'|'retainingWall'; parentId?: string; heightFt?: number; widthFt?: number | null; depthFt?: number | null }
+  | {
+      kind: 'siteLine';
+      start: Point;
+      end: Point;
+      purpose: 'trench'|'fence'|'curb'|'drainage'|'ledger'|'railing'|'open'|'retainingWall';
+      parentId?: string;
+      heightFt?: number | null;
+      widthFt?: number | null;
+      depthFt?: number | null;
+      depthMode?: SiteTrenchDepthMode;
+      startDepthFt?: number | null;
+      endDepthFt?: number | null;
+    }
   | { kind: 'siteCount'; point: Point; purpose: 'post'|'bollard'|'catchBasin'; count: number }
 );
 export type SpecialistEntity = RoofEntity | FoundationEntity | SiteEntity;
@@ -242,6 +296,17 @@ export function validateSpecialistEntities(type: string, entities: unknown): ass
         'siteRegion:fill':['native_backfill','imported_structural_fill','granular_a','granular_b','clear_stone_3_4','topsoil'],
         'siteRegion:hardscape':['asphalt_driveway','concrete_driveway_walkway','interlock_pavers','gravel_driveway'],
         'siteRegion:landscape':['sod_seeded_lawn','mulch_planting_bed'],
+        'siteLine:retainingWall':['concrete_retaining_wall','interlock_block_retaining_wall','timber_armour_stone_retaining_wall'],
+        'siteLine:fence':['wood_privacy','chain_link','ornamental_aluminum','vinyl_fence'],
+        'siteLine:curb':['poured_concrete_curb','landscape_interlock_edging'],
+        'siteLine:drainage':['french_drain_perforated','solid_storm_downspout','graded_drainage_swale'],
+        'siteCount:catchBasin':['catch_basin_yard_drain'],
+        'siteCount:post':['fence_gate_site_post'],
+        'siteCount:bollard':['bollard'],
+        'siteRegion:deck':['pressure_treated_wood','composite_pvc','cedar_deck'],
+        'siteLine:open':['deck_edge_open'],
+        'siteLine:railing':['deck_railing'],
+        'siteLine:ledger':['deck_ledger'],
       };
       const expected=allowedPresets[`${e.kind}:${e.purpose}`];
       check(Boolean(expected&&expected.includes(s.preset)),'invalid site preset for entity purpose');
@@ -256,6 +321,9 @@ export function validateSpecialistEntities(type: string, entities: unknown): ass
         const ts=s.topsoilLayer;
         check(e.kind==='siteRegion'&&e.purpose==='landscape'&&obj(ts)&&typeof ts.enabled==='boolean'&&positiveOrMissing(ts.depthFt),'invalid site topsoil layer spec');
       }
+      if(s.deckEdgeIndex!==undefined){
+        check(e.kind==='siteLine'&&['ledger','railing','open'].includes(e.purpose)&&Number.isSafeInteger(s.deckEdgeIndex)&&s.deckEdgeIndex>=0,'invalid site deck edge index');
+      }
     }
     switch(e.kind) {
       case 'roofPlane': check(polygon(e.polygon)&&pitch(e.pitchRise)&&finiteOrMissing(e.elevationFt)&&(e.slopeDegrees===null||(num(e.slopeDegrees)&&e.slopeDegrees>=0&&e.slopeDegrees<360)),'roof plane'); break;
@@ -266,7 +334,7 @@ export function validateSpecialistEntities(type: string, entities: unknown): ass
       case 'padFooting': case 'slab': case 'foundationRegion': check(polygon(e.polygon)&&positiveOrMissing(e.depthFt)&&finiteOrMissing(e.elevationFt)&&['concrete','insulation','excavation','backfill','granular'].includes(e.purpose)&&(!['padFooting','slab'].includes(e.kind)||e.purpose==='concrete'),'foundation region'); break;
       case 'foundationLine': check(line(e)&&['drainage','waterproofing','insulation'].includes(e.purpose)&&(e.heightFt===undefined||num(e.heightFt)&&e.heightFt>0),'foundation linear feature'); break;
       case 'siteRegion': check(polygon(e.polygon)&&positiveOrMissing(e.depthFt)&&finiteOrMissing(e.elevationFt)&&['hardscape','excavation','fill','deck','landscape','reference'].includes(e.purpose),'site region'); break;
-      case 'siteLine': check(line(e)&&['trench','fence','curb','drainage','ledger','railing','open','retainingWall'].includes(e.purpose)&&(e.heightFt===undefined||num(e.heightFt)&&e.heightFt>0)&&(e.widthFt===undefined||positiveOrMissing(e.widthFt))&&(e.depthFt===undefined||positiveOrMissing(e.depthFt)),'site line'); break;
+      case 'siteLine': check(line(e)&&['trench','fence','curb','drainage','ledger','railing','open','retainingWall'].includes(e.purpose)&&(e.heightFt===undefined||positiveOrMissing(e.heightFt))&&(e.widthFt===undefined||positiveOrMissing(e.widthFt))&&(e.depthFt===undefined||positiveOrMissing(e.depthFt))&&(e.depthMode===undefined||(e.purpose==='trench'&&(e.depthMode==='uniform'||e.depthMode==='sloped')))&&(e.startDepthFt===undefined||(e.purpose==='trench'&&positiveOrMissing(e.startDepthFt)))&&(e.endDepthFt===undefined||(e.purpose==='trench'&&positiveOrMissing(e.endDepthFt)))&&(e.parentId===undefined||['ledger','railing','open'].includes(e.purpose)),'site line'); break;
       case 'siteCount': check(point(e.point)&&Number.isSafeInteger(e.count)&&e.count>0&&['post','bollard','catchBasin'].includes(e.purpose),'site count'); break;
     }
   }

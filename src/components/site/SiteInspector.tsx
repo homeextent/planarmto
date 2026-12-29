@@ -4,6 +4,7 @@ import type { SelectionState } from '../../types';
 import type { SiteEntity } from '../../engine/measurements/measurementTypes';
 import { projectedArea } from '../../engine/measurements/roofMeasurements';
 import {
+  getDeckChildEdges,
   siteEntityLabel,
   siteRegionDepthUsesShallowUnits,
 } from '../../engine/measurements/site/siteController';
@@ -15,6 +16,9 @@ import { SiteOverviewCard } from './SiteOverviewCard';
 import { SiteEarthworksCard } from './SiteEarthworksCard';
 import { SiteHardscapeCard } from './SiteHardscapeCard';
 import { SiteLandscapeCard } from './SiteLandscapeCard';
+import { SiteLinearStructureCard } from './SiteLinearStructureCard';
+import { SitePointFeatureCard } from './SitePointFeatureCard';
+import { SiteDeckCard } from './SiteDeckCard';
 import { SiteQuantitiesPanel } from './SiteQuantitiesPanel';
 
 type SiteInspectorTab = 'Construction' | 'Geometry' | 'Quantities';
@@ -30,6 +34,8 @@ interface SiteInspectorProps {
     entityIds: string[],
     updater: (entity: SiteEntity) => SiteEntity
   ) => void;
+  onMarkOpenDeckEdgesAsRailing: (deckIds: string[]) => void;
+  onIdentifyEdges?: (edgeIds: string[]) => void;
 }
 
 function polygonPerimeter(pts: ReadonlyArray<{ x: number; y: number }>): number {
@@ -50,6 +56,8 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
   onSelect,
   onDelete,
   onUpdateEntities,
+  onMarkOpenDeckEdgesAsRailing,
+  onIdentifyEdges,
 }) => {
   const [tab, setTab] = useState<SiteInspectorTab>('Construction');
 
@@ -87,6 +95,36 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
       selectedEntities.filter(
         (e): e is Extract<SiteEntity, { kind: 'siteRegion' }> =>
           e.kind === 'siteRegion' && e.purpose === 'landscape'
+      ),
+    [selectedEntities]
+  );
+
+  const selectedLinearStructures = useMemo(
+    () =>
+      selectedEntities.filter(
+        (e): e is Extract<SiteEntity, { kind: 'siteLine' }> =>
+          e.kind === 'siteLine' &&
+          (e.purpose === 'retainingWall' ||
+            e.purpose === 'fence' ||
+            e.purpose === 'curb' ||
+            e.purpose === 'drainage')
+      ),
+    [selectedEntities]
+  );
+
+  const selectedPointFeatures = useMemo(
+    () =>
+      selectedEntities.filter(
+        (e): e is Extract<SiteEntity, { kind: 'siteCount' }> => e.kind === 'siteCount'
+      ),
+    [selectedEntities]
+  );
+
+  const selectedDecks = useMemo(
+    () =>
+      selectedEntities.filter(
+        (e): e is Extract<SiteEntity, { kind: 'siteRegion' }> =>
+          e.kind === 'siteRegion' && e.purpose === 'deck'
       ),
     [selectedEntities]
   );
@@ -149,7 +187,10 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
             type="button"
             role="tab"
             aria-selected={tab === t}
-            onClick={() => setTab(t)}
+            onClick={() => {
+              setTab(t);
+              if (t !== 'Construction') onIdentifyEdges?.([]);
+            }}
             className={`py-2 text-[11px] font-semibold border-b-2 transition-colors ${
               tab === t
                 ? 'border-sky-400 text-sky-300 bg-slate-900/70'
@@ -200,6 +241,29 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                     onUpdateEntities={onUpdateEntities}
                   />
                 )}
+                {selectedLinearStructures.length > 0 && (
+                  <SiteLinearStructureCard
+                    entities={selectedLinearStructures}
+                    metric={metric}
+                    onUpdateEntities={onUpdateEntities}
+                  />
+                )}
+                {selectedPointFeatures.length > 0 && (
+                  <SitePointFeatureCard
+                    entities={selectedPointFeatures}
+                    onUpdateEntities={onUpdateEntities}
+                  />
+                )}
+                {selectedDecks.length > 0 && (
+                  <SiteDeckCard
+                    decks={selectedDecks}
+                    allEntities={entities}
+                    metric={metric}
+                    onUpdateEntities={onUpdateEntities}
+                    onMarkOpenAsRailing={onMarkOpenDeckEdgesAsRailing}
+                    onIdentifyEdges={onIdentifyEdges}
+                  />
+                )}
               </>
             )}
           </>
@@ -209,7 +273,7 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
           <div className="space-y-2">
             {selectedEntities.length === 0 ? (
               <div className="rounded-lg border border-slate-700/80 bg-slate-950/60 p-3 text-slate-400">
-                Select any site region or utility trench to inspect traced area, perimeter, length, or vertices. Drag corner/endpoint handles directly in Select &amp; Move [V].
+                Select any site region, linear run, deck, or point feature to inspect traced area, perimeter, length, or coordinates. Drag corner/endpoint handles directly in Select &amp; Move [V].
               </div>
             ) : (
               selectedEntities.map((entity) => {
@@ -227,6 +291,19 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                 const shallow =
                   entity.kind === 'siteRegion' &&
                   siteRegionDepthUsesShallowUnits(entity.purpose, entity.site?.preset);
+                const deckEdges =
+                  entity.kind === 'siteRegion' && entity.purpose === 'deck'
+                    ? getDeckChildEdges(entities, entity.id)
+                    : [];
+                const deckLedgerLf = deckEdges
+                  .filter((ed) => ed.purpose === 'ledger')
+                  .reduce((s, ed) => s + Math.hypot(ed.end.x - ed.start.x, ed.end.y - ed.start.y), 0);
+                const deckRailingLf = deckEdges
+                  .filter((ed) => ed.purpose === 'railing')
+                  .reduce((s, ed) => s + Math.hypot(ed.end.x - ed.start.x, ed.end.y - ed.start.y), 0);
+                const deckOpenLf = deckEdges
+                  .filter((ed) => ed.purpose === 'open')
+                  .reduce((s, ed) => s + Math.hypot(ed.end.x - ed.start.x, ed.end.y - ed.start.y), 0);
 
                 return (
                   <div
@@ -263,6 +340,28 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                         </span>
                       </div>
                     )}
+                    {entity.kind === 'siteRegion' && entity.purpose === 'deck' && deckEdges.length > 0 && (
+                      <>
+                        <div className="flex justify-between text-xs">
+                          <span className="text-slate-400">Ledger Run</span>
+                          <span className="font-mono text-rose-300">
+                            {formatSiteQuantity(deckLedgerLf, 'LF', metric)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-xs">
+                          <span className="text-slate-400">Railing Run</span>
+                          <span className="font-mono text-teal-300">
+                            {formatSiteQuantity(deckRailingLf, 'LF', metric)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-xs">
+                          <span className="text-slate-400">Open Perimeter</span>
+                          <span className="font-mono text-slate-300">
+                            {formatSiteQuantity(deckOpenLf, 'LF', metric)}
+                          </span>
+                        </div>
+                      </>
+                    )}
                     {lengthFt !== null && (
                       <div className="flex justify-between text-xs pt-1 border-t border-slate-800">
                         <span className="text-slate-400">Traced Length</span>
@@ -279,10 +378,67 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                             {formatSiteDepthDisplay(entity.widthFt, false, metric)}
                           </span>
                         </div>
+                        {entity.depthMode === 'sloped' ? (
+                          <>
+                            <div className="flex justify-between text-xs">
+                              <span className="text-slate-400">Depth Mode</span>
+                              <span className="font-mono text-amber-300">Sloped</span>
+                            </div>
+                            <div className="flex justify-between text-xs">
+                              <span className="text-slate-400">Start → End Depth</span>
+                              <span className="font-mono text-slate-200">
+                                {formatSiteDepthDisplay(entity.startDepthFt, false, metric)} →{' '}
+                                {formatSiteDepthDisplay(entity.endDepthFt, false, metric)}
+                              </span>
+                            </div>
+                          </>
+                        ) : (
+                          <div className="flex justify-between text-xs">
+                            <span className="text-slate-400">Trench Depth</span>
+                            <span className="font-mono text-slate-200">
+                              {formatSiteDepthDisplay(entity.depthFt, false, metric)}
+                            </span>
+                          </div>
+                        )}
+                      </>
+                    )}
+                    {entity.kind === 'siteLine' && entity.purpose === 'retainingWall' && (
+                      <>
                         <div className="flex justify-between text-xs">
-                          <span className="text-slate-400">Trench Depth</span>
+                          <span className="text-slate-400">Wall Height</span>
                           <span className="font-mono text-slate-200">
-                            {formatSiteDepthDisplay(entity.depthFt, false, metric)}
+                            {formatSiteDepthDisplay(entity.heightFt, false, metric)}
+                          </span>
+                        </div>
+                        {lengthFt !== null && entity.heightFt && entity.heightFt > 0 && (
+                          <div className="flex justify-between text-xs">
+                            <span className="text-slate-400">Face Area</span>
+                            <span className="font-mono text-orange-300">
+                              {formatSiteQuantity(lengthFt * entity.heightFt, 'SF', metric)}
+                            </span>
+                          </div>
+                        )}
+                      </>
+                    )}
+                    {entity.kind === 'siteLine' && entity.purpose === 'fence' && (
+                      <div className="flex justify-between text-xs">
+                        <span className="text-slate-400">Fence Height</span>
+                        <span className="font-mono text-slate-200">
+                          {formatSiteDepthDisplay(entity.heightFt, false, metric)}
+                        </span>
+                      </div>
+                    )}
+                    {entity.kind === 'siteCount' && (
+                      <>
+                        <div className="flex justify-between text-xs pt-1 border-t border-slate-800">
+                          <span className="text-slate-400">Count</span>
+                          <span className="font-mono text-sky-300">{entity.count} EA</span>
+                        </div>
+                        <div className="flex justify-between text-xs">
+                          <span className="text-slate-400">Position</span>
+                          <span className="font-mono text-slate-200">
+                            ({formatSiteDepthDisplay(entity.point.x, false, metric)},{' '}
+                            {formatSiteDepthDisplay(entity.point.y, false, metric)})
                           </span>
                         </div>
                       </>

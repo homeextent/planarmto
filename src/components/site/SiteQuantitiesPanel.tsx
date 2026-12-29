@@ -4,10 +4,12 @@ import type { SiteEntity } from '../../engine/measurements/measurementTypes';
 import { measureSite } from '../../engine/measurements/site/siteMeasurements';
 import {
   SITE_TAKEOFF_CATEGORY_ORDER,
+  formatSiteFencePurchasingAttributes,
   formatSiteQuantity,
   groupSiteTakeoff,
   type SiteTakeoffCategory,
 } from '../../engine/measurements/site/siteTakeoff';
+import { isSiteDeckChildEdge } from '../../engine/measurements/site/siteController';
 
 interface SiteQuantitiesPanelProps {
   workspaceId: string;
@@ -28,10 +30,18 @@ export const SiteQuantitiesPanel: React.FC<SiteQuantitiesPanelProps> = ({
   const { rows, warnings } = useMemo(() => {
     try {
       const measured = measureSite(workspaceId, [...entities]);
-      const allowedIds =
+      const allowedIds = new Set<string>(
         scope === 'selection' && selectedIds.length > 0
-          ? new Set(selectedIds)
-          : new Set(entities.map((e) => e.id));
+          ? selectedIds
+          : entities.map((e) => e.id)
+      );
+      if (scope === 'selection' && selectedIds.length > 0) {
+        for (const e of entities) {
+          if (isSiteDeckChildEdge(e) && allowedIds.has(e.parentId)) {
+            allowedIds.add(e.id);
+          }
+        }
+      }
       const scopedLedger = measured.rows.filter((r) => allowedIds.has(r.elementId));
       const grouped = groupSiteTakeoff(scopedLedger, entities);
       return { rows: grouped, warnings: measured.warnings };
@@ -124,6 +134,13 @@ export const SiteQuantitiesPanel: React.FC<SiteQuantitiesPanelProps> = ({
                       <div className="min-w-0">
                         <div className="text-[11px] text-slate-200 truncate">
                           {row.specification}
+                          {row.heightFt !== undefined &&
+                            formatSiteFencePurchasingAttributes(row.heightFt, metric) && (
+                              <span className="text-slate-400">
+                                {' '}
+                                ({formatSiteFencePurchasingAttributes(row.heightFt, metric)})
+                              </span>
+                            )}
                         </div>
                         <div className="text-[10px] text-slate-500 font-mono">
                           {row.code}

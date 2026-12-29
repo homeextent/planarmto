@@ -26,7 +26,10 @@ import { measureRoof } from '../measurements/roofMeasurements';
 import { measureFoundation } from '../measurements/foundationMeasurements';
 import { describeFoundationTakeoff, groupFoundationTakeoff } from '../measurements/foundationTakeoff';
 import { measureSite } from '../measurements/site/siteMeasurements';
-import { groupSiteTakeoff } from '../measurements/site/siteTakeoff';
+import {
+  formatSiteFencePurchasingAttributes,
+  groupSiteTakeoff,
+} from '../measurements/site/siteTakeoff';
 import { siteEntityLabel } from '../measurements/site/siteController';
 import type {
   FoundationEntity,
@@ -246,7 +249,7 @@ const MEP_SCOPE_DISCLOSURES: Partial<Record<TakeoffTradePackageId, string>> = {
 };
 
 const SITE_ACTIVE_SCOPE_DISCLOSURE =
-  'Automated Site measurement covers Phase 1 earthworks, utility trenching, backfill/granular fill, hardscape/paving, and grading/landscape; Phase 2 features (retaining walls, fencing, curbs, decks, site utilities) require manual sourced entries.';
+  'Automated Site measurement covers Phase 1 & 2 earthworks (uniform/sloped trenching), backfill/granular fill, hardscape/paving, grading/landscape, retaining walls, fencing, curbs/edging, site drainage/swales, site point features, and decks with perimeter ledger/railing; deck footings/piers (Foundation scope), attached deck stairs, and specialized civil structures require manual sourced entries.';
 
 interface RawAccumulator {
   materialVariantKey: string;
@@ -890,7 +893,9 @@ export function buildProjectTakeoffReport(
               unit: grp.unit,
               quantity: grp.quantity,
               workspaceName: ws.name,
-              note: 'Site surface reference (non-additive; excluded from purchasing & pricing totals)',
+              note: grp.code.startsWith('site.retaining_wall.')
+                ? 'Site retaining wall linear run reference (non-additive; excluded from purchasing & pricing totals)'
+                : 'Site surface reference (non-additive; excluded from purchasing & pricing totals)',
             });
           }
           continue;
@@ -914,12 +919,17 @@ export function buildProjectTakeoffReport(
         }
 
         if (grp.known > 0) {
+          const purchasingAttributes =
+            grp.heightFt !== undefined
+              ? formatSiteFencePurchasingAttributes(grp.heightFt, isMetric)
+              : undefined;
           addMeasuredContribution({
             workspaceId: ws.id,
             workspaceName: ws.name,
             workspaceType: 'site',
             specialistCode: grp.code,
             specification: grp.specification,
+            purchasingAttributes,
             unit: grp.unit,
             quantity: grp.quantity,
             elementCount: grp.known,
