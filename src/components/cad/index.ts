@@ -35,3 +35,9 @@ export {
   type DimensionInputOptions,
   type DimensionResolveResult,
 } from './DimensionInputController';
+
+export {
+  resolveRigidDragDelta,
+  type RigidDragDeltaOptions,
+  type RigidDragDeltaResult,
+} from './RigidDragMath';

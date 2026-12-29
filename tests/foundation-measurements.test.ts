@@ -14,12 +14,15 @@ import {
   commitFoundationSpecialist,
   commitFoundationWalls,
   deleteFoundationSelection,
+  hasUnselectedEnclosedSlab,
   offsetWallSegmentByReference,
   polygonToWallSegments,
+  resolveFoundationMovingIds,
   toggleSlabUnderLayer,
   toggleWallDrainage,
   toggleWallExteriorLayer,
   toggleWallStripFooting,
+  translateFoundationEntities,
   updateFoundationWalls,
 } from '../src/engine/measurements/foundation/foundationGraphController';
 import {
@@ -618,4 +621,156 @@ test('C.2 Takeoff Report splits Foundation Poured Concrete into distinct Footing
   const footingCodes = new Set(footingRow.sourceProvenance.map((p) => p.specialistCode));
   assert.ok(footingCodes.has('foundation.footing.strip.concrete'));
   assert.ok(footingCodes.has('foundation.footing.pad.concrete'));
+});
+
+test('CAD-EDIT-R1: Foundation rigid translation keeps attached layers synced, resolves child clicks to parent, shifts slab details & preserves exact quantities', () => {
+  const opts = {
+    ...DEFAULT_FOUNDATION_DRAFT_OPTIONS,
+    wallWidthFt: 8 / 12,
+    wallHeightFt: 8,
+    wallReference: 'exterior' as const,
+    includeStripFooting: true,
+    includeUnderSlabInsulation: true,
+    includeGranularBase: true,
+  };
+  const rect = [
+    { x: 0, y: 0 },
+    { x: 24, y: 0 },
+    { x: 24, y: 16 },
+    { x: 0, y: 16 },
+  ];
+  let entities = commitFoundationWalls(
+    [],
+    polygonToWallSegments(rect, opts.wallWidthFt, 'exterior'),
+    opts,
+    nextId
+  ).entities;
+  const walls = entities.filter((e): e is WallEntity => e.kind === 'foundationWall');
+  const wallIds = walls.map((w) => w.id);
+
+  // Add wall opening, waterproofing, vertical insulation, and perimeter drainage
+  entities = updateFoundationWalls(entities, [wallIds[0]], {
+    wallOpenings: [{ id: nextId(), offsetFt: 4, widthFt: 3, sillFt: 3, heightFt: 3 }],
+  });
+  entities = toggleWallExteriorLayer(
+    entities,
+    wallIds,
+    'waterproofing',
+    { enabled: true, material: 'dampproofing' },
+    nextId
+  );
+  entities = toggleWallExteriorLayer(
+    entities,
+    wallIds,
+    'verticalInsulation',
+    { enabled: true, material: 'xps', thicknessFt: 2 / 12 },
+    nextId
+  );
+  entities = toggleWallDrainage(
+    entities,
+    wallIds,
+    { enabled: true, material: 'perforated weeping tile' },
+    nextId
+  );
+
+  // Add interior slab with slabOpening, slabThickening, under-slab insulation & granular base
+  const loops = detectClosedWallLoops(walls);
+  assert.equal(loops.length, 1);
+  const slabRes = commitFoundationSlab(entities, loops[0].interiorPolygon, opts, nextId);
+  const slabId = slabRes.selectedIds[0];
+  entities = slabRes.entities.map((e) =>
+    e.id === slabId && e.kind === 'slab'
+      ? {
+          ...e,
+          foundation: {
+            ...e.foundation!,
+            slabOpenings: [
+              {
+                id: nextId(),
+                polygon: [
+                  { x: 4, y: 4 },
+                  { x: 7, y: 4 },
+                  { x: 7, y: 7 },
+                  { x: 4, y: 7 },
+                ],
+              },
+            ],
+            slabThickenings: [
+              {
+                id: nextId(),
+                polygon: [
+                  { x: 10, y: 4 },
+                  { x: 14, y: 4 },
+                  { x: 14, y: 8 },
+                  { x: 10, y: 8 },
+                ],
+                depthFt: 4 / 12,
+                basis: 'additional',
+              },
+            ],
+          },
+        }
+      : e
+  );
+
+  const beforeQty = measureFoundation('fdn-1', entities);
+
+  // 1. Clicking an attached strip footing resolves UP to its parent wall + all attached layers
+  const firstFooting = entities.find(
+    (e) => e.kind === 'stripFooting' && e.foundation?.attachedToWallId === wallIds[0]
+  )!;
+  const resolvedChild = resolveFoundationMovingIds(entities, [firstFooting.id]);
+  assert.deepEqual(resolvedChild.canonicalIds, [wallIds[0]]);
+  assert.ok(resolvedChild.movedIds.has(wallIds[0]));
+  assert.ok(resolvedChild.movedIds.has(firstFooting.id));
+  const attachedLines = entities.filter((e) => e.foundation?.attachedToWallId === wallIds[0]);
+  assert.ok(attachedLines.length >= 4);
+  for (const child of attachedLines) {
+    assert.ok(resolvedChild.movedIds.has(child.id));
+  }
+
+  // 2. Moving all 4 walls without the interior slab flags movedUnlinkedLoopOverSlab = true
+  const wallsOnlyMove = translateFoundationEntities(entities, wallIds, 5.25, -3.5);
+  assert.equal(wallsOnlyMove.ok, true);
+  if (wallsOnlyMove.ok) {
+    assert.equal(wallsOnlyMove.movedUnlinkedLoopOverSlab, true);
+    assert.equal(hasUnselectedEnclosedSlab(entities, wallsOnlyMove.movedIds), true);
+    // Every wall-attached child must have shifted identically with its parent wall
+    for (const wid of wallIds) {
+      const movedWall = wallsOnlyMove.entities.find((e) => e.id === wid)!;
+      assert.ok('start' in movedWall);
+      for (const child of wallsOnlyMove.entities.filter(
+        (e) => e.foundation?.attachedToWallId === wid
+      )) {
+        assert.ok('start' in child);
+        assert.deepEqual(child.start, movedWall.start);
+        assert.deepEqual(child.end, movedWall.end);
+      }
+    }
+    // Unselected slab stays stationary
+    const origSlab = entities.find((e) => e.id === slabId)!;
+    const sameSlab = wallsOnlyMove.entities.find((e) => e.id === slabId)!;
+    assert.deepEqual(sameSlab, origSlab);
+  }
+
+  // 3. Moving walls + slab together shifts slab, slabOpenings, slabThickenings, under-layers & preserves exact quantities
+  const allMoved = translateFoundationEntities(entities, [...wallIds, slabId], 5.25, -3.5);
+  assert.equal(allMoved.ok, true);
+  if (allMoved.ok) {
+    assert.equal(allMoved.movedUnlinkedLoopOverSlab, false);
+    const movedSlab = allMoved.entities.find((e) => e.id === slabId)!;
+    assert.ok(movedSlab.kind === 'slab');
+    assert.ok(Math.abs(movedSlab.foundation!.slabOpenings![0].polygon[0].x - 9.25) < 1e-9);
+    assert.ok(Math.abs(movedSlab.foundation!.slabOpenings![0].polygon[0].y - 0.5) < 1e-9);
+    assert.ok(Math.abs(movedSlab.foundation!.slabThickenings![0].polygon[0].x - 15.25) < 1e-9);
+    for (const underLayer of allMoved.entities.filter(
+      (e) => e.foundation?.attachedToWallId === slabId
+    )) {
+      assert.ok('polygon' in underLayer);
+      assert.deepEqual(underLayer.polygon, movedSlab.polygon);
+    }
+
+    const afterQty = measureFoundation('fdn-1', allMoved.entities);
+    assert.deepEqual(afterQty.rows, beforeQty.rows);
+  }
 });

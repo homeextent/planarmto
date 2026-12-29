@@ -5,6 +5,7 @@ import {
   DraftSessionController,
   getHudOverrideLabel,
   resolveDraftDimension,
+  resolveRigidDragDelta,
   type DraftSessionAction,
   type DraftingSnapResult,
   type ResolvedDraftModifiers,
@@ -30,6 +31,8 @@ import {
 } from './roof/roofDirectController';
 import {
   offsetWallSegmentByReference,
+  resolveFoundationMovingIds,
+  translateFoundationEntities,
   type FoundationDraftOptions,
   type FoundationSpecialistTool,
 } from '../engine/measurements/foundation/foundationGraphController';
@@ -63,7 +66,15 @@ import {
   evaluatePresetVerificationDiscrepancy,
   getUnderlayCalibrationDisplay,
 } from '../engine/pdfScaleCalibration';
-import { roofPoints, boundaryAt, moveRoofVertex, segmentDistance } from '../engine/measurements/roofEditing';
+import {
+  roofPoints,
+  boundaryAt,
+  moveRoofVertex,
+  segmentDistance,
+  isRoofVertexEditable,
+  resolveRoofMovingIds,
+  translateRoofEntities,
+} from '../engine/measurements/roofEditing';
 import { flipRoofAssemblyEnd, inspectRoofEndFlip } from '../engine/measurements/roofEndFlip';
 import { ENDPOINT_CAPTURE_PX, ENDPOINT_RELEASE_PX, ObjectSnapTracking, type TrackingAxis, type TrackingReference } from '../engine/objectSnapTracking';
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
@@ -376,6 +387,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   foundationEntities,
   foundationAreaMode = 'rectangle',
   foundationDraftOptions,
+  onFoundationChange,
   onFoundationCommitWalls,
   onFoundationCommitPerimeter,
   onFoundationCommitSlab,
@@ -821,14 +833,295 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const [marqueeEnd, setMarqueeEnd] = useState<Point2D | null>(null);
   const foundationDrag=useRef<{start:Point2D;screen:Point2D;hitId?:string;shift:boolean}|null>(null);
   const [foundationMarquee,setFoundationMarquee]=useState<{start:Point2D;end:Point2D}|null>(null);
-  const clearFoundationDrag=()=>{foundationDrag.current=null;setFoundationMarquee(null);};
-  useEffect(()=>{clearFoundationDrag()},[activeTool,foundationEntities]);
+  const foundationMoveRef = useRef<{
+    startWorld: Point2D;
+    startScreen: Point2D;
+    dragIds: string[];
+    hitId: string;
+    canonicalHitId: string;
+    shiftKey: boolean;
+    active: boolean;
+    lastWorld: Point2D;
+    lastShiftKey: boolean;
+    lastScale: number;
+  } | null>(null);
+  const [foundationMovePreview, setFoundationMovePreview] = useState<{
+    entities: readonly FoundationEntity[];
+    movedIds: ReadonlySet<string>;
+    dx: number;
+    dy: number;
+    valid: boolean;
+    snapType: 'vertex' | 'edge' | 'grid' | 'free';
+    snapPoint: Point2D | null;
+    cursor: Point2D;
+  } | null>(null);
+  const [canvasHoveredFoundationId, setCanvasHoveredFoundationId] = useState<string | null>(null);
+  const [foundationFeedback, setFoundationFeedback] = useState<{
+    tone: 'info' | 'error';
+    message: string;
+  } | null>(null);
+  const clearFoundationMove = useCallback((clearMsg = false) => {
+    foundationMoveRef.current = null;
+    setFoundationMovePreview(null);
+    if (clearMsg) setFoundationFeedback(null);
+  }, []);
+  const clearFoundationDrag=()=>{foundationDrag.current=null;setFoundationMarquee(null);clearFoundationMove(false);};
+  useEffect(()=>{clearFoundationDrag();setCanvasHoveredFoundationId(null);},[activeTool,foundationEntities]);
+  useEffect(()=>{setFoundationFeedback(null);},[activeTool]);
+  const selectFoundationIds=(ids:string[])=>onSelect(ids.length===0?{type:'none'}:ids.length===1?{type:'foundation',id:ids[0]}:{type:'foundation',ids});
+  const foundationSelectionIds=():string[]=>selection.type==='foundation'?(selection.ids??(selection.id?[selection.id]:[])):[];
+
   const roofDrag=useRef<{start:Point2D;screen:Point2D;hitId?:string;shift:boolean}|null>(null);
   const [roofMarquee,setRoofMarquee]=useState<{start:Point2D;end:Point2D}|null>(null);
-  const clearRoofDrag=()=>{roofDrag.current=null;setRoofMarquee(null);};
-  useEffect(()=>{clearRoofDrag();},[activeTool,roofEntities]);
+  const roofMoveRef = useRef<{
+    startWorld: Point2D;
+    startScreen: Point2D;
+    dragIds: string[];
+    hitId: string;
+    shiftKey: boolean;
+    active: boolean;
+    lastWorld: Point2D;
+    lastShiftKey: boolean;
+    lastScale: number;
+  } | null>(null);
+  const [roofMovePreview, setRoofMovePreview] = useState<{
+    entities: readonly RoofEntity[];
+    movedIds: ReadonlySet<string>;
+    dx: number;
+    dy: number;
+    valid: boolean;
+    snapType: 'vertex' | 'edge' | 'grid' | 'free';
+    snapPoint: Point2D | null;
+    cursor: Point2D;
+  } | null>(null);
+  const [canvasHoveredRoofId, setCanvasHoveredRoofId] = useState<string | null>(null);
+  const clearRoofMove = useCallback((clearErr = false) => {
+    roofMoveRef.current = null;
+    setRoofMovePreview(null);
+    if (clearErr) setRoofDraftError('');
+  }, []);
+  const clearRoofDrag=()=>{roofDrag.current=null;setRoofMarquee(null);clearRoofMove(false);};
+  useEffect(()=>{clearRoofDrag();setCanvasHoveredRoofId(null);},[activeTool,roofEntities]);
   const selectRoofIds=(ids:string[])=>onSelect(ids.length===0?{type:'none'}:ids.length===1?{type:'roof',id:ids[0]}:{type:'roof',ids});
   const roofSelectionIds=():string[]=>selection.type==='roof'?(selection.ids??(selection.id?[selection.id]:[])):[];
+
+  const hitTestFoundationEntity = useCallback(
+    (world: Point2D, list: readonly FoundationEntity[], tolerance: number): FoundationEntity | undefined => {
+      const reversed = [...list].reverse();
+      const matches = (q: FoundationEntity) => {
+        const footprint =
+          q.kind === 'foundationWall'
+            ? foundationWallMiterMap.get(q.id) ?? foundationFootprint(q)
+            : foundationFootprint(q);
+        return (
+          Boolean(footprint && isPointInPolygon(world, footprint)) ||
+          ('start' in q && segmentDistance(world, q.start, q.end).distance <= tolerance)
+        );
+      };
+      // Prefer parent entities (walls, slabs, pads, standalone regions/trenches) over attached children
+      return (
+        reversed.find((q) => !q.foundation?.attachedToWallId && matches(q)) ??
+        reversed.find((q) => Boolean(q.foundation?.attachedToWallId) && matches(q))
+      );
+    },
+    [foundationWallMiterMap]
+  );
+
+  const hitTestRoofEntity = useCallback(
+    (world: Point2D, list: readonly RoofEntity[], tolerance: number): RoofEntity | undefined => {
+      const reversed = [...list].reverse();
+      return (
+        reversed.find(
+          (q) =>
+            q.kind === 'roofEdge' &&
+            segmentDistance(world, q.start, q.end).distance <= tolerance
+        ) ||
+        reversed.find((q) => q.kind === 'roofOpening' && isPointInPolygon(world, q.polygon)) ||
+        reversed.find(
+          (q) =>
+            q.kind === 'roofSurface' &&
+            !q.derivation &&
+            isPointInPolygon(world, q.polygon)
+        ) ||
+        reversed.find((q) => q.kind === 'roofPlane' && isPointInPolygon(world, q.polygon)) ||
+        reversed.find(
+          (q) =>
+            q.kind === 'roofSurface' &&
+            Boolean(q.derivation) &&
+            isPointInPolygon(world, q.polygon)
+        )
+      );
+    },
+    []
+  );
+
+  const computeFoundationDragDelta = useCallback(
+    (
+      rawDx: number,
+      rawDy: number,
+      dragIds: readonly string[],
+      shiftKey: boolean,
+      scalePxPerFt: number
+    ) => {
+      const list = foundationEntities ?? [];
+      const { movedIds } = resolveFoundationMovingIds(list, dragIds);
+      const draggedVerts: Point2D[] = [];
+      const stationaryVerts: Point2D[] = [];
+      const stationaryEdges: [Point2D, Point2D][] = [];
+      for (const e of list) {
+        if (e.foundation?.attachedToWallId) continue;
+        const targetVerts = movedIds.has(e.id) ? draggedVerts : stationaryVerts;
+        if ('polygon' in e) {
+          for (let i = 0; i < e.polygon.length; i++) {
+            const p = e.polygon[i];
+            targetVerts.push(p);
+            if (!movedIds.has(e.id)) {
+              stationaryEdges.push([p, e.polygon[(i + 1) % e.polygon.length]]);
+            }
+          }
+        } else {
+          targetVerts.push(e.start, e.end);
+          if (!movedIds.has(e.id)) {
+            stationaryEdges.push([e.start, e.end]);
+          }
+          const miter = foundationWallMiterMap.get(e.id);
+          if (miter) {
+            for (const mp of miter) targetVerts.push(mp);
+          }
+        }
+      }
+      return resolveRigidDragDelta(
+        rawDx,
+        rawDy,
+        draggedVerts,
+        stationaryVerts,
+        stationaryEdges,
+        scalePxPerFt,
+        {
+          ortho: shiftKey || state.settings.orthoMode,
+          snapOverridden: foundationModifiers.isHoldSActive,
+          gridSnap: !!state.settings.gridSnap,
+          gridSnapSize: state.settings.gridSnapSize,
+        }
+      );
+    },
+    [
+      foundationEntities,
+      foundationWallMiterMap,
+      foundationModifiers,
+      state.settings.orthoMode,
+      state.settings.gridSnap,
+      state.settings.gridSnapSize,
+    ]
+  );
+
+  const updateFoundationMovePreview = useCallback(
+    (rawWorld: Point2D, shiftKey: boolean, scalePxPerFt: number) => {
+      const drag = foundationMoveRef.current;
+      if (!drag || !drag.active || !foundationEntities) return;
+      const delta = computeFoundationDragDelta(
+        rawWorld.x - drag.startWorld.x,
+        rawWorld.y - drag.startWorld.y,
+        drag.dragIds,
+        shiftKey,
+        scalePxPerFt
+      );
+      const res = translateFoundationEntities(foundationEntities, drag.dragIds, delta.dx, delta.dy);
+      setFoundationMovePreview({
+        entities: res.ok === false ? res.previewEntities : res.entities,
+        movedIds: res.movedIds,
+        dx: delta.dx,
+        dy: delta.dy,
+        valid: res.ok,
+        snapType: delta.snapType,
+        snapPoint: delta.snapPoint,
+        cursor: rawWorld,
+      });
+      setFoundationFeedback(res.ok === false ? { tone: 'error', message: res.reason } : null);
+    },
+    [foundationEntities, computeFoundationDragDelta]
+  );
+
+  const computeRoofDragDelta = useCallback(
+    (
+      rawDx: number,
+      rawDy: number,
+      dragIds: readonly string[],
+      shiftKey: boolean,
+      scalePxPerFt: number
+    ) => {
+      const list = roofEntities ?? [];
+      const { movedIds } = resolveRoofMovingIds(list, dragIds);
+      const draggedVerts: Point2D[] = [];
+      const stationaryVerts: Point2D[] = [];
+      const stationaryEdges: [Point2D, Point2D][] = [];
+      for (const e of list) {
+        const targetVerts = movedIds.has(e.id) ? draggedVerts : stationaryVerts;
+        if ('polygon' in e) {
+          for (let i = 0; i < e.polygon.length; i++) {
+            const p = e.polygon[i];
+            targetVerts.push(p);
+            if (!movedIds.has(e.id)) {
+              stationaryEdges.push([p, e.polygon[(i + 1) % e.polygon.length]]);
+            }
+          }
+        } else {
+          targetVerts.push(e.start, e.end);
+          if (!movedIds.has(e.id)) {
+            stationaryEdges.push([e.start, e.end]);
+          }
+        }
+      }
+      return resolveRigidDragDelta(
+        rawDx,
+        rawDy,
+        draggedVerts,
+        stationaryVerts,
+        stationaryEdges,
+        scalePxPerFt,
+        {
+          ortho: shiftKey || state.settings.orthoMode,
+          snapOverridden: roofModifiers.isHoldSActive,
+          gridSnap: !!state.settings.gridSnap,
+          gridSnapSize: state.settings.gridSnapSize,
+        }
+      );
+    },
+    [
+      roofEntities,
+      roofModifiers,
+      state.settings.orthoMode,
+      state.settings.gridSnap,
+      state.settings.gridSnapSize,
+    ]
+  );
+
+  const updateRoofMovePreview = useCallback(
+    (rawWorld: Point2D, shiftKey: boolean, scalePxPerFt: number) => {
+      const drag = roofMoveRef.current;
+      if (!drag || !drag.active || !roofEntities) return;
+      const delta = computeRoofDragDelta(
+        rawWorld.x - drag.startWorld.x,
+        rawWorld.y - drag.startWorld.y,
+        drag.dragIds,
+        shiftKey,
+        scalePxPerFt
+      );
+      const res = translateRoofEntities(roofEntities, drag.dragIds, delta.dx, delta.dy);
+      setRoofMovePreview({
+        entities: res.ok === false ? res.previewEntities : res.entities,
+        movedIds: res.movedIds,
+        dx: delta.dx,
+        dy: delta.dy,
+        valid: res.ok,
+        snapType: delta.snapType,
+        snapPoint: delta.snapPoint,
+        cursor: rawWorld,
+      });
+      setRoofDraftError(res.ok === false ? res.reason : '');
+    },
+    [roofEntities, computeRoofDragDelta]
+  );
 
 
   // Underlay & universal overlay interaction state (UWS-SEL-01)
@@ -1536,6 +1829,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           return;
         }
         if (e.key === 'Escape') {
+          if (roofMoveRef.current || foundationMoveRef.current) {
+            e.preventDefault();
+            clearRoofMove(true);
+            clearFoundationMove(true);
+            return;
+          }
           if (isElevationWorkspace && (elevationMoveRef.current || elevationMarqueeRef.current)) {
             e.preventDefault();
             clearElevationMove(true);
@@ -1571,10 +1870,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           onToolChange('select');
         }
       } else if (e.key === 'Escape') {
-        if (roofDrag.current || foundationDrag.current) {
+        if (roofDrag.current || foundationDrag.current || roofMoveRef.current || foundationMoveRef.current) {
           e.preventDefault();
           clearRoofDrag();
           clearFoundationDrag();
+          clearRoofMove(true);
+          clearFoundationMove(true);
           return;
         }
         if (activeTool === 'ruler_measure') {
@@ -1601,7 +1902,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selection, onDeleteSelected, onSelect, onToolChange, roofEntities, foundationEntities, isElevationWorkspace, elevationDraftPoints, finishElevationMultiPointDraft, roofSession, dimensionA, activeTool, tapeMeasure, calibrationReview, state.settings.wallJustification, cancelOverlayDrag]);
+  }, [selection, onDeleteSelected, onSelect, onToolChange, roofEntities, foundationEntities, isElevationWorkspace, elevationDraftPoints, finishElevationMultiPointDraft, roofSession, dimensionA, activeTool, tapeMeasure, calibrationReview, state.settings.wallJustification, cancelOverlayDrag, clearRoofMove, clearFoundationMove]);
 
   // Main rendering function
   const renderCanvas = useCallback(() => {
@@ -3668,6 +3969,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (visibleFoundation) {
       ctx.save();
       for (const e of visibleFoundation) {
+        const isDimmedByMove = Boolean(foundationMovePreview?.movedIds.has(e.id));
         const footprint =
           e.kind === 'foundationWall'
             ? foundationWallMiterMap.get(e.id) ?? foundationFootprint(e)
@@ -3677,6 +3979,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           selection.type === 'foundation' &&
           (selection.id === e.id || selection.ids?.includes(e.id));
         const stroke = foundationStroke(e);
+        ctx.save();
+        if (isDimmedByMove) ctx.globalAlpha = 0.25;
         ctx.strokeStyle = selected ? '#ffffff' : stroke;
         ctx.lineWidth = selected ? 3 : 2;
         ctx.beginPath();
@@ -3699,6 +4003,62 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ctx.stroke();
           ctx.restore();
         }
+        ctx.restore();
+      }
+      if (foundationMovePreview) {
+        const ghostColor = foundationMovePreview.valid ? '#38bdf8' : '#f87171';
+        const ghostFill = foundationMovePreview.valid
+          ? 'rgba(56, 189, 248, 0.18)'
+          : 'rgba(248, 113, 113, 0.18)';
+        const ghostMiterMap = computeFoundationWallMiterPolygons(foundationMovePreview.entities);
+        ctx.save();
+        ctx.strokeStyle = ghostColor;
+        ctx.fillStyle = ghostFill;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        for (const e of foundationMovePreview.entities) {
+          if (!foundationMovePreview.movedIds.has(e.id)) continue;
+          const footprint =
+            e.kind === 'foundationWall'
+              ? ghostMiterMap.get(e.id) ?? foundationFootprint(e)
+              : foundationFootprint(e);
+          const pts = (footprint ?? foundationPoints(e)).map((p) => worldToScreen(p.x, p.y));
+          ctx.beginPath();
+          pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+          if (footprint) {
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        if (foundationMovePreview.snapPoint) {
+          const sp = worldToScreen(
+            foundationMovePreview.snapPoint.x,
+            foundationMovePreview.snapPoint.y
+          );
+          ctx.strokeStyle = foundationMovePreview.snapType === 'vertex' ? '#fbbf24' : '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, 7, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        const cur = worldToScreen(foundationMovePreview.cursor.x, foundationMovePreview.cursor.y);
+        const unitLabel = state.settings.unitSystem === 'metric' ? 'm' : 'ft';
+        const factor = state.settings.unitSystem === 'metric' ? 0.3048 : 1;
+        const badge = `ΔX ${(foundationMovePreview.dx * factor).toFixed(2)} · ΔY ${(foundationMovePreview.dy * factor).toFixed(2)} ${unitLabel}`;
+        ctx.font = 'bold 11px monospace';
+        const tw = ctx.measureText(badge).width;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.fillRect(cur.x + 12, cur.y - 26, tw + 12, 20);
+        ctx.strokeStyle = ghostColor;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(cur.x + 12, cur.y - 26, tw + 12, 20);
+        ctx.fillStyle = '#f8fafc';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badge, cur.x + 18, cur.y - 16);
+        ctx.restore();
       }
       for (const e of visibleFoundation) {
         for (const detail of foundationDetailOutlines(e)) {
@@ -3848,13 +4208,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     if (roofEntities) {
       ctx.save();
       for (const e of [...roofEntities].sort((a,b)=>Number(a.kind==='roofEdge')-Number(b.kind==='roofEdge'))) {
+        const isDimmedByMove = Boolean(roofMovePreview?.movedIds.has(e.id));
         const points=roofPoints(e).map(p=>worldToScreen(p.x,p.y));
         const color=e.kind==='roofEdge'?({eave:'#4ade80',rake:'#a3e635',ridge:'#fbbf24',hip:'#38bdf8',valley:'#c084fc',abutment:'#fb923c',parapet:'#f472b6',unclassified:'#94a3b8'}[e.edgeType]):e.kind==='roofOpening'?'#f87171':e.kind==='roofSurface'?(e.purpose==='soffit'?'#2dd4bf':'#c084fc'):'#38bdf8';
         const selected=selection.type==='roof'&&(selection.id===e.id||selection.ids?.includes(e.id));
+        ctx.save();
+        if (isDimmedByMove) ctx.globalAlpha = 0.25;
         ctx.strokeStyle=selected?'#ffffff':color;
         ctx.lineWidth=selected?3:1.8;
         ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));
-        if ('polygon' in e) { ctx.closePath();ctx.globalAlpha=.13;ctx.fillStyle=color;ctx.fill();ctx.globalAlpha=1; }
+        if ('polygon' in e) { ctx.closePath();ctx.globalAlpha=isDimmedByMove?0.05:.13;ctx.fillStyle=color;ctx.fill();ctx.globalAlpha=isDimmedByMove?0.25:1; }
         ctx.stroke();
         const center=points.reduce((a,p)=>({x:a.x+p.x/points.length,y:a.y+p.y/points.length}),{x:0,y:0});
         ctx.fillStyle=color;ctx.font='12px sans-serif';ctx.textAlign='center';
@@ -3943,7 +4306,67 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           const t=e.slopeDegrees*Math.PI/180,dx=Math.cos(t),dy=Math.sin(t),x=center.x+dx*24,y=center.y+dy*24;
           ctx.beginPath();ctx.moveTo(center.x,center.y);ctx.lineTo(x,y);ctx.lineTo(x-dx*7-dy*5,y-dy*7+dx*5);ctx.moveTo(x,y);ctx.lineTo(x-dx*7+dy*5,y-dy*7-dx*5);ctx.stroke();
         }
-        if((selected||activeTool.startsWith('roof_'))&&'polygon' in e&&!(e.kind==='roofSurface'&&Boolean(e.derivation)))for(const [i,p] of points.entries()){ctx.fillStyle=roofVertex===i?'#fbbf24':'#fff';ctx.fillRect(p.x-3,p.y-3,6,6);}
+        const showVertexHandles =
+          activeTool === 'roof_vertex'
+            ? isRoofVertexEditable(e)
+            : (selected || activeTool.startsWith('roof_')) &&
+              'polygon' in e &&
+              !(e.kind === 'roofSurface' && Boolean(e.derivation));
+        if (showVertexHandles) {
+          for (const [i, p] of points.entries()) {
+            const isPicked = selected && roofVertex === i;
+            ctx.fillStyle = isPicked ? '#fbbf24' : '#fff';
+            ctx.fillRect(p.x - 3, p.y - 3, 6, 6);
+          }
+        }
+        ctx.restore();
+      }
+      if (roofMovePreview) {
+        const ghostColor = roofMovePreview.valid ? '#38bdf8' : '#f87171';
+        const ghostFill = roofMovePreview.valid
+          ? 'rgba(56, 189, 248, 0.16)'
+          : 'rgba(248, 113, 113, 0.18)';
+        ctx.save();
+        ctx.strokeStyle = ghostColor;
+        ctx.fillStyle = ghostFill;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        for (const e of roofMovePreview.entities) {
+          if (!roofMovePreview.movedIds.has(e.id)) continue;
+          const pts = roofPoints(e).map((p) => worldToScreen(p.x, p.y));
+          ctx.beginPath();
+          pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+          if ('polygon' in e) {
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+        if (roofMovePreview.snapPoint) {
+          const sp = worldToScreen(roofMovePreview.snapPoint.x, roofMovePreview.snapPoint.y);
+          ctx.strokeStyle = roofMovePreview.snapType === 'vertex' ? '#fbbf24' : '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, 7, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        const cur = worldToScreen(roofMovePreview.cursor.x, roofMovePreview.cursor.y);
+        const unitLabel = state.settings.unitSystem === 'metric' ? 'm' : 'ft';
+        const factor = state.settings.unitSystem === 'metric' ? 0.3048 : 1;
+        const badge = `ΔX ${(roofMovePreview.dx * factor).toFixed(2)} · ΔY ${(roofMovePreview.dy * factor).toFixed(2)} ${unitLabel}`;
+        ctx.font = 'bold 11px monospace';
+        const tw = ctx.measureText(badge).width;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.fillRect(cur.x + 12, cur.y - 26, tw + 12, 20);
+        ctx.strokeStyle = ghostColor;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(cur.x + 12, cur.y - 26, tw + 12, 20);
+        ctx.fillStyle = '#f8fafc';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badge, cur.x + 18, cur.y - 16);
+        ctx.restore();
       }
       if(identifiedRoofEdges?.length){
         ctx.save();
@@ -4189,8 +4612,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     roomSnapFeedback,
     marqueeStart,
     marqueeEnd,
-    foundationEntities,visibleFoundation,foundationWallMiterMap,foundationDraftOptions,foundationPrimitiveSpec,foundationCursor,foundationSnapResult,foundationVertices,foundationMarquee,
-    roofEntities, identifiedRoofEdges, identifiedRoofSegment, roofFlipHover, highlightedGableId, roofPrimitiveSpec, roofVertices, roofCursor, roofSnapResult, roofVertex, roofMarquee,
+    foundationEntities,visibleFoundation,foundationWallMiterMap,foundationDraftOptions,foundationPrimitiveSpec,foundationCursor,foundationSnapResult,foundationVertices,foundationMarquee,foundationMovePreview,
+    roofEntities, identifiedRoofEdges, identifiedRoofSegment, roofFlipHover, highlightedGableId, roofPrimitiveSpec, roofVertices, roofCursor, roofSnapResult, roofVertex, roofMarquee, roofMovePreview,
     floorPlacementActive, floorAcquired, floorLayerVisibility, wallFlipSide, floorPolygonDraft, closePerimeterHovered, activeWallPreset,
     isElevationWorkspace, elevationEntities, hoveredElevationId, canvasHoveredElevationId, elevationDraftPoints, elevationCursor, elevationSnap, elevationCloseHovered, elevationMarquee, elevationMovePreview,
   ]);
@@ -4400,10 +4823,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   };
 
   const roofSnapActive =
-    roofTool || Boolean(roofEntities && activeTool === 'ruler_measure' && !tapeUnderlayRefMode);
+    roofTool ||
+    Boolean(roofMovePreview) ||
+    Boolean(roofEntities && activeTool === 'roof_vertex' && roofVertex !== null) ||
+    Boolean(roofEntities && activeTool === 'ruler_measure' && !tapeUnderlayRefMode);
+
+  const roofKeyListenerActive =
+    roofSnapActive || Boolean(roofEntities && (activeTool === 'select' || activeTool === 'roof_vertex'));
 
   useEffect(() => {
-    if (!roofSnapActive) return;
+    if (!roofKeyListenerActive) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target;
       if (
@@ -4426,9 +4855,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               roofPrimitiveSpec?.constraint
             )
           );
+          if (roofMoveRef.current?.active) {
+            const drag = roofMoveRef.current;
+            updateRoofMovePreview(drag.lastWorld, drag.lastShiftKey, drag.lastScale);
+          }
         }
       } else if (e.key === 'Shift') {
         roofModifiers.setShiftHeld(true);
+        if (roofMoveRef.current?.active) {
+          const drag = roofMoveRef.current;
+          drag.lastShiftKey = true;
+          updateRoofMovePreview(drag.lastWorld, true, drag.lastScale);
+        }
       } else if (e.key === 'Enter' && !dimensionA && roofSession.canClosePolygon) {
         e.preventDefault();
         dispatchRoofCommit(roofSession.closePolygon());
@@ -4458,13 +4896,27 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             roofPrimitiveSpec?.constraint
           )
         );
+        if (roofMoveRef.current?.active) {
+          const drag = roofMoveRef.current;
+          updateRoofMovePreview(drag.lastWorld, drag.lastShiftKey, drag.lastScale);
+        }
       } else if (e.key === 'Shift') {
         roofModifiers.setShiftHeld(false);
+        if (roofMoveRef.current?.active) {
+          const drag = roofMoveRef.current;
+          drag.lastShiftKey = false;
+          updateRoofMovePreview(drag.lastWorld, false, drag.lastScale);
+        }
       }
     };
     const onBlur = () => {
       roofModifiers.resetTransient();
       setRoofResolvedMods(null);
+      if (roofMoveRef.current?.active) {
+        const drag = roofMoveRef.current;
+        drag.lastShiftKey = false;
+        updateRoofMovePreview(drag.lastWorld, false, drag.lastScale);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -4475,10 +4927,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       window.removeEventListener('blur', onBlur);
     };
   }, [
-    roofSnapActive,
+    roofKeyListenerActive,
     roofModifiers,
     roofSession,
     roofPrimitiveSpec,
+    updateRoofMovePreview,
     state.settings.orthoMode,
     state.settings.gridSnap,
     state.settings.gridSnapSize,
@@ -4897,8 +5350,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     dispatchFoundationCommit(foundationSession.closePolygon());
   };
 
+  const foundationSnapHudActive = foundationTool || Boolean(foundationMovePreview);
+  const foundationKeyListenerActive =
+    foundationSnapHudActive || Boolean(foundationEntities && activeTool === 'select');
+
   useEffect(() => {
-    if (!foundationTool) return;
+    if (!foundationKeyListenerActive) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target;
       if (
@@ -4921,9 +5378,18 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               foundationPrimitiveSpec?.constraint
             )
           );
+          if (foundationMoveRef.current?.active) {
+            const drag = foundationMoveRef.current;
+            updateFoundationMovePreview(drag.lastWorld, drag.lastShiftKey, drag.lastScale);
+          }
         }
       } else if (e.key === 'Shift') {
         foundationModifiers.setShiftHeld(true);
+        if (foundationMoveRef.current?.active) {
+          const drag = foundationMoveRef.current;
+          drag.lastShiftKey = true;
+          updateFoundationMovePreview(drag.lastWorld, true, drag.lastScale);
+        }
       } else if (e.key === 'Enter' && !dimensionA && foundationSession.canClosePolygon) {
         e.preventDefault();
         dispatchFoundationCommit(foundationSession.closePolygon());
@@ -4952,13 +5418,27 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             foundationPrimitiveSpec?.constraint
           )
         );
+        if (foundationMoveRef.current?.active) {
+          const drag = foundationMoveRef.current;
+          updateFoundationMovePreview(drag.lastWorld, drag.lastShiftKey, drag.lastScale);
+        }
       } else if (e.key === 'Shift') {
         foundationModifiers.setShiftHeld(false);
+        if (foundationMoveRef.current?.active) {
+          const drag = foundationMoveRef.current;
+          drag.lastShiftKey = false;
+          updateFoundationMovePreview(drag.lastWorld, false, drag.lastScale);
+        }
       }
     };
     const onBlur = () => {
       foundationModifiers.resetTransient();
       setFoundationResolvedMods(null);
+      if (foundationMoveRef.current?.active) {
+        const drag = foundationMoveRef.current;
+        drag.lastShiftKey = false;
+        updateFoundationMovePreview(drag.lastWorld, false, drag.lastScale);
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -4969,10 +5449,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       window.removeEventListener('blur', onBlur);
     };
   }, [
-    foundationTool,
+    foundationKeyListenerActive,
     foundationModifiers,
     foundationSession,
     foundationPrimitiveSpec,
+    updateFoundationMovePreview,
     state.settings.orthoMode,
     state.settings.gridSnap,
     state.settings.gridSnapSize,
@@ -5273,6 +5754,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
 
     if(foundationEntities&&(foundationTool||activeTool==='select')){
+      setFoundationFeedback(null);
       if(foundationTool){
         const snap = resolveFoundationPoint(rawWorld, e.shiftKey);
         setFoundationSnapResult(snap);
@@ -5284,9 +5766,33 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         );
         dispatchFoundationCommit(action);
       } else {
-        const hit=[...(visibleFoundation??[])].reverse().find(q=>{const footprint=foundationFootprint(q);return !!(footprint&&isPointInPolygon(rawWorld,footprint))||('start' in q&&segmentDistance(rawWorld,q.start,q.end).distance<=10/transform.scale)});
-        if(!hit&&!e.shiftKey&&isPointInUnlockedUnderlay(rawWorld)){onSelect({type:'underlay',id:'underlay_main'});overlayDragRef.current={kind:'underlay',startWorld:rawWorld,startScreen:{x:clientX,y:clientY},initialState:state,hasMoved:false};return;}
-        foundationDrag.current={start:rawWorld,screen:{x:clientX,y:clientY},hitId:hit?.id,shift:e.shiftKey};
+        const hit = hitTestFoundationEntity(rawWorld, visibleFoundation ?? [], 10 / transform.scale);
+        if (hit) {
+          const canonicalHitId =
+            resolveFoundationMovingIds(foundationEntities, [hit.id]).canonicalIds[0] ?? hit.id;
+          const currentSelectedIds = foundationSelectionIds();
+          const isInCurrentSelection =
+            currentSelectedIds.includes(hit.id) || currentSelectedIds.includes(canonicalHitId);
+          const dragIds =
+            !e.shiftKey && isInCurrentSelection && currentSelectedIds.length > 1
+              ? currentSelectedIds
+              : [canonicalHitId];
+          foundationMoveRef.current = {
+            startWorld: rawWorld,
+            startScreen: { x: clientX, y: clientY },
+            dragIds,
+            hitId: hit.id,
+            canonicalHitId,
+            shiftKey: e.shiftKey,
+            active: false,
+            lastWorld: rawWorld,
+            lastShiftKey: e.shiftKey,
+            lastScale: transform.scale,
+          };
+          return;
+        }
+        if(!e.shiftKey&&isPointInUnlockedUnderlay(rawWorld)){onSelect({type:'underlay',id:'underlay_main'});overlayDragRef.current={kind:'underlay',startWorld:rawWorld,startScreen:{x:clientX,y:clientY},initialState:state,hasMoved:false};return;}
+        foundationDrag.current={start:rawWorld,screen:{x:clientX,y:clientY},hitId:undefined,shift:e.shiftKey};
       }
       return;
     }
@@ -5315,46 +5821,122 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         return;
       }
       if(activeTool==='roof_vertex'){
-        const entity=roofEntities.find(q=>q.id===selection.id);
-        if(!entity||!('polygon' in entity)){alert('Select a roof polygon first.');return;}
-        if(roofVertex===null){const i=entity.polygon.findIndex(p=>distance(p,rawWorld)<=tolerance);if(i>=0)setRoofVertex(i);}
-        else {
-          try {
-            const snap = resolveRoofPoint(rawWorld, e.shiftKey);
-            const next=moveRoofVertex(roofEntities,entity.id,roofVertex,snap.point);
-            if(onRoofChange(next))setRoofVertex(null);
-          } catch(err){alert(err instanceof Error?err.message:String(err));}
+        const selectedIds = roofSelectionIds();
+        const singleSelected =
+          selectedIds.length === 1
+            ? roofEntities.find((q) => q.id === selectedIds[0])
+            : undefined;
+        if (roofVertex === null) {
+          // 1. Prefer a vertex on the currently selected editable polygon
+          if (singleSelected && isRoofVertexEditable(singleSelected) && 'polygon' in singleSelected) {
+            const idx = singleSelected.polygon.findIndex((p) => distance(p, rawWorld) <= tolerance);
+            if (idx >= 0) {
+              setRoofDraftError('');
+              setRoofVertex(idx);
+              return;
+            }
+          }
+          // 2. Allow clicking directly on any standalone editable polygon vertex without pre-selecting
+          const editableReversed = [...roofEntities]
+            .reverse()
+            .filter(
+              (q): q is Extract<RoofEntity, { polygon: Point2D[] }> =>
+                isRoofVertexEditable(q) && 'polygon' in q
+            )
+            .sort((a, b) => {
+              const rank = (k: RoofEntity['kind']) =>
+                k === 'roofOpening' ? 0 : k === 'roofSurface' ? 1 : 2;
+              return rank(a.kind) - rank(b.kind);
+            });
+          for (const candidate of editableReversed) {
+            const idx = candidate.polygon.findIndex((p) => distance(p, rawWorld) <= tolerance);
+            if (idx >= 0) {
+              setRoofDraftError('');
+              onSelect({ type: 'roof', id: candidate.id });
+              setRoofVertex(idx);
+              return;
+            }
+          }
+          // 3. Clicking inside an editable polygon body selects it and prompts to click a corner handle
+          const bodyHit = editableReversed.find((q) => isPointInPolygon(rawWorld, q.polygon));
+          if (bodyHit) {
+            onSelect({ type: 'roof', id: bodyHit.id });
+            setRoofDraftError('Polygon selected — click a white corner handle, then click its new position.');
+            return;
+          }
+          // 4. Explain clearly when targeting a generated Roof Assembly or derived surface (zero window.alert)
+          const anyHit = hitTestRoofEntity(rawWorld, roofEntities, tolerance);
+          const hitIsAssembly =
+            Boolean(anyHit && 'roofGroupId' in anyHit && anyHit.roofGroupId) ||
+            Boolean(anyHit && anyHit.kind === 'roofSurface' && anyHit.derivation);
+          const selectionHasAssembly = selectedIds.some((id) => {
+            const item = roofEntities.find((q) => q.id === id);
+            return Boolean(
+              item &&
+                (('roofGroupId' in item && item.roofGroupId) ||
+                  (item.kind === 'roofSurface' && item.derivation))
+            );
+          });
+          if (hitIsAssembly || selectionHasAssembly) {
+            setRoofDraftError(
+              'Edit vertex applies to standalone manual roof planes, openings, and manual surfaces. Use Select & Move (V) to reposition a Roof Assembly, or Flip Hip ↔ Gable to change roof ends.'
+            );
+            return;
+          }
+          setRoofDraftError(
+            'Click a vertex on a standalone manual roof plane, opening, or manual surface to edit it.'
+          );
+          return;
+        }
+        // Placing the picked vertex
+        if (!singleSelected || !isRoofVertexEditable(singleSelected) || !('polygon' in singleSelected)) {
+          setRoofVertex(null);
+          setRoofDraftError(
+            'Click a vertex on a standalone manual roof plane, opening, or manual surface to edit it.'
+          );
+          return;
+        }
+        try {
+          const snap = resolveRoofPoint(rawWorld, e.shiftKey);
+          const next = moveRoofVertex(roofEntities, singleSelected.id, roofVertex, snap.point);
+          if (onRoofChange(next)) {
+            setRoofVertex(null);
+            setRoofDraftError('');
+          }
+        } catch (err) {
+          setRoofDraftError(err instanceof Error ? err.message : String(err));
         }
         return;
       }
       if(activeTool==='select'){
-        const reversed = [...roofEntities].reverse();
-        const hit =
-          reversed.find(
-            (q) =>
-              q.kind === 'roofEdge' &&
-              segmentDistance(rawWorld, q.start, q.end).distance <= tolerance
-          ) ||
-          reversed.find((q) => q.kind === 'roofOpening' && isPointInPolygon(rawWorld, q.polygon)) ||
-          reversed.find(
-            (q) =>
-              q.kind === 'roofSurface' &&
-              !q.derivation &&
-              isPointInPolygon(rawWorld, q.polygon)
-          ) ||
-          reversed.find((q) => q.kind === 'roofPlane' && isPointInPolygon(rawWorld, q.polygon)) ||
-          reversed.find(
-            (q) =>
-              q.kind === 'roofSurface' &&
-              Boolean(q.derivation) &&
-              isPointInPolygon(rawWorld, q.polygon)
-          );
-        if(!hit&&!e.shiftKey&&isPointInUnlockedUnderlay(rawWorld)){
+        setRoofDraftError('');
+        const hit = hitTestRoofEntity(rawWorld, roofEntities, tolerance);
+        if (hit) {
+          const currentSelectedIds = roofSelectionIds();
+          const isInCurrentSelection = currentSelectedIds.includes(hit.id);
+          const dragIds =
+            !e.shiftKey && isInCurrentSelection && currentSelectedIds.length > 1
+              ? currentSelectedIds
+              : [hit.id];
+          roofMoveRef.current = {
+            startWorld: rawWorld,
+            startScreen: { x: clientX, y: clientY },
+            dragIds,
+            hitId: hit.id,
+            shiftKey: e.shiftKey,
+            active: false,
+            lastWorld: rawWorld,
+            lastShiftKey: e.shiftKey,
+            lastScale: transform.scale,
+          };
+          return;
+        }
+        if(!e.shiftKey&&isPointInUnlockedUnderlay(rawWorld)){
           onSelect({type:'underlay',id:'underlay_main'});
           overlayDragRef.current={kind:'underlay',startWorld:rawWorld,startScreen:{x:clientX,y:clientY},initialState:state,hasMoved:false};
           return;
         }
-        roofDrag.current={start:rawWorld,screen:{x:clientX,y:clientY},hitId:hit?.id,shift:e.shiftKey};
+        roofDrag.current={start:rawWorld,screen:{x:clientX,y:clientY},hitId:undefined,shift:e.shiftKey};
         return;
       }
       if (roofTool) {
@@ -5930,12 +6512,56 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const nextHoverId = hoverHit?.type === 'elevation' && hoverHit.id ? hoverHit.id : null;
       setCanvasHoveredElevationId((prev) => (prev === nextHoverId ? prev : nextHoverId));
     }
+    if (foundationMoveRef.current) {
+      if (!(e.buttons & 1)) {
+        clearFoundationMove(false);
+        return;
+      }
+      const drag = foundationMoveRef.current;
+      drag.lastWorld = rawWorld;
+      drag.lastShiftKey = e.shiftKey;
+      drag.lastScale = transform.scale;
+      if (!drag.active && distance(drag.startScreen, { x: clientX, y: clientY }) >= 4) {
+        drag.active = true;
+      }
+      if (drag.active) {
+        updateFoundationMovePreview(rawWorld, e.shiftKey, transform.scale);
+      }
+      return;
+    }
+    if (roofMoveRef.current) {
+      if (!(e.buttons & 1)) {
+        clearRoofMove(false);
+        return;
+      }
+      const drag = roofMoveRef.current;
+      drag.lastWorld = rawWorld;
+      drag.lastShiftKey = e.shiftKey;
+      drag.lastScale = transform.scale;
+      if (!drag.active && distance(drag.startScreen, { x: clientX, y: clientY }) >= 4) {
+        drag.active = true;
+      }
+      if (drag.active) {
+        updateRoofMovePreview(rawWorld, e.shiftKey, transform.scale);
+      }
+      return;
+    }
     if(foundationDrag.current){if(!(e.buttons&1)){clearFoundationDrag();return;}const drag=foundationDrag.current;if(distance(drag.screen,{x:clientX,y:clientY})>=4||foundationMarquee)setFoundationMarquee({start:drag.start,end:rawWorld});return;}
     if(roofDrag.current){
       if(!(e.buttons&1)){clearRoofDrag();return;}
       const drag=roofDrag.current;
       if(distance(drag.screen,{x:clientX,y:clientY})>=4||roofMarquee)setRoofMarquee({start:drag.start,end:rawWorld});
       return;
+    }
+    if (foundationEntities && activeTool === 'select') {
+      const hoverHit = hitTestFoundationEntity(rawWorld, visibleFoundation ?? [], 10 / transform.scale);
+      const nextHoverId = hoverHit?.id ?? null;
+      setCanvasHoveredFoundationId((prev) => (prev === nextHoverId ? prev : nextHoverId));
+    }
+    if (roofEntities && activeTool === 'select') {
+      const hoverHit = hitTestRoofEntity(rawWorld, roofEntities, 10 / transform.scale);
+      const nextHoverId = hoverHit?.id ?? null;
+      setCanvasHoveredRoofId((prev) => (prev === nextHoverId ? prev : nextHoverId));
     }
     if (isElevationWorkspace && isElevationDrawingTool(activeTool)) {
       elevationPointerWorldRef.current = { world: rawWorld, shiftKey: e.shiftKey, scale: transform.scale };
@@ -6401,7 +7027,86 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
       return;
     }
-    if(foundationDrag.current&&foundationEntities&&e.button===0){const drag=foundationDrag.current,rect=canvasRef.current?.getBoundingClientRect();clearFoundationDrag();if(!rect)return;const screen={x:e.clientX-rect.left,y:e.clientY-rect.top},end=screenToWorld(screen.x,screen.y);const hits=distance(drag.screen,screen)>=4?foundationWindowSelection(visibleFoundation??[],drag.start,end):drag.hitId?[drag.hitId]:[];const ids=new Set(drag.shift&&selection.type==='foundation'?(selection.ids??(selection.id?[selection.id]:[])):[]);for(const id of hits){if(drag.shift&&ids.has(id))ids.delete(id);else ids.add(id);}const list=[...ids];onSelect(list.length===0?{type:'none'}:list.length===1?{type:'foundation',id:list[0]}:{type:'foundation',ids:list});return;}
+    if (foundationMoveRef.current && foundationEntities && e.button === 0) {
+      const drag = foundationMoveRef.current;
+      clearFoundationMove(false);
+      if (!drag.active) {
+        const ids = new Set(drag.shiftKey ? foundationSelectionIds() : []);
+        if (drag.shiftKey && ids.has(drag.hitId)) ids.delete(drag.hitId);
+        else ids.add(drag.hitId);
+        selectFoundationIds([...ids]);
+        return;
+      }
+      const rect = canvasRef.current?.getBoundingClientRect();
+      const endWorld = rect
+        ? screenToWorld(e.clientX - rect.left, e.clientY - rect.top)
+        : drag.lastWorld;
+      const delta = computeFoundationDragDelta(
+        endWorld.x - drag.startWorld.x,
+        endWorld.y - drag.startWorld.y,
+        drag.dragIds,
+        e.shiftKey,
+        transform.scale
+      );
+      if (Math.hypot(delta.dx, delta.dy) <= 1e-6) {
+        return;
+      }
+      const res = translateFoundationEntities(foundationEntities, drag.dragIds, delta.dx, delta.dy);
+      if (res.ok === false) {
+        setFoundationFeedback({ tone: 'error', message: res.reason });
+        return;
+      }
+      if (onFoundationChange?.(res.entities)) {
+        selectFoundationIds(res.canonicalIds);
+        if (res.movedUnlinkedLoopOverSlab) {
+          setFoundationFeedback({
+            tone: 'info',
+            message:
+              'Walls moved. Tip: Shift-click or box-select the interior slab with walls to move them together.',
+          });
+        } else {
+          setFoundationFeedback(null);
+        }
+      }
+      return;
+    }
+    if (roofMoveRef.current && roofEntities && e.button === 0) {
+      const drag = roofMoveRef.current;
+      clearRoofMove(false);
+      if (!drag.active) {
+        const selected = new Set<string>(drag.shiftKey ? roofSelectionIds() : []);
+        if (drag.shiftKey && selected.has(drag.hitId)) selected.delete(drag.hitId);
+        else selected.add(drag.hitId);
+        selectRoofIds([...selected]);
+        return;
+      }
+      const rect = canvasRef.current?.getBoundingClientRect();
+      const endWorld = rect
+        ? screenToWorld(e.clientX - rect.left, e.clientY - rect.top)
+        : drag.lastWorld;
+      const delta = computeRoofDragDelta(
+        endWorld.x - drag.startWorld.x,
+        endWorld.y - drag.startWorld.y,
+        drag.dragIds,
+        e.shiftKey,
+        transform.scale
+      );
+      if (Math.hypot(delta.dx, delta.dy) <= 1e-6) {
+        setRoofDraftError('');
+        return;
+      }
+      const res = translateRoofEntities(roofEntities, drag.dragIds, delta.dx, delta.dy);
+      if (res.ok === false) {
+        setRoofDraftError(res.reason);
+        return;
+      }
+      if (onRoofChange?.(res.entities)) {
+        setRoofDraftError('');
+        selectRoofIds(res.selectionIds);
+      }
+      return;
+    }
+    if(foundationDrag.current&&foundationEntities&&e.button===0){const drag=foundationDrag.current,rect=canvasRef.current?.getBoundingClientRect();clearFoundationDrag();if(!rect)return;const screen={x:e.clientX-rect.left,y:e.clientY-rect.top},end=screenToWorld(screen.x,screen.y);const hits=distance(drag.screen,screen)>=4?foundationWindowSelection(visibleFoundation??[],drag.start,end):drag.hitId?[drag.hitId]:[];const ids=new Set<string>(drag.shift&&selection.type==='foundation'?(selection.ids??(selection.id?[selection.id]:[])):[]);for(const id of hits){if(drag.shift&&ids.has(id))ids.delete(id);else ids.add(id);}selectFoundationIds([...ids]);return;}
     if(roofDrag.current&&roofEntities&&e.button===0){
       const drag=roofDrag.current,rect=canvasRef.current?.getBoundingClientRect();
       clearRoofDrag();
@@ -6524,13 +7229,20 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
   };
 
-  const cursorClass = isPanning || elevationMovePreview || isDraggingOverlay
-    ? 'cursor-grabbing' 
-    : (activeTool === 'select' && isHoveringAnnotation) ||
-        (isHoveringUnderlay && !state.underlay?.isLocked) ||
-        (isElevationWorkspace && activeTool === 'select' && canvasHoveredElevationId)
-      ? 'cursor-move' 
-      : 'cursor-crosshair';
+  const cursorClass =
+    isPanning ||
+    elevationMovePreview ||
+    foundationMovePreview ||
+    roofMovePreview ||
+    isDraggingOverlay
+      ? 'cursor-grabbing'
+      : (activeTool === 'select' && isHoveringAnnotation) ||
+          (isHoveringUnderlay && !state.underlay?.isLocked) ||
+          (isElevationWorkspace && activeTool === 'select' && canvasHoveredElevationId) ||
+          (Boolean(foundationEntities) && activeTool === 'select' && canvasHoveredFoundationId) ||
+          (Boolean(roofEntities) && activeTool === 'select' && canvasHoveredRoofId)
+        ? 'cursor-move'
+        : 'cursor-crosshair';
 
   return (
     <div
@@ -6546,6 +7258,19 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           {elevationError}
         </div>
       )}
+      {foundationEntities && foundationFeedback && (
+        <div
+          role={foundationFeedback.tone === 'error' ? 'alert' : 'status'}
+          aria-label="Foundation drafting feedback"
+          className={`absolute top-14 left-1/2 -translate-x-1/2 z-20 max-w-[min(42rem,calc(100vw-2rem))] rounded-lg border bg-slate-900/95 px-3 py-1.5 text-xs leading-relaxed whitespace-normal break-words text-center shadow-lg ${
+            foundationFeedback.tone === 'error'
+              ? 'border-amber-500/60 text-amber-200'
+              : 'border-sky-500/50 text-sky-200'
+          }`}
+        >
+          {foundationFeedback.message}
+        </div>
+      )}
       <canvas
         ref={canvasRef}
         className="w-full h-full block"
@@ -6554,12 +7279,16 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         onMouseUp={handleMouseUp}
         onMouseLeave={()=>{
           if(roofDrag.current)clearRoofDrag();
+          if(roofMoveRef.current)clearRoofMove(false);
           if(foundationDrag.current)clearFoundationDrag();
+          if(foundationMoveRef.current)clearFoundationMove(false);
           if(elevationMoveRef.current)clearElevationMove(false);
           if(elevationMarqueeRef.current){elevationMarqueeRef.current=null;setElevationMarquee(null);}
           if(overlayDragRef.current)cancelOverlayDrag(true);
           setIsHoveringAnnotation(false);
           setCanvasHoveredElevationId(null);
+          setCanvasHoveredFoundationId(null);
+          setCanvasHoveredRoofId(null);
         }}
         onDoubleClick={handleDoubleClick}
         onContextMenu={(e) => {
@@ -6597,7 +7326,9 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 : activeTool === 'roof_flip_end'
                   ? 'Click any exterior eave or gable rake to flip Hip ↔ Gable (ESC to exit)'
                   : activeTool === 'roof_vertex'
-                  ? 'Select vertex, then click new position'
+                  ? roofVertex === null
+                    ? 'Click a vertex on a standalone plane, opening, or manual surface (ESC to exit)'
+                    : 'Click new vertex position (ESC to cancel)'
                   : roofPrimitiveSpec?.primitive === 'rectangle'
                     ? roofVertices.length > 0
                       ? 'Click opposite corner or enter width,depth'
@@ -6633,15 +7364,15 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               : tapeMeasure.phase === 'measured'
               ? 'Tape Measure: Click to start next measurement (ESC to clear)'
               : 'Tape Measure: Click two points to measure distance'
-            : foundationEntities?'Select foundation components · Shift-click toggles · drag left/right for window/crossing':roofEntities?'Select roof entities · Shift-click toggles · drag left/right for window/crossing':'Select & Move (Click wall, node, room, stamp, or note)'}
+            : foundationEntities?'Select & Move foundation components · Drag to move · Shift-click toggles · Drag empty space for marquee':roofEntities?'Select & Move roof assemblies & entities · Drag to move · Shift-click toggles · Drag empty space for marquee':'Select & Move (Click wall, node, room, stamp, or note)'}
         </span>
         <div className="w-[1px] h-3.5 bg-slate-700 mx-1" />
-        {foundationTool && foundationResolvedMods && getHudOverrideLabel(foundationResolvedMods) && (
+        {foundationSnapHudActive && foundationResolvedMods && getHudOverrideLabel(foundationResolvedMods) && (
           <span role="status" className="px-2 py-0.5 rounded bg-amber-950/70 border border-amber-500/50 text-amber-300 font-medium">
             {getHudOverrideLabel(foundationResolvedMods)}
           </span>
         )}
-        {foundationTool && (!foundationResolvedMods || !getHudOverrideLabel(foundationResolvedMods)) && (
+        {foundationSnapHudActive && (!foundationResolvedMods || !getHudOverrideLabel(foundationResolvedMods)) && (
           <span role="status" className="text-slate-400">Hold S to bypass snaps</span>
         )}
         {foundationPolygon && foundationVertices.length >= 3 && (
@@ -6892,7 +7623,10 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           </button>
         )}
         {roofDraftError && (
-          <div role="alert" className="pointer-events-none absolute top-full mt-2 inset-x-0 z-20 bg-slate-900 border border-amber-600 text-amber-300 rounded p-3 text-xs">
+          <div
+            role="alert"
+            className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2 w-max max-w-[min(42rem,calc(100vw-2rem))] z-20 bg-slate-900 border border-amber-600 text-amber-300 rounded-lg px-3.5 py-2 text-xs leading-relaxed whitespace-normal break-words text-center shadow-xl"
+          >
             {roofDraftError}
           </div>
         )}
@@ -7118,7 +7852,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
 
       {/* Drafting dimensions and zoom controls */}
       <div className="absolute bottom-4 right-4 z-20 flex flex-col items-end gap-2">
-        {!isElevationWorkspace && (
+        {!isElevationWorkspace && Boolean(dimensionStart || recent) && (
           <form className="bg-slate-900 border border-slate-700 rounded p-2 text-xs shadow-xl" onSubmit={e=>{e.preventDefault();commitDimensions()}}>
             <label className="flex items-center gap-2">Dimensions ({state.settings.unitSystem==='metric'?'m':'ft'})
               <input aria-label="Dimensions" className="w-36 bg-slate-800 border rounded p-1" placeholder={(recent?.rectangle??rectangularDraft)?'Width,depth':'Length'} value={dimensionA} disabled={!recent&&!dimensionStart} onFocus={()=>{if(!draftDirection.current&&dimensionToward)draftDirection.current={...dimensionToward};}} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();setDimensionA('');setDimensionError('');draftDirection.current=null;e.currentTarget.blur();}}} onChange={e=>{setDimensionA(e.target.value);}}/>

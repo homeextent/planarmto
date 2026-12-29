@@ -90,10 +90,16 @@ test.describe('ELEV-R1-A Typed Exterior Elevation Workspace & PDF Assignment', (
     await page.keyboard.press('v');
     await expect(toolbar.getByRole('button', { name: 'Select & Move' })).toHaveAttribute('aria-pressed', 'true');
 
-    // Switching back to Level 1 restores Floor workspace and Dimensions input cleanly
+    // Switching back to Level 1 restores Floor workspace cleanly; idle Dimensions stays hidden until drafting starts (CAD-EDIT-R1 Option A1)
     await wsGroup.getByRole('button', { name: /Floor: Level 1/ }).click();
     await expect(page.getByRole('complementary', { name: 'Floor workspace inspector' })).toBeVisible();
-    await expect(page.getByLabel('Dimensions')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Floor layer visibility' })).toBeVisible();
+    await expect(page.getByLabel('Dimensions', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Wall Pen (Continuous)', exact: true }).click();
+    await page.locator('canvas').first().click({ position: { x: 260, y: 220 } });
+    await expect(page.getByLabel('Dimensions', { exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.getByLabel('Dimensions', { exact: true })).toHaveCount(0);
   });
 
   test('EA-V02 / EA-V03 / EA-V05 / EA-C03: multi-page PDF assignment to Elevation workspaces, independent scales & UTM-R1 trigger', async ({ page }) => {

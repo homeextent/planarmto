@@ -10,6 +10,7 @@ import {
   resolveDraftModifiers,
   resolveLineDimension,
   resolveRectangleDimension,
+  resolveRigidDragDelta,
   type DraftingGeometryProvider,
 } from '../src/components/cad';
 import type { Point } from '../src/engine/measurements/measurementTypes';
@@ -348,4 +349,77 @@ test('DimensionInputController: imperial/metric line & rectangle rubber-band res
   if (viaSession.ok && viaSession.kind === 'rectangle') {
     assert.deepEqual(viaSession.end, { x: 20, y: 10 });
   }
+});
+
+// ---------------------------------------------------------------------------
+// 5. RigidDragMath (CAD-EDIT-R1)
+// ---------------------------------------------------------------------------
+
+test('resolveRigidDragDelta: vertex > edge > grid > free priority, Ortho axis lock & Hold-S bypass', () => {
+  const dragged: Point[] = [
+    { x: 0, y: 0 },
+    { x: 10, y: 0 },
+  ];
+  const stationaryVerts: Point[] = [{ x: 20, y: 5 }];
+  const stationaryEdges: [Point, Point][] = [
+    [
+      { x: 0, y: 15 },
+      { x: 30, y: 15 },
+    ],
+  ];
+
+  // 1. Vertex snap within 15px (at 20 px/ft -> 0.75 ft tolerance) beats grid snap
+  const vSnap = resolveRigidDragDelta(10.3, 5.2, dragged, stationaryVerts, stationaryEdges, 20, {
+    ortho: false,
+    snapOverridden: false,
+    gridSnap: true,
+    gridSnapSize: 1,
+  });
+  assert.equal(vSnap.snapType, 'vertex');
+  assert.ok(Math.abs(vSnap.dx - 10) < 1e-9);
+  assert.ok(Math.abs(vSnap.dy - 5) < 1e-9);
+  assert.deepEqual(vSnap.snapPoint, { x: 20, y: 5 });
+
+  // 2. Edge snap within 12px (at 20 px/ft -> 0.6 ft tolerance)
+  const eSnap = resolveRigidDragDelta(3.2, 14.8, dragged, stationaryVerts, stationaryEdges, 20, {
+    ortho: false,
+    snapOverridden: false,
+    gridSnap: true,
+    gridSnapSize: 1,
+  });
+  assert.equal(eSnap.snapType, 'edge');
+  assert.ok(Math.abs(eSnap.dy - 15) < 1e-9);
+
+  // 3. Grid snap fallback when clear of stationary geometry
+  const gSnap = resolveRigidDragDelta(4.3, 2.7, dragged, stationaryVerts, stationaryEdges, 20, {
+    ortho: false,
+    snapOverridden: false,
+    gridSnap: true,
+    gridSnapSize: 0.5,
+  });
+  assert.equal(gSnap.snapType, 'grid');
+  assert.equal(gSnap.dx, 4.5);
+  assert.equal(gSnap.dy, 2.5);
+
+  // 4. Ortho axis lock constrains minor axis to 0
+  const oSnap = resolveRigidDragDelta(4.3, 1.1, dragged, [], [], 20, {
+    ortho: true,
+    snapOverridden: false,
+    gridSnap: true,
+    gridSnapSize: 0.5,
+  });
+  assert.equal(oSnap.dx, 4.5);
+  assert.equal(oSnap.dy, 0);
+
+  // 5. Hold-S (`snapOverridden`) bypasses vertex/edge/grid snaps completely while honoring Ortho
+  const holdS = resolveRigidDragDelta(10.3, 5.2, dragged, stationaryVerts, stationaryEdges, 20, {
+    ortho: false,
+    snapOverridden: true,
+    gridSnap: true,
+    gridSnapSize: 1,
+  });
+  assert.equal(holdS.snapType, 'free');
+  assert.equal(holdS.dx, 10.3);
+  assert.equal(holdS.dy, 5.2);
+  assert.equal(holdS.snapPoint, null);
 });
