@@ -16,6 +16,10 @@ import type {
   ToolConstraintSpec,
 } from '../cad';
 
+export function isFoundationPointTool(tool: ActiveTool): boolean {
+  return tool === 'foundation_pier';
+}
+
 export function isFoundationDrawingTool(tool: ActiveTool): boolean {
   return (
     tool === 'foundation_rectangle' ||
@@ -111,6 +115,8 @@ export function createFoundationGeometryProvider(
       if (miterPts) {
         miterPts.forEach((mp, idx) => addVertex(`${e.id}:m:${idx}`, mp));
       }
+    } else if ('point' in e) {
+      addVertex(`${e.id}:p`, e.point);
     }
   }
 

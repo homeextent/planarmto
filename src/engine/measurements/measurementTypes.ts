@@ -84,6 +84,7 @@ export type FoundationEntity = Identity & { foundation?:FoundationMetadata; scop
   | { kind: 'padFooting'|'slab'|'foundationRegion'; polygon: Point[]; depthFt: number | null; purpose: 'concrete'|'insulation'|'excavation'|'backfill'|'granular'; elevationFt: number | null }
   | { kind:'foundationTrench'; start:Point; end:Point; widthFt:number|null; heightFt:number|null; elevationFt:number|null }
   | { kind: 'foundationLine'; start: Point; end: Point; purpose: 'drainage'|'waterproofing'|'insulation'; heightFt?: number }
+  | { kind: 'foundationPier'; point: Point; purpose: 'helicalPier'; count: number }
 );
 export type SiteExcavationPreset = 'bulk_basement' | 'topsoil_strip';
 export type SiteTrenchPreset = 'water' | 'sanitary_storm' | 'hydro_gas' | 'general';
@@ -189,7 +190,7 @@ export type ScopeAssignment = { status: 'unquantified' } | { status: 'excluded';
 export const specialistKinds = ['roof','foundation','site'] as const;
 const allowed = {
   roof: ['roofPlane','roofEdge','roofOpening','roofSurface'],
-  foundation: ['foundationWall','stripFooting','padFooting','slab','foundationRegion','foundationLine','foundationTrench'],
+  foundation: ['foundationWall','stripFooting','padFooting','slab','foundationRegion','foundationLine','foundationTrench','foundationPier'],
   site: ['siteRegion','siteLine','siteCount']
 };
 const obj = (x: unknown): x is Record<string, any> => !!x && typeof x === 'object' && !Array.isArray(x);
@@ -363,6 +364,7 @@ export function validateSpecialistEntities(type: string, entities: unknown): ass
       case 'foundationWall': case 'stripFooting': case 'foundationTrench': check(line(e)&&positiveOrMissing(e.widthFt)&&positiveOrMissing(e.heightFt)&&finiteOrMissing(e.elevationFt),'foundation line assembly'); break;
       case 'padFooting': case 'slab': case 'foundationRegion': check(polygon(e.polygon)&&positiveOrMissing(e.depthFt)&&finiteOrMissing(e.elevationFt)&&['concrete','insulation','excavation','backfill','granular'].includes(e.purpose)&&(!['padFooting','slab'].includes(e.kind)||e.purpose==='concrete'),'foundation region'); break;
       case 'foundationLine': check(line(e)&&['drainage','waterproofing','insulation'].includes(e.purpose)&&(e.heightFt===undefined||num(e.heightFt)&&e.heightFt>0),'foundation linear feature'); break;
+      case 'foundationPier': check(point(e.point)&&Number.isSafeInteger(e.count)&&e.count>0&&e.purpose==='helicalPier','foundation pier'); break;
       case 'siteRegion': check(polygon(e.polygon)&&positiveOrMissing(e.depthFt)&&finiteOrMissing(e.elevationFt)&&['hardscape','excavation','fill','deck','landscape','reference'].includes(e.purpose),'site region'); break;
       case 'siteLine': check(siteLineGeometryValid(e)&&['trench','fence','curb','drainage','ledger','railing','open','retainingWall'].includes(e.purpose)&&(e.heightFt===undefined||positiveOrMissing(e.heightFt))&&(e.widthFt===undefined||positiveOrMissing(e.widthFt))&&(e.depthFt===undefined||positiveOrMissing(e.depthFt))&&(e.depthMode===undefined||(e.purpose==='trench'&&(e.depthMode==='uniform'||e.depthMode==='sloped')))&&(e.startDepthFt===undefined||(e.purpose==='trench'&&positiveOrMissing(e.startDepthFt)))&&(e.endDepthFt===undefined||(e.purpose==='trench'&&positiveOrMissing(e.endDepthFt)))&&(e.parentId===undefined||['ledger','railing','open'].includes(e.purpose)),'site line'); break;
       case 'siteCount': check(point(e.point)&&Number.isSafeInteger(e.count)&&e.count>0&&['post','bollard','catchBasin'].includes(e.purpose),'site count'); break;

@@ -392,7 +392,7 @@ test('RETAIL-SYNC-R1: preserveManualOverrides protects manual_override entries w
   assert.equal(overwritePreview.applicableEntries[keyManual]?.materialRate, 0.98);
 });
 
-test('RETAIL-SYNC-R1: 157-row Ontario retail CSV (114 original + 43 Site C1D-A/B, 10 HD priced + 147 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
+test('RETAIL-SYNC-R1: 163-row Ontario retail CSV (114 original + 43 Site C1D-A/B + 6 Foundation CMU/Piers, 10 HD priced + 153 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
   const hdSampleRates: Record<string, { rate: number; sku: string }> = {
     'lumber.subfloor_sheathing::3/4" t&g osb subfloor::standard::floor subfloor decking::SF': { rate: 0.98, sku: '1000427607' },
     'lumber.subfloor_sheathing::3/4" t&g plywood subfloor::standard::floor subfloor decking::SF': { rate: 1.92, sku: '1000404057' },
@@ -446,9 +446,9 @@ test('RETAIL-SYNC-R1: 157-row Ontario retail CSV (114 original + 43 Site C1D-A/B
     { preserveManualOverrides: true }
   );
 
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 157);
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 163);
   assert.equal(preview.counts.newEntries, 10);
-  assert.equal(preview.counts.skipped, 147);
+  assert.equal(preview.counts.skipped, 153);
   assert.equal(preview.counts.unitMismatches, 0);
   assert.equal(preview.counts.preservedManualOverrides, 0);
   assert.equal(Object.keys(preview.applicableEntries).length, 10);
@@ -713,4 +713,139 @@ test('RETAIL-SYNC-R1: resolveStandardCatalogueVariantForRow deterministically re
     const resolved = resolveStandardCatalogueVariantForRow(c.row);
     assert.equal(resolved?.specification, c.expectedSpec, `Mismatch for ${c.row.specification}`);
   }
+});
+
+test('FND-BLK-PIER-R1: CMU cmu_blocks 4-stage conversion (1.125 blocks/SF, Option A pricingQuantity), Tier 2 pricing, unseeded custom CMU guard & TIG 20-column CSV', async () => {
+  const { addWorkspace, replaceSpecialistEntities } = await import('../src/engine/workspaceController');
+  const {
+    DEFAULT_FOUNDATION_DRAFT_OPTIONS,
+    commitFoundationPier,
+    commitFoundationWalls,
+    polygonToWallSegments,
+    updateFoundationWalls,
+  } = await import('../src/engine/measurements/foundation/foundationGraphController');
+
+  let seq = 0;
+  const nextId = () => `cat_fnd_${++seq}`;
+
+  const cmuOpts = {
+    ...DEFAULT_FOUNDATION_DRAFT_OPTIONS,
+    wallMaterial: 'concrete block',
+    wallWidthFt: 12 / 12,
+    wallHeightFt: 8,
+    wallReference: 'exterior' as const,
+    includeStripFooting: true,
+    stripFootingWidthFt: 2,
+    stripFootingDepthFt: 1,
+  };
+  const segs = polygonToWallSegments(
+    [
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 20, y: 10 },
+      { x: 0, y: 10 },
+    ],
+    cmuOpts.wallWidthFt,
+    'exterior'
+  );
+  let { entities, selectedIds: wallIds } = commitFoundationWalls([], segs, cmuOpts, nextId);
+  entities = updateFoundationWalls(entities, [wallIds[0]], {
+    wallOpenings: [{ id: nextId(), offsetFt: 4, widthFt: 3, sillFt: 3, heightFt: 4 }],
+  });
+  entities = commitFoundationPier(
+    entities,
+    { x: 5, y: 5 },
+    { pierMaterial: 'helical pier standard', pierCount: 4 },
+    nextId
+  ).entities;
+  entities = commitFoundationPier(
+    entities,
+    { x: 15, y: 5 },
+    { pierMaterial: 'helical pier heavy', pierCount: 2 },
+    nextId
+  ).entities;
+
+  let doc = createProjectDocument(createBlankProject(), 'floor-1');
+  doc = addWorkspace(doc, 'fdn-1', 'CMU & Pier Foundation', 'foundation');
+  doc = replaceSpecialistEntities(doc, 'fdn-1', entities);
+
+  const report = buildProjectTakeoffReport(doc, { scopeMode: 'project' });
+  const cmuRow = report.rows.find((r) => r.catalogueKey === 'foundation.masonry.cmu_wall')!;
+  const stripRow = report.rows.find((r) => r.catalogueKey === 'foundation.concrete.footing')!;
+  const pierRows = report.rows.filter((r) => r.catalogueKey === 'foundation.helical_pier');
+
+  assert.ok(cmuRow, 'Expected CMU wall row');
+  assert.ok(stripRow, 'Expected poured concrete strip footing row');
+  assert.equal(
+    report.rows.filter((r) => r.catalogueKey === 'foundation.concrete.wall').length,
+    0,
+    'CMU wall must emit zero poured wall concrete CY'
+  );
+  assert.equal(pierRows.length, 2);
+
+  // Stage 1..4 verification (Option A): 436 SF net -> 5% waste -> 457.80 SF -> 515.025 exact blocks -> 516 purchase blocks
+  assert.equal(cmuRow.tradePackageId, 'foundation_concrete');
+  assert.equal(cmuRow.measurementUnit, 'SF');
+  assert.ok(Math.abs(cmuRow.measuredSubtotal - 436) < 1e-6);
+  assert.equal(cmuRow.wastePercent, 5);
+  assert.ok(Math.abs((cmuRow.adjustedQuantity ?? 0) - 457.8) < 1e-6);
+  assert.equal(cmuRow.pricingBasisUnit, 'EA');
+  assert.ok(Math.abs((cmuRow.pricingQuantity ?? 0) - 515.025) < 1e-6);
+  assert.equal(cmuRow.finalPurchaseQuantity, 516);
+  assert.equal(cmuRow.finalPurchaseUnit, 'blocks (16"×8")');
+
+  // Tier 2 canonical pricing from STANDARD_MATERIAL_CATALOGUE_VARIANTS
+  const cmu12Variant = STANDARD_MATERIAL_CATALOGUE_VARIANTS.find(
+    (v) => v.specialistCode === 'foundation.wall.cmu.12in.sf'
+  )!;
+  const stdPierVariant = STANDARD_MATERIAL_CATALOGUE_VARIANTS.find(
+    (v) => v.specialistCode === 'foundation.pier.helical.standard.ea'
+  )!;
+  const heavyPierVariant = STANDARD_MATERIAL_CATALOGUE_VARIANTS.find(
+    (v) => v.specialistCode === 'foundation.pier.helical.heavy.ea'
+  )!;
+  const stripVariant = STANDARD_MATERIAL_CATALOGUE_VARIANTS.find(
+    (v) => v.specialistCode === 'foundation.footing.strip.concrete'
+  )!;
+
+  const pricing = evaluateTakeoffMaterialPricing(report.rows, {
+    currency: 'CAD',
+    entries: {
+      [cmu12Variant.materialVariantKey]: { materialRate: 4.5, unit: 'EA', source: 'csv_import' },
+      [stdPierVariant.materialVariantKey]: { materialRate: 280, unit: 'EA', source: 'csv_import' },
+      [heavyPierVariant.materialVariantKey]: { materialRate: 420, unit: 'EA', source: 'csv_import' },
+      [stripVariant.materialVariantKey]: { materialRate: 245, unit: 'CY', source: 'csv_import' },
+    },
+  });
+
+  assert.equal(pricing.completeness, 'complete');
+  assert.equal(pricing.pricedRowCount, 4);
+  assert.equal(pricing.unpricedRowCount, 0);
+  assert.ok(
+    Math.abs((pricing.byVariantKey[cmuRow.materialVariantKey].estimatedMaterialValue ?? 0) - 515.025 * 4.5) < 1e-6
+  );
+
+  // Unseeded custom CMU width stays undefined (never guessed across nominal widths)
+  const customCmuResolved = resolveStandardCatalogueVariantForRow({
+    materialVariantKey: 'foundation.masonry.cmu_wall::concrete block (cmu) · 6.00 in::t=0.5000ft::foundation concrete block (cmu) wall::SF',
+    catalogueKey: 'foundation.masonry.cmu_wall',
+    specification: 'Concrete block (CMU) · 6.00 in',
+    pricingBasisUnit: 'EA',
+    sourceProvenance: [{ specialistCode: 'foundation.wall.cmu.custom.sf' }],
+  });
+  assert.equal(customCmuResolved, undefined);
+
+  // Protected TIG Estimating CSV Handoff Contract: exact 20 priced columns preserved
+  const csv = generateTakeoffCsv({
+    report,
+    exportRows: report.rows,
+    totalVisibleRowCount: report.rows.length,
+    includePricing: true,
+    pricingSummary: pricing,
+    exportDateIso: '2026-12-29T12:00:00Z',
+  });
+  const headerLine = csv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
+  assert.ok(headerLine, 'Expected Section 2 main material schedule header');
+  assert.equal(headerLine.split(',').length, 20);
+  assert.ok(csv.includes('blocks (16""×8"")') || csv.includes('blocks (16"×8")'));
 });

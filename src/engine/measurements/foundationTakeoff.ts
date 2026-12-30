@@ -3,7 +3,7 @@ import type {FoundationAssemblyRecord} from './foundationAssemblyModel';
 import type {FoundationEntity,QuantityContribution,QuantityUnit} from './measurementTypes';
 import {formatFoundationQuantity} from './foundationUnits';
 
-export type TakeoffCategory='Concrete'|'Granular materials'|'Insulation'|'Waterproofing'|'Drainage'|'Other materials'|'Informational';
+export type TakeoffCategory='Concrete'|'Masonry / Block'|'Piers & Piles'|'Granular materials'|'Insulation'|'Waterproofing'|'Drainage'|'Other materials'|'Informational';
 export type FoundationTakeoffRow={
   key:string;category:TakeoffCategory;code:string;material:string;unit:QuantityUnit;
   thicknessFt?:number|null;diameterFt?:number|null;pipeMaterial?:string;perforation?:string;
@@ -12,6 +12,8 @@ export type FoundationTakeoffRow={
 
 function categoryOf(code:string,unit:QuantityUnit):TakeoffCategory{
   if(unit==='BF')return 'Informational';
+  if(code.includes('.cmu.'))return 'Masonry / Block';
+  if(code.includes('.pier.'))return 'Piers & Piles';
   if(code.includes('.concrete')||code==='foundation.footing.pad.count')return 'Concrete';
   if(code.includes('.granular.'))return 'Granular materials';
   if(code.includes('.insulation.'))return 'Insulation';
@@ -32,7 +34,12 @@ export function groupFoundationTakeoff(ledger:QuantityContribution[],entities:Fo
     const material=entity.foundation?.material.trim()||'Material unspecified';
     const category=categoryOf(record.code,record.unit);
     const insulation='purpose' in entity&&entity.purpose==='insulation';
-    const thicknessFt=insulation?('polygon' in entity?entity.depthFt:entity.foundation?.coverage?.thicknessFt??null):undefined;
+    const isCustomCmu=record.code==='foundation.wall.cmu.custom.sf'&&entity.kind==='foundationWall';
+    const thicknessFt=insulation
+      ? ('polygon' in entity?entity.depthFt:entity.foundation?.coverage?.thicknessFt??null)
+      : isCustomCmu
+        ? entity.widthFt
+        : undefined;
     const drainage=ownedDrainage.get(entity.id)?.specifications.drainage;
     const spec=drainage?.status==='included'?drainage.specification:undefined;
     const attrs=spec?.attributes?.value;
@@ -52,6 +59,9 @@ export function groupFoundationTakeoff(ledger:QuantityContribution[],entities:Fo
 }
 
 export function describeFoundationTakeoff(row:FoundationTakeoffRow,metric:boolean){
+  if(row.code==='foundation.wall.cmu.8in.sf')return '8" Concrete Block (CMU) Wall';
+  if(row.code==='foundation.wall.cmu.10in.sf')return '10" Concrete Block (CMU) Wall';
+  if(row.code==='foundation.wall.cmu.12in.sf')return '12" Concrete Block (CMU) Wall';
   const label=Object.values(foundationMaterialCatalogue).flat().find(([id])=>id===row.material)?.[1]??row.material;
   const section=(value:number|null,missing:string)=>value===null?missing:
     formatFoundationQuantity(value*(metric?304.8:12),metric?'mm':'in',false);

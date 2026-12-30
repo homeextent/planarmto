@@ -219,6 +219,14 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   { code: 'site.deck.cedar.sf', unit: 'SF', specification: 'Cedar Deck' },
   { code: 'site.deck.ledger.lf', unit: 'LF', specification: 'Deck Ledger (House Attachment)' },
   { code: 'site.deck.railing.lf', unit: 'LF', specification: 'Deck Guardrail / Railing' },
+
+  // --- 13. FOUNDATION CONCRETE BLOCK (CMU) & HELICAL PIERS (FND-BLK-PIER-R1 — 6 variants; 157 keys above untouched) ---
+  { code: 'foundation.wall.cmu.8in.sf', unit: 'SF', specification: '8" Concrete Block (CMU) Wall' },
+  { code: 'foundation.wall.cmu.10in.sf', unit: 'SF', specification: '10" Concrete Block (CMU) Wall' },
+  { code: 'foundation.wall.cmu.12in.sf', unit: 'SF', specification: '12" Concrete Block (CMU) Wall' },
+  { code: 'foundation.pier.helical.standard.ea', unit: 'EA', specification: 'Helical Pier — Standard Residential (2-7/8" Shaft)' },
+  { code: 'foundation.pier.helical.heavy.ea', unit: 'EA', specification: 'Helical Pier — Heavy-Duty Structural (3-1/2" Shaft)' },
+  { code: 'foundation.pier.helical.deck.ea', unit: 'EA', specification: 'Helical Pier — Deck / Porch Light-Duty (2-3/8" Shaft)' },
 ];
 
 export const STANDARD_MATERIAL_CATALOGUE_VARIANTS: readonly StandardCatalogueVariant[] =
@@ -618,6 +626,33 @@ export function resolveStandardCatalogueVariantForRow(
       }
       if (haystack.includes('pressure') || haystack.includes('treated')) {
         return findCandidateBySpec(candidates, (s) => s.includes('pressure'));
+      }
+      return undefined;
+
+    case 'foundation.masonry.cmu_wall':
+      if (codes.includes('foundation.wall.cmu.custom.sf')) {
+        return undefined;
+      }
+      if (haystack.includes('12"') || haystack.includes('12in')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('12"'));
+      }
+      if (haystack.includes('10"') || haystack.includes('10in')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('10"'));
+      }
+      if (haystack.includes('8"') || haystack.includes('8in')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('8"'));
+      }
+      return undefined;
+
+    case 'foundation.helical_pier':
+      if (haystack.includes('heavy') || haystack.includes('3-1/2')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('heavy-duty'));
+      }
+      if (haystack.includes('deck') || haystack.includes('porch') || haystack.includes('2-3/8')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('deck'));
+      }
+      if (haystack.includes('standard') || haystack.includes('2-7/8')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('standard residential'));
       }
       return undefined;
 

@@ -89,6 +89,7 @@ export const FloorFixtureCard: React.FC<FloorFixtureCardProps> = ({
 
   const beams = stamps.filter((s) => s.type === 'beam_segment');
   const columns = stamps.filter((s) => s.type === 'column_post');
+  const legacyPiers = stamps.filter((s) => s.type === 'helical_pier');
   const stairs = stamps.filter((s) => s.type === 'stair_run');
   const panels = stamps.filter((s) => s.type === 'electrical_panel');
   const waterHeaters = stamps.filter((s) => s.type === 'plumbing_water_heater');
@@ -209,6 +210,14 @@ export const FloorFixtureCard: React.FC<FloorFixtureCardProps> = ({
       </summary>
 
       <div className="px-2.5 pb-3 space-y-2.5 border-t border-slate-800 pt-2.5">
+        {legacyPiers.length > 0 && (
+          <p
+            role="status"
+            className="rounded-lg border border-amber-700/60 bg-amber-950/35 px-2.5 py-2 text-[11px] text-amber-200 leading-relaxed"
+          >
+            Helical piers are now measured in the Foundation workspace to prevent double-counting. Delete this legacy Floor stamp and place helical piers in a Foundation workspace.
+          </p>
+        )}
         {/* Structural Beam Controls */}
         {beams.length > 0 && (
           <div className="space-y-2">

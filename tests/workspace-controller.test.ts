@@ -71,8 +71,29 @@ test('history selection retains only original Roof IDs and preserves frozen work
   const underlay: SelectionState = { type: 'underlay', id: 'underlay_main' };
   const withUnderlay = { ...after, geometry: { ...after.geometry, underlay: blueprint() } };
   assert.equal(reconcileHistorySelection(underlay, withUnderlay, withUnderlay), underlay);
-  const foundationWorkspace = { ...withUnderlay, type: 'foundation' as const };
-  assert.deepEqual(reconcileHistorySelection(underlay, foundationWorkspace, foundationWorkspace), none);
+  // FND-BLK-PIER-R1 (UX-HIST-01): Foundation Option B retains valid underlay, annotation, and foundation selections across Undo/Redo
+  const foundationPier = {
+    id: 'fdn-pier-1',
+    physicalId: 'fdn-pier-1',
+    assemblyId: 'fdn-pier-1',
+    source: { reference: 'Foundation helical pier' },
+    kind: 'foundationPier' as const,
+    purpose: 'helicalPier' as const,
+    point: { x: 4, y: 6 },
+    count: 2,
+    foundation: { version: 1 as const, wallGraphVersion: 2 as const, material: 'helical pier standard' },
+  };
+  const foundationWorkspace = {
+    ...withUnderlay,
+    type: 'foundation' as const,
+    measurements: [foundationPier],
+  };
+  assert.equal(reconcileHistorySelection(underlay, foundationWorkspace, foundationWorkspace), underlay);
+  const fdnSel: SelectionState = { type: 'foundation', id: foundationPier.id };
+  assert.equal(reconcileHistorySelection(fdnSel, foundationWorkspace, foundationWorkspace), fdnSel);
+  const missingFdnSel: SelectionState = { type: 'foundation', id: 'fdn-missing' };
+  assert.deepEqual(reconcileHistorySelection(missingFdnSel, foundationWorkspace, foundationWorkspace), none);
+  assert.deepEqual(reconcileHistorySelection(single, foundationWorkspace, foundationWorkspace), none);
 
   // SITE-C1D-A (UX-HIST-01): Site workspaces retain valid underlay, annotation, and site selections across Undo/Redo
   const siteEntity = {

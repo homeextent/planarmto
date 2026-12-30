@@ -31,8 +31,8 @@ function selectedIds(selection: SelectionState): readonly string[] {
   }
   if (!Array.isArray(ids) || !ids.length || new Set(ids).size !== ids.length) return [];
   for (const entry of ids) if (!hasId(entry)) return [];
-  if (id !== undefined && (ids.length !== 1 || id !== ids[0])) return [];
-  if (selection.type !== 'roof' && selection.type !== 'elevation' && selection.type !== 'site' && selection.type !== 'multiple' && id === undefined) return [];
+  if (id !== undefined && id !== null && (id !== ids[0] || (ids.length !== 1 && selection.type !== 'foundation'))) return [];
+  if (selection.type !== 'roof' && selection.type !== 'foundation' && selection.type !== 'elevation' && selection.type !== 'site' && selection.type !== 'multiple' && id === undefined) return [];
   return ids;
 }
 
@@ -43,13 +43,21 @@ export function reconcileHistorySelection(
   previous: EstimatingWorkspace,
 ): SelectionState {
   const none: SelectionState = { type: 'none' };
-  if (restored.type !== 'floor' && restored.type !== 'roof' && restored.type !== 'elevation' && restored.type !== 'site') return none;
+  if (restored.type !== 'floor' && restored.type !== 'roof' && restored.type !== 'foundation' && restored.type !== 'elevation' && restored.type !== 'site') return none;
   const ids = selectedIds(selection);
   if (!ids.length) return none;
 
   const { geometry } = restored;
   if (selection.type === 'underlay') {
     return ids[0] === underlayId && geometry.underlay ? selection : none;
+  }
+  if (restored.type === 'foundation') {
+    if (selection.type === 'annotation') {
+      return hasUniqueMatch(geometry.annotations ?? [], ids[0]) ? selection : none;
+    }
+    if (selection.type !== 'foundation') return none;
+    const counts = countIds(restored.measurements);
+    return ids.every(id => counts.get(id) === 1) ? selection : none;
   }
   if (restored.type === 'site') {
     if (selection.type === 'annotation') {

@@ -50,6 +50,7 @@ import {
 } from './components/FoundationToolbar';
 import {
   commitFoundationPadFooting,
+  commitFoundationPier,
   commitFoundationSlab,
   commitFoundationSpecialist,
   commitFoundationWalls,
@@ -807,6 +808,24 @@ function AppContent() {
       if (!handleFoundationChange(res.entities)) return false;
       if (res.selectedIds.length > 0) {
         setSelection({ type: 'foundation', id: res.selectedIds[0], ids: res.selectedIds });
+      }
+      return true;
+    },
+    [foundationEntities, foundationDraftOptions, handleFoundationChange]
+  );
+
+  const handleFoundationCommitPier = useCallback(
+    (point: { x: number; y: number }): boolean => {
+      if (!foundationEntities) return false;
+      const res = commitFoundationPier(
+        foundationEntities,
+        point,
+        foundationDraftOptions,
+        uuidv4
+      );
+      if (!handleFoundationChange(res.entities)) return false;
+      if (res.selectedIds.length > 0) {
+        setSelection({ type: 'foundation', id: res.selectedIds[0] });
       }
       return true;
     },
@@ -1723,7 +1742,7 @@ function AppContent() {
             workspaceHistoryRevision={historyRevision}
             tapeReferenceRequest={tapeReferenceRequest}
             highlightedGableId={highlightedGableId}
-            historyRevision={activeWorkspace.type==='floor'||activeWorkspace.type==='roof'||activeWorkspace.type==='elevation'||activeWorkspace.type==='site'?historyRevision:0}
+            historyRevision={activeWorkspace.type==='floor'||activeWorkspace.type==='roof'||activeWorkspace.type==='foundation'||activeWorkspace.type==='elevation'||activeWorkspace.type==='site'?historyRevision:0}
             foundationEntities={foundationEntities}
             foundationAreaMode={foundationAreaMode}
             foundationDraftOptions={foundationDraftOptions}
@@ -1732,6 +1751,7 @@ function AppContent() {
             onFoundationCommitPerimeter={handleFoundationCommitPerimeter}
             onFoundationCommitSlab={handleFoundationCommitSlab}
             onFoundationCommitPad={handleFoundationCommitPad}
+            onFoundationCommitPier={handleFoundationCommitPier}
             onFoundationCommitSpecialist={handleFoundationCommitSpecialist}
             siteEntities={siteEntities}
             siteAreaMode={siteAreaMode}

@@ -301,9 +301,7 @@ Do not resurrect historical selections.
 
 Clear invalid or partially invalid selections conservatively and invalidate incompatible source-dependent drafts and previews.
 
-Roof, Floor, and Exterior Elevation adoption is accepted (`UX-HIST-01` & `ELEV-R1-B`/`C`).
-
-Foundation Option B retains selection-clearing behavior on Undo/Redo (`reconcileHistorySelection` in `src/engine/historySelection.ts` does not yet retain Foundation selections). Any future Foundation adoption requires separate authorization.
+Roof, Floor, Exterior Elevation, Site, and Foundation Option B adoption is accepted (`UX-HIST-01`, `ELEV-R1-B`/`C`, `SITE-C1D-A/B`, and `FND-BLK-PIER-R1` in `src/engine/historySelection.ts`).
 
 ### UWS-DRF-07 — Primitive Drawing Tool Geometry & Snapping Contracts
 
@@ -500,7 +498,7 @@ Legend:
 | DRF-03 — Object Snap Tracking | A | A | A | A | A | OST-A & Roof Stage 3 (PR #69); OST-B (PR #18); Elevation OST (PR #34); Foundation Stage 1–2 (`PR #66`–`#67`); Site Phase 1–2 (`SITE-C1D-A/B`, `siteCanvasAdapter.ts`) |
 | DRF-04 — Temporary hold-S override | A | A | A | A | A | Accepted across all 5 active workspaces via Stage 1 `DraftingModifierController` (`PR #66`–`#69`, `SITE-C1D-A/B`) |
 | DRF-05 — Selection and editing | A | A | A | A | A | Accepted workspace behavior; Floor C.1S-B2 & C.1E; Elevation ELEV-R1-C (PR #35); UWS-SEL-01 (PR #45); Stages 2–3; Site Phase 1–2 (`SITE-C1D-A/B`) |
-| DRF-06 — History selection retention | D | A | A | A | A | UX-HIST-01; Elevation ELEV-R1-B/C; Site Phase 1–2 (`SITE-C1D-A/B` in `historySelection.ts`); Foundation selection-clearing preserved |
+| DRF-06 — History selection retention | A | A | A | A | A | UX-HIST-01; Elevation ELEV-R1-B/C; Site Phase 1–2 (`SITE-C1D-A/B`); Foundation Option B (`FND-BLK-PIER-R1` in `historySelection.ts`) |
 | DRF-07 — Primitive drawing tool geometry & snapping contracts | A | A | A | A | A | Codified in `UX-POLISH-R1` ([PR #37](https://github.com/homeextent/planarmto/pull/37)); adopted in Site Phase 1–2 (`SITE-C1D-A/B`) |
 | CON-01, 02 — Geometry reuse and supported relationships | A | A | A | A | A | Foundation Option B; DER-B–F & Roof Option B; Floor C.1E; Elevation; Site Phase 1–2 (`SITE-C1D-A/B` derived Sub-Base/Topsoil & synced Deck perimeter edges) |
 | CON-03, 04, 05 — Defaults, independence and exceptions | A | A | A | A | A | Foundation Option B; Roof Stage 3 & Option B; Floor C.1E; Elevation; Site Phase 1–2 (`SITE-C1D-A/B` opt-in layers, default `'open'` Deck edges & explicit exclusions) |

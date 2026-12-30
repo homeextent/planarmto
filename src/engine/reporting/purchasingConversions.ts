@@ -137,7 +137,11 @@ export function computeRowPurchasingConversion(
   } = input;
 
   const defaultPricingUnit: QuantityUnit =
-    conversionKind === 'roof_squares_bundles' ? 'SQ' : measurementUnit;
+    conversionKind === 'roof_squares_bundles'
+      ? 'SQ'
+      : conversionKind === 'cmu_blocks'
+        ? 'EA'
+        : measurementUnit;
 
   // Informational or withheld quantities NEVER enter purchasing conversion.
   if (
@@ -390,6 +394,26 @@ export function computeRowPurchasingConversion(
         finalPurchaseUnit: 'CY',
         conversionConfidence: 'none',
         conversionFormula: 'Exact adjusted volume (CY)',
+      };
+    }
+
+    case 'cmu_blocks': {
+      // Standard modular hollow CMU (16" × 8" nominal face including 3/8" mortar joint) = 8/9 SF/block => 1.125 blocks/SF.
+      const blocksPerSf = 1.125;
+      const exactBlocks = adjustedQuantity * blocksPerSf;
+      const blocks = Math.ceil(exactBlocks);
+      return {
+        wastePercent,
+        wasteSource,
+        overrideOnPreCountedWarning,
+        adjustedQuantity,
+        pricingQuantity: exactBlocks,
+        pricingBasisUnit: 'EA',
+        finalPurchaseQuantity: blocks,
+        finalPurchaseUnit: 'blocks (16"×8")',
+        secondaryPurchaseNote: `${exactBlocks.toFixed(1)} exact blocks (1.125/SF)`,
+        conversionConfidence: 'default_preset_assumed',
+        conversionFormula: `ceil(${adjustedQuantity.toFixed(2)} SF × 1.125 blocks/SF) = ${blocks} blocks`,
       };
     }
 

@@ -13,6 +13,7 @@
  */
 
 import type { FoundationEntity, Point, WallOpening } from '../measurementTypes';
+import type { FoundationPierMaterialId } from '../foundationMaterialCatalogue';
 import { getVariableOffsetPolygon, isPointInPolygon } from '../../cadMath';
 import { validateFoundationTopology } from '../foundationTopology';
 import {
@@ -23,6 +24,8 @@ import {
   type SlabEntity,
   type WallEntity,
 } from './foundationWallGraph';
+
+export type PierEntity = Extract<FoundationEntity, { kind: 'foundationPier' }>;
 
 export type WallPlacementReference = 'exterior' | 'centreline' | 'interior';
 
@@ -44,6 +47,8 @@ export interface FoundationDraftOptions {
   granularDepthFt: number;
   padDepthFt: number;
   padMaterial: string;
+  pierMaterial: FoundationPierMaterialId;
+  pierCount: number;
 }
 
 export const DEFAULT_FOUNDATION_DRAFT_OPTIONS: FoundationDraftOptions = {
@@ -64,6 +69,8 @@ export const DEFAULT_FOUNDATION_DRAFT_OPTIONS: FoundationDraftOptions = {
   granularDepthFt: 6 / 12,
   padDepthFt: 10 / 12,
   padMaterial: 'poured concrete',
+  pierMaterial: 'helical pier standard',
+  pierCount: 1,
 };
 
 export interface FoundationCommitResult {
@@ -329,7 +336,8 @@ export function commitFoundationWalls(
     }
   }
 
-  // Attach default strip footings to newly created walls if enabled
+  // Attach default strip footings to newly created walls if enabled.
+  // Strip footings under CMU or poured walls are always poured concrete (`foundation.footing.strip.concrete` CY).
   const addedFootings: FoundationEntity[] = [];
   if (options.includeStripFooting) {
     for (const pw of partitionedWalls) {
@@ -339,7 +347,7 @@ export function commitFoundationWalls(
           pw,
           options.stripFootingWidthFt,
           options.stripFootingDepthFt,
-          options.wallMaterial,
+          'poured concrete',
           undefined,
           createId()
         )
@@ -463,7 +471,7 @@ export function toggleWallStripFooting(
         wall,
         config.widthFt,
         config.depthFt,
-        config.material ?? wall.foundation?.material ?? 'poured concrete',
+        config.material ?? 'poured concrete',
         stepDrop,
         createId()
       )
@@ -835,6 +843,45 @@ export function commitFoundationPadFooting(
 }
 
 /**
+ * Commit a single-click Foundation Helical Pier (`foundationPier`, `EA`).
+ */
+export function commitFoundationPier(
+  existing: readonly FoundationEntity[],
+  point: Point,
+  options: Pick<FoundationDraftOptions, 'pierMaterial' | 'pierCount'>,
+  createId: () => string
+): FoundationCommitResult {
+  const id = createId();
+  const safeCount =
+    Number.isSafeInteger(options.pierCount) && options.pierCount >= 1
+      ? options.pierCount
+      : 1;
+  const material = options.pierMaterial || 'helical pier standard';
+
+  const pier: PierEntity = {
+    id,
+    physicalId: id,
+    assemblyId: id,
+    source: { reference: 'Foundation helical pier' },
+    kind: 'foundationPier',
+    purpose: 'helicalPier',
+    point: { x: point.x, y: point.y },
+    count: safeCount,
+    scopeApplicability: { status: 'included' },
+    foundation: {
+      version: 1,
+      wallGraphVersion: 2,
+      material,
+    },
+  };
+
+  return {
+    entities: [...existing, pier],
+    selectedIds: [id],
+  };
+}
+
+/**
  * Commit standalone Foundation Granular Base (`foundation_granular`).
  * Earthworks (Area excavation, Trench excavation, Backfill) live in Site (`SITE-C1D-A`).
  */
@@ -1166,6 +1213,13 @@ export function translateFoundationEntities(
       return {
         ...e,
         polygon: e.polygon.map(shiftPoint),
+        ...(nextFoundation ? { foundation: nextFoundation } : {}),
+      };
+    }
+    if ('point' in e) {
+      return {
+        ...e,
+        point: shiftPoint(e.point),
         ...(nextFoundation ? { foundation: nextFoundation } : {}),
       };
     }
