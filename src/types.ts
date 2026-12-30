@@ -670,7 +670,7 @@ export interface ProjectSettings {
 }
 
 export type ActiveTool =
-  | 'foundation_rectangle' | 'foundation_perimeter' | 'foundation_wall' | 'foundation_strip' | 'foundation_pad' | 'foundation_slab' | 'foundation_granular' | 'foundation_insulation' | 'foundation_vertical_insulation' | 'foundation_waterproofing' | 'foundation_drainage'
+  | 'foundation_rectangle' | 'foundation_perimeter' | 'foundation_wall' | 'foundation_strip' | 'foundation_pad' | 'foundation_slab' | 'foundation_pier' | 'foundation_granular' | 'foundation_insulation' | 'foundation_vertical_insulation' | 'foundation_waterproofing' | 'foundation_drainage'
   | 'site_excavation' | 'site_trench' | 'site_fill' | 'site_hardscape' | 'site_landscape' | 'site_retaining_wall' | 'site_fence' | 'site_curb' | 'site_drainage' | 'site_deck' | 'site_count' | 'site_deck_edge'
   | 'roof_generate' | 'roof_plane' | 'roof_edge' | 'roof_flip_end' | 'roof_opening' | 'roof_soffit' | 'roof_insulation' | 'roof_vertex'
   | 'elevation_surface_polygon' | 'elevation_surface_rect' | 'elevation_divide_surface' | 'elevation_opening_rect' | 'elevation_opening_polygon' | 'elevation_linear'

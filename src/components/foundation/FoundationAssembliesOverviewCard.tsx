@@ -151,13 +151,15 @@ export const FoundationAssembliesOverviewCard: React.FC<
               <span className="text-[10px] font-mono text-slate-400 shrink-0">
                 {'polygon' in e
                   ? formatFoundationQuantity(projectedArea(e.polygon), 'SF', metric)
-                  : 'start' in e
-                    ? formatFoundationQuantity(
-                        Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y),
-                        'LF',
-                        metric
-                      )
-                    : ''}
+                  : 'point' in e
+                    ? `${e.count} EA`
+                    : 'start' in e
+                      ? formatFoundationQuantity(
+                          Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y),
+                          'LF',
+                          metric
+                        )
+                      : ''}
               </span>
             </button>
           ))}

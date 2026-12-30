@@ -10,6 +10,7 @@ import { createFoundationGeometryProvider } from '../src/components/foundation/f
 import {
   DEFAULT_FOUNDATION_DRAFT_OPTIONS,
   commitFoundationPadFooting,
+  commitFoundationPier,
   commitFoundationSlab,
   commitFoundationSpecialist,
   commitFoundationWalls,
@@ -25,6 +26,10 @@ import {
   translateFoundationEntities,
   updateFoundationWalls,
 } from '../src/engine/measurements/foundation/foundationGraphController';
+import { foundationWindowSelection } from '../src/engine/measurements/foundationSelection';
+import { reconcileHistorySelection } from '../src/engine/historySelection';
+import { measureFloor } from '../src/engine/measurements/floor/measureFloor';
+import { deserializeProjectDocument, serializeProjectDocument } from '../src/engine/projectDocument';
 import {
   detectClosedWallLoops,
   type WallEntity,
@@ -790,4 +795,326 @@ test('CAD-EDIT-R1: Foundation rigid translation keeps attached layers synced, re
     const afterQty = measureFoundation('fdn-1', allMoved.entities);
     assert.deepEqual(afterQty.rows, beforeQty.rows);
   }
+});
+
+test('FND-BLK-PIER-R1: CMU walls emit net SF (corners + openings deducted), zero wall concrete CY, and keep poured strip footings & dependent layers intact', () => {
+  const cmuOpts = {
+    ...DEFAULT_FOUNDATION_DRAFT_OPTIONS,
+    wallMaterial: 'concrete block',
+    wallWidthFt: 12 / 12,
+    wallHeightFt: 8,
+    wallReference: 'exterior' as const,
+    includeStripFooting: true,
+    stripFootingWidthFt: 2,
+    stripFootingDepthFt: 1,
+  };
+  const rect = [
+    { x: 0, y: 0 },
+    { x: 20, y: 0 },
+    { x: 20, y: 10 },
+    { x: 0, y: 10 },
+  ];
+  const segs = polygonToWallSegments(rect, cmuOpts.wallWidthFt, 'exterior');
+  let { entities, selectedIds: wallIds } = commitFoundationWalls([], segs, cmuOpts, nextId);
+
+  // Strip footings attached to CMU walls MUST be locked to 'poured concrete'
+  const attachedFootings = entities.filter((e) => e.kind === 'stripFooting');
+  assert.equal(attachedFootings.length, 4);
+  for (const f of attachedFootings) {
+    assert.equal(f.foundation?.material, 'poured concrete');
+  }
+
+  // Add a 3' x 4' (12 SF) opening on wall 0
+  entities = updateFoundationWalls(entities, [wallIds[0]], {
+    wallOpenings: [{ id: nextId(), offsetFt: 4, widthFt: 3, sillFt: 3, heightFt: 4 }],
+  });
+
+  // Attach waterproofing, vertical XPS insulation, and perimeter drainage to CMU walls
+  entities = toggleWallExteriorLayer(
+    entities,
+    wallIds,
+    'waterproofing',
+    { enabled: true, material: 'liquid-applied waterproofing' },
+    nextId
+  );
+  entities = toggleWallExteriorLayer(
+    entities,
+    wallIds,
+    'verticalInsulation',
+    { enabled: true, material: 'xps', thicknessFt: 2 / 12 },
+    nextId
+  );
+  entities = toggleWallDrainage(
+    entities,
+    wallIds,
+    { enabled: true, material: 'perforated rigid pvc drainage pipe', diameterFt: 4 / 12 },
+    nextId
+  );
+
+  // Closed-loop interior slab detection works identically on CMU walls (20x10 exterior, 1' walls => 18x8 = 144 SF)
+  const loops = detectClosedWallLoops(
+    entities.filter((e): e is WallEntity => e.kind === 'foundationWall')
+  );
+  assert.equal(loops.length, 1);
+  assert.ok(Math.abs(loops[0].interiorAreaSF - 144) < 1e-4);
+
+  const measured = measureFoundation('ws-fdn', entities);
+  assert.equal(measured.warnings.length, 0);
+
+  // Zero foundation.wall.concrete CY emitted for CMU walls
+  assert.equal(
+    measured.rows.filter((r) => r.code === 'foundation.wall.concrete').length,
+    0
+  );
+
+  // Exact CMU net face area: 56 LF centerline * 8 ft = 448 SF - 12 SF opening = 436 SF
+  const cmuSF = measured.rows
+    .filter((r) => r.code === 'foundation.wall.cmu.12in.sf' && r.status === 'measured')
+    .reduce((sum, r) => sum + (r.status === 'measured' ? r.quantity : 0), 0);
+  assert.ok(Math.abs(cmuSF - 436) < 1e-6, `Expected 436 SF, got ${cmuSF}`);
+
+  // Attached strip footing still emits exact 112/27 CY poured concrete
+  const stripCY = measured.rows
+    .filter((r) => r.code === 'foundation.footing.strip.concrete' && r.status === 'measured')
+    .reduce((sum, r) => sum + (r.status === 'measured' ? r.quantity : 0), 0);
+  assert.ok(Math.abs(stripCY - 112 / 27) < 1e-6);
+
+  // Dependent layers emitted cleanly
+  assert.ok(measured.rows.some((r) => r.code === 'foundation.waterproofing.area' && r.status === 'measured'));
+  assert.ok(measured.rows.some((r) => r.code === 'foundation.insulation.area' && r.status === 'measured'));
+  assert.ok(measured.rows.some((r) => r.code === 'foundation.insulation.foam' && r.status === 'measured'));
+  assert.ok(measured.rows.some((r) => r.code === 'foundation.drainage.length' && r.status === 'measured'));
+
+  // Group takeoff routes CMU under Masonry / Block with canonical label
+  const grouped = groupFoundationTakeoff(measured.rows, entities, []);
+  const cmuGroup = grouped.find((g) => g.code === 'foundation.wall.cmu.12in.sf');
+  assert.ok(cmuGroup);
+  assert.equal(cmuGroup.category, 'Masonry / Block');
+  assert.equal(describeFoundationTakeoff(cmuGroup, false), '12" Concrete Block (CMU) Wall');
+
+  // Re-toggling strip footing on CMU wall still locks strip footing to 'poured concrete'
+  const retoggled = toggleWallStripFooting(
+    entities,
+    wallIds,
+    { enabled: true, widthFt: 24 / 12, depthFt: 10 / 12 },
+    nextId
+  );
+  for (const f of retoggled.filter((e) => e.kind === 'stripFooting')) {
+    assert.equal(f.foundation?.material, 'poured concrete');
+  }
+});
+
+test('FND-BLK-PIER-R1: mixed Poured Concrete + CMU T-junction deducts overlap & emits distinct nominal block widths (8", 10", custom)', () => {
+  const pouredOpts = {
+    ...DEFAULT_FOUNDATION_DRAFT_OPTIONS,
+    wallMaterial: 'poured concrete',
+    wallWidthFt: 1,
+    wallHeightFt: 8,
+    includeStripFooting: false,
+  };
+  const step1 = commitFoundationWalls(
+    [],
+    [{ start: { x: 0, y: 0 }, end: { x: 20, y: 0 } }],
+    pouredOpts,
+    nextId
+  );
+  // Perpendicular 8" CMU partition wall meeting midpoint (10,0) -> (10,10)
+  const step2 = commitFoundationWalls(
+    step1.entities,
+    [{ start: { x: 10, y: 0 }, end: { x: 10, y: 10 } }],
+    { ...pouredOpts, wallMaterial: 'concrete block', wallWidthFt: 8 / 12 },
+    nextId
+  );
+  // Standalone 10" CMU wall and custom 6" CMU wall
+  const step3 = commitFoundationWalls(
+    step2.entities,
+    [{ start: { x: 0, y: 20 }, end: { x: 10, y: 20 } }],
+    { ...pouredOpts, wallMaterial: 'concrete block', wallWidthFt: 10 / 12 },
+    nextId
+  );
+  const step4 = commitFoundationWalls(
+    step3.entities,
+    [{ start: { x: 0, y: 30 }, end: { x: 10, y: 30 } }],
+    { ...pouredOpts, wallMaterial: 'concrete block', wallWidthFt: 6 / 12 },
+    nextId
+  );
+
+  const measured = measureFoundation('ws-fdn', step4.entities);
+  assert.equal(measured.warnings.length, 0);
+
+  // Main poured wall: 20 * 1 * 8 = 160 CF / 27 CY
+  const pouredCY = measured.rows
+    .filter((r) => r.code === 'foundation.wall.concrete' && r.status === 'measured')
+    .reduce((s, r) => s + (r.status === 'measured' ? r.quantity : 0), 0);
+  assert.ok(Math.abs(pouredCY - 160 / 27) < 1e-6);
+
+  // 8" CMU branch trims back by host half-width (0.5'): (10 - 0.5) * 8 = 76 SF
+  const cmu8 = measured.rows.find((r) => r.code === 'foundation.wall.cmu.8in.sf');
+  assert.ok(cmu8 && cmu8.status === 'measured');
+  assert.ok(Math.abs(cmu8.quantity - 76) < 1e-6);
+
+  const cmu10 = measured.rows.find((r) => r.code === 'foundation.wall.cmu.10in.sf');
+  assert.ok(cmu10 && cmu10.status === 'measured' && Math.abs(cmu10.quantity - 80) < 1e-6);
+
+  const cmuCustom = measured.rows.find((r) => r.code === 'foundation.wall.cmu.custom.sf');
+  assert.ok(cmuCustom && cmuCustom.status === 'measured' && Math.abs(cmuCustom.quantity - 80) < 1e-6);
+});
+
+test('FND-BLK-PIER-R1: Foundation Helical Piers — specs, counts, scope applicability, rigid drag, marquee, Schema v3 round-trip & UX-HIST-01', () => {
+  let entities: FoundationEntity[] = [];
+  const p1 = commitFoundationPier(
+    entities,
+    { x: 4, y: 4 },
+    { pierMaterial: 'helical pier standard', pierCount: 1 },
+    nextId
+  );
+  entities = p1.entities;
+  const p2 = commitFoundationPier(
+    entities,
+    { x: 12, y: 4 },
+    { pierMaterial: 'helical pier heavy', pierCount: 4 },
+    nextId
+  );
+  entities = p2.entities;
+  const p3 = commitFoundationPier(
+    entities,
+    { x: 20, y: 4 },
+    { pierMaterial: 'helical pier deck', pierCount: 6 },
+    nextId
+  );
+  entities = p3.entities;
+  const p4 = commitFoundationPier(
+    entities,
+    { x: 28, y: 4 },
+    { pierMaterial: 'helical pier standard', pierCount: 2 },
+    nextId
+  );
+  entities = p4.entities.map((e) =>
+    e.id === p4.selectedIds[0]
+      ? { ...e, scopeApplicability: { status: 'excluded', reason: 'Porch piers by deck contractor' } }
+      : e
+  );
+  const p5 = commitFoundationPier(
+    entities,
+    { x: 32, y: 4 },
+    { pierMaterial: 'helical pier deck', pierCount: 2 },
+    nextId
+  );
+  entities = p5.entities.map((e) =>
+    e.id === p5.selectedIds[0]
+      ? { ...e, scopeApplicability: { status: 'pending', reason: 'Awaiting soil report' } }
+      : e
+  );
+
+  const measured = measureFoundation('ws-fdn', entities);
+  const stdRow = measured.rows.find((r) => r.code === 'foundation.pier.helical.standard.ea');
+  const heavyRow = measured.rows.find((r) => r.code === 'foundation.pier.helical.heavy.ea');
+  const deckMeasured = measured.rows.find(
+    (r) => r.code === 'foundation.pier.helical.deck.ea' && r.status === 'measured'
+  );
+  const deckPending = measured.rows.find(
+    (r) => r.code === 'foundation.pier.helical.deck.ea' && r.status === 'unquantified'
+  );
+
+  assert.ok(stdRow && stdRow.status === 'measured' && stdRow.quantity === 1);
+  assert.ok(heavyRow && heavyRow.status === 'measured' && heavyRow.quantity === 4);
+  assert.ok(deckMeasured && deckMeasured.status === 'measured' && deckMeasured.quantity === 6);
+  assert.ok(deckPending && deckPending.status === 'unquantified' && /Awaiting soil report/.test(deckPending.reason));
+
+  // Window & crossing marquee selection on 1-point foundationPier (never crashes on crossing!)
+  assert.deepEqual(
+    foundationWindowSelection(entities, { x: 0, y: 0 }, { x: 15, y: 10 }),
+    [p1.selectedIds[0], p2.selectedIds[0]]
+  );
+  assert.deepEqual(
+    foundationWindowSelection(entities, { x: 15, y: 10 }, { x: 0, y: 0 }),
+    [p1.selectedIds[0], p2.selectedIds[0]]
+  );
+  assert.deepEqual(
+    foundationWindowSelection(entities, { x: 100, y: 100 }, { x: 90, y: 90 }),
+    []
+  );
+
+  // Rigid drag translates pier point atomically with invariant quantities
+  const dragged = translateFoundationEntities(entities, [p1.selectedIds[0]], 3.5, -1.5);
+  assert.equal(dragged.ok, true);
+  if (dragged.ok) {
+    const moved = dragged.entities.find((e) => e.id === p1.selectedIds[0])!;
+    assert.ok(moved.kind === 'foundationPier');
+    assert.equal(moved.point.x, 7.5);
+    assert.equal(moved.point.y, 2.5);
+  }
+
+  // Schema v3 persistence round-trip & C.2 Takeoff Report routing (zero unmapped::, exclusion surfaced)
+  let doc = createProjectDocument(createBlankProject(), 'ws-floor');
+  doc = addWorkspace(doc, 'ws-fdn', 'Main Foundation', 'foundation');
+  doc = replaceSpecialistEntities(doc, 'ws-fdn', entities);
+  const restored = deserializeProjectDocument(serializeProjectDocument(doc));
+  assert.deepEqual(restored, doc);
+
+  const report = buildProjectTakeoffReport(restored);
+  assert.ok(report.rows.every((r) => r.isMapped && !r.catalogueKey.startsWith('unmapped::')));
+  assert.ok(
+    report.rows.some(
+      (r) =>
+        r.catalogueKey === 'foundation.helical_pier' &&
+        r.tradePackageId === 'foundation_concrete' &&
+        r.measuredSubtotal === 4
+    )
+  );
+  assert.ok(
+    report.exclusions.some(
+      (ex) => ex.reason === 'Porch piers by deck contractor' && ex.tradePackageId === 'foundation_concrete'
+    )
+  );
+
+  // UX-HIST-01: Foundation history selection retention (single & multi-selection)
+  const fdnWs = restored.workspaces.find((w) => w.id === 'ws-fdn')!;
+  const singleSel = { type: 'foundation' as const, id: p1.selectedIds[0] };
+  assert.deepEqual(reconcileHistorySelection(singleSel, fdnWs, fdnWs), singleSel);
+  const multiSel = {
+    type: 'foundation' as const,
+    id: p1.selectedIds[0],
+    ids: [p1.selectedIds[0], p2.selectedIds[0]],
+  };
+  assert.deepEqual(reconcileHistorySelection(multiSel, fdnWs, fdnWs), multiSel);
+  const removedWs = {
+    ...fdnWs,
+    measurements: fdnWs.measurements.filter((e) => e.id !== p1.selectedIds[0]),
+  };
+  assert.deepEqual(reconcileHistorySelection(singleSel, removedWs, fdnWs), { type: 'none' });
+});
+
+test('FND-BLK-PIER-R1: read-tolerant legacy Floor helical_pier stamp deserializes cleanly and emits zero Floor C.1E / C.2 rows', () => {
+  const legacyFloor = {
+    ...createBlankProject(),
+    stamps: [
+      { id: 'legacy_hp_1', type: 'helical_pier' as const, x: 5, y: 5, parentType: 'canvas' as const },
+      { id: 'legacy_hp_2', type: 'helical_pier' as const, x: 15, y: 5, parentType: 'canvas' as const },
+    ],
+  };
+  const baseDoc = createProjectDocument(createBlankProject(), 'ws-floor');
+  const legacyDoc = {
+    ...baseDoc,
+    workspaces: baseDoc.workspaces.map((w) =>
+      w.id === 'ws-floor'
+        ? {
+            ...w,
+            geometry: {
+              ...w.geometry,
+              stamps: legacyFloor.stamps,
+            },
+          }
+        : w
+    ),
+  };
+  const roundTripped = deserializeProjectDocument(serializeProjectDocument(legacyDoc));
+  assert.equal(roundTripped.workspaces[0].geometry.stamps.length, 2);
+  assert.equal(roundTripped.workspaces[0].geometry.stamps[0].type, 'helical_pier');
+
+  const floorMeasured = measureFloor('ws-floor', legacyFloor);
+  assert.equal(floorMeasured.rows.length, 0);
+
+  const report = buildProjectTakeoffReport(roundTripped);
+  assert.equal(report.rows.length, 0);
 });

@@ -1,4 +1,4 @@
-import {foundationStroke} from './foundationComponentStyle';
+import {foundationPierStyle, foundationStroke} from './foundationComponentStyle';
 import {
   DraftingModifierController,
   DraftingSnapEngine,
@@ -13,8 +13,10 @@ import {
 import {
   createFoundationGeometryProvider,
   isFoundationDrawingTool,
+  isFoundationPointTool,
   resolveFoundationPrimitive,
 } from './foundation/foundationCanvasAdapter';
+import { isCmuWallMaterial } from '../engine/measurements/foundationMaterialCatalogue';
 import {
   createRoofGeometryProvider,
   isRoofDrawingTool,
@@ -236,6 +238,7 @@ interface CadCanvasProps {
   onFoundationCommitPerimeter?: (vertices: Point2D[], sourceReference: string) => boolean;
   onFoundationCommitSlab?: (polygon: readonly Point2D[], sourceReference?: string) => boolean;
   onFoundationCommitPad?: (polygon: readonly Point2D[]) => boolean;
+  onFoundationCommitPier?: (point: Point2D) => boolean;
   onFoundationCommitSpecialist?: (
     tool: FoundationSpecialistTool,
     geometry: { start?: Point2D; end?: Point2D; polygon?: readonly Point2D[] }
@@ -446,6 +449,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   onFoundationCommitPerimeter,
   onFoundationCommitSlab,
   onFoundationCommitPad,
+  onFoundationCommitPier,
   onFoundationCommitSpecialist,
   siteEntities,
   siteAreaMode = 'rectangle' as const,
@@ -1065,7 +1069,17 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   const hitTestFoundationEntity = useCallback(
     (world: Point2D, list: readonly FoundationEntity[], tolerance: number): FoundationEntity | undefined => {
       const reversed = [...list].reverse();
+      // 1. Highest priority: Foundation Helical Piers so markers over slabs/walls stay cleanly selectable
+      const pierTol = Math.max(tolerance * 1.2, tolerance);
+      const hitPier = reversed.find(
+        (q) =>
+          q.kind === 'foundationPier' &&
+          Math.hypot(world.x - q.point.x, world.y - q.point.y) <= pierTol
+      );
+      if (hitPier) return hitPier;
+
       const matches = (q: FoundationEntity) => {
+        if (q.kind === 'foundationPier') return false;
         const footprint =
           q.kind === 'foundationWall'
             ? foundationWallMiterMap.get(q.id) ?? foundationFootprint(q)
@@ -1075,7 +1089,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           ('start' in q && segmentDistance(world, q.start, q.end).distance <= tolerance)
         );
       };
-      // Prefer parent entities (walls, slabs, pads, standalone regions/trenches) over attached children
+      // 2. Prefer parent entities (walls, slabs, pads, standalone regions/trenches) over attached children
       return (
         reversed.find((q) => !q.foundation?.attachedToWallId && matches(q)) ??
         reversed.find((q) => Boolean(q.foundation?.attachedToWallId) && matches(q))
@@ -1136,6 +1150,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
               stationaryEdges.push([p, e.polygon[(i + 1) % e.polygon.length]]);
             }
           }
+        } else if ('point' in e) {
+          targetVerts.push(e.point);
         } else {
           targetVerts.push(e.start, e.end);
           if (!movedIds.has(e.id)) {
@@ -2215,6 +2231,13 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           setSiteSnapResult(null);
           setSiteFeedback(null);
           setDimensionError('');
+          return;
+        }
+        if (foundationEntities && isFoundationPointTool(activeTool)) {
+          e.preventDefault();
+          setFoundationCursor(null);
+          setFoundationSnapResult(null);
+          onToolChange('select');
           return;
         }
         if (activeTool === 'ruler_measure') {
@@ -4274,7 +4297,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       ctx.restore();
     }
 
-    if (foundationSnapResult && foundationCursor && isFoundationDrawingTool(activeTool)) {
+    if (
+      foundationSnapResult &&
+      foundationCursor &&
+      (isFoundationDrawingTool(activeTool) || isFoundationPointTool(activeTool))
+    ) {
       if (foundationSnapResult.trackingGuides.length > 0) {
         ctx.save();
         ctx.strokeStyle = '#67e8f9';
@@ -4308,17 +4335,101 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
     if (visibleFoundation) {
       ctx.save();
-      for (const e of visibleFoundation) {
+      const orderedFoundation = [
+        ...visibleFoundation.filter((e) => e.kind !== 'foundationPier'),
+        ...visibleFoundation.filter((e) => e.kind === 'foundationPier'),
+      ];
+      for (const e of orderedFoundation) {
         const isDimmedByMove = Boolean(foundationMovePreview?.movedIds.has(e.id));
+        const selected =
+          selection.type === 'foundation' &&
+          (selection.id === e.id || selection.ids?.includes(e.id));
+        const hovered = activeTool === 'select' && canvasHoveredFoundationId === e.id;
+        const stroke = foundationStroke(e);
+
+        if (e.kind === 'foundationPier') {
+          const sp = worldToScreen(e.point.x, e.point.y);
+          const pierStyle = foundationPierStyle(e.foundation?.material);
+          ctx.save();
+          if (isDimmedByMove) ctx.globalAlpha = 0.25;
+          const markerStroke = selected
+            ? '#38bdf8'
+            : hovered
+              ? pierStyle.hoverStroke
+              : pierStyle.stroke;
+          ctx.fillStyle = selected ? 'rgba(56, 189, 248, 0.26)' : pierStyle.fill;
+          ctx.strokeStyle = markerStroke;
+          ctx.lineWidth = selected ? 2.5 : 2;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          // Subtle outer double-ring for Heavy-Duty Structural helical piers
+          if (pierStyle.doubleRing) {
+            ctx.save();
+            ctx.lineWidth = 1.25;
+            ctx.globalAlpha = isDimmedByMove ? 0.2 : 0.85;
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, 11.5, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+          // Concentric helical shaft dot + 4-point crosshair ticks
+          ctx.fillStyle = markerStroke;
+          ctx.beginPath();
+          ctx.arc(sp.x, sp.y, 2.75, 0, Math.PI * 2);
+          ctx.fill();
+          const tickOuter = pierStyle.doubleRing ? 14 : 11;
+          ctx.beginPath();
+          ctx.moveTo(sp.x - tickOuter, sp.y);
+          ctx.lineTo(sp.x - 5, sp.y);
+          ctx.moveTo(sp.x + 5, sp.y);
+          ctx.lineTo(sp.x + tickOuter, sp.y);
+          ctx.moveTo(sp.x, sp.y - tickOuter);
+          ctx.lineTo(sp.x, sp.y - 5);
+          ctx.moveTo(sp.x, sp.y + 5);
+          ctx.lineTo(sp.x, sp.y + tickOuter);
+          ctx.stroke();
+          if (e.count > 1) {
+            const countText = `×${e.count}`;
+            ctx.font = '700 9px monospace';
+            const cw = ctx.measureText(countText).width + 6;
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(sp.x + 7, sp.y - 15, cw, 13);
+            ctx.strokeStyle = markerStroke;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(sp.x + 7, sp.y - 15, cw, 13);
+            ctx.fillStyle = selected ? '#7dd3fc' : pierStyle.badgeText;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(countText, sp.x + 7 + cw / 2, sp.y - 8.5);
+          }
+          if (selected || hovered) {
+            const label = `${pierStyle.labelPrefix} (${e.count} EA)`;
+            ctx.font = '600 10px system-ui, sans-serif';
+            const bw = ctx.measureText(label).width + 10;
+            const pillY = pierStyle.doubleRing ? sp.y + 15 : sp.y + 12;
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+            ctx.fillRect(sp.x - bw / 2, pillY, bw, 16);
+            ctx.strokeStyle = markerStroke;
+            ctx.lineWidth = 1;
+            ctx.strokeRect(sp.x - bw / 2, pillY, bw, 16);
+            ctx.fillStyle = '#f8fafc';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(label, sp.x, pillY + 8);
+          }
+          ctx.restore();
+          continue;
+        }
+
         const footprint =
           e.kind === 'foundationWall'
             ? foundationWallMiterMap.get(e.id) ?? foundationFootprint(e)
             : foundationFootprint(e);
         const points = (footprint ?? foundationPoints(e)).map((p) => worldToScreen(p.x, p.y));
-        const selected =
-          selection.type === 'foundation' &&
-          (selection.id === e.id || selection.ids?.includes(e.id));
-        const stroke = foundationStroke(e);
+        const isCmu =
+          e.kind === 'foundationWall' && isCmuWallMaterial(e.foundation?.material);
         ctx.save();
         if (isDimmedByMove) ctx.globalAlpha = 0.25;
         ctx.strokeStyle = selected ? '#ffffff' : stroke;
@@ -4327,8 +4438,41 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
         if (footprint) {
           ctx.closePath();
-          ctx.fillStyle = stroke + '22';
+          ctx.fillStyle = isCmu ? 'rgba(129, 140, 248, 0.20)' : stroke + '22';
           ctx.fill();
+        }
+        // Subtle 16" (1.333 ft) modular masonry course-joint ticks clipped inside CMU wall polygon
+        if (isCmu && footprint && 'start' in e && e.widthFt && e.widthFt > 0) {
+          const wallLen = Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y);
+          if (wallLen > 1e-4) {
+            const ux = (e.end.x - e.start.x) / wallLen;
+            const uy = (e.end.y - e.start.y) / wallLen;
+            const nx = -uy;
+            const ny = ux;
+            const halfW = e.widthFt * 0.55;
+            const blockStepFt = Math.max(16 / 12, 6 / Math.max(transform.scale, 1));
+            ctx.save();
+            ctx.clip();
+            ctx.strokeStyle = selected
+              ? 'rgba(224, 231, 255, 0.72)'
+              : 'rgba(165, 180, 252, 0.55)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let d = blockStepFt; d < wallLen; d += blockStepFt) {
+              const cx = e.start.x + ux * d;
+              const cy = e.start.y + uy * d;
+              const p1 = worldToScreen(cx + nx * halfW, cy + ny * halfW);
+              const p2 = worldToScreen(cx - nx * halfW, cy - ny * halfW);
+              ctx.moveTo(p1.x, p1.y);
+              ctx.lineTo(p2.x, p2.y);
+            }
+            ctx.stroke();
+            ctx.restore();
+            // Rebuild outline path for outer stroke after clip
+            ctx.beginPath();
+            points.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+            ctx.closePath();
+          }
         }
         ctx.stroke();
         if (footprint && 'start' in e) {
@@ -4345,6 +4489,35 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         }
         ctx.restore();
       }
+      if (isFoundationPointTool(activeTool) && foundationCursor) {
+        const gp = worldToScreen(foundationCursor.x, foundationCursor.y);
+        const ghostStyle = foundationPierStyle(foundationDraftOptions?.pierMaterial);
+        ctx.save();
+        ctx.globalAlpha = 0.8;
+        ctx.fillStyle = ghostStyle.fill;
+        ctx.strokeStyle = ghostStyle.stroke;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(gp.x, gp.y, 8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        if (ghostStyle.doubleRing) {
+          ctx.save();
+          ctx.lineWidth = 1.25;
+          ctx.beginPath();
+          ctx.arc(gp.x, gp.y, 11.5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+        const ghostTick = ghostStyle.doubleRing ? 14 : 11;
+        ctx.beginPath();
+        ctx.moveTo(gp.x - ghostTick, gp.y);
+        ctx.lineTo(gp.x + ghostTick, gp.y);
+        ctx.moveTo(gp.x, gp.y - ghostTick);
+        ctx.lineTo(gp.x, gp.y + ghostTick);
+        ctx.stroke();
+        ctx.restore();
+      }
       if (foundationMovePreview) {
         const ghostColor = foundationMovePreview.valid ? '#38bdf8' : '#f87171';
         const ghostFill = foundationMovePreview.valid
@@ -4358,6 +4531,14 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         ctx.setLineDash([6, 4]);
         for (const e of foundationMovePreview.entities) {
           if (!foundationMovePreview.movedIds.has(e.id)) continue;
+          if (e.kind === 'foundationPier') {
+            const sp = worldToScreen(e.point.x, e.point.y);
+            ctx.beginPath();
+            ctx.arc(sp.x, sp.y, 8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            continue;
+          }
           const footprint =
             e.kind === 'foundationWall'
               ? ghostMiterMap.get(e.id) ?? foundationFootprint(e)
@@ -4983,7 +5164,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     roomSnapFeedback,
     marqueeStart,
     marqueeEnd,
-    foundationEntities,visibleFoundation,foundationWallMiterMap,foundationDraftOptions,foundationPrimitiveSpec,foundationCursor,foundationSnapResult,foundationVertices,foundationMarquee,foundationMovePreview,
+    foundationEntities,visibleFoundation,canvasHoveredFoundationId,foundationWallMiterMap,foundationDraftOptions,foundationPrimitiveSpec,foundationCursor,foundationSnapResult,foundationVertices,foundationMarquee,foundationMovePreview,
     roofEntities, identifiedRoofEdges, identifiedRoofSegment, roofFlipHover, highlightedGableId, roofPrimitiveSpec, roofVertices, roofCursor, roofSnapResult, roofVertex, roofMarquee, roofMovePreview,
     siteEntities, canvasHoveredSiteId, canvasHoveredSiteHandle, identifiedSiteEdges, canvasHoveredSiteDeckEdgeId, siteCountPurpose, sitePrimitiveSpec, siteVertices, siteCursor, siteSnapResult, siteMarquee, siteMovePreview, siteHandlePreview,
     floorPlacementActive, floorAcquired, floorLayerVisibility, wallFlipSide, floorPolygonDraft, closePerimeterHovered, activeWallPreset,
@@ -5598,6 +5779,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }catch(err){setDimensionError(err instanceof Error?err.message:String(err));}
   };
   const foundationTool = Boolean(foundationEntities && isFoundationDrawingTool(activeTool));
+  const foundationPointTool = Boolean(foundationEntities && isFoundationPointTool(activeTool));
   const foundationPolygon = foundationTool && foundationPrimitiveSpec?.primitive === 'polygon';
 
   const resolveFoundationMods = (shiftKey = false) => {
@@ -5707,7 +5889,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     dispatchFoundationCommit(foundationSession.closePolygon());
   };
 
-  const foundationSnapHudActive = foundationTool || Boolean(foundationMovePreview);
+  const foundationSnapHudActive =
+    foundationTool || foundationPointTool || Boolean(foundationMovePreview);
   const foundationKeyListenerActive =
     foundationSnapHudActive || Boolean(foundationEntities && activeTool === 'select');
 
@@ -5758,6 +5941,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           setFoundationCursor(null);
           setFoundationSnapResult(null);
           setDimensionError('');
+        } else if (foundationPointTool) {
+          e.preventDefault();
+          setFoundationCursor(null);
+          setFoundationSnapResult(null);
+          onToolChange('select');
         }
       }
     };
@@ -5807,9 +5995,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     };
   }, [
     foundationKeyListenerActive,
+    foundationPointTool,
     foundationModifiers,
     foundationSession,
     foundationPrimitiveSpec,
+    onToolChange,
     updateFoundationMovePreview,
     state.settings.orthoMode,
     state.settings.gridSnap,
@@ -6383,7 +6573,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       }
     }
 
-    if(foundationEntities&&(foundationTool||activeTool==='select')){
+    if(foundationEntities&&(foundationTool||foundationPointTool||activeTool==='select')){
       setFoundationFeedback(null);
       if(foundationTool){
         const snap = resolveFoundationPoint(rawWorld, e.shiftKey);
@@ -6395,6 +6585,11 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           { isClosingVertex: snap.isClosingVertex }
         );
         dispatchFoundationCommit(action);
+      } else if (foundationPointTool) {
+        const snap = resolveFoundationPoint(rawWorld, e.shiftKey);
+        setFoundationSnapResult(snap);
+        setFoundationCursor(snap.point);
+        onFoundationCommitPier?.(snap.point);
       } else {
         const hit = hitTestFoundationEntity(rawWorld, visibleFoundation ?? [], 10 / transform.scale);
         if (hit) {
@@ -7035,7 +7230,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     }
 
     const stampTypeMap: Record<string, CadStamp['type']> = {
-      stamp_column: 'column_post', stamp_pier: 'helical_pier', stamp_beam: 'beam_segment', stamp_stair: 'stair_run',
+      stamp_column: 'column_post', stamp_beam: 'beam_segment', stamp_stair: 'stair_run',
       stamp_switch: 'switch_std', stamp_dimmer: 'switch_dimmer', stamp_3way: 'switch_3way', stamp_electrical_panel: 'electrical_panel', stamp_outlet: 'outlet_std',
       stamp_gfci: 'outlet_gfci', stamp_240v: 'outlet_240v', stamp_ev: 'outlet_ev', stamp_potlight: 'light_potlight',
       stamp_light_fixture: 'light_fixture', stamp_coach_light: 'light_coach', stamp_soffit_light: 'light_soffit',
@@ -7052,7 +7247,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       stamp_utility_trench: 'utility_trench',
     };
 
-    if (activeTool in stampTypeMap || activeTool.startsWith('stamp_') || activeTool === 'alarm_smoke_co') {
+    if (activeTool !== 'stamp_pier' && (activeTool in stampTypeMap || activeTool.startsWith('stamp_') || activeTool === 'alarm_smoke_co')) {
       const stampType = stampTypeMap[activeTool] || (activeTool.replace('stamp_', '') as CadStamp['type']);
       const newStamp: CadStamp = {
         id: `st_${uuidv4().slice(0, 8)}`,
@@ -7386,6 +7581,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       setFoundationSnapResult(snap);
       setFoundationCursor(snap.point);
       foundationSession.setCursor(snap.point);
+      return;
+    }
+    if (foundationPointTool) {
+      const snap = resolveFoundationPoint(rawWorld, e.shiftKey);
+      setFoundationSnapResult(snap);
+      setFoundationCursor(snap.point);
       return;
     }
     if (siteTool) {
@@ -8289,6 +8490,8 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
                 : foundationVertices.length > 0
                   ? 'Click next wall endpoint or enter length (ESC to finish)'
                   : 'Click start point'
+            : foundationPointTool
+              ? 'Click anywhere to place helical pier (ESC to exit)'
             : siteTool
               ? sitePrimitiveSpec?.primitive === 'rectangle'
                 ? siteVertices.length > 0

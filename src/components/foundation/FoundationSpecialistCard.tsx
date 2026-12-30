@@ -1,12 +1,20 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { FoundationEntity } from '../../engine/measurements/measurementTypes';
-import { foundationMaterialCatalogue } from '../../engine/measurements/foundationMaterialCatalogue';
+import {
+  foundationMaterialCatalogue,
+  isCmuWallMaterial,
+} from '../../engine/measurements/foundationMaterialCatalogue';
 import { formatFoundationQuantity } from '../../engine/measurements/foundationUnits';
 import { projectedArea } from '../../engine/measurements/roofMeasurements';
 
 export function foundationEntityLabel(entity: FoundationEntity): string {
-  if (entity.kind === 'foundationWall') return 'Foundation Wall';
+  if (entity.kind === 'foundationWall') {
+    return isCmuWallMaterial(entity.foundation?.material)
+      ? 'Concrete Block (CMU) Wall'
+      : 'Foundation Wall';
+  }
+  if (entity.kind === 'foundationPier') return 'Helical Pier';
   if (entity.kind === 'stripFooting') return 'Strip Footing';
   if (entity.kind === 'padFooting') return 'Pad Footing';
   if (entity.kind === 'slab') return 'Concrete Slab';

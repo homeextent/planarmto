@@ -73,10 +73,12 @@ test('UWS-GUI-15: Floor, Elevation, Roof, and Foundation share symmetric w-64 le
   const foundationComponentsBtn = foundationPalette.getByRole('button', { name: 'FOUNDATION COMPONENTS', exact: true });
   await expect(foundationComponentsBtn).toHaveAttribute('aria-expanded', 'false');
   await expect(foundationPalette.getByRole('button', { name: 'Draw rectangular slab', exact: true })).toHaveCount(0);
+  await expect(foundationPalette.getByRole('button', { name: 'Place helical pier', exact: true })).toHaveCount(0);
   await foundationComponentsBtn.click();
   await expect(foundationComponentsBtn).toHaveAttribute('aria-expanded', 'true');
   await expect(foundationPalette.getByRole('button', { name: 'Draw rectangular slab', exact: true })).toBeVisible();
   await expect(foundationPalette.getByRole('button', { name: 'Draw rectangular pad footing', exact: true })).toBeVisible();
+  await expect(foundationPalette.getByRole('button', { name: 'Place helical pier', exact: true })).toBeVisible();
 
   const foundationSpecialistBtn = foundationPalette.getByRole('button', { name: 'Specialist drawing tools', exact: true });
   await expect(foundationSpecialistBtn).toHaveAttribute('aria-expanded', 'false');

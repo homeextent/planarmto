@@ -26,7 +26,8 @@ export type PurchasingConversionKind =
   | 'wrb_rolls'
   | 'roof_squares_bundles'
   | 'siding_squares'
-  | 'concrete_cy';
+  | 'concrete_cy'
+  | 'cmu_blocks';
 
 export interface MaterialCatalogueDefinition {
   /** Stable canonical material family key (e.g., 'lumber.wall_plates', 'envelope.sheathing'). */
@@ -512,6 +513,32 @@ const CATALOGUE_RULES: readonly CatalogueRule[] = [
       suggestedWastePercent: 5,
       conversionKind: 'concrete_cy',
       pricingBasisUnit: 'CY',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('foundation.wall.cmu.'),
+    build: () => ({
+      catalogueKey: 'foundation.masonry.cmu_wall',
+      tradePackageId: 'foundation_concrete',
+      constructionUse: 'Foundation Concrete Block (CMU) Wall',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'cmu_blocks',
+      pricingBasisUnit: 'EA',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('foundation.pier.helical.'),
+    build: () => ({
+      catalogueKey: 'foundation.helical_pier',
+      tradePackageId: 'foundation_concrete',
+      constructionUse: 'Foundation Helical Piers / Screw Piles',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'EA',
       isMapped: true,
     }),
   },

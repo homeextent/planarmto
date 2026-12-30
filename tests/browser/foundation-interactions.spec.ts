@@ -278,3 +278,132 @@ test('CAD-EDIT-R1: Foundation rigid Select & Move drag (walls + attached layers 
 
   expect(errors).toEqual([]);
 });
+
+test('FND-BLK-PIER-R1: CMU block walls + opening deduction + poured strip footings, mixed poured/CMU select, single-click helical piers + rigid drag + UX-HIST-01 + C.2 Takeoff', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  await page.goto('/');
+  await addFoundationWorkspace(page, 'CMU & Pier Foundation');
+  const canvas = page.locator('canvas').first();
+  const palette = page.getByRole('complementary', { name: 'Foundation tool palette' });
+  const inspector = page.getByRole('complementary', { name: 'Foundation inspector' });
+
+  // 1. Draw rectangular CMU foundation (10" Concrete Block, strip footing enabled)
+  await palette.getByRole('button', { name: 'Rectangle foundation', exact: true }).click();
+  await palette.getByLabel('Default wall construction').selectOption('concrete block');
+  await palette.getByLabel('Default wall thickness').selectOption(String(10 / 12));
+  await canvas.click({ position: { x: 240, y: 170 } });
+  await canvas.click({ position: { x: 520, y: 330 } });
+
+  // 4 CMU walls selected -> verify Concrete block (CMU) summary & wall construction control
+  const wallsCardBtn = inspector.getByRole('button', { name: /Foundation Walls \(4\)/ });
+  await expect(wallsCardBtn).toContainText('Concrete block (CMU)');
+  await wallsCardBtn.click();
+  await expect(inspector.getByLabel('Wall construction')).toHaveValue('concrete block');
+
+  // Toggle waterproofing & drainage on CMU walls
+  await inspector.getByRole('button', { name: /Waterproofing & Exterior Insulation/ }).click();
+  await inspector.getByLabel('Enable exterior waterproofing').check();
+  await inspector.getByRole('button', { name: /Perimeter Weeping Tile \/ Drainage/ }).click();
+  await inspector.getByLabel('Enable perimeter drainage').check();
+
+  // Verify Quantities shows CMU SF + poured strip footing CY + waterproofing + drainage, and ZERO poured wall concrete CY
+  await inspector.getByRole('tab', { name: 'Quantities', exact: true }).click();
+  const qPanel = inspector.getByLabel('Foundation quantities panel');
+  await expect(qPanel).toContainText('foundation.wall.cmu.10in.sf');
+  await expect(qPanel).toContainText('foundation.footing.strip.concrete');
+  await expect(qPanel).toContainText('foundation.waterproofing.area');
+  await expect(qPanel).toContainText('foundation.drainage.length');
+  await expect(qPanel).not.toContainText('foundation.wall.concrete');
+
+  // 2. Select single top CMU wall -> add an opening, then switch it to Poured Concrete -> mixed multi-select shows "Mixed"
+  await inspector.getByRole('tab', { name: 'Construction', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Clear selection', exact: true }).click();
+  await canvas.click({ position: { x: 380, y: 170 } });
+  const singleWallBtn = inspector.getByRole('button', { name: /Foundation Walls \(1\)/ });
+  await expect(singleWallBtn).toContainText('Concrete block (CMU)');
+  await singleWallBtn.click();
+  await inspector.getByRole('button', { name: /Add Opening/ }).click();
+  await inspector.getByRole('button', { name: 'Save Opening', exact: true }).click();
+  await expect(inspector.getByText(/Wall Openings \(1\)/)).toBeVisible();
+  await inspector.getByLabel('Wall construction').selectOption('poured concrete');
+  await expect(singleWallBtn).toContainText('Poured concrete');
+
+  // Clear selection -> select all 4 walls (1 poured + 3 CMU) -> Wall construction shows Mixed & editing height preserves both
+  await inspector.getByRole('button', { name: 'Clear selection', exact: true }).click();
+  await inspector.getByRole('button', { name: /Select all 4 foundation walls/ }).click();
+  const mixedWallsBtn = inspector.getByRole('button', { name: /Foundation Walls \(4\)/ });
+  await expect(mixedWallsBtn).toContainText('Mixed');
+  await mixedWallsBtn.click();
+  await expect(inspector.getByLabel('Wall construction')).toHaveValue('');
+  await inspector.getByLabel('Wall height').fill('9');
+  // Switch all 4 back to Concrete Block (CMU) cleanly
+  await inspector.getByLabel('Wall construction').selectOption('concrete block');
+  await expect(mixedWallsBtn).toContainText('Concrete block (CMU)');
+
+  // 3. Place Helical Piers via FOUNDATION COMPONENTS (idle Dimensions HUD stays hidden)
+  await palette.getByRole('button', { name: 'FOUNDATION COMPONENTS', exact: true }).click();
+  await palette.getByRole('button', { name: 'Place helical pier', exact: true }).click();
+  await expect(page.getByLabel('Dimensions', { exact: true })).toHaveCount(0);
+  await expect(palette.getByLabel('Default helical pier specification')).toBeVisible();
+
+  await canvas.click({ position: { x: 310, y: 240 } });
+  await expect(page.getByLabel('Dimensions', { exact: true })).toHaveCount(0);
+  await canvas.click({ position: { x: 430, y: 240 } });
+  await page.keyboard.press('Escape');
+
+  // Edit second pier count, spec, and verify FoundationPierCard controls
+  const pierCardBtn = inspector.getByRole('button', { name: /Helical Piers \(1\)/ });
+  await expect(pierCardBtn).toBeVisible();
+  await pierCardBtn.click();
+  await inspector.getByLabel('Helical pier specification').selectOption('helical pier heavy');
+  await inspector.getByLabel('Helical pier count').fill('3');
+  await expect(pierCardBtn).toContainText('3 EA');
+
+  // Record pier coordinates, test Escape mid-drag cancel, then rigid-drag pier + Ctrl+Z / Ctrl+Y UX-HIST-01 retention
+  const beforePierDoc = await foundationSnapshot(page);
+  const beforePiers = foundationOf(beforePierDoc).filter((e) => e.kind === 'foundationPier');
+  expect(beforePiers.length).toBe(2);
+  const targetPier = beforePiers[1];
+  const origPoint = targetPier.kind === 'foundationPier' ? { ...targetPier.point } : { x: 0, y: 0 };
+
+  const box = await canvas.boundingBox();
+  if (!box) throw new Error('Missing canvas bounding box');
+  await page.mouse.move(box.x + 430, box.y + 240);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 480, box.y + 280, { steps: 5 });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  const afterEscPier = foundationOf(await foundationSnapshot(page)).find((e) => e.id === targetPier.id)!;
+  expect(afterEscPier.kind === 'foundationPier' && afterEscPier.point).toEqual(origPoint);
+
+  // Rigid-drag pier to new location
+  await dragOnCanvas(page, { x: 430, y: 240 }, { x: 478, y: 288 });
+  const movedPier = foundationOf(await foundationSnapshot(page)).find((e) => e.id === targetPier.id)!;
+  expect(movedPier.kind === 'foundationPier').toBe(true);
+  if (movedPier.kind === 'foundationPier') {
+    expect(Math.hypot(movedPier.point.x - origPoint.x, movedPier.point.y - origPoint.y)).toBeGreaterThan(1.5);
+  }
+
+  // UX-HIST-01: Single Ctrl+Z restores original coordinates AND retains pier selection; Ctrl+Y redoes
+  await page.keyboard.press('Control+z');
+  await expect(inspector.getByRole('button', { name: /Helical Piers \(1\)/ })).toBeVisible();
+  const undonePier = foundationOf(await foundationSnapshot(page)).find((e) => e.id === targetPier.id)!;
+  expect(undonePier.kind === 'foundationPier' && undonePier.point.x).toBeCloseTo(origPoint.x, 6);
+  await page.keyboard.press('Control+y');
+  await expect(inspector.getByRole('button', { name: /Helical Piers \(1\)/ })).toBeVisible();
+
+  // 4. Verify Quantities tab & C.2 Takeoff Report render CMU blocks (16"×8"), Strip Footings, and Helical Piers cleanly
+  await inspector.getByRole('tab', { name: 'Quantities', exact: true }).click();
+  await expect(qPanel).toContainText('foundation.wall.cmu.10in.sf');
+  await expect(qPanel).toContainText('foundation.pier.helical.standard.ea');
+  await expect(qPanel).toContainText('foundation.pier.helical.heavy.ea');
+
+  await page.getByRole('button', { name: /Takeoff Report/i }).click();
+  await expect(page.getByText(/10" Concrete Block \(CMU\) Wall/i).first()).toBeVisible();
+  await expect(page.getByText(/blocks \(16"×8"\)/i).first()).toBeVisible();
+  await expect(page.getByText(/Helical Pier — Heavy-Duty Structural/i).first()).toBeVisible();
+
+  expect(errors).toEqual([]);
+});

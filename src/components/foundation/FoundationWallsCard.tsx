@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import { v4 as uuidv4 } from 'uuid';
 import type { WallOpening } from '../../engine/measurements/measurementTypes';
 import type { WallEntity } from '../../engine/measurements/foundation/foundationWallGraph';
+import { isCmuWallMaterial } from '../../engine/measurements/foundationMaterialCatalogue';
 
 interface FoundationWallsCardProps {
   walls: WallEntity[];
@@ -23,6 +24,12 @@ const WALL_THICKNESS_PRESETS = [
   { ft: 8 / 12, imperial: '8"', metric: '200 mm' },
   { ft: 10 / 12, imperial: '10"', metric: '250 mm' },
   { ft: 12 / 12, imperial: '12"', metric: '300 mm' },
+] as const;
+
+const CMU_WALL_THICKNESS_PRESETS = [
+  { ft: 8 / 12, imperial: '8" (200 mm)', metric: '200 mm (8")' },
+  { ft: 10 / 12, imperial: '10" (250 mm)', metric: '250 mm (10")' },
+  { ft: 12 / 12, imperial: '12" (300 mm)', metric: '300 mm (12")' },
 ] as const;
 
 const fmtSection = (ft: number | null | undefined, metric: boolean) => {
@@ -88,9 +95,26 @@ export const FoundationWallsCard: React.FC<FoundationWallsCardProps> = ({
   const first = walls[0];
   const allSameWidth = walls.every((w) => w.widthFt === first.widthFt);
   const allSameHeight = walls.every((w) => w.heightFt === first.heightFt);
+  const normWallMat = (w: WallEntity) =>
+    isCmuWallMaterial(w.foundation?.material) ? 'concrete block' : 'poured concrete';
+  const firstMaterial = normWallMat(first);
+  const allSameMaterial = walls.every((w) => normWallMat(w) === firstMaterial);
+  const materialValue = allSameMaterial ? firstMaterial : '';
+  const materialSummary = !allSameMaterial
+    ? 'Mixed'
+    : firstMaterial === 'concrete block'
+      ? 'Concrete block (CMU)'
+      : 'Poured concrete';
+  const thicknessPresets =
+    materialValue === 'concrete block'
+      ? CMU_WALL_THICKNESS_PRESETS
+      : WALL_THICKNESS_PRESETS;
 
   const widthFt = allSameWidth ? first.widthFt : null;
   const heightFt = allSameHeight ? first.heightFt : null;
+  const hasMatchingPreset =
+    widthFt != null &&
+    thicknessPresets.some((p) => Math.abs(p.ft - widthFt) <= 1e-4);
 
   const summaryText = `${fmtSection(widthFt, metric)} × ${
     heightFt != null
@@ -194,7 +218,7 @@ export const FoundationWallsCard: React.FC<FoundationWallsCardProps> = ({
             Foundation Walls ({walls.length})
           </div>
           <div className="text-[11px] text-slate-400 font-mono truncate">
-            {summaryText} · Poured concrete
+            {summaryText} · {materialSummary}
           </div>
         </div>
         {expanded ? (
@@ -206,9 +230,39 @@ export const FoundationWallsCard: React.FC<FoundationWallsCardProps> = ({
 
       {expanded && (
         <div className="px-3 pb-3 pt-1 space-y-2.5 border-t border-slate-800">
+          <label className="block space-y-1">
+            <span className="text-[10px] text-slate-400">Wall Construction</span>
+            <select
+              aria-label="Wall construction"
+              value={materialValue}
+              onChange={(e) => {
+                const nextMat = e.target.value;
+                if (!nextMat) return;
+                const patch: { material: string; widthFt?: number } = {
+                  material: nextMat,
+                };
+                if (
+                  isCmuWallMaterial(nextMat) &&
+                  widthFt != null &&
+                  widthFt < 7.9 / 12
+                ) {
+                  patch.widthFt = 8 / 12;
+                }
+                onUpdateWalls(wallIds, patch);
+              }}
+              className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100"
+            >
+              {!allSameMaterial && <option value="">Mixed</option>}
+              <option value="poured concrete">Poured Concrete</option>
+              <option value="concrete block">Concrete Block (CMU)</option>
+            </select>
+          </label>
+
           <div className="grid grid-cols-2 gap-2">
             <label className="block space-y-1">
-              <span className="text-[10px] text-slate-400">Thickness</span>
+              <span className="text-[10px] text-slate-400">
+                {materialValue === 'concrete block' ? 'Block Width' : 'Thickness'}
+              </span>
               <select
                 aria-label="Wall thickness"
                 value={widthFt != null ? String(widthFt) : ''}
@@ -221,7 +275,12 @@ export const FoundationWallsCard: React.FC<FoundationWallsCardProps> = ({
                 className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100"
               >
                 {widthFt == null && <option value="">Mixed</option>}
-                {WALL_THICKNESS_PRESETS.map((p) => (
+                {widthFt != null && !hasMatchingPreset && (
+                  <option value={String(widthFt)}>
+                    {fmtSection(widthFt, metric)}
+                  </option>
+                )}
+                {thicknessPresets.map((p) => (
                   <option key={p.imperial} value={String(p.ft)}>
                     {metric ? p.metric : p.imperial}
                   </option>
