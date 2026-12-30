@@ -172,6 +172,61 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   { code: 'floor.mep.hvac.heat_pump_outdoor.count', unit: 'EA', specification: 'Air-Source Heat Pump' },
   { code: 'floor.mep.hvac.hrv_erv.count', unit: 'EA', specification: 'HRV / ERV Fresh Air Ventilator' },
   { code: 'floor.mep.hvac.gas_fireplace.count', unit: 'EA', specification: 'Direct-Vent Gas Fireplace' },
+
+  // --- 11. SITE & EARTHWORKS (SITE-C1D-A — 23 purchasable variants; 114 existing keys above untouched) ---
+  { code: 'site.excavation.bulk.cy', unit: 'CY', specification: 'Bulk / Basement Excavation' },
+  { code: 'site.excavation.topsoil_strip.cy', unit: 'CY', specification: 'Topsoil Strip Excavation' },
+  { code: 'site.trench.water.cy', unit: 'CY', specification: 'Utility Trench Excavation — Water' },
+  { code: 'site.trench.water.lf', unit: 'LF', specification: 'Utility Trench Run — Water' },
+  { code: 'site.trench.sanitary_storm.cy', unit: 'CY', specification: 'Utility Trench Excavation — Sanitary / Storm' },
+  { code: 'site.trench.sanitary_storm.lf', unit: 'LF', specification: 'Utility Trench Run — Sanitary / Storm' },
+  { code: 'site.trench.hydro_gas.cy', unit: 'CY', specification: 'Utility Trench Excavation — Hydro / Gas' },
+  { code: 'site.trench.hydro_gas.lf', unit: 'LF', specification: 'Utility Trench Run — Hydro / Gas' },
+  { code: 'site.trench.general.cy', unit: 'CY', specification: 'General Trench Excavation' },
+  { code: 'site.trench.general.lf', unit: 'LF', specification: 'General Trench Run' },
+  { code: 'site.fill.native_backfill.cy', unit: 'CY', specification: 'Native Backfill' },
+  { code: 'site.fill.imported_structural_fill.cy', unit: 'CY', specification: 'Imported Structural Fill' },
+  { code: 'site.fill.granular_a.cy', unit: 'CY', specification: "Granular 'A' Base Aggregate" },
+  { code: 'site.fill.granular_b.cy', unit: 'CY', specification: "Granular 'B' Sub-Base Aggregate" },
+  { code: 'site.fill.clear_stone_3_4.cy', unit: 'CY', specification: '3/4" Clear Crushed Stone (Site)' },
+  { code: 'site.fill.topsoil.cy', unit: 'CY', specification: 'Screened Topsoil' },
+  { code: 'site.hardscape.asphalt.sf', unit: 'SF', specification: 'Asphalt Driveway Paving' },
+  { code: 'site.hardscape.concrete.sf', unit: 'SF', specification: 'Poured Concrete Driveway / Walkway (Area)' },
+  { code: 'site.hardscape.concrete.cy', unit: 'CY', specification: 'Poured Concrete Driveway / Walkway (Volume)' },
+  { code: 'site.hardscape.pavers.sf', unit: 'SF', specification: 'Interlock Concrete Pavers' },
+  { code: 'site.hardscape.gravel.cy', unit: 'CY', specification: 'Gravel Driveway Aggregate' },
+  { code: 'site.landscape.lawn.sf', unit: 'SF', specification: 'Sod / Seeded Lawn' },
+  { code: 'site.landscape.mulch.sf', unit: 'SF', specification: 'Mulch / Planting Bed' },
+
+  // --- 12. SITE STRUCTURES, DRAINAGE, POINT FEATURES & DECKS (SITE-C1D-B — 20 purchasable variants; 137 keys above untouched) ---
+  { code: 'site.retaining_wall.concrete.sf', unit: 'SF', specification: 'Concrete Retaining Wall (Face Area)' },
+  { code: 'site.retaining_wall.interlock_block.sf', unit: 'SF', specification: 'Interlock / Segmental Block Retaining Wall (Face Area)' },
+  { code: 'site.retaining_wall.timber_armour_stone.sf', unit: 'SF', specification: 'Timber / Armour Stone Retaining Wall (Face Area)' },
+  { code: 'site.fence.wood_privacy.lf', unit: 'LF', specification: 'Wood Privacy Fence' },
+  { code: 'site.fence.chain_link.lf', unit: 'LF', specification: 'Chain-Link Fence' },
+  { code: 'site.fence.ornamental_aluminum.lf', unit: 'LF', specification: 'Ornamental / Aluminum Fence' },
+  { code: 'site.fence.vinyl.lf', unit: 'LF', specification: 'Vinyl Fence' },
+  { code: 'site.curb.concrete.lf', unit: 'LF', specification: 'Poured Concrete Curb' },
+  { code: 'site.curb.landscape_edging.lf', unit: 'LF', specification: 'Landscape / Interlock Edging' },
+  { code: 'site.drainage.french_drain.lf', unit: 'LF', specification: 'French Drain / Perforated Pipe' },
+  { code: 'site.drainage.solid_storm.lf', unit: 'LF', specification: 'Solid Storm / Downspout Pipe' },
+  { code: 'site.drainage.graded_swale.lf', unit: 'LF', specification: 'Graded Drainage Swale' },
+  { code: 'site.count.catch_basin.ea', unit: 'EA', specification: 'Catch Basin / Yard Drain' },
+  { code: 'site.count.post.ea', unit: 'EA', specification: 'Fence / Gate / Site Post' },
+  { code: 'site.count.bollard.ea', unit: 'EA', specification: 'Bollard' },
+  { code: 'site.deck.pressure_treated.sf', unit: 'SF', specification: 'Pressure-Treated Wood Deck' },
+  { code: 'site.deck.composite_pvc.sf', unit: 'SF', specification: 'Composite / PVC Decking' },
+  { code: 'site.deck.cedar.sf', unit: 'SF', specification: 'Cedar Deck' },
+  { code: 'site.deck.ledger.lf', unit: 'LF', specification: 'Deck Ledger (House Attachment)' },
+  { code: 'site.deck.railing.lf', unit: 'LF', specification: 'Deck Guardrail / Railing' },
+
+  // --- 13. FOUNDATION CONCRETE BLOCK (CMU) & HELICAL PIERS (FND-BLK-PIER-R1 — 6 variants; 157 keys above untouched) ---
+  { code: 'foundation.wall.cmu.8in.sf', unit: 'SF', specification: '8" Concrete Block (CMU) Wall' },
+  { code: 'foundation.wall.cmu.10in.sf', unit: 'SF', specification: '10" Concrete Block (CMU) Wall' },
+  { code: 'foundation.wall.cmu.12in.sf', unit: 'SF', specification: '12" Concrete Block (CMU) Wall' },
+  { code: 'foundation.pier.helical.standard.ea', unit: 'EA', specification: 'Helical Pier — Standard Residential (2-7/8" Shaft)' },
+  { code: 'foundation.pier.helical.heavy.ea', unit: 'EA', specification: 'Helical Pier — Heavy-Duty Structural (3-1/2" Shaft)' },
+  { code: 'foundation.pier.helical.deck.ea', unit: 'EA', specification: 'Helical Pier — Deck / Porch Light-Duty (2-3/8" Shaft)' },
 ];
 
 export const STANDARD_MATERIAL_CATALOGUE_VARIANTS: readonly StandardCatalogueVariant[] =
@@ -486,6 +541,118 @@ export function resolveStandardCatalogueVariantForRow(
         if (haystack.includes('hybrid')) return findCandidateBySpec(candidates, (s) => s.includes('hybrid'));
         if (haystack.includes('40 gal')) return findCandidateBySpec(candidates, (s) => s.includes('40 gal'));
         if (haystack.includes('50 gal')) return findCandidateBySpec(candidates, (s) => s.includes('50 gal'));
+      }
+      return undefined;
+
+    case 'site.trench.volume':
+    case 'site.trench.length':
+      if (haystack.includes('sanitary') || haystack.includes('storm')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('sanitary'));
+      }
+      if (haystack.includes('hydro') || haystack.includes('gas')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('hydro'));
+      }
+      if (haystack.includes('water')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('water'));
+      }
+      if (haystack.includes('general')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('general'));
+      }
+      return undefined;
+
+    case 'site.fill.granular':
+      if (haystack.includes("granular 'a'") || haystack.includes('granular_a')) {
+        return findCandidateBySpec(candidates, (s) => s.includes("granular 'a'"));
+      }
+      if (haystack.includes("granular 'b'") || haystack.includes('granular_b')) {
+        return findCandidateBySpec(candidates, (s) => s.includes("granular 'b'"));
+      }
+      if (haystack.includes('clear') || haystack.includes('3/4')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('clear'));
+      }
+      return undefined;
+
+    case 'site.retaining_wall.face':
+      if (haystack.includes('interlock') || haystack.includes('segmental') || haystack.includes('block')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('interlock'));
+      }
+      if (haystack.includes('timber') || haystack.includes('armour')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('timber'));
+      }
+      if (haystack.includes('concrete')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('concrete'));
+      }
+      return undefined;
+
+    case 'site.fence':
+      if (haystack.includes('wood') || haystack.includes('privacy')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('wood'));
+      }
+      if (haystack.includes('chain')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('chain'));
+      }
+      if (haystack.includes('ornamental') || haystack.includes('aluminum')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('ornamental'));
+      }
+      if (haystack.includes('vinyl')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('vinyl'));
+      }
+      return undefined;
+
+    case 'site.curb':
+      if (haystack.includes('edging') || haystack.includes('landscape') || haystack.includes('interlock')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('edging'));
+      }
+      if (haystack.includes('concrete') || haystack.includes('curb')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('concrete'));
+      }
+      return undefined;
+
+    case 'site.drainage.pipe':
+      if (haystack.includes('french') || haystack.includes('perforated')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('french'));
+      }
+      if (haystack.includes('solid') || haystack.includes('storm') || haystack.includes('downspout')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('solid'));
+      }
+      return undefined;
+
+    case 'site.deck.surface':
+      if (haystack.includes('composite') || haystack.includes('pvc')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('composite'));
+      }
+      if (haystack.includes('cedar')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('cedar'));
+      }
+      if (haystack.includes('pressure') || haystack.includes('treated')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('pressure'));
+      }
+      return undefined;
+
+    case 'foundation.masonry.cmu_wall':
+      if (codes.includes('foundation.wall.cmu.custom.sf')) {
+        return undefined;
+      }
+      if (haystack.includes('12"') || haystack.includes('12in')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('12"'));
+      }
+      if (haystack.includes('10"') || haystack.includes('10in')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('10"'));
+      }
+      if (haystack.includes('8"') || haystack.includes('8in')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('8"'));
+      }
+      return undefined;
+
+    case 'foundation.helical_pier':
+      if (haystack.includes('heavy') || haystack.includes('3-1/2')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('heavy-duty'));
+      }
+      if (haystack.includes('deck') || haystack.includes('porch') || haystack.includes('2-3/8')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('deck'));
+      }
+      if (haystack.includes('standard') || haystack.includes('2-7/8')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('standard residential'));
       }
       return undefined;
 

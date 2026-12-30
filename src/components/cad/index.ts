@@ -21,6 +21,7 @@ export {
 export {
   DraftSessionController,
   cleanDraftPolygonVertices,
+  cleanDraftPolylinePoints,
   type ClickMeta,
   type DraftPrimitive,
   type DraftSessionAction,
@@ -35,3 +36,9 @@ export {
   type DimensionInputOptions,
   type DimensionResolveResult,
 } from './DimensionInputController';
+
+export {
+  resolveRigidDragDelta,
+  type RigidDragDeltaOptions,
+  type RigidDragDeltaResult,
+} from './RigidDragMath';

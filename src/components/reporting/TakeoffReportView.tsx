@@ -146,6 +146,15 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
     });
   };
 
+  const activeWorkspaceIdSet = useMemo(() => new Set(activeWorkspaceIds), [activeWorkspaceIds]);
+  const photoUnderlayWorkspaceNames = useMemo(
+    () =>
+      document.workspaces
+        .filter((w) => activeWorkspaceIdSet.has(w.id) && Boolean(w.geometry.underlay?.photoSource))
+        .map((w) => w.name),
+    [document.workspaces, activeWorkspaceIdSet]
+  );
+
   const handleExportTakeoffCsv = () => {
     const csv = generateTakeoffCsv({
       report,
@@ -154,6 +163,7 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
       includePricing: showPricing,
       pricingSummary,
       branding: document.settings.companyBranding,
+      photoUnderlayWorkspaceNames,
     });
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -165,15 +175,6 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
     window.document.body.removeChild(link);
     URL.revokeObjectURL(url);
   };
-
-  const activeWorkspaceIdSet = useMemo(() => new Set(activeWorkspaceIds), [activeWorkspaceIds]);
-  const photoUnderlayWorkspaceNames = useMemo(
-    () =>
-      document.workspaces
-        .filter((w) => activeWorkspaceIdSet.has(w.id) && Boolean(w.geometry.underlay?.photoSource))
-        .map((w) => w.name),
-    [document.workspaces, activeWorkspaceIdSet]
-  );
 
   const handleExportTakeoffPdf = () => {
     setIsExportingPdf(true);

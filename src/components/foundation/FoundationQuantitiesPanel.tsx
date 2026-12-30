@@ -20,12 +20,12 @@ type QuantityScope = 'all' | 'selection';
 
 const CATEGORY_ORDER: TakeoffCategory[] = [
   'Concrete',
+  'Masonry / Block',
+  'Piers & Piles',
   'Granular materials',
   'Insulation',
   'Waterproofing',
   'Drainage',
-  'Excavation',
-  'Backfill',
   'Other materials',
   'Informational',
 ];

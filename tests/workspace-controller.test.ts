@@ -71,10 +71,54 @@ test('history selection retains only original Roof IDs and preserves frozen work
   const underlay: SelectionState = { type: 'underlay', id: 'underlay_main' };
   const withUnderlay = { ...after, geometry: { ...after.geometry, underlay: blueprint() } };
   assert.equal(reconcileHistorySelection(underlay, withUnderlay, withUnderlay), underlay);
-  for (const type of ['foundation', 'site'] as const) {
-    const workspace = { ...withUnderlay, type };
-    assert.deepEqual(reconcileHistorySelection(underlay, workspace, workspace), none);
-  }
+  // FND-BLK-PIER-R1 (UX-HIST-01): Foundation Option B retains valid underlay, annotation, and foundation selections across Undo/Redo
+  const foundationPier = {
+    id: 'fdn-pier-1',
+    physicalId: 'fdn-pier-1',
+    assemblyId: 'fdn-pier-1',
+    source: { reference: 'Foundation helical pier' },
+    kind: 'foundationPier' as const,
+    purpose: 'helicalPier' as const,
+    point: { x: 4, y: 6 },
+    count: 2,
+    foundation: { version: 1 as const, wallGraphVersion: 2 as const, material: 'helical pier standard' },
+  };
+  const foundationWorkspace = {
+    ...withUnderlay,
+    type: 'foundation' as const,
+    measurements: [foundationPier],
+  };
+  assert.equal(reconcileHistorySelection(underlay, foundationWorkspace, foundationWorkspace), underlay);
+  const fdnSel: SelectionState = { type: 'foundation', id: foundationPier.id };
+  assert.equal(reconcileHistorySelection(fdnSel, foundationWorkspace, foundationWorkspace), fdnSel);
+  const missingFdnSel: SelectionState = { type: 'foundation', id: 'fdn-missing' };
+  assert.deepEqual(reconcileHistorySelection(missingFdnSel, foundationWorkspace, foundationWorkspace), none);
+  assert.deepEqual(reconcileHistorySelection(single, foundationWorkspace, foundationWorkspace), none);
+
+  // SITE-C1D-A (UX-HIST-01): Site workspaces retain valid underlay, annotation, and site selections across Undo/Redo
+  const siteEntity = {
+    id: 'site-exc-1',
+    physicalId: 'site-exc-1',
+    assemblyId: 'site-exc-1',
+    source: { reference: 'site-canvas' },
+    kind: 'siteRegion' as const,
+    name: 'Excavation 1',
+    purpose: 'excavation' as const,
+    polygon: [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }],
+    depthFt: 4,
+    elevationFt: 0,
+    site: { version: 1 as const, preset: 'bulk_basement' as const },
+  };
+  const siteWorkspace = {
+    ...withUnderlay,
+    type: 'site' as const,
+    measurements: [siteEntity],
+  };
+  assert.equal(reconcileHistorySelection(underlay, siteWorkspace, siteWorkspace), underlay);
+  const siteSel: SelectionState = { type: 'site', id: siteEntity.id };
+  assert.equal(reconcileHistorySelection(siteSel, siteWorkspace, siteWorkspace), siteSel);
+  const missingSiteSel: SelectionState = { type: 'site', id: 'site-missing' };
+  assert.deepEqual(reconcileHistorySelection(missingSiteSel, siteWorkspace, siteWorkspace), none);
 });
 test('workspace lifecycle maintains stable identity and order', () => {
   let doc = addWorkspace(fresh(), 'roof', 'Roof', 'roof');

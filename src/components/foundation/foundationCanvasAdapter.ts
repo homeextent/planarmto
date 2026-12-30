@@ -16,6 +16,10 @@ import type {
   ToolConstraintSpec,
 } from '../cad';
 
+export function isFoundationPointTool(tool: ActiveTool): boolean {
+  return tool === 'foundation_pier';
+}
+
 export function isFoundationDrawingTool(tool: ActiveTool): boolean {
   return (
     tool === 'foundation_rectangle' ||
@@ -23,9 +27,6 @@ export function isFoundationDrawingTool(tool: ActiveTool): boolean {
     tool === 'foundation_wall' ||
     tool === 'foundation_pad' ||
     tool === 'foundation_slab' ||
-    tool === 'foundation_excavation' ||
-    tool === 'foundation_trench' ||
-    tool === 'foundation_backfill' ||
     tool === 'foundation_granular'
   );
 }
@@ -56,16 +57,8 @@ export function resolveFoundationPrimitive(
         chained: true,
         constraint: { requiresOrtho: false, isRectangleDiagonal: false },
       };
-    case 'foundation_trench':
-      return {
-        primitive: 'line',
-        chained: false,
-        constraint: { requiresOrtho: false, isRectangleDiagonal: false },
-      };
     case 'foundation_slab':
     case 'foundation_pad':
-    case 'foundation_excavation':
-    case 'foundation_backfill':
     case 'foundation_granular':
       return areaMode === 'polygon'
         ? {
@@ -122,6 +115,8 @@ export function createFoundationGeometryProvider(
       if (miterPts) {
         miterPts.forEach((mp, idx) => addVertex(`${e.id}:m:${idx}`, mp));
       }
+    } else if ('point' in e) {
+      addVertex(`${e.id}:p`, e.point);
     }
   }
 

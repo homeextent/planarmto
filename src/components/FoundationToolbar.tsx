@@ -6,6 +6,11 @@ import {
   type WallPlacementReference,
 } from '../engine/measurements/foundation/foundationGraphController';
 import {
+  foundationMaterialCatalogue,
+  isCmuWallMaterial,
+  type FoundationPierMaterialId,
+} from '../engine/measurements/foundationMaterialCatalogue';
+import {
   MousePointer,
   Ruler,
   Type,
@@ -14,6 +19,7 @@ import {
   PenTool,
   Layout,
   Layers,
+  Crosshair,
   ChevronDown,
   ChevronRight,
 } from 'lucide-react';
@@ -43,9 +49,8 @@ function foundationToolIcon(tool: ActiveTool): React.ReactNode {
       return <Square className="w-4 h-4 text-emerald-400" />;
     case 'foundation_slab':
       return <Layout className="w-4 h-4 text-teal-400" />;
-    case 'foundation_trench':
-    case 'foundation_excavation':
-    case 'foundation_backfill':
+    case 'foundation_pier':
+      return <Crosshair className="w-4 h-4 text-amber-400" />;
     case 'foundation_granular':
       return <Layers className="w-4 h-4 text-amber-400" />;
     case 'select':
@@ -66,6 +71,12 @@ const WALL_THICKNESS_PRESETS = [
   { ft: 12 / 12, imperial: '12"', metric: '300 mm' },
 ] as const;
 
+const CMU_WALL_THICKNESS_PRESETS = [
+  { ft: 8 / 12, imperial: '8" (200 mm)', metric: '200 mm (8")' },
+  { ft: 10 / 12, imperial: '10" (250 mm)', metric: '250 mm (10")' },
+  { ft: 12 / 12, imperial: '12" (300 mm)', metric: '300 mm (12")' },
+] as const;
+
 const SLAB_THICKNESS_PRESETS = [
   { ft: 4 / 12, imperial: '4"', metric: '100 mm' },
   { ft: 5 / 12, imperial: '5"', metric: '125 mm' },
@@ -80,11 +91,8 @@ const PAD_THICKNESS_PRESETS = [
   { ft: 16 / 12, imperial: '16"', metric: '400 mm' },
 ] as const;
 
-/** Trimmed site/earthwork specialist tools not owned by a wall or slab. */
+/** Standalone under-slab / foundation granular specialist tool (earthworks live in Site). */
 const SPECIALIST_TOOLS: ReadonlyArray<readonly [ActiveTool, string]> = [
-  ['foundation_excavation', 'Area excavation'],
-  ['foundation_trench', 'Trench excavation'],
-  ['foundation_backfill', 'Backfill'],
   ['foundation_granular', 'Granular base'],
 ];
 
@@ -181,7 +189,14 @@ export const FoundationToolbar: React.FC<FoundationToolbarProps> = ({
   const isWallTool = activeTool === 'foundation_wall';
   const isSlabTool = activeTool === 'foundation_slab';
   const isPadTool = activeTool === 'foundation_pad';
-  const showToolOptions = isPerimeterTool || isWallTool || isSlabTool || isPadTool;
+  const isPierTool = activeTool === 'foundation_pier';
+  const showToolOptions =
+    isPerimeterTool || isWallTool || isSlabTool || isPadTool || isPierTool;
+  const isCmuSelected = isCmuWallMaterial(draftOptions.wallMaterial);
+  const activeWallPresets = isCmuSelected
+    ? CMU_WALL_THICKNESS_PRESETS
+    : WALL_THICKNESS_PRESETS;
+  const componentsActive = isSlabTool || isPadTool || isPierTool;
 
   const heightDisplay = metric
     ? Number((draftOptions.wallHeightFt * 0.3048).toFixed(2))
@@ -229,7 +244,34 @@ export const FoundationToolbar: React.FC<FoundationToolbarProps> = ({
                   {(isPerimeterTool || isWallTool) && (
                     <>
                       <label className="block space-y-0.5">
-                        <span className="text-[10px] text-slate-400">Wall Thickness</span>
+                        <span className="text-[10px] text-slate-400">Wall Construction</span>
+                        <select
+                          aria-label="Default wall construction"
+                          value={isCmuSelected ? 'concrete block' : 'poured concrete'}
+                          onChange={(e) => {
+                            const nextMat = e.target.value;
+                            const switchingToCmu = isCmuWallMaterial(nextMat);
+                            const nextWidth =
+                              switchingToCmu && draftOptions.wallWidthFt < 7.9 / 12
+                                ? 8 / 12
+                                : draftOptions.wallWidthFt;
+                            onDraftOptionsChange({
+                              ...draftOptions,
+                              wallMaterial: nextMat,
+                              wallWidthFt: nextWidth,
+                            });
+                          }}
+                          className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100"
+                        >
+                          <option value="poured concrete">Poured Concrete</option>
+                          <option value="concrete block">Concrete Block (CMU)</option>
+                        </select>
+                      </label>
+
+                      <label className="block space-y-0.5">
+                        <span className="text-[10px] text-slate-400">
+                          {isCmuSelected ? 'Block Nominal Width' : 'Wall Thickness'}
+                        </span>
                         <select
                           aria-label="Default wall thickness"
                           value={String(draftOptions.wallWidthFt)}
@@ -241,7 +283,7 @@ export const FoundationToolbar: React.FC<FoundationToolbarProps> = ({
                           }
                           className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100"
                         >
-                          {WALL_THICKNESS_PRESETS.map((p) => (
+                          {activeWallPresets.map((p) => (
                             <option key={p.imperial} value={String(p.ft)}>
                               {metric ? p.metric : p.imperial}
                             </option>
@@ -354,6 +396,51 @@ export const FoundationToolbar: React.FC<FoundationToolbarProps> = ({
                       </select>
                     </label>
                   )}
+
+                  {isPierTool && (
+                    <>
+                      <label className="block space-y-0.5">
+                        <span className="text-[10px] text-slate-400">Pier Specification</span>
+                        <select
+                          aria-label="Default helical pier specification"
+                          value={draftOptions.pierMaterial}
+                          onChange={(e) =>
+                            onDraftOptionsChange({
+                              ...draftOptions,
+                              pierMaterial: e.target.value as FoundationPierMaterialId,
+                            })
+                          }
+                          className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100"
+                        >
+                          {foundationMaterialCatalogue.pier.map(([id, label]) => (
+                            <option key={id} value={id}>
+                              {label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="block space-y-0.5">
+                        <span className="text-[10px] text-slate-400">Count per Click (EA)</span>
+                        <input
+                          type="number"
+                          aria-label="Default helical pier count"
+                          min={1}
+                          step={1}
+                          value={draftOptions.pierCount}
+                          onChange={(e) => {
+                            const parsed = Math.floor(Number(e.target.value));
+                            if (Number.isSafeInteger(parsed) && parsed >= 1) {
+                              onDraftOptionsChange({
+                                ...draftOptions,
+                                pierCount: parsed,
+                              });
+                            }
+                          }}
+                          className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100"
+                        />
+                      </label>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -373,7 +460,15 @@ export const FoundationToolbar: React.FC<FoundationToolbarProps> = ({
             onClick={() => toggleGroup('foundation_components')}
             className={paletteGroupHeaderClass(PALETTE_ACCENTS.emerald)}
           >
-            <span>FOUNDATION COMPONENTS</span>
+            <span className="flex items-center gap-1.5">
+              <span>FOUNDATION COMPONENTS</span>
+              {componentsCollapsed && componentsActive && (
+                <span
+                  aria-label="Active tool in group"
+                  className="w-2 h-2 rounded-full bg-sky-400 inline-block"
+                />
+              )}
+            </span>
             {componentsCollapsed ? (
               <ChevronRight className={`w-3 h-3 ${PALETTE_ACCENTS.emerald.chevronText} opacity-75 shrink-0`} />
             ) : (
@@ -410,6 +505,7 @@ export const FoundationToolbar: React.FC<FoundationToolbarProps> = ({
                 () => onSelectAreaTool('foundation_pad', 'polygon'),
                 activeTool === 'foundation_pad' && areaMode === 'polygon'
               )}
+              {renderTool(['foundation_pier', 'Place helical pier'])}
             </div>
           )}
         </div>

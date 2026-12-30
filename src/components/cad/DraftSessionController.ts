@@ -1,17 +1,18 @@
 /**
  * Stage 1 Shared 2D CAD Drafting Core — Draft Session Controller.
  *
- * Single state machine for `line`, `rectangle`, and `polygon` primitives with:
- * - Duplicate and collinear vertex cleanup
+ * Single state machine for `line`, `rectangle`, `polygon`, and open `polyline` primitives with:
+ * - Duplicate and collinear vertex cleanup (polygon) / consecutive duplicate cleanup (polyline)
  * - Double-click micro-vertex guard (< 6px within 300ms)
- * - Uniform closure via start-vertex click, Enter, or HUD `Finish polygon`
+ * - Uniform polygon closure via start-vertex click, Enter, or HUD `Finish polygon`
+ * - Uniform open polyline finish via double-click, Enter, or HUD `Finish run`
  * - Clean Escape step-back / cancel
  */
 
 import type { Point } from '../../engine/measurements/measurementTypes';
 import { rectanglePoints } from '../../engine/precisionDrafting';
 
-export type DraftPrimitive = 'line' | 'rectangle' | 'polygon';
+export type DraftPrimitive = 'line' | 'rectangle' | 'polygon' | 'polyline';
 
 export interface ClickMeta {
   screenX: number;
@@ -42,6 +43,7 @@ export type DraftSessionAction =
   | { type: 'commit_line'; start: Point; end: Point }
   | { type: 'commit_rectangle'; start: Point; end: Point; corners: Point[] }
   | { type: 'commit_polygon'; vertices: Point[] }
+  | { type: 'commit_polyline'; points: Point[] }
   | { type: 'error'; message: string };
 
 const DEFAULT_DOUBLE_CLICK_MS = 300;
@@ -118,6 +120,26 @@ export function cleanDraftPolygonVertices(
   return current;
 }
 
+/**
+ * Strip consecutive duplicate vertices from an open polyline while preserving
+ * all intentional intermediate vertices and closed-loop runs (`points[0] === points[last]`).
+ */
+export function cleanDraftPolylinePoints(
+  rawPoints: readonly Point[],
+  duplicateEpsFt: number = DEFAULT_DUPLICATE_EPS_FT
+): Point[] {
+  const deduped: Point[] = [];
+  for (const pt of rawPoints) {
+    if (
+      deduped.length === 0 ||
+      pointDistance(deduped[deduped.length - 1], pt) > duplicateEpsFt
+    ) {
+      deduped.push({ x: pt.x, y: pt.y });
+    }
+  }
+  return deduped;
+}
+
 export class DraftSessionController {
   private state: DraftSessionState = {
     primitive: null,
@@ -157,6 +179,10 @@ export class DraftSessionController {
     return this.state.primitive === 'polygon' && this.state.points.length >= 3;
   }
 
+  get canFinishPolyline(): boolean {
+    return this.state.primitive === 'polyline' && this.state.points.length >= 2;
+  }
+
   start(primitive: DraftPrimitive, options: { chained?: boolean } = {}): void {
     this.state = {
       primitive,
@@ -192,6 +218,9 @@ export class DraftSessionController {
       if (dt >= 0 && dt <= this.doubleClickWindowMs && screenDist < this.microVertexPx) {
         if (primitive === 'polygon' && points.length >= 3) {
           return this.closePolygon();
+        }
+        if (primitive === 'polyline' && points.length >= 2) {
+          return this.finishPolyline();
         }
         return { type: 'ignored_micro_vertex' };
       }
@@ -247,15 +276,37 @@ export class DraftSessionController {
       return { type: 'commit_rectangle', start: { ...start }, end, corners };
     }
 
-    // Polygon mode
-    if (
-      points.length >= 3 &&
-      (options.isClosingVertex ||
-        pointDistance(points[0], worldPoint) <= this.duplicateEpsFt)
-    ) {
-      return this.closePolygon();
+    if (primitive === 'polygon') {
+      // Polygon mode
+      if (
+        points.length >= 3 &&
+        (options.isClosingVertex ||
+          pointDistance(points[0], worldPoint) <= this.duplicateEpsFt)
+      ) {
+        return this.closePolygon();
+      }
+
+      if (
+        points.length > 0 &&
+        pointDistance(points[points.length - 1], worldPoint) <= this.duplicateEpsFt
+      ) {
+        return { type: 'ignored_micro_vertex' };
+      }
+
+      const nextPoints = [...points, { x: worldPoint.x, y: worldPoint.y }];
+      this.state = {
+        ...this.state,
+        points: nextPoints,
+        lastClickMeta: nextClickMeta,
+      };
+      return {
+        type: 'point_added',
+        point: { x: worldPoint.x, y: worldPoint.y },
+        count: nextPoints.length,
+      };
     }
 
+    // Open polyline mode (never forces closure on points[0])
     if (
       points.length > 0 &&
       pointDistance(points[points.length - 1], worldPoint) <= this.duplicateEpsFt
@@ -274,6 +325,23 @@ export class DraftSessionController {
       point: { x: worldPoint.x, y: worldPoint.y },
       count: nextPoints.length,
     };
+  }
+
+  /** Finish active open polyline (invoked by double-click, Enter, or HUD `Finish run`). */
+  finishPolyline(): DraftSessionAction {
+    if (this.state.primitive !== 'polyline' || this.state.points.length < 2) {
+      return { type: 'error', message: 'Add at least 2 distinct points to finish a run.' };
+    }
+    const cleaned = cleanDraftPolylinePoints(this.state.points, this.duplicateEpsFt);
+    if (cleaned.length < 2) {
+      return { type: 'error', message: 'Run requires at least 2 distinct points.' };
+    }
+    this.state = {
+      ...this.state,
+      points: [],
+      lastClickMeta: null,
+    };
+    return { type: 'commit_polyline', points: cleaned };
   }
 
   /** Close active polygon (invoked by start-vertex click, Enter, or HUD `Finish polygon`). */

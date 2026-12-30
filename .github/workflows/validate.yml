@@ -129,6 +129,9 @@ jobs:
       - name: Roof direct-commit controller tests
         if: steps.scope.outputs.docs_only != 'true'
         run: npx --no-install tsx --test tests/roof-direct-controller.test.ts
+      - name: Site Phase 1 & earthworks measurement tests
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npx --no-install tsx --test tests/site-measurements.test.ts
       - name: Production build
         if: steps.scope.outputs.docs_only != 'true'
         run: npm run build

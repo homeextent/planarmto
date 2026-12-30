@@ -50,6 +50,7 @@ import {
 } from './components/FoundationToolbar';
 import {
   commitFoundationPadFooting,
+  commitFoundationPier,
   commitFoundationSlab,
   commitFoundationSpecialist,
   commitFoundationWalls,
@@ -69,7 +70,24 @@ import {
   type RoofDraftOptions,
 } from './components/RoofToolbar';
 import { RoofInspector } from './components/roof/RoofInspector';
-import type { RoofEntity, FoundationEntity, SpecialistEntity, WallOpening } from './engine/measurements/measurementTypes';
+import {
+  SiteToolbar,
+  DEFAULT_SITE_DRAFT_OPTIONS,
+  type SiteDraftOptions,
+} from './components/SiteToolbar';
+import { SiteInspector } from './components/site/SiteInspector';
+import {
+  commitSiteCount,
+  commitSitePolyline,
+  commitSiteRegion,
+  deleteSiteSelection,
+  markOpenDeckEdgesAsRailing,
+  updateSiteEntities,
+  type SiteLinearTool,
+  type SiteRegionTool,
+} from './engine/measurements/site/siteController';
+import { validateSiteTopology } from './engine/measurements/site/siteMeasurements';
+import type { RoofEntity, FoundationEntity, SiteEntity, SpecialistEntity, WallOpening } from './engine/measurements/measurementTypes';
 import { validateRoofTopology } from './engine/measurements/roofMeasurements';
 import { replaceElevationState, replaceExteriorEnvelopeAuthority, replaceSpecialistEntities, replaceTakeoffReporting, restoreWorkspaceSnapshot, canReportProjectTakeoff, setScopeAssignment } from './engine/workspaceController';
 import type { ProjectTakeoffPricingSnapshot, ProjectTakeoffReportingConfig } from './engine/models/takeoffReporting';
@@ -128,6 +146,7 @@ function AppContent() {
   const activeWorkspace = document.workspaces.find(w => w.id === document.activeWorkspaceId)!;
   const foundationEntities = activeWorkspace.type === 'foundation' ? activeWorkspace.measurements as FoundationEntity[] : undefined;
   const roofEntities = activeWorkspace.type === 'roof' ? activeWorkspace.measurements as RoofEntity[] : undefined;
+  const siteEntities = activeWorkspace.type === 'site' ? activeWorkspace.measurements as SiteEntity[] : undefined;
   const isElevationWorkspace = activeWorkspace.type === 'elevation';
   const [highlightedGableId, setHighlightedGableId] = useState<string | null>(null);
   const [elevationDraftOptions, setElevationDraftOptions] = useState<ElevationDraftOptions>(DEFAULT_ELEVATION_DRAFT_OPTIONS);
@@ -218,6 +237,14 @@ function AppContent() {
   const [foundationDraftOptions, setFoundationDraftOptions] = useState<FoundationDraftOptions>(
     DEFAULT_FOUNDATION_DRAFT_OPTIONS
   );
+  const [siteAreaMode, setSiteAreaMode] = useState<'rectangle' | 'polygon'>('rectangle');
+  const [siteDraftOptions, setSiteDraftOptions] = useState<SiteDraftOptions>(
+    DEFAULT_SITE_DRAFT_OPTIONS
+  );
+  const [siteEdgeIdentification, setSiteEdgeIdentification] = useState<{
+    workspaceId: string;
+    ids: string[];
+  } | null>(null);
   const [roofDraftOptions, setRoofDraftOptions] = useState<RoofDraftOptions>(
     DEFAULT_ROOF_DRAFT_OPTIONS
   );
@@ -604,8 +631,9 @@ function AppContent() {
     try {
       let updated: typeof document;
       if(Array.isArray(next)){
-        if(activeWorkspace.type!=='roof'&&activeWorkspace.type!=='foundation')return false;
+        if(activeWorkspace.type!=='roof'&&activeWorkspace.type!=='foundation'&&activeWorkspace.type!=='site')return false;
         if(activeWorkspace.type==='roof')validateRoofTopology(next as RoofEntity[]);
+        if(activeWorkspace.type==='site')validateSiteTopology(next as SiteEntity[]);
         updated=replaceSpecialistEntities(document,activeWorkspace.id,next);
       }else{
         if(activeWorkspace.type!=='floor')return false;
@@ -786,6 +814,24 @@ function AppContent() {
     [foundationEntities, foundationDraftOptions, handleFoundationChange]
   );
 
+  const handleFoundationCommitPier = useCallback(
+    (point: { x: number; y: number }): boolean => {
+      if (!foundationEntities) return false;
+      const res = commitFoundationPier(
+        foundationEntities,
+        point,
+        foundationDraftOptions,
+        uuidv4
+      );
+      if (!handleFoundationChange(res.entities)) return false;
+      if (res.selectedIds.length > 0) {
+        setSelection({ type: 'foundation', id: res.selectedIds[0] });
+      }
+      return true;
+    },
+    [foundationEntities, foundationDraftOptions, handleFoundationChange]
+  );
+
   const handleFoundationCommitSpecialist = useCallback(
     (
       tool: FoundationSpecialistTool,
@@ -811,6 +857,95 @@ function AppContent() {
     },
     [foundationEntities, foundationDraftOptions, handleFoundationChange]
   );
+
+  const handleSiteChange = useCallback((entities: SiteEntity[]): boolean => {
+    if (currentDocument.current !== document || activeWorkspace.type !== 'site') return false;
+    try {
+      validateSiteTopology(entities);
+      const updated = replaceSpecialistEntities(document, activeWorkspace.id, entities);
+      setHistory((prev) => [
+        ...prev.slice(-30),
+        {
+          view: state,
+          measurements: activeWorkspace.measurements,
+          foundationAssemblies: activeWorkspace.foundationAssemblies,
+        },
+      ]);
+      setRedoStack([]);
+      currentDocument.current = updated;
+      setDocument(updated);
+      setIsDirty(true);
+      setStorageWarning('');
+      return true;
+    } catch (err) {
+      setStorageWarning(err instanceof Error ? err.message : String(err));
+      return false;
+    }
+  }, [document, activeWorkspace, state]);
+
+  const handleSiteCommitRegion = useCallback(
+    (tool: SiteRegionTool, polygon: readonly { x: number; y: number }[], sourceReference?: string): boolean => {
+      if (!siteEntities) return false;
+      try {
+        const res = commitSiteRegion(siteEntities, tool, polygon, siteDraftOptions, uuidv4, sourceReference);
+        if (!handleSiteChange(res.entities)) return false;
+        if (res.selectedIds.length > 0) {
+          setSelection({ type: 'site', id: res.selectedIds[0], ids: res.selectedIds });
+        }
+        return true;
+      } catch (err) {
+        setStorageWarning(err instanceof Error ? err.message : String(err));
+        return false;
+      }
+    },
+    [siteEntities, siteDraftOptions, handleSiteChange]
+  );
+
+  const handleSiteCommitLinear = useCallback(
+    (tool: SiteLinearTool, points: readonly { x: number; y: number }[], sourceReference?: string): boolean => {
+      if (!siteEntities) return false;
+      try {
+        const res = commitSitePolyline(siteEntities, tool, points, siteDraftOptions, uuidv4, sourceReference);
+        if (!handleSiteChange(res.entities)) return false;
+        if (res.selectedIds.length > 0) {
+          setSelection({ type: 'site', id: res.selectedIds[0], ids: res.selectedIds });
+        }
+        return true;
+      } catch (err) {
+        setStorageWarning(err instanceof Error ? err.message : String(err));
+        return false;
+      }
+    },
+    [siteEntities, siteDraftOptions, handleSiteChange]
+  );
+
+  const handleSiteCommitCount = useCallback(
+    (point: { x: number; y: number }, sourceReference?: string): boolean => {
+      if (!siteEntities) return false;
+      try {
+        const res = commitSiteCount(siteEntities, point, siteDraftOptions, uuidv4, sourceReference);
+        if (!handleSiteChange(res.entities)) return false;
+        if (res.selectedIds.length > 0) {
+          setSelection({ type: 'site', id: res.selectedIds[0], ids: res.selectedIds });
+        }
+        return true;
+      } catch (err) {
+        setStorageWarning(err instanceof Error ? err.message : String(err));
+        return false;
+      }
+    },
+    [siteEntities, siteDraftOptions, handleSiteChange]
+  );
+
+  const handleIdentifySiteEdges = useCallback(
+    (ids: string[]) => {
+      setSiteEdgeIdentification(
+        ids.length > 0 ? { workspaceId: activeWorkspace.id, ids } : null
+      );
+    },
+    [activeWorkspace.id]
+  );
+
   const restoreSnapshot = useCallback((snapshot:WorkspaceSnapshot) => {
     const doc=currentDocument.current;
     const next=restoreWorkspaceSnapshot(doc,doc.activeWorkspaceId,snapshot);
@@ -819,7 +954,7 @@ function AppContent() {
     setIsDirty(true);
     const restored=next.workspaces.find(workspace=>workspace.id===next.activeWorkspaceId)!;
     setSelection(current=>reconcileHistorySelection(current,restored,activeWorkspace));
-    if(restored.type==='floor'||restored.type==='roof'||restored.type==='elevation')setHistoryRevision(revision=>revision+1);
+    if(restored.type==='floor'||restored.type==='roof'||restored.type==='elevation'||restored.type==='site')setHistoryRevision(revision=>revision+1);
   },[activeWorkspace]);
   const handleUndo = useCallback(() => {
     if (appMode === 'report') {
@@ -898,6 +1033,13 @@ function AppContent() {
       if(!ids.length)return;
       const remaining=deleteFoundationSelection(foundationEntities,ids);
       if(handleFoundationChange(remaining))setSelection({type:'none'});
+      return;
+    }
+    if(selection.type==='site'&&siteEntities){
+      const ids=selection.ids??(selection.id?[selection.id]:[]);
+      if(!ids.length)return;
+      const remaining=deleteSiteSelection(siteEntities,ids);
+      if(handleSiteChange(remaining))setSelection({type:'none'});
       return;
     }
     if(selection.type==='roof'&&roofEntities){
@@ -1009,7 +1151,7 @@ function AppContent() {
     });
 
     setSelection({ type: 'none' });
-  }, [selection, state, handleStateChange, roofEntities, handleRoofChange, foundationEntities, handleFoundationChange, activeWorkspace, document]);
+  }, [selection, state, handleStateChange, roofEntities, handleRoofChange, foundationEntities, handleFoundationChange, siteEntities, handleSiteChange, activeWorkspace, document]);
 
   // Clipboard Operations
   const handleCopy = useCallback(() => {
@@ -1246,7 +1388,7 @@ function AppContent() {
       }
 
       if (e.ctrlKey || e.metaKey) {
-        if((roofEntities||foundationEntities||isElevationWorkspace) && ['c','x','v','d'].includes(e.key.toLowerCase()))return;
+        if((roofEntities||foundationEntities||siteEntities||isElevationWorkspace) && ['c','x','v','d'].includes(e.key.toLowerCase()))return;
         switch (e.key.toLowerCase()) {
           case 'c':
             e.preventDefault();
@@ -1284,7 +1426,7 @@ function AppContent() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleCopy, handleCut, handlePaste, handleDuplicate, handleDeleteSelected, handleUndo, handleRedo, recovery, roofEntities, foundationEntities, isElevationWorkspace]);
+  }, [handleCopy, handleCut, handlePaste, handleDuplicate, handleDeleteSelected, handleUndo, handleRedo, recovery, roofEntities, foundationEntities, siteEntities, isElevationWorkspace]);
 
   const handleNewBlankProject = async () => {
     if (isDirty && !window.confirm('Replace the current unsaved project?')) return;
@@ -1535,6 +1677,22 @@ function AppContent() {
             setFoundationAreaMode(mode);
             handleToolChange(tool);
           }}
+        /> : siteEntities ? <SiteToolbar
+          activeTool={activeTool}
+          areaMode={siteAreaMode}
+          metric={state.settings.unitSystem === 'metric'}
+          draftOptions={siteDraftOptions}
+          onDraftOptionsChange={setSiteDraftOptions}
+          onSelectTool={handleToolChange}
+          onSelectAreaTool={(tool, mode) => {
+            setSiteAreaMode(mode);
+            handleToolChange(tool);
+          }}
+          onSelectCountTool={(purpose) => {
+            setSiteDraftOptions((prev) => ({ ...prev, countPurpose: purpose }));
+            handleToolChange('site_count');
+          }}
+          onAreaModeChange={setSiteAreaMode}
         /> : roofEntities ? <RoofToolbar activeTool={activeTool} planeMode={roofPlaneMode} draftOptions={roofDraftOptions} onDraftOptionsChange={setRoofDraftOptions} onSelectTool={handleToolChange} onPlaneMode={mode=>{
           setRoofPlaneMode(mode);
           handleToolChange('roof_plane');
@@ -1584,7 +1742,7 @@ function AppContent() {
             workspaceHistoryRevision={historyRevision}
             tapeReferenceRequest={tapeReferenceRequest}
             highlightedGableId={highlightedGableId}
-            historyRevision={activeWorkspace.type==='floor'||activeWorkspace.type==='roof'||activeWorkspace.type==='elevation'?historyRevision:0}
+            historyRevision={activeWorkspace.type==='floor'||activeWorkspace.type==='roof'||activeWorkspace.type==='foundation'||activeWorkspace.type==='elevation'||activeWorkspace.type==='site'?historyRevision:0}
             foundationEntities={foundationEntities}
             foundationAreaMode={foundationAreaMode}
             foundationDraftOptions={foundationDraftOptions}
@@ -1593,7 +1751,21 @@ function AppContent() {
             onFoundationCommitPerimeter={handleFoundationCommitPerimeter}
             onFoundationCommitSlab={handleFoundationCommitSlab}
             onFoundationCommitPad={handleFoundationCommitPad}
+            onFoundationCommitPier={handleFoundationCommitPier}
             onFoundationCommitSpecialist={handleFoundationCommitSpecialist}
+            siteEntities={siteEntities}
+            siteAreaMode={siteAreaMode}
+            siteCountPurpose={siteDraftOptions.countPurpose}
+            siteDeckEdgeClickMode={siteDraftOptions.deckEdgeClickMode}
+            identifiedSiteEdges={
+              siteEdgeIdentification?.workspaceId === activeWorkspace.id
+                ? siteEdgeIdentification.ids
+                : undefined
+            }
+            onSiteChange={handleSiteChange}
+            onSiteCommitRegion={handleSiteCommitRegion}
+            onSiteCommitLinear={handleSiteCommitLinear}
+            onSiteCommitCount={handleSiteCommitCount}
             roofEntities={roofEntities}
             identifiedRoofEdges={roofEdgeIdentification?.source===roofEntities &&
               roofEdgeIdentification?.selection===selection && roofEdgeIdentification.workspaceId===activeWorkspace.id
@@ -1616,7 +1788,7 @@ function AppContent() {
             activeWallPreset={activeWallPreset}
             floorLayerVisibility={floorLayerVisibility}
             onFloorLayerVisibilityChange={activeWorkspace.type === 'floor' ? setFloorLayerVisibility : undefined}
-            onContextMenu={roofEntities||foundationEntities||isElevationWorkspace ? undefined : (e, worldPos) => {
+            onContextMenu={roofEntities||foundationEntities||siteEntities||isElevationWorkspace ? undefined : (e, worldPos) => {
               setContextMenu({
                 x: e.clientX,
                 y: e.clientY,
@@ -1683,6 +1855,30 @@ function AppContent() {
         {roofEntities && <RoofInspector key={activeWorkspace.id} metric={state.settings.unitSystem==='metric'} workspaceId={activeWorkspace.id} entities={roofEntities} selection={selection} onChange={handleRoofChange} onSelect={setSelection} onDelete={handleDeleteSelected}
           onIdentifyEdges={handleIdentifyRoofEdges}
           onIdentifySegment={handleIdentifyRoofSegment}/>}
+        {siteEntities && <SiteInspector
+          key={activeWorkspace.id}
+          workspaceId={activeWorkspace.id}
+          entities={siteEntities}
+          selection={selection}
+          metric={state.settings.unitSystem === 'metric'}
+          onSelect={setSelection}
+          onDelete={handleDeleteSelected}
+          onUpdateEntities={(entityIds, updater) => {
+            try {
+              handleSiteChange(updateSiteEntities(siteEntities, entityIds, updater));
+            } catch (err) {
+              setStorageWarning(err instanceof Error ? err.message : String(err));
+            }
+          }}
+          onMarkOpenDeckEdgesAsRailing={(deckIds) => {
+            try {
+              handleSiteChange(markOpenDeckEdgesAsRailing(siteEntities, deckIds));
+            } catch (err) {
+              setStorageWarning(err instanceof Error ? err.message : String(err));
+            }
+          }}
+          onIdentifyEdges={handleIdentifySiteEdges}
+        />}
         {/* Right Real-time MTO Take-Off Matrix */}
         {reportable && <MtoMatrixPanel
           state={state}
@@ -1760,7 +1956,7 @@ function AppContent() {
         })()}
 
         {/* Blueprint Underlay Options & Legacy Floating Context Inspector */}
-        {(selection.type === 'underlay' || (activeWorkspace.type !== 'floor' && activeWorkspace.type !== 'elevation' && selection.type !== 'roof' && selection.type !== 'foundation' && selection.type !== 'annotation')) && <InspectorPanel
+        {(selection.type === 'underlay' || (activeWorkspace.type !== 'floor' && activeWorkspace.type !== 'elevation' && activeWorkspace.type !== 'site' && selection.type !== 'roof' && selection.type !== 'foundation' && selection.type !== 'site' && selection.type !== 'annotation')) && <InspectorPanel
           state={state}
           onChange={handleStateChange}
           selection={selection}

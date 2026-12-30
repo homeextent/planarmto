@@ -8,6 +8,7 @@ import { simplePolygon, projectedArea } from './roofMeasurements';
 
 export function foundationDetails(e: FoundationEntity): {
   deductionCF: number | null;
+  deductionSF: number | null;
   additionalCF: number | null;
   hasDetails: boolean;
 } {
@@ -16,7 +17,7 @@ export function foundationDetails(e: FoundationEntity): {
   const openings = f?.slabOpenings ?? [];
   const thick = f?.slabThickenings ?? [];
   const hasDetails = wall.length + openings.length + thick.length > 0;
-  if (!hasDetails) return { deductionCF: 0, additionalCF: 0, hasDetails };
+  if (!hasDetails) return { deductionCF: 0, deductionSF: 0, additionalCF: 0, hasDetails };
 
   if ('start' in e && e.kind === 'foundationWall') {
     const length = Math.hypot(e.end.x - e.start.x, e.end.y - e.start.y);
@@ -41,11 +42,13 @@ export function foundationDetails(e: FoundationEntity): {
         }
       }
     }
+    const openingAreaSF = wall.reduce((n, o) => n + o.widthFt * o.heightFt, 0);
     return {
       deductionCF:
         e.widthFt === null || e.heightFt === null
           ? null
-          : wall.reduce((n, o) => n + o.widthFt * o.heightFt * e.widthFt!, 0),
+          : openingAreaSF * e.widthFt,
+      deductionSF: e.heightFt === null ? null : openingAreaSF,
       additionalCF: 0,
       hasDetails,
     };
@@ -75,6 +78,7 @@ export function foundationDetails(e: FoundationEntity): {
 
     return {
       deductionCF: e.depthFt === null ? null : openingArea * e.depthFt,
+      deductionSF: openingArea,
       additionalCF: e.depthFt === null ? null : additionalCF,
       hasDetails,
     };

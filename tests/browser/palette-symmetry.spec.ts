@@ -73,16 +73,62 @@ test('UWS-GUI-15: Floor, Elevation, Roof, and Foundation share symmetric w-64 le
   const foundationComponentsBtn = foundationPalette.getByRole('button', { name: 'FOUNDATION COMPONENTS', exact: true });
   await expect(foundationComponentsBtn).toHaveAttribute('aria-expanded', 'false');
   await expect(foundationPalette.getByRole('button', { name: 'Draw rectangular slab', exact: true })).toHaveCount(0);
+  await expect(foundationPalette.getByRole('button', { name: 'Place helical pier', exact: true })).toHaveCount(0);
   await foundationComponentsBtn.click();
   await expect(foundationComponentsBtn).toHaveAttribute('aria-expanded', 'true');
   await expect(foundationPalette.getByRole('button', { name: 'Draw rectangular slab', exact: true })).toBeVisible();
   await expect(foundationPalette.getByRole('button', { name: 'Draw rectangular pad footing', exact: true })).toBeVisible();
+  await expect(foundationPalette.getByRole('button', { name: 'Place helical pier', exact: true })).toBeVisible();
 
   const foundationSpecialistBtn = foundationPalette.getByRole('button', { name: 'Specialist drawing tools', exact: true });
   await expect(foundationSpecialistBtn).toHaveAttribute('aria-expanded', 'false');
   await foundationSpecialistBtn.click();
-  await expect(foundationPalette.getByRole('button', { name: 'Trench excavation', exact: true })).toBeVisible();
+  await expect(foundationPalette.getByRole('button', { name: 'Granular base', exact: true })).toBeVisible();
+  await expect(foundationPalette.getByRole('button', { name: 'Trench excavation', exact: true })).toHaveCount(0);
   await expect(foundationPalette.getByRole('button', { name: 'Strip footing', exact: true })).toHaveCount(0);
+
+  // 5. Site (SITE-C1D-A)
+  await page.getByRole('button', { name: '+ Add workspace', exact: true }).click();
+  await page.getByLabel('Workspace type').selectOption('site');
+  await page.getByLabel('New workspace name').fill('Main Site');
+  await page.getByRole('button', { name: 'Create', exact: true }).click();
+  const sitePalette = page.getByLabel('Site tool palette');
+  await expect(sitePalette.getByRole('heading', { name: 'Site Tool Palette' })).toBeVisible();
+  expect(Math.round((await sitePalette.boundingBox())!.width)).toBe(256);
+  await expect(sitePalette.getByRole('button', { name: 'DRAFTING & GEOMETRY', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(sitePalette.getByRole('button', { name: 'Area Excavation', exact: true })).toBeVisible();
+  await expect(sitePalette.getByRole('button', { name: 'Trench Excavation', exact: true })).toBeVisible();
+  await expect(sitePalette.getByRole('button', { name: 'Backfill & Fill', exact: true })).toBeVisible();
+  await expect(sitePalette.getByRole('button', { name: 'Select & Move', exact: true })).toBeVisible();
+  await expect(sitePalette.getByRole('button', { name: 'Tape Measure', exact: true })).toBeVisible();
+  await expect(sitePalette.getByRole('button', { name: 'Text Label / Note', exact: true })).toBeVisible();
+
+  const hardscapeGroupBtn = sitePalette.getByRole('button', { name: 'HARDSCAPE & PAVING', exact: true });
+  await expect(hardscapeGroupBtn).toHaveAttribute('aria-expanded', 'false');
+  await hardscapeGroupBtn.click();
+  await expect(sitePalette.getByRole('button', { name: 'Rectangular Hardscape / Paving', exact: true })).toBeVisible();
+
+  const landscapeGroupBtn = sitePalette.getByRole('button', { name: 'GRADING & LANDSCAPE', exact: true });
+  await expect(landscapeGroupBtn).toHaveAttribute('aria-expanded', 'false');
+  await landscapeGroupBtn.click();
+  await expect(sitePalette.getByRole('button', { name: 'Rectangular Grading / Landscape', exact: true })).toBeVisible();
+
+  const structuresGroupBtn = sitePalette.getByRole('button', { name: 'SITE STRUCTURES & DRAINAGE', exact: true });
+  await expect(structuresGroupBtn).toHaveAttribute('aria-expanded', 'false');
+  await structuresGroupBtn.click();
+  await expect(sitePalette.getByRole('button', { name: 'Retaining Wall', exact: true })).toBeVisible();
+  await expect(sitePalette.getByRole('button', { name: 'Fencing', exact: true })).toBeVisible();
+
+  const decksGroupBtn = sitePalette.getByRole('button', { name: 'DECKS & RAILINGS', exact: true });
+  await expect(decksGroupBtn).toHaveAttribute('aria-expanded', 'false');
+  await decksGroupBtn.click();
+  await expect(sitePalette.getByRole('button', { name: 'Rectangular Deck', exact: true })).toBeVisible();
+  await expect(sitePalette.getByRole('button', { name: 'Classify Deck Edge', exact: true })).toBeVisible();
+
+  const pointsGroupBtn = sitePalette.getByRole('button', { name: 'SITE FEATURES & POINTS', exact: true });
+  await expect(pointsGroupBtn).toHaveAttribute('aria-expanded', 'false');
+  await pointsGroupBtn.click();
+  await expect(sitePalette.getByRole('button', { name: 'Catch Basin / Yard Drain', exact: true })).toBeVisible();
 
   expect(errors).toEqual([]);
 });

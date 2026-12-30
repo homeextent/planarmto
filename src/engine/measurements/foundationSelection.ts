@@ -28,7 +28,7 @@ export function foundationWindowSelection(entities:FoundationEntity[],start:Poin
   if(start.x<=end.x)return points.every(contains);
   if(points.some(contains))return true;
   if(footprint)return points.some((p,i)=>crosses(p,points[(i+1)%points.length]))||corners.some(p=>insidePolygon(p,points));
-  return crosses(points[0],points[1]);
+  return points.length>=2?crosses(points[0],points[1]):false;
  }).map(e=>e.id);
 }
 

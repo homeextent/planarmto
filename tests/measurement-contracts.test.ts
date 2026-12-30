@@ -31,6 +31,12 @@ test('foundation and site validate independently',()=>{
  const line={...identity,kind:'foundationWall',start:{x:0,y:0},end:{x:10,y:0},widthFt:1,heightFt:null,elevationFt:0};
  validateSpecialistEntities('foundation',[line]);
  assert.throws(()=>validateSpecialistEntities('foundation',[{...line,widthFt:0}]),/foundation line/);
+ const pier={...identity,id:'pier1',physicalId:'pier1',kind:'foundationPier',point:{x:4,y:6},purpose:'helicalPier',count:3,foundation:{version:1,material:'helical pier standard'}};
+ validateSpecialistEntities('foundation',[pier]);
+ assert.throws(()=>validateSpecialistEntities('foundation',[{...pier,count:0}]),/foundation pier/);
+ assert.throws(()=>validateSpecialistEntities('foundation',[{...pier,count:1.5}]),/foundation pier/);
+ assert.throws(()=>validateSpecialistEntities('foundation',[{...pier,purpose:'post'}]),/foundation pier/);
+ assert.throws(()=>validateSpecialistEntities('site',[pier]),/incompatible/);
  const count={...identity,kind:'siteCount',point:{x:1,y:2},purpose:'post',count:2};
  validateSpecialistEntities('site',[count]);
  assert.throws(()=>validateSpecialistEntities('site',[{...count,count:1.5}]),/site count/);

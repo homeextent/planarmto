@@ -41,7 +41,7 @@ const SCOPE_LABELS: Record<ScopeKind, { title: string; subtitle: string }> = {
   },
   site: {
     title: 'Site Scope (Non-Drafted / Manual)',
-    subtitle: 'Grading, driveway, hardscape, fencing & exterior site work (C.1D deferred; tracked via exclusions or manual items)',
+    subtitle: 'Earthworks, trenching, backfill/granular, hardscape & landscape (measured in Site workspaces or via exclusions/manual items)',
   },
 };
 

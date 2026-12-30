@@ -26,7 +26,8 @@ export type PurchasingConversionKind =
   | 'wrb_rolls'
   | 'roof_squares_bundles'
   | 'siding_squares'
-  | 'concrete_cy';
+  | 'concrete_cy'
+  | 'cmu_blocks';
 
 export interface MaterialCatalogueDefinition {
   /** Stable canonical material family key (e.g., 'lumber.wall_plates', 'envelope.sheathing'). */
@@ -516,6 +517,32 @@ const CATALOGUE_RULES: readonly CatalogueRule[] = [
     }),
   },
   {
+    match: (c) => c.startsWith('foundation.wall.cmu.'),
+    build: () => ({
+      catalogueKey: 'foundation.masonry.cmu_wall',
+      tradePackageId: 'foundation_concrete',
+      constructionUse: 'Foundation Concrete Block (CMU) Wall',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'cmu_blocks',
+      pricingBasisUnit: 'EA',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('foundation.pier.helical.'),
+    build: () => ({
+      catalogueKey: 'foundation.helical_pier',
+      tradePackageId: 'foundation_concrete',
+      constructionUse: 'Foundation Helical Piers / Screw Piles',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'EA',
+      isMapped: true,
+    }),
+  },
+  {
     match: (c) => c === 'foundation.footing.pad.count',
     build: () => ({
       catalogueKey: 'foundation.pad_footing_count',
@@ -529,7 +556,7 @@ const CATALOGUE_RULES: readonly CatalogueRule[] = [
     }),
   },
   {
-    match: (c) => c.includes('.granular.'),
+    match: (c) => c.startsWith('foundation.') && c.includes('.granular.'),
     build: (_c, u) => ({
       catalogueKey: 'foundation.granular_base',
       tradePackageId: 'foundation_concrete',
@@ -555,7 +582,7 @@ const CATALOGUE_RULES: readonly CatalogueRule[] = [
     }),
   },
   {
-    match: (c) => c.includes('.drainage.'),
+    match: (c) => c.startsWith('foundation.') && c.includes('.drainage.'),
     build: (_c, u) => ({
       catalogueKey: 'foundation.perimeter_drainage',
       tradePackageId: 'foundation_concrete',
@@ -567,18 +594,389 @@ const CATALOGUE_RULES: readonly CatalogueRule[] = [
       isMapped: true,
     }),
   },
+
+  // --- SITE & EARTHWORKS (SITE-C1D-A) ---
   {
-    match: (c) => c.includes('.excavation.') || c.includes('.backfill.'),
-    build: (c, u) => ({
-      catalogueKey: c.includes('.excavation.') ? 'foundation.excavation' : 'foundation.backfill',
-      tradePackageId: 'foundation_concrete',
-      constructionUse: c.includes('.excavation.')
-        ? 'Foundation Building Excavation'
-        : 'Foundation Building Backfill',
+    match: (c) => c === 'site.excavation.bulk.cy',
+    build: () => ({
+      catalogueKey: 'site.excavation.bulk',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Area Excavation',
       wasteConversionPolicy: 'discrete_count_no_default_waste',
       suggestedWastePercent: 0,
       conversionKind: 'none',
-      pricingBasisUnit: u,
+      pricingBasisUnit: 'CY',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.excavation.topsoil_strip.cy',
+    build: () => ({
+      catalogueKey: 'site.excavation.topsoil_strip',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Topsoil Strip Excavation',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'CY',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.excavation.topsoil_strip.sf',
+    build: () => ({
+      catalogueKey: 'site.reference.topsoil_strip_area',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Topsoil Strip Surface Reference (Informational)',
+      wasteConversionPolicy: 'informational_only',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'SF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c, u) => c.startsWith('site.trench.') && u === 'CY',
+    build: () => ({
+      catalogueKey: 'site.trench.volume',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Utility Trench Excavation (Volume)',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'CY',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c, u) => c.startsWith('site.trench.') && u === 'LF',
+    build: () => ({
+      catalogueKey: 'site.trench.length',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Utility Trench Run (Length)',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.fill.native_backfill.cy',
+    build: () => ({
+      catalogueKey: 'site.fill.backfill',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Backfill',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'CY',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.fill.imported_structural_fill.cy',
+    build: () => ({
+      catalogueKey: 'site.fill.imported',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Imported Structural Fill',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 10,
+      conversionKind: 'none',
+      pricingBasisUnit: 'CY',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) =>
+      c === 'site.fill.granular_a.cy' ||
+      c === 'site.fill.granular_b.cy' ||
+      c === 'site.fill.clear_stone_3_4.cy' ||
+      c === 'site.subbase.granular_a.cy' ||
+      c === 'site.subbase.granular_b.cy',
+    build: () => ({
+      catalogueKey: 'site.fill.granular',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Granular & Sub-Base Aggregate',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 10,
+      conversionKind: 'none',
+      pricingBasisUnit: 'CY',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.fill.topsoil.cy' || c === 'site.landscape.topsoil.cy',
+    build: () => ({
+      catalogueKey: 'site.fill.topsoil',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Topsoil',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 10,
+      conversionKind: 'none',
+      pricingBasisUnit: 'CY',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.hardscape.asphalt.sf',
+    build: () => ({
+      catalogueKey: 'site.hardscape.asphalt',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Asphalt Paving',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'none',
+      pricingBasisUnit: 'SF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.hardscape.concrete.sf',
+    build: () => ({
+      catalogueKey: 'site.hardscape.concrete_area',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Concrete Flatwork (Surface Area)',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'none',
+      pricingBasisUnit: 'SF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.hardscape.concrete.cy',
+    build: () => ({
+      catalogueKey: 'site.hardscape.concrete_volume',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Concrete Flatwork (Poured Volume)',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'concrete_cy',
+      pricingBasisUnit: 'CY',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.hardscape.pavers.sf',
+    build: () => ({
+      catalogueKey: 'site.hardscape.pavers',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Interlock Paving',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 10,
+      conversionKind: 'none',
+      pricingBasisUnit: 'SF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.hardscape.gravel.sf',
+    build: () => ({
+      catalogueKey: 'site.reference.gravel_driveway_area',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Gravel Driveway Surface Reference (Informational)',
+      wasteConversionPolicy: 'informational_only',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'SF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.hardscape.gravel.cy',
+    build: () => ({
+      catalogueKey: 'site.hardscape.gravel_volume',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Gravel Driveway (Aggregate Volume)',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 10,
+      conversionKind: 'none',
+      pricingBasisUnit: 'CY',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.landscape.lawn.sf',
+    build: () => ({
+      catalogueKey: 'site.landscape.lawn',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Lawn & Turf',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'none',
+      pricingBasisUnit: 'SF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.landscape.mulch.sf',
+    build: () => ({
+      catalogueKey: 'site.landscape.mulch',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Mulch & Planting Beds',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 10,
+      conversionKind: 'none',
+      pricingBasisUnit: 'SF',
+      isMapped: true,
+    }),
+  },
+
+  // --- SITE STRUCTURES, DRAINAGE, POINT FEATURES & DECKS (SITE-C1D-B) ---
+  {
+    match: (c, u) => c.startsWith('site.retaining_wall.') && u === 'SF',
+    build: (c) => ({
+      catalogueKey: 'site.retaining_wall.face',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Retaining Wall (Face Area)',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: c === 'site.retaining_wall.concrete.sf' ? 5 : 10,
+      conversionKind: 'none',
+      pricingBasisUnit: 'SF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c, u) => c.startsWith('site.retaining_wall.') && u === 'LF',
+    build: () => ({
+      catalogueKey: 'site.reference.retaining_wall_run',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Retaining Wall Linear Run (Informational)',
+      wasteConversionPolicy: 'informational_only',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('site.fence.'),
+    build: () => ({
+      catalogueKey: 'site.fence',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Fencing',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('site.curb.'),
+    build: (c) => ({
+      catalogueKey: 'site.curb',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Curbs & Edging',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: c === 'site.curb.concrete.lf' ? 5 : 10,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.drainage.graded_swale.lf',
+    build: () => ({
+      catalogueKey: 'site.drainage.swale',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Graded Drainage Swale',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('site.drainage.'),
+    build: () => ({
+      catalogueKey: 'site.drainage.pipe',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Drainage Piping',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.count.catch_basin.ea',
+    build: () => ({
+      catalogueKey: 'site.point.drainage',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Drainage Point Features',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'EA',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.count.post.ea',
+    build: () => ({
+      catalogueKey: 'site.point.post',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Posts',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'EA',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.count.bollard.ea',
+    build: () => ({
+      catalogueKey: 'site.point.bollard',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Bollards',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'EA',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.deck.ledger.lf',
+    build: () => ({
+      catalogueKey: 'site.deck.ledger',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Deck House-Attachment Ledger',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 10,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c === 'site.deck.railing.lf',
+    build: () => ({
+      catalogueKey: 'site.deck.railing',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Deck Perimeter Guardrail / Railing',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c, u) => c.startsWith('site.deck.') && u === 'SF',
+    build: () => ({
+      catalogueKey: 'site.deck.surface',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Site Deck Surface',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 10,
+      conversionKind: 'none',
+      pricingBasisUnit: 'SF',
       isMapped: true,
     }),
   },

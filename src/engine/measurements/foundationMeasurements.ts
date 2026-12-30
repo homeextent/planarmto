@@ -18,12 +18,29 @@ import { simplePolygon, projectedArea } from './roofMeasurements';
 import { foundationDetails } from './foundationDetails';
 import { foundationCoverage } from './foundationCoverage';
 import { validateFoundationTopology } from './foundationTopology';
+import { isCmuWallMaterial } from './foundationMaterialCatalogue';
 import {
   buildLinearGraph,
-  pointDist,
   type LinearFoundationEntity,
 } from './foundation/foundationWallGraph';
 import { solveLinearGraphVolumes } from './foundation/foundationCornerMath';
+
+export function resolveCmuWallCode(widthFt: number | null): string {
+  if (widthFt !== null && Number.isFinite(widthFt)) {
+    if (Math.abs(widthFt - 8 / 12) <= 1e-3) return 'foundation.wall.cmu.8in.sf';
+    if (Math.abs(widthFt - 10 / 12) <= 1e-3) return 'foundation.wall.cmu.10in.sf';
+    if (Math.abs(widthFt - 12 / 12) <= 1e-3) return 'foundation.wall.cmu.12in.sf';
+  }
+  return 'foundation.wall.cmu.custom.sf';
+}
+
+export function resolveHelicalPierCode(material: string | undefined): string | null {
+  const norm = material?.trim().toLowerCase();
+  if (norm === 'helical pier standard') return 'foundation.pier.helical.standard.ea';
+  if (norm === 'helical pier heavy') return 'foundation.pier.helical.heavy.ea';
+  if (norm === 'helical pier deck') return 'foundation.pier.helical.deck.ea';
+  return null;
+}
 
 export type FoundationVolumeBreakdown = {
   elementId: string;
@@ -117,6 +134,8 @@ export function measureFoundation(
   };
 
   // Build independent 2D wall-graph and strip-footing-graph solvers for corner/junction deductions.
+  // Include both poured concrete and CMU walls in the unified wall graph so mixed or homogeneous
+  // corners, stepped heights, and T-junctions resolve overlap deductions deterministically.
   const measurableWalls = active.filter(
     (e): e is LinearFoundationEntity =>
       e.kind === 'foundationWall' &&
@@ -125,7 +144,8 @@ export function measureFoundation(
       e.widthFt > 0 &&
       e.heightFt !== null &&
       e.heightFt > 0 &&
-      e.foundation?.material === 'poured concrete'
+      (e.foundation?.material === 'poured concrete' ||
+        isCmuWallMaterial(e.foundation?.material))
   );
   const wallVolumes = solveLinearGraphVolumes(buildLinearGraph(measurableWalls));
 
@@ -147,20 +167,85 @@ export function measureFoundation(
       continue;
     }
 
+    // SITE-C1D-A: Earthworks (excavation, trenching, backfill) moved to Site workspace to prevent double-counting.
+    if (
+      e.kind === 'foundationTrench' ||
+      (e.kind === 'foundationRegion' && (e.purpose === 'excavation' || e.purpose === 'backfill'))
+    ) {
+      warnings.push(
+        `${e.id}: Earthworks (excavation/trenching/backfill) moved to the Site workspace; recreate in a Site workspace to quantify.`
+      );
+      continue;
+    }
+
+    // FND-BLK-PIER-R1: Authoritative Foundation Helical Piers (`EA`)
+    if (e.kind === 'foundationPier') {
+      const pierCode = resolveHelicalPierCode(e.foundation?.material);
+      let pierReason: string | undefined;
+      if (!pierCode) {
+        pierReason = 'Select the helical pier specification';
+      }
+      if (e.scopeApplicability?.status === 'pending') {
+        pierReason = 'Scope pending: ' + e.scopeApplicability.reason;
+      }
+      add(
+        e,
+        pierCode ?? 'foundation.pier.helical.standard.ea',
+        'EA',
+        'placed helical pier count',
+        pierReason ? null : e.count,
+        pierReason
+      );
+      if (pierReason) warnings.push(e.id + ': ' + pierReason);
+      continue;
+    }
+
+    // FND-BLK-PIER-R1: Foundation Concrete Block (CMU) Walls (`SF` net face area; zero poured wall concrete CY)
+    if (e.kind === 'foundationWall' && isCmuWallMaterial(e.foundation?.material)) {
+      const cmuCode = resolveCmuWallCode(e.widthFt);
+      let cmuReason: string | undefined;
+      if (e.scopeApplicability?.status === 'pending') {
+        cmuReason = 'Scope pending: ' + e.scopeApplicability.reason;
+      }
+      if (e.widthFt === null || e.widthFt <= 0) {
+        cmuReason ??= 'Enter the component width';
+      }
+      if (e.heightFt === null || e.heightFt <= 0) {
+        cmuReason ??= 'Enter the height or depth';
+      }
+
+      const details = foundationDetails(e);
+      const solved = !cmuReason ? wallVolumes.get(e.id) : undefined;
+      const grossFaceSF =
+        solved && e.heightFt !== null ? solved.netLengthFt * e.heightFt : null;
+      const deductionSF = details.deductionSF ?? 0;
+      const netFaceSF =
+        grossFaceSF === null ? null : Math.max(0, grossFaceSF - deductionSF);
+
+      add(
+        e,
+        cmuCode,
+        'SF',
+        '2D wall-graph net masonry face area',
+        netFaceSF,
+        cmuReason
+      );
+      if (cmuReason) warnings.push(e.id + ': ' + cmuReason);
+      continue;
+    }
+
     const code =
-      e.kind === 'foundationTrench'
-        ? 'foundation.excavation.volume'
-        : e.kind === 'foundationWall'
-          ? 'foundation.wall.concrete'
-          : e.kind === 'stripFooting'
-            ? 'foundation.footing.strip.concrete'
-            : e.kind === 'padFooting'
-              ? 'foundation.footing.pad.concrete'
-              : e.kind === 'slab'
-                ? 'foundation.slab.concrete'
-                : 'purpose' in e && e.purpose === 'concrete'
-                  ? 'foundation.region.concrete'
-                  : 'foundation.' + ('purpose' in e ? e.purpose : 'unknown') + '.volume';
+      e.kind === 'foundationWall'
+        ? 'foundation.wall.concrete'
+        : e.kind === 'stripFooting'
+          ? 'foundation.footing.strip.concrete'
+          : e.kind === 'padFooting'
+            ? 'foundation.footing.pad.concrete'
+            : e.kind === 'slab'
+              ? 'foundation.slab.concrete'
+              : 'purpose' in e && e.purpose === 'concrete'
+                ? 'foundation.region.concrete'
+                : 'foundation.' + ('purpose' in e ? e.purpose : 'unknown') + '.volume';
 
     const isConcrete = code.endsWith('.concrete');
     let reason: string | undefined;
@@ -217,40 +302,7 @@ export function measureFoundation(
       continue;
     }
 
-    if (e.kind === 'foundationTrench') {
-      if (e.widthFt === null || e.widthFt <= 0) {
-        reason ??= 'Enter the trench width';
-      }
-      if (e.heightFt === null || e.heightFt <= 0) {
-        reason ??= 'Enter the trench depth';
-      }
-      const lengthFt = pointDist(e.start, e.end);
-      const volumeCF =
-        !reason && e.widthFt !== null && e.heightFt !== null
-          ? lengthFt * e.widthFt * e.heightFt
-          : null;
-
-      detailBreakdown.push({
-        elementId: e.id,
-        grossCY: volumeCF === null ? null : volumeCF / 27,
-        deductionCY: volumeCF === null ? null : 0,
-        additionalCY: volumeCF === null ? null : 0,
-        netCY: volumeCF === null ? null : volumeCF / 27,
-      });
-
-      add(
-        e,
-        code,
-        'CY',
-        'trench length × width × depth',
-        volumeCF === null ? null : volumeCF / 27,
-        reason
-      );
-      if (reason) warnings.push(e.id + ': ' + reason);
-      continue;
-    }
-
-    // Polygon regions: `slab`, `padFooting`, `foundationRegion` (excavation, backfill, granular, concrete)
+    // Polygon regions: `slab`, `padFooting`, `foundationRegion` (granular, concrete)
     if ('polygon' in e) {
       const validPoly = simplePolygon(e.polygon);
       if (!validPoly) {

@@ -25,11 +25,18 @@ import type { FloorMaterialFamily } from '../measurements/floor/floorMeasurement
 import { measureRoof } from '../measurements/roofMeasurements';
 import { measureFoundation } from '../measurements/foundationMeasurements';
 import { describeFoundationTakeoff, groupFoundationTakeoff } from '../measurements/foundationTakeoff';
+import { measureSite } from '../measurements/site/siteMeasurements';
+import {
+  formatSiteFencePurchasingAttributes,
+  groupSiteTakeoff,
+} from '../measurements/site/siteTakeoff';
+import { siteEntityLabel } from '../measurements/site/siteController';
 import type {
   FoundationEntity,
   QuantityUnit,
   RoofEntity,
   ScopeAssignment,
+  SiteEntity,
 } from '../measurements/measurementTypes';
 import {
   reconcileProjectExteriorEnvelope,
@@ -238,8 +245,11 @@ const MEP_SCOPE_DISCLOSURES: Partial<Record<TakeoffTradePackageId, string>> = {
   hvac_mechanical:
     'Automated Floor measurement covers placed HVAC equipment counts; ductwork & refrigerant distribution requires manual sourced entries.',
   site_manual:
-    'Specialist Site drafting (C.1D) is deferred; Site quantities are tracked via explicit exclusions or contractor-entered Sourced Manual Quantities.',
+    'Site quantities can be measured in a Site workspace (earthworks, trenching, backfill/granular, hardscape, landscape) or tracked via exclusions and Sourced Manual Quantities.',
 };
+
+const SITE_ACTIVE_SCOPE_DISCLOSURE =
+  'Automated Site measurement covers Phase 1 & 2 earthworks (uniform/sloped trenching), backfill/granular fill, hardscape/paving, grading/landscape, retaining walls, fencing, curbs/edging, site drainage/swales, site point features, and decks with perimeter ledger/railing; deck footings/piers (Foundation scope), attached deck stairs, and specialized civil structures require manual sourced entries.';
 
 interface RawAccumulator {
   materialVariantKey: string;
@@ -852,6 +862,87 @@ export function buildProjectTakeoffReport(
           });
         }
       }
+    } else if (ws.type === 'site') {
+      if (doc.scope.assignments.site.status === 'excluded') continue;
+      const siteEntities = ws.measurements as SiteEntity[];
+      if (siteEntities.length === 0) continue;
+
+      for (const ent of siteEntities) {
+        if (ent.scopeApplicability?.status === 'excluded') {
+          exclusions.push({
+            source: 'specialist_workspace',
+            tradePackageId: 'site_manual',
+            workspaceName: ws.name,
+            label: siteEntityLabel(ent),
+            reason: ent.scopeApplicability.reason,
+          });
+        }
+      }
+
+      const siteResult = measureSite(ws.id, siteEntities);
+      const grouped = groupSiteTakeoff(siteResult.rows, siteEntities);
+
+      for (const grp of grouped) {
+        const def = resolveMaterialCatalogueDefinition(grp.code, grp.unit, grp.informational);
+
+        if (grp.informational || def.wasteConversionPolicy === 'informational_only') {
+          if (grp.known > 0) {
+            addInformational({
+              specialistCode: grp.code,
+              specification: grp.specification,
+              unit: grp.unit,
+              quantity: grp.quantity,
+              workspaceName: ws.name,
+              note: grp.code.startsWith('site.retaining_wall.')
+                ? 'Site retaining wall linear run reference (non-additive; excluded from purchasing & pricing totals)'
+                : 'Site surface reference (non-additive; excluded from purchasing & pricing totals)',
+            });
+          }
+          continue;
+        }
+
+        if (grp.pending > 0) {
+          bumpWorkspaceIssue(ws.id, 'unresolved');
+          const firstReason = grp.contributions.find((c) => c.status === 'unquantified');
+          const detail =
+            firstReason && firstReason.status === 'unquantified'
+              ? firstReason.reason
+              : `${grp.pending} pending/unresolved contribution(s)`;
+          issues.push({
+            severity: 'unresolved',
+            tradePackageId: def.tradePackageId,
+            workspaceId: ws.id,
+            workspaceName: ws.name,
+            code: grp.code,
+            message: `${ws.name} — ${grp.specification}: ${detail}.`,
+          });
+        }
+
+        if (grp.known > 0) {
+          const purchasingAttributes =
+            grp.heightFt !== undefined
+              ? formatSiteFencePurchasingAttributes(grp.heightFt, isMetric)
+              : undefined;
+          addMeasuredContribution({
+            workspaceId: ws.id,
+            workspaceName: ws.name,
+            workspaceType: 'site',
+            specialistCode: grp.code,
+            specification: grp.specification,
+            purchasingAttributes,
+            unit: grp.unit,
+            quantity: grp.quantity,
+            elementCount: grp.known,
+            unverifiedScale: scaleUnverified,
+            unresolved: grp.pending > 0,
+            withheldReason: scaleUnverified
+              ? `Workspace "${ws.name}" scale is unverified (UWS-PRJ-08).`
+              : grp.pending > 0
+                ? `${grp.pending} pending site contribution(s) withhold authoritative total.`
+                : undefined,
+          });
+        }
+      }
     }
   }
 
@@ -1038,6 +1129,10 @@ export function buildProjectTakeoffReport(
       status = 'complete';
     }
 
+    const hasCommittedSiteEntities = doc.workspaces.some(
+      (w) => selectedIds.has(w.id) && w.type === 'site' && w.measurements.length > 0
+    );
+
     return {
       tradePackageId: tradeId,
       label: TAKEOFF_TRADE_PACKAGE_LABELS[tradeId],
@@ -1049,7 +1144,10 @@ export function buildProjectTakeoffReport(
       unresolvedCount,
       conflictCount,
       exclusionCount: tradeExclusions.length,
-      scopeDisclosure: MEP_SCOPE_DISCLOSURES[tradeId],
+      scopeDisclosure:
+        tradeId === 'site_manual' && hasCommittedSiteEntities
+          ? SITE_ACTIVE_SCOPE_DISCLOSURE
+          : MEP_SCOPE_DISCLOSURES[tradeId],
     };
   });
 

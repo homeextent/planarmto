@@ -12,9 +12,7 @@ export const foundationTools = [
   ['foundation_wall', 'Foundation wall'],
   ['foundation_pad', 'Pad footing'],
   ['foundation_slab', 'Slab'],
-  ['foundation_excavation', 'Area excavation'],
-  ['foundation_trench', 'Trench excavation'],
-  ['foundation_backfill', 'Backfill'],
+  ['foundation_pier', 'Helical pier'],
   ['foundation_granular', 'Granular base'],
 ] as const;
 
@@ -22,13 +20,11 @@ export const foundationArea = (tool: ActiveTool) =>
   [
     'foundation_pad',
     'foundation_slab',
-    'foundation_excavation',
-    'foundation_backfill',
     'foundation_granular',
   ].includes(tool);
 
 export const foundationPoints = (e: FoundationEntity): Point[] =>
-  'polygon' in e ? e.polygon : [e.start, e.end];
+  'polygon' in e ? e.polygon : 'point' in e ? [e.point] : [e.start, e.end];
 
 /** Render a physical 2D footprint when width is confirmed. */
 export function foundationFootprint(e: FoundationEntity): Point[] | null {

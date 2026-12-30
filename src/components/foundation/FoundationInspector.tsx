@@ -10,12 +10,15 @@ import {
   type SlabEntity,
   type WallEntity,
 } from '../../engine/measurements/foundation/foundationWallGraph';
+import type { PierEntity } from '../../engine/measurements/foundation/foundationGraphController';
+import { isCmuWallMaterial } from '../../engine/measurements/foundationMaterialCatalogue';
 import { FoundationAssembliesOverviewCard } from './FoundationAssembliesOverviewCard';
 import { FoundationWallsCard } from './FoundationWallsCard';
 import { FoundationFootingCard } from './FoundationFootingCard';
 import { FoundationExteriorCard } from './FoundationExteriorCard';
 import { FoundationDrainageCard } from './FoundationDrainageCard';
 import { FoundationSlabCard } from './FoundationSlabCard';
+import { FoundationPierCard } from './FoundationPierCard';
 import { FoundationSpecialistCard, foundationEntityLabel } from './FoundationSpecialistCard';
 import { FoundationQuantitiesPanel } from './FoundationQuantitiesPanel';
 
@@ -129,13 +132,20 @@ export const FoundationInspector: React.FC<FoundationInspectorProps> = ({
     [selectedEntities]
   );
 
+  const selectedPiers = useMemo(
+    () =>
+      selectedEntities.filter((e): e is PierEntity => e.kind === 'foundationPier'),
+    [selectedEntities]
+  );
+
   const selectedSpecialists = useMemo(
     () =>
       selectedEntities.filter(
         (e) =>
           e.kind !== 'foundationWall' &&
           e.kind !== 'slab' &&
-          e.kind !== 'padFooting'
+          e.kind !== 'padFooting' &&
+          e.kind !== 'foundationPier'
       ),
     [selectedEntities]
   );
@@ -274,6 +284,13 @@ export const FoundationInspector: React.FC<FoundationInspectorProps> = ({
                   />
                 )}
 
+                {selectedPiers.length > 0 && (
+                  <FoundationPierCard
+                    piers={selectedPiers}
+                    onUpdateEntities={onUpdateEntities}
+                  />
+                )}
+
                 {selectedSpecialists.length > 0 && (
                   <FoundationSpecialistCard
                     entities={selectedSpecialists}
@@ -290,7 +307,7 @@ export const FoundationInspector: React.FC<FoundationInspectorProps> = ({
           <div className="space-y-2">
             {selectedEntities.length === 0 ? (
               <div className="rounded-lg border border-slate-700/80 bg-slate-950/60 p-3 text-slate-400">
-                Select any foundation wall, slab, pad footing, or specialist earthwork shape to inspect traced geometry.
+                Select any foundation wall, slab, pad footing, or granular base shape to inspect traced geometry.
               </div>
             ) : (
               selectedEntities.map((entity) => {
@@ -355,17 +372,54 @@ export const FoundationInspector: React.FC<FoundationInspectorProps> = ({
                         (sum, o) => sum + o.widthFt * o.heightFt,
                         0
                       );
+                      const isCmu = isCmuWallMaterial(entity.foundation?.material);
+                      const grossFaceSF =
+                        lengthFt !== null && entity.heightFt !== null
+                          ? lengthFt * entity.heightFt
+                          : null;
                       return (
-                        <div className="flex justify-between text-xs">
-                          <span className="text-slate-400">Openings</span>
-                          <span className="font-mono text-slate-200">
-                            {wallOps.length > 0
-                              ? `${wallOps.length} (${formatFoundationQuantity(deductedSF, 'SF', metric)} deducted)`
-                              : '0'}
-                          </span>
-                        </div>
+                        <>
+                          {isCmu && grossFaceSF !== null && (
+                            <div className="flex justify-between text-xs">
+                              <span className="text-slate-400">Net Block Face</span>
+                              <span className="font-mono text-indigo-300">
+                                {formatFoundationQuantity(
+                                  Math.max(0, grossFaceSF - deductedSF),
+                                  'SF',
+                                  metric
+                                )}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex justify-between text-xs">
+                            <span className="text-slate-400">Openings</span>
+                            <span className="font-mono text-slate-200">
+                              {wallOps.length > 0
+                                ? `${wallOps.length} (${formatFoundationQuantity(deductedSF, 'SF', metric)} deducted)`
+                                : '0'}
+                            </span>
+                          </div>
+                        </>
                       );
                     })()}
+                    {entity.kind === 'foundationPier' && (
+                      <>
+                        <div className="flex justify-between text-xs pt-1 border-t border-slate-800">
+                          <span className="text-slate-400">Location (X, Y)</span>
+                          <span className="font-mono text-sky-300">
+                            {metric
+                              ? `${(entity.point.x * 0.3048).toFixed(2)} m, ${(entity.point.y * 0.3048).toFixed(2)} m`
+                              : `${entity.point.x.toFixed(2)}', ${entity.point.y.toFixed(2)}'`}
+                          </span>
+                        </div>
+                        <div className="flex justify-between text-xs">
+                          <span className="text-slate-400">Pier Count</span>
+                          <span className="font-mono text-amber-300">
+                            {entity.count} EA
+                          </span>
+                        </div>
+                      </>
+                    )}
                     {'depthFt' in entity && entity.depthFt !== null && (
                       <div className="flex justify-between text-xs">
                         <span className="text-slate-400">Thickness / Depth</span>
