@@ -1,6 +1,6 @@
 # PlanarMTO Retail Price Sync Guide (`RETAIL-SYNC-R1`)
 
-This runbook explains how the 2-tier Ontario retail pricing pipeline works, how administrators refresh prices weekly, how estimators use **`Sync Retail Prices`** inside PlanarMTO, and how to expand the catalogue as PlanarMTO grows beyond 114 variants.
+This runbook explains how the 2-tier Ontario retail pricing pipeline works, how administrators refresh prices weekly, how estimators use **`Sync Retail Prices`** inside PlanarMTO, and how to expand the catalogue as PlanarMTO grows beyond the original 114 retail-sync keys *(current `v2.19.0` Master Material Catalogue: `163` canonical variants — `114` core retail-sync keys preserved byte-for-byte + `43` Site + `6` Foundation CMU/Piers)*.
 
 ---
 

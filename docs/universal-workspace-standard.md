@@ -203,7 +203,7 @@ Retain simpler validated direct editing where appropriate to the underlying oper
 
 ### UWS-GUI-14 — Platform-wide Floor workspace styling baseline
 
-The accepted Floor workspace (`Toolbar.tsx` and `FloorInspector.tsx`) is the controlling visual and interaction styling baseline for all PlanarMTO workspaces—adopted across Exterior Elevation (`ELEV-R1-A` / `ELEV-UI-01`, [PR #33](https://github.com/homeextent/planarmto/pull/33)–[PR #35](https://github.com/homeextent/planarmto/pull/35)), Foundation Option B (Stage 2, [PR #67](https://github.com/homeextent/planarmto/pull/67)–[PR #68](https://github.com/homeextent/planarmto/pull/68)), and Roof (Stage 3, [PR #69](https://github.com/homeextent/planarmto/pull/69))—and governs future typed workspaces such as Site `C.1D`.
+The accepted Floor workspace (`Toolbar.tsx` and `FloorInspector.tsx`) is the controlling visual and interaction styling baseline for all PlanarMTO workspaces—adopted across Exterior Elevation (`ELEV-R1-A` / `ELEV-UI-01`, [PR #33](https://github.com/homeextent/planarmto/pull/33)–[PR #35](https://github.com/homeextent/planarmto/pull/35)), Foundation Option B (Stage 2, [PR #67](https://github.com/homeextent/planarmto/pull/67)–[PR #68](https://github.com/homeextent/planarmto/pull/68)), Roof (Stage 3, [PR #69](https://github.com/homeextent/planarmto/pull/69)), and Site `C.1D` (`SITE-C1D-A/B`, [PR #75](https://github.com/homeextent/planarmto/pull/75)–[PR #76](https://github.com/homeextent/planarmto/pull/76)).
 
 New workspaces shall adopt the established Floor visual conventions:
 
@@ -507,7 +507,7 @@ Legend:
 | MEA-02, 03 — Precision and provenance | A | A | A | A | A | Existing engine authority; Floor C.1E; Elevation ELEV-R1-B; Site Phase 1–2 (`SITE-C1D-A/B`); C.2A–C.2C reporting |
 | MEA-04, 05, 06 — Applicability, ownership and grouping | A | A | A | A | A | Specialist measurement contracts; Floor C.1E; EXT-AUTH-R1-A; Site Phase 1–2 (`SITE-C1D-A/B`); C.2A–C.2C integrated |
 | MEA-07 — Informational equivalents | A | A | A | A | A | Floor C.1E spray foam BF; Site Phase 1–2 (`topsoil_strip.sf`, `gravel.sf`, `retaining_wall.*.lf` routed non-additively to `informationalRows`) |
-| MEA-08 — Financial separation | P | A | A | A | A | Original C.1S decisions; Floor/Elevation/Site zero-pricing ledgers; C.2B–C.2C independent Material Catalogue (157 standard variants) |
+| MEA-08 — Financial separation | P | A | A | A | A | Original C.1S decisions; Floor/Elevation/Site zero-pricing ledgers; C.2B–C.2C independent Material Catalogue (163 standard variants: 114 core + 43 Site + 6 Foundation CMU/Piers) |
 | MEA-09 — Floor material measurement boundary | Not applicable | Not applicable | A | Not applicable | Not applicable | Floor C.1E (PR #20) — 23 implemented numbered FMTO-R1 families |
 | INT-01, 07, 08 — Isolation, persistence and architecture | A | A | A | A | A | Schema v3 and existing project architecture (`SITE-C1D-A/B` additive `SiteMetadata`, sloped `siteLine`, `siteCount` & Deck edge sync) |
 | INT-02, 03, 04 — Reviewed transactions and validity | A | A | P | A | A | Existing workspace transaction contracts; Site Phase 1 (`validateSiteTopology`) |
@@ -523,17 +523,17 @@ Outstanding requirements shall be reconciled before relevant authorized implemen
 
 ### Foundation — Option B (Supersedes Retired `R5.12`)
 
-Foundation Option B (Stage 2, [PR #67](https://github.com/homeextent/planarmto/pull/67) & [PR #68](https://github.com/homeextent/planarmto/pull/68), live in `v2.18.0`) is the accepted, qualified and protected Foundation baseline, superseding retired historical `R5.12`.
+Foundation Option B (Stage 2, [PR #67](https://github.com/homeextent/planarmto/pull/67) & [PR #68](https://github.com/homeextent/planarmto/pull/68), live in `v2.18.0`; extended on `staging` for `v2.19.0` with `CAD-EDIT-R1` [PR #74](https://github.com/homeextent/planarmto/pull/74), Site earthworks migration [PR #75](https://github.com/homeextent/planarmto/pull/75), and `FND-BLK-PIER-R1` CMU block walls, relocated helical piers & `UX-HIST-01` selection retention [PR #78](https://github.com/homeextent/planarmto/pull/78)) is the accepted, qualified and protected Foundation baseline, superseding retired historical `R5.12`.
 
-Preserve accepted 2D wall-graph measurement math, wall `Trace Justification`, Stage 1 CAD core snapping/OST (`foundationCanvasAdapter.ts`), modular Floor-style inspector cards, split `C.2` concrete rows (Footing / Wall / Slab), and Schema `v3` persistence.
+Preserve accepted 2D wall-graph measurement math (poured concrete & `8"`/`10"`/`12"` CMU block walls with locked poured strip footings), 3-spec Foundation helical piers (`foundationPier`), wall `Trace Justification`, Stage 1 CAD core snapping/OST (`foundationCanvasAdapter.ts`), `CAD-EDIT-R1` rigid `Select & Move` drag, modular Floor-style inspector cards, split `C.2` concrete rows (Footing / Wall / Slab), and Schema `v3` persistence.
 
-Future Foundation enhancements (including helical pier relocation, concrete block walls, or `C.1D` earthworks migration) require separate explicit authorization.
+Future Foundation enhancements or corrective changes require separate explicit authorization.
 
-### Roof — `C.1S-B1` + Stage 3 Floor-Style UI Overhaul & Roof Option B
+### Roof — `C.1S-B1` + Stage 3 Floor-Style UI Overhaul, Roof Option B & `CAD-EDIT-R1`
 
-Roof `C.1S-B1` ([PR #16](https://github.com/homeextent/planarmto/pull/16)), upgraded with the Stage 3 Floor-Style UI Overhaul ([PR #69](https://github.com/homeextent/planarmto/pull/69)) and Roof Option B / Click-an-Edge Hip ↔ Gable Flip ([PR #70](https://github.com/homeextent/planarmto/pull/70), live in `v2.18.0`), is the accepted, qualified and protected Roof baseline.
+Roof `C.1S-B1` ([PR #16](https://github.com/homeextent/planarmto/pull/16)), upgraded with the Stage 3 Floor-Style UI Overhaul ([PR #69](https://github.com/homeextent/planarmto/pull/69)), Roof Option B / Click-an-Edge Hip ↔ Gable Flip ([PR #70](https://github.com/homeextent/planarmto/pull/70), live in `v2.18.0`), and `CAD-EDIT-R1` rigid `Select & Move` & scoped `Edit vertex` ([PR #74](https://github.com/homeextent/planarmto/pull/74), on `staging` for `v2.19.0`), is the accepted, qualified and protected Roof baseline.
 
-Preserve accepted geometry generation, Stage 1 CAD core drafting (`roofCanvasAdapter.ts`), direct-commit residential eave/`16"` soffit defaults (`roofDirectController.ts`), deterministic Hip ↔ Gable end flip (`roofEndFlip.ts`), independent physical overhang, soffit, fascia, eavestrough, thermal specifications, authoritative quantities, transaction behavior and persistence.
+Preserve accepted geometry generation, Stage 1 CAD core drafting (`roofCanvasAdapter.ts`), direct-commit residential eave/`16"` soffit defaults (`roofDirectController.ts`), deterministic Hip ↔ Gable end flip (`roofEndFlip.ts`), `CAD-EDIT-R1` rigid drag and inline-error `Edit vertex` scoping, independent physical overhang, soffit, fascia, eavestrough, thermal specifications, authoritative quantities, transaction behavior and persistence.
 
 The accepted application and staging integration identities are preserved in the Roof evidence record and `v2.18.0` release closeout.
 
@@ -551,9 +551,9 @@ Future Floor enhancements or corrective changes require separate authorization.
 
 Exterior Elevation (`ELEV-R1-A` [PR #33](https://github.com/homeextent/planarmto/pull/33), `ELEV-R1-B` [PR #34](https://github.com/homeextent/planarmto/pull/34), `ELEV-R1-C` [PR #35](https://github.com/homeextent/planarmto/pull/35)) is integrated on `staging` alongside Cross-Workspace Exterior Envelope Measurement Authority (`EXT-AUTH-R1-A`, [PR #36](https://github.com/homeextent/planarmto/pull/36)). `ELEV-R1-D` (Confirmed Derived Siding Accessories) and Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`) remain separately gated.
 
-### Site
+### Site — `C.1D` (`SITE-C1D-A/B` & `SITE-POLY-R1`)
 
-UWS-R1 establishes applicable future Site design and interaction requirements without authorizing Site development.
+Site `C.1D` (`SITE-C1D-A` [PR #75](https://github.com/homeextent/planarmto/pull/75), `SITE-C1D-B` [PR #76](https://github.com/homeextent/planarmto/pull/76), and `SITE-POLY-R1` [PR #77](https://github.com/homeextent/planarmto/pull/77)) is integrated on `staging` (`7b61e2e`, prepared for `v2.19.0`), covering Earthworks, uniform/sloped Trench Excavation, Backfill/Fill, Hardscape + opt-in Sub-Base, Grading/Landscape + opt-in Topsoil, Retaining Walls, Fencing, Curbs, Drainage/Swales, continuous open polylines across all 5 standalone Site linear tools, Point Features (`siteCount`), and Decks with synchronized perimeter edges. Future Site enhancements or corrective changes require separate explicit authorization.
 
 ## 11. Subsequent development and change authority
 
