@@ -21,6 +21,7 @@ import {
   computePartitionEndpointSetbacks,
   resolveStudLengthSpec,
 } from '../src/engine/measurements/floor/wallMeasurements';
+import { computePartitionVisualEndpointOffsets } from '../src/components/floor/floorWallVisuals';
 import {
   computeFloorGableCanvasOverlays,
   findCollinearExteriorWallRun,
@@ -2557,4 +2558,164 @@ test('WETROOM-R1 Test B: Parametric custom shower 2/3-wall math, tiled ceiling, 
     byCode3('floor.wetroom.shower.glass.fixed_panel.count')?.specification,
     '10mm Frameless Shower Glass — Fixed Panel (10mm Clear Tempered, Hinges & Standard D-Handle, 78" H)'
   );
+});
+
+test('Floor Visual Offsets: interior-to-exterior T-junction, interior-to-interior T-junction host & branch, L-corners (2x4 & mixed 2x4/2x6), and free endpoint', () => {
+  const tExt = 6.5 / 12;
+  const t2x4 = 4.5 / 12;
+  const t2x6Int = 6.5 / 12;
+
+  // 1. Interior-to-Exterior T-junction (and exterior pass-through)
+  {
+    const nodes: CadNode[] = [
+      { id: 'n1', x: 0, y: 0 },
+      { id: 'm1', x: 5, y: 0 },
+      { id: 'n2', x: 10, y: 0 },
+      { id: 'n3', x: 10, y: 10 },
+      { id: 'm2', x: 5, y: 10 },
+      { id: 'n4', x: 0, y: 10 },
+    ];
+    const walls: CadWall[] = [
+      { id: 'e1a', startNodeId: 'n1', endNodeId: 'm1', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e1b', startNodeId: 'm1', endNodeId: 'n2', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e2', startNodeId: 'n2', endNodeId: 'n3', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e3a', startNodeId: 'n3', endNodeId: 'm2', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e3b', startNodeId: 'm2', endNodeId: 'n4', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e4', startNodeId: 'n4', endNodeId: 'n1', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'p_mid', startNodeId: 'm1', endNodeId: 'm2', thickness: t2x4, height: 9, wallType: 'interior_2x4' },
+    ];
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    const pMid = walls.find((w) => w.id === 'p_mid')!;
+    const e1a = walls.find((w) => w.id === 'e1a')!;
+
+    const pVis = computePartitionVisualEndpointOffsets(pMid, walls, nodeMap, false);
+    assert.ok(Math.abs(pVis.startOffset - -3.25 / 12) < 1e-6);
+    assert.ok(Math.abs(pVis.endOffset - -3.25 / 12) < 1e-6);
+    assert.deepEqual(computePartitionVisualEndpointOffsets(e1a, walls, nodeMap, true), {
+      startOffset: 0,
+      endOffset: 0,
+    });
+  }
+
+  // 2. Interior-to-Interior T-junction (continuous host halves meet flush at 0; branch retracts -2.25")
+  {
+    const nodes: CadNode[] = [
+      { id: 'n1', x: 0, y: 0 },
+      { id: 'mTop', x: 5, y: 0 },
+      { id: 'n2', x: 10, y: 0 },
+      { id: 'mRight', x: 10, y: 5 },
+      { id: 'n3', x: 10, y: 10 },
+      { id: 'mBot', x: 5, y: 10 },
+      { id: 'n4', x: 0, y: 10 },
+      { id: 'mMid', x: 5, y: 5 },
+    ];
+    const walls: CadWall[] = [
+      { id: 'e1a', startNodeId: 'n1', endNodeId: 'mTop', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e1b', startNodeId: 'mTop', endNodeId: 'n2', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e2a', startNodeId: 'n2', endNodeId: 'mRight', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e2b', startNodeId: 'mRight', endNodeId: 'n3', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e3a', startNodeId: 'n3', endNodeId: 'mBot', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e3b', startNodeId: 'mBot', endNodeId: 'n4', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e4', startNodeId: 'n4', endNodeId: 'n1', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'p_v1', startNodeId: 'mTop', endNodeId: 'mMid', thickness: t2x4, height: 9, wallType: 'interior_2x4' },
+      { id: 'p_v2', startNodeId: 'mMid', endNodeId: 'mBot', thickness: t2x4, height: 9, wallType: 'interior_2x4' },
+      { id: 'p_h', startNodeId: 'mMid', endNodeId: 'mRight', thickness: t2x4, height: 9, wallType: 'interior_2x4' },
+    ];
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    const pv1 = walls.find((w) => w.id === 'p_v1')!;
+    const pv2 = walls.find((w) => w.id === 'p_v2')!;
+    const ph = walls.find((w) => w.id === 'p_h')!;
+
+    const v1Off = computePartitionVisualEndpointOffsets(pv1, walls, nodeMap, false);
+    const v2Off = computePartitionVisualEndpointOffsets(pv2, walls, nodeMap, false);
+    const hOff = computePartitionVisualEndpointOffsets(ph, walls, nodeMap, false);
+
+    assert.ok(Math.abs(v1Off.startOffset - -3.25 / 12) < 1e-6);
+    assert.equal(v1Off.endOffset, 0);
+    assert.equal(v2Off.startOffset, 0);
+    assert.ok(Math.abs(v2Off.endOffset - -3.25 / 12) < 1e-6);
+    assert.ok(Math.abs(hOff.startOffset - -2.25 / 12) < 1e-6);
+    assert.ok(Math.abs(hOff.endOffset - -3.25 / 12) < 1e-6);
+  }
+
+  // 3a. Interior-to-Interior 90° L-corner (equal-thickness 2x4 bathroom corner) + FLR-05B invariance
+  {
+    const nodes: CadNode[] = [
+      { id: 'n1', x: 0, y: 0 },
+      { id: 'mTop', x: 6, y: 0 },
+      { id: 'n2', x: 10, y: 0 },
+      { id: 'mRight', x: 10, y: 5 },
+      { id: 'n3', x: 10, y: 10 },
+      { id: 'n4', x: 0, y: 10 },
+      { id: 'corner', x: 6, y: 5 },
+    ];
+    const walls: CadWall[] = [
+      { id: 'e1a', startNodeId: 'n1', endNodeId: 'mTop', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e1b', startNodeId: 'mTop', endNodeId: 'n2', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e2a', startNodeId: 'n2', endNodeId: 'mRight', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e2b', startNodeId: 'mRight', endNodeId: 'n3', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e3', startNodeId: 'n3', endNodeId: 'n4', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e4', startNodeId: 'n4', endNodeId: 'n1', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'p_leg1', startNodeId: 'mTop', endNodeId: 'corner', thickness: t2x4, height: 9, wallType: 'interior_2x4' },
+      { id: 'p_leg2', startNodeId: 'corner', endNodeId: 'mRight', thickness: t2x4, height: 9, wallType: 'interior_2x4' },
+    ];
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    const leg1 = walls.find((w) => w.id === 'p_leg1')!;
+    const leg2 = walls.find((w) => w.id === 'p_leg2')!;
+
+    const leg1Vis = computePartitionVisualEndpointOffsets(leg1, walls, nodeMap, false);
+    const leg2Vis = computePartitionVisualEndpointOffsets(leg2, walls, nodeMap, false);
+
+    assert.ok(Math.abs(leg1Vis.startOffset - -3.25 / 12) < 1e-6);
+    assert.ok(Math.abs(leg1Vis.endOffset - 2.25 / 12) < 1e-6);
+    assert.ok(Math.abs(leg2Vis.startOffset - 2.25 / 12) < 1e-6);
+    assert.ok(Math.abs(leg2Vis.endOffset - -3.25 / 12) < 1e-6);
+
+    // Measurement helper remains strictly unchanged (FLR-05B decoupling check)
+    const leg1Meas = computePartitionEndpointSetbacks(leg1, walls, nodeMap, false);
+    assert.ok(Math.abs(leg1Meas.startSetback - 3.25 / 12) < 1e-6);
+    assert.ok(Math.abs(leg1Meas.endSetback - 2.25 / 12) < 1e-6);
+  }
+
+  // 3b. Mixed-thickness Interior-to-Interior L-corner (2x4 meeting 2x6 plumbing wall):
+  //     each leg extends by +other.thickness / 2 to terminate flush at both outer faces
+  {
+    const nodes: CadNode[] = [
+      { id: 'a', x: 0, y: 0 },
+      { id: 'c', x: 6, y: 0 },
+      { id: 'b', x: 6, y: 6 },
+    ];
+    const walls: CadWall[] = [
+      { id: 'w_2x4', startNodeId: 'a', endNodeId: 'c', thickness: t2x4, height: 9, wallType: 'interior_2x4' },
+      { id: 'w_plumb', startNodeId: 'c', endNodeId: 'b', thickness: t2x6Int, height: 9, wallType: 'plumbing_2x6' },
+    ];
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    const w2x4Off = computePartitionVisualEndpointOffsets(walls[0], walls, nodeMap, false);
+    const wPlumbOff = computePartitionVisualEndpointOffsets(walls[1], walls, nodeMap, false);
+
+    assert.equal(w2x4Off.startOffset, 0);
+    assert.ok(Math.abs(w2x4Off.endOffset - 3.25 / 12) < 1e-6);
+    assert.ok(Math.abs(wPlumbOff.startOffset - 2.25 / 12) < 1e-6);
+    assert.equal(wPlumbOff.endOffset, 0);
+  }
+
+  // 4. Free endpoint (degree 1): stub interior partition starting on exterior wall
+  {
+    const nodes: CadNode[] = [
+      { id: 'n1', x: 0, y: 0 },
+      { id: 'm1', x: 5, y: 0 },
+      { id: 'n2', x: 10, y: 0 },
+      { id: 'freeEnd', x: 5, y: 4 },
+    ];
+    const walls: CadWall[] = [
+      { id: 'e1a', startNodeId: 'n1', endNodeId: 'm1', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'e1b', startNodeId: 'm1', endNodeId: 'n2', thickness: tExt, height: 9, wallType: 'exterior_2x6' },
+      { id: 'stub', startNodeId: 'm1', endNodeId: 'freeEnd', thickness: t2x4, height: 9, wallType: 'interior_2x4' },
+    ];
+    const nodeMap = new Map(nodes.map((n) => [n.id, n]));
+    const stubOff = computePartitionVisualEndpointOffsets(walls[2], walls, nodeMap, false);
+
+    assert.ok(Math.abs(stubOff.startOffset - -3.25 / 12) < 1e-6);
+    assert.equal(stubOff.endOffset, 0);
+  }
 });
