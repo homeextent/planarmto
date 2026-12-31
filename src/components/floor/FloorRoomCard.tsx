@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import type { CeilingType, FloorFinish, FloorplanState, RoomPolygon } from '../../types';
+import type { CeilingType, FloorFinish, FloorplanState, RoomPolygon, TileUnderlaymentMode } from '../../types';
 import {
   calculateSignedPolygonArea,
   distance,
   getNetInteriorPolygon,
   getWallThickness,
 } from '../../engine/cadMath';
+import { computeCustomShowerFootprintByRoomId } from '../../engine/measurements/floor/roomFinishMeasurements';
 import { isFloorLevelBaseboardOpening } from '../../engine/measurements/floor/wallMeasurements';
 import { X } from 'lucide-react';
 
@@ -135,6 +136,15 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
       : String(boundingWallHeightVal);
 
   const floorFinishVal = uniformOrMixed(activeRooms.map((r) => r.floorFinish));
+  const tileUnderlaymentVal = uniformOrMixed(
+    activeRooms.map((r) => r.tileUnderlaymentMode ?? 'none')
+  );
+  const heatedCoverageVal = uniformOrMixed(
+    activeRooms.map((r) => r.heatedFloorCoveragePct ?? 80)
+  );
+  const heated240vVal = uniformOrMixed(
+    activeRooms.map((r) => Boolean(r.heatedFloorDedicated240v))
+  );
   const wallDrywallVal = uniformOrMixed(activeRooms.map((r) => r.wallDrywallType ?? 'drywall_12'));
   const includeCeilingVal = uniformOrMixed(activeRooms.map((r) => r.includeCeilingDrywall !== false));
   const ceilingDrywallVal = uniformOrMixed(activeRooms.map((r) => r.ceilingDrywallType ?? 'drywall_12'));
@@ -184,7 +194,9 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
   };
 
   // Compute exact net interior floor area & per-wall-clamped net baseboard (1:1 with Family 15 & Family 16)
+  const customShowerDeductByRoom = computeCustomShowerFootprintByRoomId(state);
   let netArea = 0;
+  let customShowerDeductArea = 0;
   let netBaseboardLf = 0;
   for (const room of activeRooms) {
     const thicknesses = (room.wallIds || []).map((wid) => {
@@ -192,7 +204,9 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
       return w ? getWallThickness(w) : state.settings.defaultWallThickness || 0.375;
     });
     const netPoly = getNetInteriorPolygon(room.points, thicknesses);
-    netArea += Math.abs(calculateSignedPolygonArea(netPoly));
+    const roomNetArea = Math.abs(calculateSignedPolygonArea(netPoly));
+    netArea += roomNetArea;
+    customShowerDeductArea += Math.min(roomNetArea, customShowerDeductByRoom.get(room.id) ?? 0);
     if (room.wallIds && room.wallIds.length === netPoly.length) {
       for (let i = 0; i < netPoly.length; i++) {
         const edgeLen = distance(netPoly[i], netPoly[(i + 1) % netPoly.length]);
@@ -204,6 +218,7 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
       }
     }
   }
+  const netTileableFloorArea = Math.max(0, netArea - customShowerDeductArea);
 
   const singleRoomPresetVal = singleRoom
     ? ROOM_NAME_PRESET_SET.has(singleRoom.name)
@@ -361,7 +376,13 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
             onChange={(e) => {
               if (e.target.value === '__mixed__') return;
               const floorFinish = e.target.value as FloorFinish;
-              updateSelectedRooms((r) => ({ ...r, floorFinish }));
+              updateSelectedRooms((r) => ({
+                ...r,
+                floorFinish,
+                ...(floorFinish === 'porcelain_tile' && r.tileUnderlaymentMode === undefined
+                  ? { tileUnderlaymentMode: 'ditra_uncoupling' as TileUnderlaymentMode }
+                  : {}),
+              }));
             }}
             className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
           >
@@ -373,6 +394,96 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
             ))}
           </select>
         </div>
+
+        {floorFinishVal === 'porcelain_tile' && (
+          <div className="space-y-2 rounded-lg bg-slate-950/50 border border-cyan-900/50 p-2">
+            <div>
+              <label className="text-[10px] uppercase font-bold text-cyan-300/90 block mb-1">
+                Tile Underlayment & Radiant Heat
+              </label>
+              <select
+                aria-label="Tile underlayment mode"
+                value={tileUnderlaymentVal}
+                onChange={(e) => {
+                  if (e.target.value === '__mixed__') return;
+                  const tileUnderlaymentMode = e.target.value as TileUnderlaymentMode;
+                  updateSelectedRooms((r) => ({
+                    ...r,
+                    tileUnderlaymentMode,
+                    ...(tileUnderlaymentMode === 'ditra_heat'
+                      ? {
+                          ...(r.heatedFloorCoveragePct === undefined
+                            ? { heatedFloorCoveragePct: 80 }
+                            : {}),
+                          ...(!r.heatedFloorDedicated240v
+                            ? { heatedFloorDedicated240v: true }
+                            : {}),
+                        }
+                      : {}),
+                  }));
+                }}
+                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+              >
+                {tileUnderlaymentVal === '__mixed__' && (
+                  <option value="__mixed__">Mixed underlayment</option>
+                )}
+                <option value="ditra_uncoupling">Schluter-DITRA Uncoupling Membrane</option>
+                <option value="ditra_heat">Schluter-DITRA-HEAT Heated Floor</option>
+                <option value="none">Direct-Bond / None</option>
+              </select>
+            </div>
+
+            {tileUnderlaymentVal === 'ditra_heat' && (
+              <div className="space-y-2 pt-0.5">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[10px] uppercase font-bold text-slate-400">
+                      Heated Coverage (%)
+                    </label>
+                    {typeof heatedCoverageVal === 'number' && (
+                      <span
+                        data-testid="heated-floor-area-readout"
+                        className="text-[10px] font-mono text-cyan-300"
+                      >
+                        {fmtArea(netTileableFloorArea * (Math.min(100, Math.max(1, heatedCoverageVal)) / 100), metric)}
+                      </span>
+                    )}
+                  </div>
+                  <input
+                    type="number"
+                    aria-label="Heated floor coverage percent"
+                    min="1"
+                    max="100"
+                    step="5"
+                    placeholder={heatedCoverageVal === '__mixed__' ? 'Mixed' : '80'}
+                    value={heatedCoverageVal === '__mixed__' ? '' : heatedCoverageVal}
+                    onChange={(e) => {
+                      const parsed = parseFloat(e.target.value);
+                      if (!Number.isFinite(parsed)) return;
+                      const clamped = Math.min(100, Math.max(1, parsed));
+                      updateSelectedRooms((r) => ({ ...r, heatedFloorCoveragePct: clamped }));
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    aria-label="Include dedicated 240V heated floor circuit"
+                    checked={heated240vVal === true}
+                    onChange={(e) => {
+                      const heatedFloorDedicated240v = e.target.checked;
+                      updateSelectedRooms((r) => ({ ...r, heatedFloorDedicated240v }));
+                    }}
+                    className="rounded bg-slate-950 border-slate-700 text-cyan-500"
+                  />
+                  <span>Include Dedicated 240V Circuit Callout</span>
+                </label>
+              </div>
+            )}
+          </div>
+        )}
 
         <div>
           <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
@@ -599,6 +710,12 @@ export const FloorRoomCard: React.FC<FloorRoomCardProps> = ({
             <span className="text-slate-400">Net Floor Area</span>
             <span className="font-mono">{fmtArea(netArea, metric)}</span>
           </div>
+          {customShowerDeductArea > 1e-6 && (
+            <div className="flex justify-between">
+              <span className="text-cyan-300/90">Net Finish Floor (less shower)</span>
+              <span className="font-mono text-cyan-200">{fmtArea(netTileableFloorArea, metric)}</span>
+            </div>
+          )}
           <div className="flex justify-between">
             <span className="text-slate-400">Net Baseboard (deducting doors)</span>
             <span className="font-mono">{fmtLen(netBaseboardLf, metric)}</span>

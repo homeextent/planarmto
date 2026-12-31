@@ -1075,7 +1075,7 @@ test('SITE-POLY-R1: Continuous open polylines (multi-bend sloped trench, Swap, c
     STANDARD_MATERIAL_CATALOGUE_VARIANTS.filter((v) => v.specialistCode.startsWith('site.')).length,
     43
   );
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 163);
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 184);
   const pricingEntries: Record<string, { materialRate: number; unit: any; source: 'master_profile' }> = {};
   for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
     pricingEntries[v.materialVariantKey] = { materialRate: 40, unit: v.unit, source: 'master_profile' };

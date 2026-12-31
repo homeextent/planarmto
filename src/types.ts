@@ -275,6 +275,15 @@ export type FloorBeamSpec =
   | 'steel_w8'
   | 'glulam';
 
+export type ShowerMode = 'prefab' | 'custom_tiled';
+export type ShowerWallCount = 2 | 3;
+export type ShowerPanType = 'custom_tiled' | 'prefab_pan';
+export type ShowerDrainType = 'kerdi_square' | 'kerdi_line' | 'none';
+export type ShowerCurbType = 'curbed' | 'barrier_free';
+export type ShowerWaterproofingType = 'kerdi_sheet' | 'liquid_applied' | 'none';
+export type ShowerGlassType = 'none' | 'fixed_panel' | 'door_inline' | 'corner_90';
+export type ShowerBenchType = 'none' | 'built_in_kerdi' | 'folding_teak';
+
 export interface CadStamp {
   id: string;
   type: StampType;
@@ -296,6 +305,23 @@ export interface CadStamp {
   panelType?: 'main' | 'subpanel';
   panelAmperage?: '60A' | '100A' | '125A' | '200A' | '400A';
   heaterType?: 'tank_40' | 'tank_50' | 'tankless' | 'hybrid';
+  // Parametric Custom Shower (plumbing_shower)
+  showerMode?: ShowerMode; // default 'prefab'
+  showerWidth?: number; // canonical feet (default 5.0 = 60")
+  showerDepth?: number; // canonical feet (default 3.0 = 36")
+  showerWallCount?: ShowerWallCount; // 2 = corner, 3 = alcove (default 3)
+  showerTileHeight?: number; // canonical feet (default 8.0 = 8'-0")
+  showerTileCeiling?: boolean; // default false
+  showerPanType?: ShowerPanType; // default 'custom_tiled'
+  showerDrainType?: ShowerDrainType; // default 'kerdi_square' when custom_tiled
+  showerCurbType?: ShowerCurbType; // default 'curbed' when custom_tiled
+  showerWaterproofing?: ShowerWaterproofingType; // default 'kerdi_sheet'
+  showerIncludeTileEdge?: boolean; // default true
+  showerGlassType?: ShowerGlassType; // default 'door_inline'
+  showerGlassHeight?: number; // canonical feet (default 6.5 = 78")
+  showerNicheCount?: number; // whole integer >= 0 (default 0)
+  showerCornerShelfCount?: number; // whole integer >= 0 (default 0)
+  showerBenchType?: ShowerBenchType; // default 'none'
 }
 
 export interface CadWall {
@@ -342,6 +368,8 @@ export const CEILING_MULTIPLIERS: Record<CeilingType, number> = {
   custom: 1.00,
 };
 
+export type TileUnderlaymentMode = 'none' | 'ditra_uncoupling' | 'ditra_heat';
+
 export interface RoomPolygon {
   id: string;
   name: string;
@@ -352,6 +380,9 @@ export interface RoomPolygon {
   perimeter: number; // net interior linear feet
   centroid: { x: number; y: number };
   floorFinish: FloorFinish;
+  tileUnderlaymentMode?: TileUnderlaymentMode;
+  heatedFloorCoveragePct?: number; // 1–100 (default 80 when ditra_heat is active)
+  heatedFloorDedicated240v?: boolean; // opt-in callout (default false)
   ceilingHeight: number; // in feet (defaults to project default)
   ceilingHeightMode?: 'match_walls' | 'custom';
   includeCeilingDrywall?: boolean;

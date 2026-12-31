@@ -35,6 +35,7 @@ const FAMILY_ORDER: Record<FloorMaterialFamily, number> = {
   '13_ceiling_drywall': 13,
   '14_paint_coatings': 14,
   '15_finish_flooring': 15,
+  '15b_wet_room_tile': 15.5,
   '16_interior_trim_baseboard': 16,
   '17_windows': 17,
   '18_doors_cased_openings': 18,

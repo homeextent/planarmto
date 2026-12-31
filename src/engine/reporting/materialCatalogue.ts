@@ -569,7 +569,7 @@ const CATALOGUE_RULES: readonly CatalogueRule[] = [
     }),
   },
   {
-    match: (c) => c.includes('.waterproofing.'),
+    match: (c) => c.startsWith('foundation.') && c.includes('.waterproofing.'),
     build: (_c, u) => ({
       catalogueKey: 'foundation.waterproofing',
       tradePackageId: 'foundation_concrete',
@@ -1044,6 +1044,142 @@ const CATALOGUE_RULES: readonly CatalogueRule[] = [
       suggestedWastePercent: 10,
       conversionKind: 'none',
       pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+
+  // --- WET-ROOM & TILE PACKAGE (WETROOM-R1) ---
+  {
+    match: (c) => c.startsWith('floor.wetroom.membrane.'),
+    build: () => ({
+      catalogueKey: 'finishes.tile_underlayment',
+      tradePackageId: 'drywall_finishes',
+      constructionUse: 'Tile Uncoupling & Heated Floor Membrane',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 10,
+      conversionKind: 'none',
+      pricingBasisUnit: 'SF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('floor.wetroom.heating_cable.'),
+    build: () => ({
+      catalogueKey: 'finishes.radiant_heating_cable',
+      tradePackageId: 'drywall_finishes',
+      constructionUse: 'Electric Radiant Floor Heating Cable',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'none',
+      pricingBasisUnit: 'SF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) =>
+      c.startsWith('floor.wetroom.shower.wall_tile.') ||
+      c.startsWith('floor.wetroom.shower.floor_tile.'),
+    build: () => ({
+      catalogueKey: 'finishes.shower_tile',
+      tradePackageId: 'drywall_finishes',
+      constructionUse: 'Custom Shower Wall & Pan Tile',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 10,
+      conversionKind: 'none',
+      pricingBasisUnit: 'SF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('floor.wetroom.waterproofing.'),
+    build: () => ({
+      catalogueKey: 'finishes.shower_waterproofing',
+      tradePackageId: 'drywall_finishes',
+      constructionUse: 'Custom Shower Waterproofing Membrane',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 10,
+      conversionKind: 'none',
+      pricingBasisUnit: 'SF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('floor.wetroom.shower.tile_edge.'),
+    build: () => ({
+      catalogueKey: 'finishes.shower_tile_edge',
+      tradePackageId: 'drywall_finishes',
+      constructionUse: 'Shower Metal Tile Edge Trim',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 10,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('floor.wetroom.shower.drain.'),
+    build: () => ({
+      catalogueKey: 'finishes.shower_drain',
+      tradePackageId: 'drywall_finishes',
+      constructionUse: 'Custom Shower Drain Assembly',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'EA',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('floor.wetroom.shower.curb.'),
+    build: () => ({
+      catalogueKey: 'finishes.shower_curb',
+      tradePackageId: 'drywall_finishes',
+      constructionUse: 'Custom Shower Curb',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'EA',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('floor.wetroom.shower.glass.'),
+    build: () => ({
+      catalogueKey: 'finishes.shower_glass',
+      tradePackageId: 'drywall_finishes',
+      constructionUse: 'Frameless 10mm Shower Glass Enclosure',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'EA',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) =>
+      c.startsWith('floor.wetroom.shower.niche.') ||
+      c.startsWith('floor.wetroom.shower.corner_shelf.'),
+    build: () => ({
+      catalogueKey: 'finishes.shower_accessories',
+      tradePackageId: 'drywall_finishes',
+      constructionUse: 'Shower Niches & Corner Shelves',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'EA',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('floor.wetroom.shower.bench.'),
+    build: () => ({
+      catalogueKey: 'finishes.shower_bench',
+      tradePackageId: 'drywall_finishes',
+      constructionUse: 'Custom Shower Bench',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'EA',
       isMapped: true,
     }),
   },

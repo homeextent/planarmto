@@ -227,6 +227,29 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   { code: 'foundation.pier.helical.standard.ea', unit: 'EA', specification: 'Helical Pier — Standard Residential (2-7/8" Shaft)' },
   { code: 'foundation.pier.helical.heavy.ea', unit: 'EA', specification: 'Helical Pier — Heavy-Duty Structural (3-1/2" Shaft)' },
   { code: 'foundation.pier.helical.deck.ea', unit: 'EA', specification: 'Helical Pier — Deck / Porch Light-Duty (2-3/8" Shaft)' },
+
+  // --- 14. FLOOR WET-ROOM & TILE PACKAGE (WETROOM-R1 — 21 variants; 163 keys above untouched) ---
+  { code: 'floor.wetroom.membrane.ditra.sf', unit: 'SF', specification: 'Schluter-DITRA Uncoupling Membrane' },
+  { code: 'floor.wetroom.membrane.ditra_heat.sf', unit: 'SF', specification: 'Schluter-DITRA-HEAT Uncoupling Membrane' },
+  { code: 'floor.wetroom.heating_cable.ditra_heat.sf', unit: 'SF', specification: 'Schluter-DITRA-HEAT Electric Heating Cable' },
+  { code: 'floor.wetroom.shower.wall_tile.sf', unit: 'SF', specification: 'Custom Shower Wall Tile' },
+  { code: 'floor.wetroom.shower.floor_tile.sf', unit: 'SF', specification: 'Custom Shower Floor Tile (Mosaic)' },
+  { code: 'floor.wetroom.waterproofing.kerdi.sf', unit: 'SF', specification: 'Schluter-KERDI Waterproofing Membrane' },
+  { code: 'floor.wetroom.waterproofing.liquid.sf', unit: 'SF', specification: 'Liquid-Applied Shower Waterproofing' },
+  { code: 'floor.wetroom.shower.tile_edge.lf', unit: 'LF', specification: 'Schluter Metal Tile Edge Trim' },
+  { code: 'floor.wetroom.shower.drain.kerdi_square.count', unit: 'EA', specification: 'Schluter-KERDI-DRAIN 4" Square Grate Kit' },
+  { code: 'floor.wetroom.shower.drain.kerdi_line.count', unit: 'EA', specification: 'Schluter-KERDI-LINE Linear Drain Channel' },
+  { code: 'floor.wetroom.shower.curb.count', unit: 'EA', specification: 'Schluter-KERDI-BOARD-SC Shower Curb' },
+  { code: 'floor.wetroom.shower.glass.fixed_panel.count', unit: 'EA', specification: '10mm Frameless Shower Glass — Fixed Panel (10mm Clear Tempered, Hinges & Standard D-Handle)' },
+  { code: 'floor.wetroom.shower.glass.door_inline.count', unit: 'EA', specification: '10mm Frameless Shower Glass — Hinged Door + Inline Panel (10mm Clear Tempered, Hinges & Standard D-Handle)' },
+  { code: 'floor.wetroom.shower.glass.corner_90.count', unit: 'EA', specification: '10mm Frameless Shower Glass — 90° Corner Enclosure (10mm Clear Tempered, Hinges & Standard D-Handle)' },
+  { code: 'floor.wetroom.shower.niche.count', unit: 'EA', specification: 'Schluter-KERDI-BOARD-SN Recessed Shower Niche' },
+  { code: 'floor.wetroom.shower.corner_shelf.count', unit: 'EA', specification: 'Schluter-SHELF-E Corner Shower Shelf' },
+  { code: 'floor.wetroom.shower.bench.kerdi.count', unit: 'EA', specification: 'Built-In Shower Bench (Schluter-KERDI-BOARD-SB)' },
+  { code: 'floor.wetroom.shower.bench.folding_teak.count', unit: 'EA', specification: 'Wall-Mounted Folding Teak Shower Bench (Stainless Hardware)' },
+  { code: 'floor.mep.plumbing.shower_pan.count', unit: 'EA', specification: 'Prefab Shower Base / Pan' },
+  { code: 'floor.mep.electrical.radiant_thermostat.count', unit: 'EA', specification: 'Schluter-DITRA-HEAT Programmable Thermostat' },
+  { code: 'floor.mep.electrical.heated_floor_240v.count', unit: 'EA', specification: '240V Dedicated Heated Floor Circuit Callout' },
 ];
 
 export const STANDARD_MATERIAL_CATALOGUE_VARIANTS: readonly StandardCatalogueVariant[] =
@@ -523,6 +546,12 @@ export function resolveStandardCatalogueVariantForRow(
       return undefined;
 
     case 'mep.electrical_fixtures':
+      if (haystack.includes('radiant_thermostat') || haystack.includes('programmable thermostat') || haystack.includes('ditra-heat')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('programmable thermostat'));
+      }
+      if (haystack.includes('heated_floor_240v') || haystack.includes('heated floor circuit')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('heated floor circuit'));
+      }
       if (haystack.includes('subpanel')) {
         if (haystack.includes('125a')) return findCandidateBySpec(candidates, (s) => s.includes('125a') && s.includes('subpanel'));
         if (haystack.includes('100a')) return findCandidateBySpec(candidates, (s) => s.includes('100a') && s.includes('subpanel'));
@@ -536,11 +565,80 @@ export function resolveStandardCatalogueVariantForRow(
       return undefined;
 
     case 'mep.plumbing_fixtures':
+      if (haystack.includes('shower_pan') || haystack.includes('shower base') || haystack.includes('prefab shower')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('prefab shower base'));
+      }
       if (haystack.includes('water heater') || haystack.includes('water_heater') || haystack.includes('boiler')) {
         if (haystack.includes('tankless')) return findCandidateBySpec(candidates, (s) => s.includes('tankless'));
         if (haystack.includes('hybrid')) return findCandidateBySpec(candidates, (s) => s.includes('hybrid'));
         if (haystack.includes('40 gal')) return findCandidateBySpec(candidates, (s) => s.includes('40 gal'));
         if (haystack.includes('50 gal')) return findCandidateBySpec(candidates, (s) => s.includes('50 gal'));
+      }
+      return undefined;
+
+    case 'finishes.tile_underlayment':
+      if (haystack.includes('ditra-heat') || haystack.includes('ditra_heat')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('ditra-heat'));
+      }
+      if (haystack.includes('ditra')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('ditra') && !s.includes('ditra-heat'));
+      }
+      return undefined;
+
+    case 'finishes.shower_tile':
+      if (haystack.includes('floor_tile') || haystack.includes('mosaic') || haystack.includes('floor tile')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('mosaic'));
+      }
+      if (haystack.includes('wall_tile') || haystack.includes('wall tile')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('wall tile'));
+      }
+      return undefined;
+
+    case 'finishes.shower_waterproofing':
+      if (haystack.includes('liquid')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('liquid'));
+      }
+      if (haystack.includes('kerdi')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('kerdi'));
+      }
+      return undefined;
+
+    case 'finishes.shower_drain':
+      if (haystack.includes('kerdi_line') || haystack.includes('linear')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('linear'));
+      }
+      if (haystack.includes('kerdi_square') || haystack.includes('square')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('square'));
+      }
+      return undefined;
+
+    case 'finishes.shower_glass':
+      if (haystack.includes('fixed_panel') || haystack.includes('fixed panel')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('fixed panel'));
+      }
+      if (haystack.includes('door_inline') || haystack.includes('hinged door') || haystack.includes('inline panel')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('hinged door'));
+      }
+      if (haystack.includes('corner_90') || haystack.includes('90°') || haystack.includes('corner enclosure')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('90° corner'));
+      }
+      return undefined;
+
+    case 'finishes.shower_accessories':
+      if (haystack.includes('niche')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('niche'));
+      }
+      if (haystack.includes('shelf')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('shelf'));
+      }
+      return undefined;
+
+    case 'finishes.shower_bench':
+      if (haystack.includes('folding_teak') || haystack.includes('teak')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('teak'));
+      }
+      if (haystack.includes('kerdi') || haystack.includes('built-in')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('built-in'));
       }
       return undefined;
 
