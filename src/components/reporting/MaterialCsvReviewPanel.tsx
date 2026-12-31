@@ -1,5 +1,5 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, Info, ShieldCheck, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, Save, ShieldCheck, Star, X } from 'lucide-react';
 import type { MaterialCsvImportPreview } from '../../engine/reporting/materialCsvExchange';
 
 interface MaterialCsvReviewPanelProps {
@@ -8,7 +8,8 @@ interface MaterialCsvReviewPanelProps {
   preserveManualOverrides?: boolean;
   onTogglePreserveManualOverrides?: (next: boolean) => void;
   onCancel: () => void;
-  onApply: () => void;
+  onApplyAndSaveProject: () => void;
+  onApplyAndSaveProjectAndMaster: () => void;
 }
 
 export const MaterialCsvReviewPanel: React.FC<MaterialCsvReviewPanelProps> = ({
@@ -17,7 +18,8 @@ export const MaterialCsvReviewPanel: React.FC<MaterialCsvReviewPanelProps> = ({
   preserveManualOverrides = false,
   onTogglePreserveManualOverrides,
   onCancel,
-  onApply,
+  onApplyAndSaveProject,
+  onApplyAndSaveProjectAndMaster,
 }) => {
   const applicableCount = Object.keys(preview.applicableEntries).length;
 
@@ -182,26 +184,50 @@ export const MaterialCsvReviewPanel: React.FC<MaterialCsvReviewPanelProps> = ({
         </table>
       </div>
 
-      <div className="flex items-center justify-end gap-2 pt-1">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <span
+          className="text-[11px] text-slate-400"
+          data-testid="csv-review-applicable-count"
         >
-          Cancel
-        </button>
-        <button
-          type="button"
-          disabled={applicableCount === 0}
-          onClick={onApply}
-          className={`px-3.5 py-1.5 rounded-lg font-semibold cursor-pointer ${
-            applicableCount > 0
-              ? 'bg-sky-600 hover:bg-sky-500 text-white'
-              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
-          }`}
-        >
-          Apply {applicableCount} Reviewed {applicableCount === 1 ? 'Rate' : 'Rates'}
-        </button>
+          {applicableCount} reviewed {applicableCount === 1 ? 'rate' : 'rates'} ready to apply
+        </span>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={applicableCount === 0}
+            onClick={onApplyAndSaveProjectAndMaster}
+            data-testid="csv-review-apply-project-master"
+            className={`px-3 py-1.5 rounded-lg border font-semibold inline-flex items-center gap-1.5 ${
+              applicableCount > 0
+                ? 'bg-slate-800 hover:bg-slate-700 border-amber-500/40 text-amber-300 cursor-pointer'
+                : 'bg-slate-900 border-slate-800 text-slate-500 cursor-not-allowed'
+            }`}
+          >
+            <Star className="w-3.5 h-3.5" />
+            <span>Apply &amp; Save to Project + Master</span>
+          </button>
+          <button
+            type="button"
+            disabled={applicableCount === 0}
+            onClick={onApplyAndSaveProject}
+            data-testid="csv-review-apply-project"
+            className={`px-3.5 py-1.5 rounded-lg font-semibold inline-flex items-center gap-1.5 ${
+              applicableCount > 0
+                ? 'bg-sky-600 hover:bg-sky-500 text-white cursor-pointer'
+                : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+            }`}
+          >
+            <Save className="w-3.5 h-3.5" />
+            <span>Apply &amp; Save to Project</span>
+          </button>
+        </div>
       </div>
     </div>
   );

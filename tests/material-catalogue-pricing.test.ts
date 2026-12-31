@@ -33,6 +33,10 @@ import {
   buildTakeoffExportTitle,
   generateTakeoffCsv,
 } from '../src/utils/takeoffCsvExport';
+import {
+  buildAppliedPricingSnapshots,
+  countStalePricedProjectItems,
+} from '../src/components/reporting/retailSyncHelpers';
 
 function makeWallAndCeilingDrywallDoc() {
   const blank = createBlankProject();
@@ -848,4 +852,108 @@ test('FND-BLK-PIER-R1: CMU cmu_blocks 4-stage conversion (1.125 blocks/SF, Optio
   assert.ok(headerLine, 'Expected Section 2 main material schedule header');
   assert.equal(headerLine.split(',').length, 20);
   assert.ok(csv.includes('blocks (16""×8"")') || csv.includes('blocks (16"×8")'));
+});
+
+test('RETAIL-SYNC-R1 UX polish: 1-step Apply & Save helper preserves manual overrides, merges Master Catalogue safely, and omits blank cells', () => {
+  const osbKey = 'lumber.subfloor_sheathing::3/4" t&g osb subfloor::standard::floor subfloor decking::SF';
+  const studKey = 'lumber.wall_studs::2x6 spf wall studs::standard::wall framing studs::EA';
+  const roofKey = 'roof.covering_sloped::sloped roof covering (net)::standard::net sloped roof covering::SF';
+  const existingMasterOnlyKey = 'lumber.wall_plates::2x6 spf wall plates::standard::wall framing top & bottom plates::LF';
+
+  const existingProjectEntries = {
+    [osbKey]: {
+      materialRate: 1.55,
+      unit: 'SF' as const,
+      source: 'manual_override' as const,
+      updatedAt: '2026-12-20T12:00:00Z',
+    },
+  };
+  const existingMasterEntries = {
+    [existingMasterOnlyKey]: {
+      materialRate: 0.89,
+      unit: 'LF' as const,
+      source: 'master_profile' as const,
+      updatedAt: '2026-12-10T12:00:00Z',
+    },
+  };
+
+  const incomingCsv = [
+    'Material Variant Key,Catalogue Key,Trade Package,Material & Specification,Unit,Material Rate (CAD),Supplier,SKU,Updated Date',
+    `"${osbKey.replace(/"/g, '""')}",lumber.subfloor_sheathing,Lumber & Framing,"3/4"" T&G OSB Subfloor",SF,0.98,Home Depot Canada,1000427607,2026-12-30`,
+    `${studKey},lumber.wall_studs,Lumber & Framing,2x6 SPF Wall Studs,EA,7.11,Home Depot Canada,1000112113,2026-12-30`,
+    `${roofKey},roof.covering_sloped,Roofing,Sloped Roof Covering (Net),SQ,,,,`,
+  ].join('\n');
+
+  const preview = previewMaterialCatalogueCsvImport(
+    incomingCsv,
+    existingProjectEntries,
+    { [osbKey]: 'SF', [studKey]: 'EA', [roofKey]: 'SQ' },
+    '2026-12-30T15:00:00Z',
+    { preserveManualOverrides: true }
+  );
+  assert.equal(preview.counts.preservedManualOverrides, 1);
+  assert.equal(preview.counts.newEntries, 1);
+  assert.equal(preview.counts.skipped, 1);
+
+  const applied = buildAppliedPricingSnapshots({
+    existingProjectEntries,
+    applicableEntries: preview.applicableEntries,
+    sourceLabel: 'Published Retail Feed',
+    nowIso: '2026-12-30T15:00:00Z',
+    existingMasterEntries,
+  });
+
+  assert.equal(applied.appliedCount, 1);
+  assert.equal(applied.projectSnapshot.currency, 'CAD');
+  assert.equal(applied.projectSnapshot.lastImportSource, 'Published Retail Feed');
+  assert.equal(applied.projectSnapshot.lastImportedAt, '2026-12-30T15:00:00Z');
+  // Manual override protected, new retail rate applied, blank trade-quoted cell omitted (never $0)
+  assert.equal(applied.projectSnapshot.entries[osbKey]?.materialRate, 1.55);
+  assert.equal(applied.projectSnapshot.entries[osbKey]?.source, 'manual_override');
+  assert.equal(applied.projectSnapshot.entries[studKey]?.materialRate, 7.11);
+  assert.equal(applied.projectSnapshot.entries[roofKey], undefined);
+  // Master Catalogue merge retains unrelated Master entries while adding synced & project entries
+  assert.equal(applied.mergedMasterEntries[existingMasterOnlyKey]?.materialRate, 0.89);
+  assert.equal(applied.mergedMasterEntries[studKey]?.materialRate, 7.11);
+  assert.equal(applied.mergedMasterEntries[osbKey]?.materialRate, 1.55);
+  assert.equal(applied.mergedMasterEntries[roofKey], undefined);
+});
+
+test('RETAIL-SYNC-R1 UX polish: 30-day freshness helper gates on retailFeedConfigured and detects Tier 2 stale rates', () => {
+  const doc = makeWallAndCeilingDrywallDoc();
+  const report = buildProjectTakeoffReport(doc, { scopeMode: 'project' });
+  const studVariant = STANDARD_MATERIAL_CATALOGUE_VARIANTS.find(
+    (v) => v.materialVariantKey === 'lumber.wall_studs::2x6 spf wall studs::standard::wall framing studs::EA'
+  )!;
+  const nowMs = Date.parse('2026-12-31T12:00:00Z');
+
+  const staleSnapshot = {
+    currency: 'CAD' as const,
+    entries: {
+      [studVariant.materialVariantKey]: {
+        materialRate: 7.11,
+        unit: 'EA' as const,
+        source: 'csv_import' as const,
+        updatedAt: '2026-11-15', // 46 days old (> 30d)
+      },
+    },
+  };
+  const freshSnapshot = {
+    currency: 'CAD' as const,
+    entries: {
+      [studVariant.materialVariantKey]: {
+        materialRate: 7.25,
+        unit: 'EA' as const,
+        source: 'csv_import' as const,
+        updatedAt: '2026-12-20', // 11 days old (<= 30d)
+      },
+    },
+  };
+
+  // Hidden when retail feed is not configured
+  assert.equal(countStalePricedProjectItems(report.rows, staleSnapshot, false, nowMs), 0);
+  // Surfaced when retail feed is configured and at least one priced project item is >30 days old
+  assert.ok(countStalePricedProjectItems(report.rows, staleSnapshot, true, nowMs) >= 1);
+  // Cleared once rates are within 30 days
+  assert.equal(countStalePricedProjectItems(report.rows, freshSnapshot, true, nowMs), 0);
 });

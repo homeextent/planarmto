@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   ClipboardList,
+  Clock,
   DollarSign,
   Download,
   FileText,
@@ -43,6 +44,8 @@ import { exportTakeoffVectorPdf } from '../../utils/takeoffPdfExport';
 import { TakeoffReportTable, formatTakeoffNumber } from './TakeoffReportTable';
 import { ManualTakeoffItemModal } from './ManualTakeoffItemModal';
 import { TakeoffPrintDocument } from './TakeoffPrintDocument';
+import { isRetailFeedSyncAvailable } from '../../utils/retailFeedSync';
+import { countStalePricedProjectItems } from './retailSyncHelpers';
 
 interface TakeoffReportViewProps {
   document: ProjectDocument;
@@ -124,6 +127,17 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
         ? evaluateTakeoffMaterialPricing(selectedExportRows, currentReporting.pricingSnapshot)
         : undefined,
     [showPricing, selectedExportRows, currentReporting.pricingSnapshot]
+  );
+
+  const retailSyncAvailable = isRetailFeedSyncAvailable();
+  const stalePricedRowCount = useMemo(
+    () =>
+      countStalePricedProjectItems(
+        report.rows,
+        currentReporting.pricingSnapshot,
+        retailSyncAvailable
+      ),
+    [report.rows, currentReporting.pricingSnapshot, retailSyncAvailable]
   );
 
   const handleToggleRowSelected = (variantKey: string, selected: boolean) => {
@@ -441,6 +455,19 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
             <DollarSign className="w-3.5 h-3.5" />
             <span>{showPricing ? 'Pricing On' : 'Show Pricing'}</span>
           </button>
+
+          {retailSyncAvailable && stalePricedRowCount > 0 && onOpenMaterialCatalogueModal && (
+            <button
+              type="button"
+              data-testid="stale-retail-rates-pill"
+              onClick={onOpenMaterialCatalogueModal}
+              className="px-2.5 py-1.5 rounded-full bg-amber-950/70 hover:bg-amber-900/80 border border-amber-500/50 text-amber-200 text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer transition-colors"
+              title={`${stalePricedRowCount} priced project ${stalePricedRowCount === 1 ? 'item has a rate' : 'items have rates'} older than 30 days. Click to open Material Catalogue & sync retail prices.`}
+            >
+              <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>Retail rates &gt;30d old · Sync</span>
+            </button>
+          )}
 
           {onOpenMaterialCatalogueModal && (
             <button
