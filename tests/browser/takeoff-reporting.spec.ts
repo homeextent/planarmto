@@ -180,7 +180,7 @@ test.describe('C.2A Consolidated Material Takeoff Reporting', () => {
     await expect(page.getByTestId('help-quick-reference-modal')).toContainText('EXT-AUTH-R1-A');
   });
 
-  test('RETAIL-SYNC-R1: Sync Retail Prices fetches allowlisted WP proxy, protects manual overrides by default, toggles reactively, and handles errors safely', async ({
+  test('RETAIL-SYNC-R1: 1-step Apply & Save to Project and Project + Master protect manual overrides, skip blanks, and handle errors safely', async ({
     page,
   }) => {
     await page.addInitScript(() => {
@@ -192,13 +192,15 @@ test.describe('C.2A Consolidated Material Takeoff Reporting', () => {
       };
     });
 
-    const mockedCsv = [
-      'Material Variant Key,Catalogue Key,Trade Package,Material & Specification,Unit,Material Rate (CAD),Supplier,SKU,Updated Date',
-      '"lumber.subfloor_sheathing::3/4"" t&g osb subfloor::standard::floor subfloor decking::SF",lumber.subfloor_sheathing,Lumber & Framing,"3/4"" T&G OSB Subfloor",SF,0.98,Home Depot Canada,1000427607,2026-12-13',
-      'lumber.wall_studs::2x6 spf wall studs::standard::wall framing studs::EA,lumber.wall_studs,Lumber & Framing,2x6 SPF Wall Studs,EA,7.11,Home Depot Canada,1000112113,2026-12-13',
-      'roof.covering_sloped::sloped roof covering (net)::standard::net sloped roof covering::SF,roof.covering_sloped,Roofing,Sloped Roof Covering (Net),SQ,,,,',
-    ].join('\n');
+    const buildMockedCsv = (studRate: string, updatedDate: string) =>
+      [
+        'Material Variant Key,Catalogue Key,Trade Package,Material & Specification,Unit,Material Rate (CAD),Supplier,SKU,Updated Date',
+        `"lumber.subfloor_sheathing::3/4"" t&g osb subfloor::standard::floor subfloor decking::SF",lumber.subfloor_sheathing,Lumber & Framing,"3/4"" T&G OSB Subfloor",SF,0.98,Home Depot Canada,1000427607,${updatedDate}`,
+        `lumber.wall_studs::2x6 spf wall studs::standard::wall framing studs::EA,lumber.wall_studs,Lumber & Framing,2x6 SPF Wall Studs,EA,${studRate},Home Depot Canada,1000112113,${updatedDate}`,
+        'roof.covering_sloped::sloped roof covering (net)::standard::net sloped roof covering::SF,roof.covering_sloped,Roofing,Sloped Roof Covering (Net),SQ,,,,',
+      ].join('\n');
 
+    let currentCsv = buildMockedCsv('7.11', '2026-12-30');
     let failNextRequest = false;
     await page.route('**/wp-json/planarmto/v1/retail-feed', async (route) => {
       if (failNextRequest) {
@@ -216,8 +218,8 @@ test.describe('C.2A Consolidated Material Takeoff Reporting', () => {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({
-          csv: mockedCsv,
-          fetchedAt: '2026-12-13T12:00:00Z',
+          csv: currentCsv,
+          fetchedAt: '2026-12-30T12:00:00Z',
           sourceLabel: 'Published Retail Feed',
         }),
       });
@@ -248,19 +250,65 @@ test.describe('C.2A Consolidated Material Takeoff Reporting', () => {
       '1 Manual Override Protected'
     );
     await expect(reviewPanel).toContainText('Protected (Manual)');
-    await expect(reviewPanel).toContainText('Apply 1 Reviewed Rate');
+    await expect(page.getByTestId('csv-review-applicable-count')).toContainText(
+      '1 reviewed rate ready to apply'
+    );
 
     // Uncheck Preserve Manual Overrides -> reactively switches OSB row to Update (2 applicable rates)
     await preserveCheckbox.uncheck();
     await expect(page.getByTestId('preserved-manual-overrides-badge')).toBeHidden();
-    await expect(reviewPanel).toContainText('Apply 2 Reviewed Rates');
+    await expect(page.getByTestId('csv-review-applicable-count')).toContainText(
+      '2 reviewed rates ready to apply'
+    );
 
-    // Re-check and Apply -> 2x6 SPF Wall Studs updates to 7.11 while manual OSB stays at 1.55
+    // Re-check and click 1-step "Apply & Save to Project" -> immediately persists without needing "Save to Project"
     await preserveCheckbox.check();
-    await reviewPanel.getByRole('button', { name: 'Apply 1 Reviewed Rate' }).click();
+    await page.getByTestId('csv-review-apply-project').click();
     await expect(reviewPanel).toBeHidden();
+    await expect(page.getByTestId('material-catalogue-modal')).toContainText(
+      'Applied & saved 1 reviewed rate to this project.'
+    );
     await expect(osbInput).toHaveValue('1.55');
     await expect(page.getByLabel('Material rate for 2x6 SPF Wall Studs')).toHaveValue('7.11');
+    // Blank trade-quoted roof rate stays unpriced (never $0)
+    await expect(page.getByLabel('Material rate for Sloped Roof Covering (Net)')).toHaveValue('');
+
+    // Close modal via X (without clicking footer "Save to Project") and reopen -> synced rates persisted!
+    await page.getByLabel('Close Material Catalogue').click();
+    await expect(page.getByTestId('material-catalogue-modal')).toBeHidden();
+    await page.getByTestId('open-material-catalogue-btn').click();
+    await expect(page.getByTestId('material-catalogue-modal')).toBeVisible();
+    await expect(page.getByLabel('Material rate for 3/4" T&G OSB Subfloor')).toHaveValue('1.55');
+    await expect(page.getByLabel('Material rate for 2x6 SPF Wall Studs')).toHaveValue('7.11');
+
+    // Now update retail feed and click 1-step "Apply & Save to Project + Master"
+    currentCsv = buildMockedCsv('7.45', '2026-12-30');
+    await syncBtn.click();
+    await expect(reviewPanel).toBeVisible();
+    await expect(preserveCheckbox).toBeChecked();
+    await page.getByTestId('csv-review-apply-project-master').click();
+    await expect(reviewPanel).toBeHidden();
+    await expect(page.getByTestId('material-catalogue-modal')).toContainText(
+      'Applied & saved 1 reviewed rate to this project and Master Catalogue.'
+    );
+    await expect(page.getByLabel('Material rate for 2x6 SPF Wall Studs')).toHaveValue('7.45');
+    await expect(page.getByLabel('Material rate for 3/4" T&G OSB Subfloor')).toHaveValue('1.55');
+
+    // Verify Master Material Catalogue in localStorage persisted the updated rate & preserved OSB override
+    const masterPayload = await page.evaluate(() => {
+      const raw = window.localStorage.getItem('planarmto_c2_master_catalogue_v1');
+      return raw ? JSON.parse(raw) : null;
+    });
+    expect(masterPayload).not.toBeNull();
+    expect(
+      masterPayload.entries['lumber.wall_studs::2x6 spf wall studs::standard::wall framing studs::EA']
+        ?.materialRate
+    ).toBe(7.45);
+    expect(
+      masterPayload.entries[
+        'lumber.subfloor_sheathing::3/4" t&g osb subfloor::standard::floor subfloor decking::SF'
+      ]?.materialRate
+    ).toBe(1.55);
 
     // Simulate proxy 502 error -> clean error banner shown without mutating existing rates
     failNextRequest = true;
@@ -268,7 +316,85 @@ test.describe('C.2A Consolidated Material Takeoff Reporting', () => {
     await expect(page.getByTestId('material-catalogue-modal')).toContainText(
       'Retail price sync failed: Unable to reach the configured retail price feed.'
     );
-    await expect(osbInput).toHaveValue('1.55');
-    await expect(page.getByLabel('Material rate for 2x6 SPF Wall Studs')).toHaveValue('7.11');
+    await expect(page.getByLabel('Material rate for 3/4" T&G OSB Subfloor')).toHaveValue('1.55');
+    await expect(page.getByLabel('Material rate for 2x6 SPF Wall Studs')).toHaveValue('7.45');
+  });
+
+  test('RETAIL-SYNC-R1: non-blocking >30d stale retail rates pill opens Material Catalogue and clears after fresh sync', async ({
+    page,
+  }) => {
+    await page.addInitScript(() => {
+      (window as unknown as { planarMTOConfig?: Record<string, unknown> }).planarMTOConfig = {
+        restUrl: '/wp-json/planarmto/v1/',
+        nonce: 'test-wp-nonce',
+        currentUserId: 1,
+        retailFeedConfigured: true,
+      };
+    });
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    let feedPhase: 'stale' | 'fresh' = 'stale';
+    await page.route('**/wp-json/planarmto/v1/retail-feed', async (route) => {
+      const csv =
+        feedPhase === 'stale'
+          ? [
+              'Material Variant Key,Catalogue Key,Trade Package,Material & Specification,Unit,Material Rate (CAD),Supplier,SKU,Updated Date',
+              'lumber.wall_studs::2x6 spf wall studs::standard::wall framing studs::EA,lumber.wall_studs,Lumber & Framing,2x6 SPF Wall Studs,EA,6.90,Home Depot Canada,1000112113,2020-01-15',
+            ].join('\n')
+          : [
+              'Material Variant Key,Catalogue Key,Trade Package,Material & Specification,Unit,Material Rate (CAD),Supplier,SKU,Updated Date',
+              `lumber.wall_studs::2x6 spf wall studs::standard::wall framing studs::EA,lumber.wall_studs,Lumber & Framing,2x6 SPF Wall Studs,EA,7.25,Home Depot Canada,1000112113,${todayIso}`,
+            ].join('\n');
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          csv,
+          fetchedAt: new Date().toISOString(),
+          sourceLabel: 'Published Retail Feed',
+        }),
+      });
+    });
+
+    await page.goto('/');
+    const canvas = page.locator('canvas').first();
+    await expect(canvas).toBeVisible();
+
+    // Draw a single exterior wall using Wall Pen (Continuous) so Floor takeoff has 2x6 wall studs
+    await page.getByRole('button', { name: 'Wall Pen (Continuous)', exact: true }).click();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.click(box!.x + box!.width * 0.35, box!.y + box!.height * 0.45);
+    await page.mouse.click(box!.x + box!.width * 0.6, box!.y + box!.height * 0.45);
+    await page.keyboard.press('Escape');
+
+    // Switch to Takeoff Report -> pill is hidden while unpriced
+    await page.getByTestId('mode-switch-report').click();
+    await expect(page.getByTestId('takeoff-report-view')).toBeVisible();
+    await expect(page.getByTestId('stale-retail-rates-pill')).toBeHidden();
+
+    // Sync a stale (>30d) retail rate via 1-step Apply & Save to Project and close modal
+    await page.getByTestId('open-material-catalogue-btn').click();
+    await page.getByTestId('sync-retail-prices-btn').click();
+    await expect(page.getByTestId('material-csv-review-panel')).toBeVisible();
+    await page.getByTestId('csv-review-apply-project').click();
+    await page.getByLabel('Close Material Catalogue').click();
+
+    // Non-blocking stale-rate pill now appears in Takeoff Report header (even with Show Pricing off)
+    const stalePill = page.getByTestId('stale-retail-rates-pill');
+    await expect(stalePill).toBeVisible();
+    await expect(stalePill).toContainText('Retail rates >30d old · Sync');
+
+    // Clicking the pill opens Material Catalogue & Optional Pricing directly
+    feedPhase = 'fresh';
+    await stalePill.click();
+    await expect(page.getByTestId('material-catalogue-modal')).toBeVisible();
+
+    // Sync fresh rate via 1-step Apply & Save to Project -> pill disappears upon close
+    await page.getByTestId('sync-retail-prices-btn').click();
+    await expect(page.getByTestId('material-csv-review-panel')).toBeVisible();
+    await page.getByTestId('csv-review-apply-project').click();
+    await page.getByLabel('Close Material Catalogue').click();
+    await expect(stalePill).toBeHidden();
   });
 });

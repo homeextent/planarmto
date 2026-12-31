@@ -38,6 +38,7 @@ import {
   isRetailFeedSyncAvailable,
 } from '../../utils/retailFeedSync';
 import { MaterialCsvReviewPanel } from './MaterialCsvReviewPanel';
+import { buildAppliedPricingSnapshots } from './retailSyncHelpers';
 
 interface MaterialCatalogueModalProps {
   isOpen: boolean;
@@ -66,6 +67,7 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
   onSavePricingSnapshot,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef(false);
   const [localEntries, setLocalEntries] = useState<Record<string, MaterialRateEntry>>({});
   const [selectedTrade, setSelectedTrade] = useState<'all' | TakeoffTradePackageId>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -89,7 +91,12 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
   );
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
     setLocalEntries(structuredClone(document.takeoffReporting?.pricingSnapshot?.entries ?? {}));
     const master = loadMasterMaterialCatalogue();
     setAutoSeedNewProjects(master.autoSeedNewProjects !== false);
@@ -393,15 +400,35 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
     }
   };
 
-  const handleApplyCsvPreview = () => {
+  const handleApplyAndSaveCsvPreview = (saveToMaster: boolean) => {
     if (!csvPreview) return;
-    const applied = Object.keys(csvPreview.preview.applicableEntries).length;
-    setLocalEntries((prev) => ({
-      ...prev,
-      ...csvPreview.preview.applicableEntries,
-    }));
+    const nowIso = new Date().toISOString();
+    const existingMasterEntries = saveToMaster
+      ? loadMasterMaterialCatalogue().entries
+      : undefined;
+    const {
+      appliedCount,
+      mergedProjectEntries,
+      projectSnapshot,
+      mergedMasterEntries,
+    } = buildAppliedPricingSnapshots({
+      existingProjectEntries: localEntries,
+      applicableEntries: csvPreview.preview.applicableEntries,
+      sourceLabel: csvPreview.fileName,
+      nowIso,
+      existingMasterEntries,
+    });
+    setLocalEntries(mergedProjectEntries);
+    onSavePricingSnapshot(projectSnapshot);
+    if (saveToMaster) {
+      saveMasterMaterialCatalogue(mergedMasterEntries, undefined, nowIso, autoSeedNewProjects);
+    }
     setPendingCsvImport(null);
-    setBanner(`Applied ${applied} reviewed CSV rate(s). Click "Save to Project" to persist.`);
+    setBanner(
+      saveToMaster
+        ? `Applied & saved ${appliedCount} reviewed ${appliedCount === 1 ? 'rate' : 'rates'} to this project and Master Catalogue.`
+        : `Applied & saved ${appliedCount} reviewed ${appliedCount === 1 ? 'rate' : 'rates'} to this project.`
+    );
   };
 
   const handleSaveProject = () => {
@@ -592,7 +619,8 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
               preserveManualOverrides={preserveManualOverrides}
               onTogglePreserveManualOverrides={setPreserveManualOverrides}
               onCancel={() => setPendingCsvImport(null)}
-              onApply={handleApplyCsvPreview}
+              onApplyAndSaveProject={() => handleApplyAndSaveCsvPreview(false)}
+              onApplyAndSaveProjectAndMaster={() => handleApplyAndSaveCsvPreview(true)}
             />
           )}
 
