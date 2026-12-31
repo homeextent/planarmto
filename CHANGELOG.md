@@ -11,9 +11,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.20.0] - 2026-12-31 — Floor Wet-Room & Tile Package (WETROOM-R1), Partition Corner Rendering Decoupling & Retail Sync UX Polish
+
+### Release Candidate (`v2.20.0`, Baseline `staging` `f6603628fa8e82180a6943202ca93b8f692a77be`)
+
+- **Scope & Verification Baseline:** Succeeds production release **`v2.19.0`** (`main` `d7bae2b`) and bundles three integrated `staging` PRs: **Retail Price Sync UX Polish & Audit Advisory Fixes** ([PR #80](https://github.com/homeextent/planarmto/pull/80) `2ff451a`, `feature/retail-sync-ux-polish` @ `a50dfef`), **Floor Wet-Room & Tile Package (`WETROOM-R1`)** ([PR #81](https://github.com/homeextent/planarmto/pull/81) `c6c3b4f`, `feature/floor-wet-room-tile-package` @ `8687b3b`, pre-merge CI [`53006959117`](https://github.com/homeextent/planarmto/actions/runs/53006959117), post-merge CI [`53007980610`](https://github.com/homeextent/planarmto/actions/runs/53007980610)), and **Floor Interior Partition Corner Rendering Decoupling** ([PR #82](https://github.com/homeextent/planarmto/pull/82) `f6603628fa8e82180a6943202ca93b8f692a77be`, `fix/floor-partition-corner-rendering` @ `0dbad80`, pre-merge CI [`53012357872`](https://github.com/homeextent/planarmto/actions/runs/53012357872), post-merge CI [`53013424458`](https://github.com/homeextent/planarmto/actions/runs/53013424458)). Expands the Master Material Catalogue to **`184` canonical variants** (`114` core retail-sync keys preserved byte-for-byte + `43` Site + `6` Foundation CMU/Piers + `21` Floor Wet-Room & Tile, zero `unmapped::`), preserves additive Schema `v3` (zero HVAC stamp or Site deck changes), keeps `FLR-05B` framing math (`wallMeasurements.ts`) untouched, and preserves the protected 20-column TIG Estimating CSV handoff contract. Verified automated CI baseline: **19 mandatory Node test suites (`566/566`)** + **14 Playwright Chromium spec files (`81/81`)** = **`647/647`** + Stage 5 isolated WordPress integration.
+
+### Floor Interior Partition Corner Rendering Decoupling (`PR #82`)
+
+- **Floor Interior Partition Corner Rendering Decoupling ([PR #82](https://github.com/homeextent/planarmto/pull/82), `staging` `f6603628fa8e82180a6943202ca93b8f692a77be`, `fix/floor-partition-corner-rendering` @ `0dbad80` retained; pre-merge CI [`53012357872`](https://github.com/homeextent/planarmto/actions/runs/53012357872), post-merge CI [`53013424458`](https://github.com/homeextent/planarmto/actions/runs/53013424458)):**
+  - Added pure canvas visual helper `computePartitionVisualEndpointOffsets` (`src/components/floor/floorWallVisuals.ts`) and wired `CadCanvas.tsx` to render clean, gap-free interior partition corners and T-junctions visually without modifying underlying framing quantities.
+  - Strictly decoupled visual endpoint offsets from **`FLR-05B` framing math (`src/engine/measurements/floor/wallMeasurements.ts` untouched)**, preserving zero regressions across wall lengths, stud/plate counts, drywall deductions, and Schema `v3`.
+
+### Floor Wet-Room & Tile Package (`WETROOM-R1`, `PR #81`)
+
+- **Floor Wet-Room & Tile Package (`WETROOM-R1`, [PR #81](https://github.com/homeextent/planarmto/pull/81), `staging` `c6c3b4f`, `feature/floor-wet-room-tile-package` @ `8687b3b` retained; pre-merge CI [`53006959117`](https://github.com/homeextent/planarmto/actions/runs/53006959117), post-merge CI [`53007980610`](https://github.com/homeextent/planarmto/actions/runs/53007980610)):**
+  - Extended Schema `v3` additively (`src/types.ts`, `src/engine/projectDocument.ts`) with optional `RoomPolygon` tile underlayment/heated floor fields (`tileUnderlaymentMode`, `heatedFloorCoveragePct`, `heatedFloorDedicated240v`) and optional `CadStamp` parametric custom shower fields (`showerMode`, `showerWidth`, `showerDepth`, `showerWallCount`, `showerTileHeight`, `showerTileCeiling`, `showerPanType`, `showerDrainType`, `showerCurbType`, `showerWaterproofing`, `showerIncludeTileEdge`, `showerGlassType`, `showerGlassHeight`, `showerNicheCount`, `showerCornerShelfCount`, `showerBenchType`) with zero HVAC stamp or Site deck changes.
+  - Upgraded Floor measurement engines (`roomFinishMeasurements.ts`, `fixtureMeasurements.ts`, `floorCategoryRegistry.ts`, `floorMeasurementTypes.ts`, `measureFloor.ts`), `FloorRoomCard.tsx`, `FloorFixtureCard.tsx`, and `CadCanvas.tsx` to quantify Schluter/Ditra uncoupling membrane, heated-floor cable/mat/thermostat and opt-in dedicated 240V electrical callout, and full parametric custom-tiled shower assemblies (tile area, ceiling tile, pan/drain/curb, waterproofing membrane, tile edge trim, custom glass enclosures, niches, corner shelves, and benches).
+  - Appended **`21` Floor Wet-Room & Tile canonical variants** to `standardMaterialCatalog.ts` (`163 → 184` canonical Master Material Catalogue variants: `114` core retail-sync keys preserved byte-for-byte + `43` Site + `6` Foundation CMU/Piers + `21` Floor Wet-Room & Tile, zero `unmapped::`), wired canonical catalogue mappings in `materialCatalogue.ts`, preserved the protected 20-column TIG Estimating CSV handoff contract, and expanded Node & Chromium regression coverage (`tests/floor-measurements.test.ts`, `tests/project-document.test.ts`, `tests/material-catalogue-pricing.test.ts`, `tests/project-settings-and-catalog.test.ts`, `tests/browser/floor-interactions.spec.ts`).
+
+### Retail Price Sync UX Polish & Audit Advisory Fixes (`PR #80`)
+
+- **Retail Price Sync UX Polish & Dependency Audit Maintenance ([PR #80](https://github.com/homeextent/planarmto/pull/80), `staging` `2ff451a`, `feature/retail-sync-ux-polish` @ `a50dfef` retained):**
+  - Streamlined `Sync Retail Prices` into a 1-step save flow (`MaterialCatalogueModal.tsx`, `MaterialCsvReviewPanel.tsx`, `retailSyncHelpers.ts`) with a `>30d` freshness pill surfaced in `TakeoffReportView.tsx` and expanded Node & Playwright tests (`tests/material-catalogue-pricing.test.ts`, `tests/browser/takeoff-reporting.spec.ts`).
+  - Resolved transitive `ws`/`protobufjs`/`semver` `npm audit` advisories in `package-lock.json`.
+
+---
+
 ## [2.19.0] - 2026-12-29 — Site Workspace (C.1D-A/B & Open Polylines), Foundation CMU Block Walls & Helical Piers, Rigid Select & Move & CSV Photo Provenance
 
-### Production Release (`v2.19.0`, Baseline `staging` `7b61e2e`)
+### Production Release (`v2.19.0`, `main` `d7bae2b`, Baseline `staging` `7b61e2e`)
 
 - **Scope & Verification Baseline:** Bundles six integrated `staging` PRs since prior production release `v2.18.0` (`6c24d01`): [PR #73](https://github.com/homeextent/planarmto/pull/73) (`63a9456`), [PR #74](https://github.com/homeextent/planarmto/pull/74) (`2e5145e`), [PR #75](https://github.com/homeextent/planarmto/pull/75) (`c824233`), [PR #76](https://github.com/homeextent/planarmto/pull/76) (`f082783`), [PR #77](https://github.com/homeextent/planarmto/pull/77) (`b6266a7`), and [PR #78](https://github.com/homeextent/planarmto/pull/78) (`7b61e2e`). Expands the Master Material Catalogue to **`163` canonical variants** (`114` original retail-sync keys preserved byte-for-byte + `43` Site + `6` Foundation CMU/Piers, zero `unmapped::`) while preserving the protected 20-column TIG Estimating CSV handoff contract. Verified automated CI baseline: **19 mandatory Node test suites (`556/556`)** + **14 Playwright Chromium spec files (`79/79`)** = **`635/635`** + Stage 5 isolated WordPress integration.
 
