@@ -1759,3 +1759,132 @@ test('Floor HUD HVAC & Mechanical layer isolates visibility and single-click hit
   await click(page, 260, 260);
   await expect(inspector).toContainText(/Furnace/i);
 });
+
+test('WETROOM-R1: FloorRoomCard heated tile controls and FloorFixtureCard custom tiled shower workflow with net room flooring deduction', async ({ page }) => {
+  const inspector = page.getByLabel('Floor workspace inspector');
+
+  // 1. Draw a 10' x 10' bathroom room box
+  await page.getByRole('button', { name: '4-Wall Room Box', exact: true }).click();
+  await click(page, 120, 220);
+  await click(page, 360, 460);
+  await exact(page, '10,10');
+
+  // 2. Select the room and configure Porcelain Tile -> defaults to Schluter-DITRA, then switch to DITRA-HEAT + 240V callout
+  await page.getByRole('button', { name: 'Select & Move', exact: true }).click();
+  await click(page, 240, 340);
+  await inspector.locator('summary').filter({ hasText: 'Room Finishes' }).click();
+  const finishSelect = inspector.getByLabel('Room floor finish');
+  await finishSelect.selectOption('porcelain_tile');
+
+  const underlaySelect = inspector.getByLabel('Tile underlayment mode');
+  await expect(underlaySelect).toHaveValue('ditra_uncoupling');
+  await underlaySelect.selectOption('ditra_heat');
+  const coverageInput = inspector.getByLabel('Heated floor coverage percent');
+  await expect(coverageInput).toHaveValue('80');
+  await coverageInput.fill('75');
+  await expect(inspector.getByTestId('heated-floor-area-readout')).toBeVisible();
+  // Switching to ditra_heat defaults Dedicated 240V Circuit to checked, while still allowing manual uncheck/re-check
+  const dedicated240v = inspector.getByLabel('Include dedicated 240V heated floor circuit');
+  await expect(dedicated240v).toBeChecked();
+  await dedicated240v.uncheck();
+  await expect(dedicated240v).not.toBeChecked();
+  await dedicated240v.check();
+  await expect(dedicated240v).toBeChecked();
+
+  // 3. Place a Walk-In Shower inside the room and switch to Custom Tiled Shower
+  await page.getByRole('button', { name: 'PLUMBING', exact: true }).click();
+  await page.getByRole('button', { name: 'Walk-In Shower', exact: true }).click();
+  await click(page, 240, 340);
+
+  await inspector.locator('summary').filter({ hasText: 'Walk-In Shower' }).click();
+  await inspector.getByLabel('Shower mode').selectOption('custom_tiled');
+  const widthInput = inspector.getByLabel('Shower width inches');
+  const depthInput = inspector.getByLabel('Shower depth inches');
+  const tileHeightInput = inspector.getByLabel('Shower tile height');
+  const glassHeightInput = inspector.getByLabel('Shower glass height inches');
+  await expect(widthInput).toHaveValue('60');
+  await expect(depthInput).toHaveValue('36');
+  // Switching to custom_tiled inside the 9' flat-ceiling room defaults Tile Height to 9 ft and clamps to <= 9 ft with max-height hint
+  await expect(tileHeightInput).toHaveValue('9');
+  await expect(inspector.getByTestId('shower-tile-height-max-hint')).toContainText("Max 9'-0\" (flat ceiling)");
+
+  // Clearable manual typing: backspace/clear and type directly, committing on Enter/blur
+  await widthInput.fill('');
+  await expect(widthInput).toHaveValue('');
+  await widthInput.fill('48');
+  await widthInput.press('Enter');
+  await expect(widthInput).toHaveValue('48');
+  await tileHeightInput.fill('');
+  await expect(tileHeightInput).toHaveValue('');
+  await tileHeightInput.fill('11');
+  await tileHeightInput.press('Enter');
+  await expect(tileHeightInput).toHaveValue('9');
+  await tileHeightInput.fill('8.5');
+  await tileHeightInput.press('Enter');
+  await expect(tileHeightInput).toHaveValue('8.5');
+  await glassHeightInput.fill('');
+  await expect(glassHeightInput).toHaveValue('');
+  await glassHeightInput.fill('80');
+  await glassHeightInput.press('Enter');
+  await expect(glassHeightInput).toHaveValue('80');
+
+  // Smart glass default: 3-wall (door_inline) -> 2-wall auto-switches to corner_90; back to 3-wall restores door_inline; 'none' stays 'none'
+  const wallCountSelect = inspector.getByLabel('Shower wall count');
+  const glassSelect = inspector.getByLabel('Shower glass type');
+  await expect(glassSelect).toHaveValue('door_inline');
+  await wallCountSelect.selectOption('2');
+  await expect(glassSelect).toHaveValue('corner_90');
+  await wallCountSelect.selectOption('3');
+  await expect(glassSelect).toHaveValue('door_inline');
+  await glassSelect.selectOption('none');
+  await wallCountSelect.selectOption('2');
+  await expect(glassSelect).toHaveValue('none');
+  await wallCountSelect.selectOption('3');
+  await glassSelect.selectOption('door_inline');
+
+  // Restore glass height to 78" for downstream quantity check
+  await glassHeightInput.fill('78');
+  await glassHeightInput.press('Enter');
+
+  await inspector.getByLabel('Tile shower ceiling').check();
+  await inspector.getByLabel('Shower drain type').selectOption('kerdi_line');
+  await inspector.getByLabel('Shower curb style').selectOption('barrier_free');
+  await inspector.getByLabel('Shower niche count').fill('2');
+  await inspector.getByLabel('Shower bench type').selectOption('built_in_kerdi');
+
+  // 4. Verify live Floor Quantities tab contains all wet-room, custom shower, and electrical rows
+  await inspector.getByRole('tab', { name: 'Quantities' }).click();
+  await inspector.getByLabel('Quantities scope').selectOption('level');
+  await inspector.getByRole('button', { name: 'Expand All' }).click();
+  const measured = inspector.getByLabel('Measured material quantities');
+
+  await expect(measured).toContainText('Wet-Room & Tile Package');
+  await expect(measured).toContainText('Schluter-DITRA-HEAT Uncoupling Membrane');
+  await expect(measured).toContainText('Schluter-DITRA-HEAT Electric Heating Cable');
+  await expect(measured).toContainText('Schluter-DITRA-HEAT Programmable Thermostat');
+  await expect(measured).toContainText('240V Dedicated Heated Floor Circuit Callout');
+  await expect(measured).toContainText('Custom Shower Wall Tile');
+  await expect(measured).toContainText('Custom Shower Floor Tile (Mosaic)');
+  await expect(measured).toContainText('Schluter-KERDI Waterproofing Membrane');
+  await expect(measured).toContainText('Schluter Metal Tile Edge Trim');
+  await expect(measured).toContainText('Schluter-KERDI-LINE Linear Drain Channel');
+  await expect(measured).toContainText('10mm Frameless Shower Glass — Hinged Door + Inline Panel (10mm Clear Tempered, Hinges & Standard D-Handle, 78" H)');
+  await expect(measured).toContainText('Schluter-KERDI-BOARD-SN Recessed Shower Niche');
+  await expect(measured).toContainText('Built-In Shower Bench (Schluter-KERDI-BOARD-SB)');
+  await expect(measured).not.toContainText('Schluter-KERDI-BOARD-SC Shower Curb');
+
+  // 5. Switch parent room ceiling to vaulted -> Tile Height > 9' is allowed with subtle inline warning
+  await inspector.getByRole('tab', { name: 'Construction' }).click();
+  await page.getByRole('button', { name: 'Select & Move', exact: true }).click();
+  await click(page, 160, 260);
+  await inspector.locator('summary').filter({ hasText: 'Room Finishes' }).click();
+  await inspector.getByLabel('Room ceiling type').selectOption('vaulted');
+
+  await click(page, 240, 340);
+  await inspector.locator('summary').filter({ hasText: 'Walk-In Shower' }).click();
+  const vaultedTileHeightInput = inspector.getByLabel('Shower tile height');
+  await vaultedTileHeightInput.fill('10.5');
+  await vaultedTileHeightInput.press('Enter');
+  await expect(vaultedTileHeightInput).toHaveValue('10.5');
+  await expect(inspector.getByTestId('shower-tile-height-vault-warning')).toContainText("Exceeds 9'-0\" wall height (vaulted)");
+});

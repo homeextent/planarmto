@@ -106,11 +106,88 @@ function validateGeometry(value: unknown): asserts value is WorkspaceGeometry {
       requireValue(validWindowInteriorTrims.includes(a.windowInteriorTrim as string), 'invalid window interior trim');
     }
   }
-  for (const r of value.rooms as FloorplanState['rooms'])
+  const validTileUnderlayments = ['none', 'ditra_uncoupling', 'ditra_heat'];
+  for (const r of value.rooms as FloorplanState['rooms']) {
     requireValue(Array.isArray(r.nodeIds) && r.nodeIds.every(id => nodeIds.has(id))
       && Array.isArray(r.wallIds) && r.wallIds.every(id => wallIds.has(id))
       && Array.isArray(r.points) && r.points.every(p => record(p) && finite(p.x) && finite(p.y))
       && finite(r.area) && finite(r.perimeter), 'invalid room geometry');
+    if (r.tileUnderlaymentMode !== undefined) {
+      requireValue(validTileUnderlayments.includes(r.tileUnderlaymentMode as string), 'invalid room tile underlayment mode');
+    }
+    if (r.heatedFloorCoveragePct !== undefined) {
+      requireValue(
+        finite(r.heatedFloorCoveragePct) && r.heatedFloorCoveragePct >= 1 && r.heatedFloorCoveragePct <= 100,
+        'invalid heated floor coverage percentage'
+      );
+    }
+    if (r.heatedFloorDedicated240v !== undefined) {
+      requireValue(typeof r.heatedFloorDedicated240v === 'boolean', 'invalid heated floor 240V flag');
+    }
+  }
+  const validShowerModes = ['prefab', 'custom_tiled'];
+  const validShowerPanTypes = ['custom_tiled', 'prefab_pan'];
+  const validShowerDrainTypes = ['kerdi_square', 'kerdi_line', 'none'];
+  const validShowerCurbTypes = ['curbed', 'barrier_free'];
+  const validShowerWaterproofing = ['kerdi_sheet', 'liquid_applied', 'none'];
+  const validShowerGlassTypes = ['none', 'fixed_panel', 'door_inline', 'corner_90'];
+  const validShowerBenchTypes = ['none', 'built_in_kerdi', 'folding_teak'];
+  for (const st of value.stamps as FloorplanState['stamps']) {
+    if (st.showerMode !== undefined) {
+      requireValue(validShowerModes.includes(st.showerMode as string), 'invalid shower mode');
+    }
+    if (st.showerWidth !== undefined) {
+      requireValue(finite(st.showerWidth) && st.showerWidth > 0, 'invalid shower width');
+    }
+    if (st.showerDepth !== undefined) {
+      requireValue(finite(st.showerDepth) && st.showerDepth > 0, 'invalid shower depth');
+    }
+    if (st.showerWallCount !== undefined) {
+      requireValue(st.showerWallCount === 2 || st.showerWallCount === 3, 'invalid shower wall count');
+    }
+    if (st.showerTileHeight !== undefined) {
+      requireValue(finite(st.showerTileHeight) && st.showerTileHeight > 0, 'invalid shower tile height');
+    }
+    if (st.showerTileCeiling !== undefined) {
+      requireValue(typeof st.showerTileCeiling === 'boolean', 'invalid shower tile ceiling flag');
+    }
+    if (st.showerPanType !== undefined) {
+      requireValue(validShowerPanTypes.includes(st.showerPanType as string), 'invalid shower pan type');
+    }
+    if (st.showerDrainType !== undefined) {
+      requireValue(validShowerDrainTypes.includes(st.showerDrainType as string), 'invalid shower drain type');
+    }
+    if (st.showerCurbType !== undefined) {
+      requireValue(validShowerCurbTypes.includes(st.showerCurbType as string), 'invalid shower curb type');
+    }
+    if (st.showerWaterproofing !== undefined) {
+      requireValue(validShowerWaterproofing.includes(st.showerWaterproofing as string), 'invalid shower waterproofing type');
+    }
+    if (st.showerIncludeTileEdge !== undefined) {
+      requireValue(typeof st.showerIncludeTileEdge === 'boolean', 'invalid shower tile edge flag');
+    }
+    if (st.showerGlassType !== undefined) {
+      requireValue(validShowerGlassTypes.includes(st.showerGlassType as string), 'invalid shower glass type');
+    }
+    if (st.showerGlassHeight !== undefined) {
+      requireValue(finite(st.showerGlassHeight) && st.showerGlassHeight > 0, 'invalid shower glass height');
+    }
+    if (st.showerNicheCount !== undefined) {
+      requireValue(
+        finite(st.showerNicheCount) && Number.isInteger(st.showerNicheCount) && st.showerNicheCount >= 0,
+        'invalid shower niche count'
+      );
+    }
+    if (st.showerCornerShelfCount !== undefined) {
+      requireValue(
+        finite(st.showerCornerShelfCount) && Number.isInteger(st.showerCornerShelfCount) && st.showerCornerShelfCount >= 0,
+        'invalid shower corner shelf count'
+      );
+    }
+    if (st.showerBenchType !== undefined) {
+      requireValue(validShowerBenchTypes.includes(st.showerBenchType as string), 'invalid shower bench type');
+    }
+  }
   if (value.underlay !== undefined) {
     const u = value.underlay;
     requireValue(record(u) && (nonempty(u.src) || nonempty(u.url))

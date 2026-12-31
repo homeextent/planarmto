@@ -2331,3 +2331,230 @@ test('QA-B2-01: vinyl_board_batten emits distinct cladding rows separate from vi
     '36" × 48" Single-Hung Window',
   ]);
 });
+
+test('WETROOM-R1 Test A: Room tile underlayment (none/ditra/ditra_heat), custom coverage %, 240V opt-in, and custom shower footprint deduction', () => {
+  const state = makeExterior10x10Baseline();
+  const room = state.rooms[0];
+  room.name = 'Primary Ensuite';
+  room.floorFinish = 'porcelain_tile';
+  // 1. Existing/omitted tileUnderlaymentMode must evaluate strictly as 'none' (no silent DITRA)
+  const baseRes = measureFloor('floor-wetroom-a', state);
+  validateContributionSet(baseRes.rows);
+  const baseTile = baseRes.measuredGroups.find((g) => g.code === 'floor.finish.flooring.porcelain_tile.sf')!;
+  const baseCeil = baseRes.measuredGroups.find((g) => g.code === 'floor.ceiling.drywall.12.sf')!;
+  assert.ok(baseTile.quantity > 70, 'Expected net interior tile SF');
+  assert.equal(baseRes.rows.filter((r) => r.code.startsWith('floor.wetroom.')).length, 0);
+  assert.equal(baseRes.rows.filter((r) => r.code === 'floor.mep.electrical.radiant_thermostat.count').length, 0);
+
+  // 2. ditra_uncoupling emits Schluter-DITRA membrane at full netRoomFloorSf; prefab shower does NOT deduct
+  room.tileUnderlaymentMode = 'ditra_uncoupling';
+  state.stamps = [
+    {
+      id: 'sh_prefab',
+      type: 'plumbing_shower',
+      x: 5,
+      y: 5,
+      parentType: 'room',
+      parentId: room.id,
+      showerMode: 'prefab',
+    },
+  ];
+  const ditraRes = measureFloor('floor-wetroom-a', state);
+  validateContributionSet(ditraRes.rows);
+  const ditraTile = ditraRes.measuredGroups.find((g) => g.code === 'floor.finish.flooring.porcelain_tile.sf')!;
+  const ditraMem = ditraRes.measuredGroups.find((g) => g.code === 'floor.wetroom.membrane.ditra.sf')!;
+  assert.ok(Math.abs(ditraTile.quantity - baseTile.quantity) < 1e-9);
+  assert.ok(Math.abs(ditraMem.quantity - baseTile.quantity) < 1e-9);
+  assert.equal(ditraMem.categoryId, 'wet_room_tile');
+  assert.equal(ditraMem.specification, 'Schluter-DITRA Uncoupling Membrane');
+
+  // 3. Switching shower to custom_tiled (5' x 3' = 15 SF) deducts 15 SF from room flooring, membrane & heating cable, NOT ceiling
+  room.tileUnderlaymentMode = 'ditra_heat';
+  room.heatedFloorCoveragePct = undefined; // default 80%
+  room.heatedFloorDedicated240v = false;
+  state.stamps[0] = {
+    ...state.stamps[0],
+    showerMode: 'custom_tiled',
+    showerWidth: 5.0,
+    showerDepth: 3.0,
+  };
+  const heat80Res = measureFloor('floor-wetroom-a', state);
+  validateContributionSet(heat80Res.rows);
+  const expectedNetFloor = baseTile.quantity - 15;
+  const heatTile = heat80Res.measuredGroups.find((g) => g.code === 'floor.finish.flooring.porcelain_tile.sf')!;
+  const heatCeil = heat80Res.measuredGroups.find((g) => g.code === 'floor.ceiling.drywall.12.sf')!;
+  const heatMem = heat80Res.measuredGroups.find((g) => g.code === 'floor.wetroom.membrane.ditra_heat.sf')!;
+  const heatCable = heat80Res.measuredGroups.find((g) => g.code === 'floor.wetroom.heating_cable.ditra_heat.sf')!;
+  const thermo = heat80Res.measuredGroups.find((g) => g.code === 'floor.mep.electrical.radiant_thermostat.count')!;
+  assert.ok(Math.abs(heatTile.quantity - expectedNetFloor) < 1e-9);
+  assert.ok(Math.abs(heatCeil.quantity - baseCeil.quantity) < 1e-9, 'Ceiling area must remain full net room polygon');
+  assert.ok(Math.abs(heatMem.quantity - expectedNetFloor) < 1e-9);
+  assert.ok(Math.abs(heatCable.quantity - expectedNetFloor * 0.8) < 1e-9);
+  assert.equal(thermo.quantity, 1);
+  assert.equal(thermo.family, '21_electrical_lighting');
+  assert.equal(thermo.categoryId, 'electrical_switches');
+  assert.equal(heat80Res.measuredGroups.find((g) => g.code === 'floor.mep.electrical.heated_floor_240v.count'), undefined);
+
+  // 4. Custom coverage 65% + opt-in 240V circuit callout
+  room.heatedFloorCoveragePct = 65;
+  room.heatedFloorDedicated240v = true;
+  const heat65Res = measureFloor('floor-wetroom-a', state);
+  validateContributionSet(heat65Res.rows);
+  const cable65 = heat65Res.measuredGroups.find((g) => g.code === 'floor.wetroom.heating_cable.ditra_heat.sf')!;
+  const circuit240 = heat65Res.measuredGroups.find((g) => g.code === 'floor.mep.electrical.heated_floor_240v.count')!;
+  assert.ok(Math.abs(cable65.quantity - expectedNetFloor * 0.65) < 1e-9);
+  assert.equal(circuit240.quantity, 1);
+  assert.equal(circuit240.family, '21_electrical_lighting');
+  assert.equal(circuit240.categoryId, 'electrical_outlets');
+
+  // 5. Scope filtering: room selection includes BOTH room heated floor rows AND custom shower fixture rows
+  const roomScoped = filterFloorMeasurementResult(heat65Res, {
+    kind: 'selection',
+    label: 'Primary Ensuite',
+    selectedWallIds: [],
+    selectedRoomIds: [room.id],
+    selectedNodeIds: [],
+    selectedElementIds: [room.id],
+    owningShellIds: [],
+    includeOwningShellPlatform: false,
+  });
+  assert.ok(roomScoped.measuredGroups.some((g) => g.code === 'floor.wetroom.membrane.ditra_heat.sf'));
+  assert.ok(roomScoped.measuredGroups.some((g) => g.code === 'floor.mep.electrical.radiant_thermostat.count'));
+  assert.ok(roomScoped.measuredGroups.some((g) => g.code === 'floor.mep.electrical.heated_floor_240v.count'));
+  assert.ok(roomScoped.measuredGroups.some((g) => g.code === 'floor.wetroom.shower.wall_tile.sf'));
+  assert.ok(roomScoped.measuredGroups.some((g) => g.code === 'floor.mep.plumbing.shower.count'));
+});
+
+test('WETROOM-R1 Test B: Parametric custom shower 2/3-wall math, tiled ceiling, pan/drain/curb/barrier-free, waterproofing, tile edge, glass, niches, shelves & benches', () => {
+  const state = makeExterior10x10Baseline();
+  const room = state.rooms[0];
+
+  // Case 1: 3-wall alcove 60"x36" (5'x3') x 8' H, tiled ceiling, custom tiled pan, kerdi_line drain, barrier_free, kerdi_sheet, tile edge, door_inline 78" H, 2 niches, 1 corner shelf, built_in_kerdi bench
+  state.stamps = [
+    {
+      id: 'sh_custom_1',
+      type: 'plumbing_shower',
+      x: 5,
+      y: 5,
+      parentType: 'room',
+      parentId: room.id,
+      showerMode: 'custom_tiled',
+      showerWidth: 5.0,
+      showerDepth: 3.0,
+      showerWallCount: 3,
+      showerTileHeight: 8.0,
+      showerTileCeiling: true,
+      showerPanType: 'custom_tiled',
+      showerDrainType: 'kerdi_line',
+      showerCurbType: 'barrier_free',
+      showerWaterproofing: 'kerdi_sheet',
+      showerIncludeTileEdge: true,
+      showerGlassType: 'door_inline',
+      showerGlassHeight: 6.5,
+      showerNicheCount: 2,
+      showerCornerShelfCount: 1,
+      showerBenchType: 'built_in_kerdi',
+    },
+  ];
+  const res1 = measureFloor('floor-wetroom-b1', state);
+  validateContributionSet(res1.rows);
+  const byCode1 = (code: string) => res1.measuredGroups.find((g) => g.code === code);
+
+  assert.equal(byCode1('floor.mep.plumbing.shower.count')?.quantity, 1);
+  assert.equal(byCode1('floor.mep.plumbing.shower.count')?.specification, 'Shower Valve & Trim');
+  // 3 walls: (5 + 2*3) * 8 = 88 SF + ceiling 5*3 = 15 SF => 103 SF
+  assert.ok(Math.abs((byCode1('floor.wetroom.shower.wall_tile.sf')?.quantity ?? 0) - 103) < 1e-9);
+  // Pan mosaic: 5*3 = 15 SF
+  assert.ok(Math.abs((byCode1('floor.wetroom.shower.floor_tile.sf')?.quantity ?? 0) - 15) < 1e-9);
+  // Waterproofing: 103 + 15 = 118 SF
+  assert.ok(Math.abs((byCode1('floor.wetroom.waterproofing.kerdi.sf')?.quantity ?? 0) - 118) < 1e-9);
+  // Barrier-free: 0 curb, basis notes Barrier-Free (Recessed Subfloor)
+  assert.equal(byCode1('floor.wetroom.shower.curb.count'), undefined);
+  const panRow1 = res1.rows.find((r) => r.code === 'floor.wetroom.shower.floor_tile.sf')!;
+  const wpRow1 = res1.rows.find((r) => r.code === 'floor.wetroom.waterproofing.kerdi.sf')!;
+  assert.match(panRow1.basis, /Barrier-Free \(Recessed Subfloor\)/);
+  assert.match(wpRow1.basis, /Barrier-Free \(Recessed Subfloor\)/);
+  // Drain, tile edge, glass, niche, shelf, bench
+  assert.equal(byCode1('floor.wetroom.shower.drain.kerdi_line.count')?.quantity, 1);
+  assert.ok(Math.abs((byCode1('floor.wetroom.shower.tile_edge.lf')?.quantity ?? 0) - 16) < 1e-9);
+  const glass1 = byCode1('floor.wetroom.shower.glass.door_inline.count')!;
+  assert.equal(glass1.quantity, 1);
+  assert.equal(
+    glass1.specification,
+    '10mm Frameless Shower Glass — Hinged Door + Inline Panel (10mm Clear Tempered, Hinges & Standard D-Handle, 78" H)'
+  );
+  assert.equal(byCode1('floor.wetroom.shower.niche.count')?.quantity, 2);
+  assert.equal(byCode1('floor.wetroom.shower.corner_shelf.count')?.quantity, 1);
+  assert.equal(byCode1('floor.wetroom.shower.bench.kerdi.count')?.quantity, 1);
+
+  // Case 2: 2-wall corner 48"x36" (4'x3') x 7.5' H, no ceiling, prefab_pan (suppresses drain & curb), liquid_applied, tile edge disabled, corner_90 80" H, folding_teak bench
+  state.stamps = [
+    {
+      id: 'sh_custom_2',
+      type: 'plumbing_shower',
+      x: 5,
+      y: 5,
+      parentType: 'room',
+      parentId: room.id,
+      showerMode: 'custom_tiled',
+      showerWidth: 4.0,
+      showerDepth: 3.0,
+      showerWallCount: 2,
+      showerTileHeight: 7.5,
+      showerTileCeiling: false,
+      showerPanType: 'prefab_pan',
+      showerDrainType: 'kerdi_square', // must be suppressed on prefab_pan
+      showerCurbType: 'curbed', // must be suppressed on prefab_pan
+      showerWaterproofing: 'liquid_applied',
+      showerIncludeTileEdge: false,
+      showerGlassType: 'corner_90',
+      showerGlassHeight: 80 / 12,
+      showerBenchType: 'folding_teak',
+    },
+  ];
+  const res2 = measureFloor('floor-wetroom-b2', state);
+  validateContributionSet(res2.rows);
+  const byCode2 = (code: string) => res2.measuredGroups.find((g) => g.code === code);
+
+  // 2 walls: (4 + 3) * 7.5 = 52.5 SF; waterproofing = 52.5 SF (prefab pan excluded)
+  assert.ok(Math.abs((byCode2('floor.wetroom.shower.wall_tile.sf')?.quantity ?? 0) - 52.5) < 1e-9);
+  assert.ok(Math.abs((byCode2('floor.wetroom.waterproofing.liquid.sf')?.quantity ?? 0) - 52.5) < 1e-9);
+  assert.equal(byCode2('floor.wetroom.shower.floor_tile.sf'), undefined);
+  assert.equal(byCode2('floor.mep.plumbing.shower_pan.count')?.quantity, 1);
+  assert.equal(byCode2('floor.mep.plumbing.shower_pan.count')?.family, '22_plumbing_fixtures');
+  assert.equal(byCode2('floor.wetroom.shower.drain.kerdi_square.count'), undefined);
+  assert.equal(byCode2('floor.wetroom.shower.curb.count'), undefined);
+  assert.equal(byCode2('floor.wetroom.shower.tile_edge.lf'), undefined);
+  assert.equal(byCode2('floor.wetroom.shower.bench.folding_teak.count')?.quantity, 1);
+  const glass2 = byCode2('floor.wetroom.shower.glass.corner_90.count')!;
+  assert.equal(
+    glass2.specification,
+    '10mm Frameless Shower Glass — 90° Corner Enclosure (10mm Clear Tempered, Hinges & Standard D-Handle, 80" H)'
+  );
+
+  // Case 3: curbed custom pan with default kerdi_square drain + fixed_panel glass + waterproofing none
+  state.stamps = [
+    {
+      id: 'sh_custom_3',
+      type: 'plumbing_shower',
+      x: 5,
+      y: 5,
+      parentType: 'room',
+      parentId: room.id,
+      showerMode: 'custom_tiled',
+      showerWaterproofing: 'none',
+      showerGlassType: 'fixed_panel',
+    },
+  ];
+  const res3 = measureFloor('floor-wetroom-b3', state);
+  validateContributionSet(res3.rows);
+  const byCode3 = (code: string) => res3.measuredGroups.find((g) => g.code === code);
+  assert.equal(byCode3('floor.wetroom.shower.drain.kerdi_square.count')?.quantity, 1);
+  assert.equal(byCode3('floor.wetroom.shower.curb.count')?.quantity, 1);
+  assert.equal(byCode3('floor.wetroom.waterproofing.kerdi.sf'), undefined);
+  assert.equal(byCode3('floor.wetroom.waterproofing.liquid.sf'), undefined);
+  assert.equal(
+    byCode3('floor.wetroom.shower.glass.fixed_panel.count')?.specification,
+    '10mm Frameless Shower Glass — Fixed Panel (10mm Clear Tempered, Hinges & Standard D-Handle, 78" H)'
+  );
+});

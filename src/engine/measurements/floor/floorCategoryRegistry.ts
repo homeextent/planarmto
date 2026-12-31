@@ -184,6 +184,7 @@ export type FloorCategoryId =
   | 'interior_wall_drywall'
   | 'ceiling_drywall_strapping'
   | 'finish_flooring'
+  | 'wet_room_tile'
   | 'paint_coatings'
   | 'interior_trim_baseboard'
   | 'window_schedule'
@@ -396,6 +397,15 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     codePrefixes: ['floor.finish.flooring.'],
   },
   {
+    id: 'wet_room_tile',
+    label: 'Wet-Room & Tile Package',
+    masterTradeId: 'interior_finishes',
+    section: 'interior_finishes',
+    order: 165,
+    families: ['15b_wet_room_tile'],
+    codePrefixes: ['floor.wetroom.'],
+  },
+  {
     id: 'paint_coatings',
     label: 'Paint & Coatings',
     masterTradeId: 'interior_finishes',
@@ -450,7 +460,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     section: 'schedules',
     order: 205,
     families: ['21_electrical_lighting'],
-    codePrefixes: ['floor.mep.electrical.switch_'],
+    codePrefixes: ['floor.mep.electrical.switch_', 'floor.mep.electrical.radiant_'],
   },
   {
     id: 'electrical_outlets',
@@ -459,7 +469,7 @@ export const FLOOR_CATEGORY_REGISTRY: readonly FloorCategoryDefinition[] = [
     section: 'schedules',
     order: 208,
     families: ['21_electrical_lighting'],
-    codePrefixes: ['floor.mep.electrical.outlet_'],
+    codePrefixes: ['floor.mep.electrical.outlet_', 'floor.mep.electrical.heated_floor_'],
   },
   {
     id: 'electrical_lighting',

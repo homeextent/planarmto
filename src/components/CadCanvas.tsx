@@ -17,6 +17,7 @@ import {
   resolveFoundationPrimitive,
 } from './foundation/foundationCanvasAdapter';
 import { isCmuWallMaterial } from '../engine/measurements/foundationMaterialCatalogue';
+import { resolveCustomShowerParams } from '../engine/measurements/floor/fixtureMeasurements';
 import {
   createRoofGeometryProvider,
   isRoofDrawingTool,
@@ -3450,19 +3451,84 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
             ctx.arc(-tl / 2 + 10, 0, 3, 0, Math.PI * 2);
             ctx.stroke();
           } else if (st.type === 'plumbing_shower') {
-            const sz = Math.max(30, 3.0 * scale);
-            ctx.fillStyle = isSelected ? 'rgba(56, 189, 248, 0.15)' : 'rgba(6, 182, 212, 0.08)';
-            ctx.fillRect(-sz / 2, -sz / 2, sz, sz);
-            ctx.strokeRect(-sz / 2, -sz / 2, sz, sz);
-            ctx.beginPath();
-            ctx.moveTo(-sz / 2, -sz / 2);
-            ctx.lineTo(sz / 2, sz / 2);
-            ctx.moveTo(-sz / 2, sz / 2);
-            ctx.lineTo(sz / 2, -sz / 2);
-            ctx.stroke();
-            ctx.beginPath();
-            ctx.arc(0, 0, 3, 0, Math.PI * 2);
-            ctx.stroke();
+            if (st.showerMode === 'custom_tiled') {
+              const sp = resolveCustomShowerParams(st);
+              const szW = Math.max(24, sp.widthFt * scale);
+              const szH = Math.max(24, sp.depthFt * scale);
+
+              // Translucent wet-room base fill
+              ctx.fillStyle = isSelected ? 'rgba(56, 189, 248, 0.20)' : 'rgba(6, 182, 212, 0.12)';
+              ctx.fillRect(-szW / 2, -szH / 2, szW, szH);
+
+              // Subtle architectural tile grid lines
+              const tileStep = Math.max(8, 0.5 * scale);
+              ctx.strokeStyle = isSelected ? 'rgba(125, 211, 252, 0.30)' : 'rgba(34, 211, 238, 0.20)';
+              ctx.lineWidth = 0.75;
+              ctx.beginPath();
+              for (let gx = -szW / 2 + tileStep; gx < szW / 2 - 1; gx += tileStep) {
+                ctx.moveTo(gx, -szH / 2);
+                ctx.lineTo(gx, szH / 2);
+              }
+              for (let gy = -szH / 2 + tileStep; gy < szH / 2 - 1; gy += tileStep) {
+                ctx.moveTo(-szW / 2, gy);
+                ctx.lineTo(szW / 2, gy);
+              }
+              ctx.stroke();
+
+              // Outer boundary
+              ctx.strokeStyle = isSelected ? '#38bdf8' : '#06b6d4';
+              ctx.lineWidth = 1.25;
+              ctx.strokeRect(-szW / 2, -szH / 2, szW, szH);
+
+              // Emphasized tiled surround walls (3-wall alcove = top + left + right; 2-wall corner = top + left)
+              ctx.strokeStyle = isSelected ? '#7dd3fc' : '#22d3ee';
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.moveTo(-szW / 2, szH / 2);
+              ctx.lineTo(-szW / 2, -szH / 2);
+              ctx.lineTo(szW / 2, -szH / 2);
+              if (sp.wallCount === 3) {
+                ctx.lineTo(szW / 2, szH / 2);
+              }
+              ctx.stroke();
+
+              // Drain cue (linear drain near back wall vs. center square/round drain)
+              ctx.strokeStyle = isSelected ? '#38bdf8' : '#06b6d4';
+              ctx.lineWidth = 1.5;
+              if (sp.panType === 'custom_tiled' && sp.drainType === 'kerdi_line') {
+                const barW = Math.max(12, szW * 0.65);
+                ctx.strokeRect(-barW / 2, -szH / 2 + 5, barW, 4);
+              } else {
+                ctx.beginPath();
+                ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
+                ctx.stroke();
+              }
+
+              // Crisp architectural dimension badge
+              const showerBadge = `${Math.round(sp.widthFt * 12)}"×${Math.round(sp.depthFt * 12)}"`;
+              ctx.font = '700 9px system-ui, sans-serif';
+              const bw = ctx.measureText(showerBadge).width;
+              ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+              ctx.fillRect(-bw / 2 - 3, szH / 2 - 15, bw + 6, 12);
+              ctx.fillStyle = isSelected ? '#7dd3fc' : '#22d3ee';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(showerBadge, 0, szH / 2 - 9);
+            } else {
+              const sz = Math.max(30, 3.0 * scale);
+              ctx.fillStyle = isSelected ? 'rgba(56, 189, 248, 0.15)' : 'rgba(6, 182, 212, 0.08)';
+              ctx.fillRect(-sz / 2, -sz / 2, sz, sz);
+              ctx.strokeRect(-sz / 2, -sz / 2, sz, sz);
+              ctx.beginPath();
+              ctx.moveTo(-sz / 2, -sz / 2);
+              ctx.lineTo(sz / 2, sz / 2);
+              ctx.moveTo(-sz / 2, sz / 2);
+              ctx.lineTo(sz / 2, -sz / 2);
+              ctx.stroke();
+              ctx.beginPath();
+              ctx.arc(0, 0, 3, 0, Math.PI * 2);
+              ctx.stroke();
+            }
           } else if (st.type === 'plumbing_water_heater') {
             const r = Math.max(14, 1.25 * scale);
             ctx.beginPath();
@@ -7305,7 +7371,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
           const treadRunIn = st.stairTreadRunInches && st.stairTreadRunInches > 0 ? st.stairTreadRunInches : 10;
           halfW = widthFt / 2;
           halfH = (Math.max(1, risers - 1) * (treadRunIn / 12)) / 2;
-        } else if (st.type === 'plumbing_tub') { halfW = 2.7; halfH = 1.6; } else if (st.type === 'plumbing_shower') { halfW = 1.8; halfH = 1.8; } else if (st.type === 'plumbing_toilet') { halfW = 1.2; halfH = 1.6; } else if (st.type === 'plumbing_sink' || st.type === 'plumbing_water_heater') { halfW = 1.4; halfH = 1.4; } else if (st.type === 'fan_exhaust' || st.type === 'fan_rangehood') { halfW = 1.6; halfH = 1.4; } else if (st.type === 'column_post' || st.type === 'helical_pier') { halfW = 1.2; halfH = 1.2; } else if (st.type === 'fan_ceiling') { halfW = 1.8; halfH = 1.8; } else if (st.type === 'hvac_baseboard_heater') { halfW = 2.0; halfH = 0.6; } else if (st.type === 'hvac_gas_fireplace') { halfW = 1.8; halfH = 1.1; } else if (st.type.startsWith('hvac_')) { halfW = 1.3; halfH = 1.3; }
+        } else if (st.type === 'plumbing_tub') { halfW = 2.7; halfH = 1.6; } else if (st.type === 'plumbing_shower') { if (st.showerMode === 'custom_tiled') { const sp = resolveCustomShowerParams(st); halfW = sp.widthFt / 2; halfH = sp.depthFt / 2; } else { halfW = 1.8; halfH = 1.8; } } else if (st.type === 'plumbing_toilet') { halfW = 1.2; halfH = 1.6; } else if (st.type === 'plumbing_sink' || st.type === 'plumbing_water_heater') { halfW = 1.4; halfH = 1.4; } else if (st.type === 'fan_exhaust' || st.type === 'fan_rangehood') { halfW = 1.6; halfH = 1.4; } else if (st.type === 'column_post' || st.type === 'helical_pier') { halfW = 1.2; halfH = 1.2; } else if (st.type === 'fan_ceiling') { halfW = 1.8; halfH = 1.8; } else if (st.type === 'hvac_baseboard_heater') { halfW = 2.0; halfH = 0.6; } else if (st.type === 'hvac_gas_fireplace') { halfW = 1.8; halfH = 1.1; } else if (st.type.startsWith('hvac_')) { halfW = 1.3; halfH = 1.3; }
         return localX <= halfW + 0.4 && localY <= halfH + 0.4;
       });
       if (hitStamp) { toggleSelection('stamp', hitStamp.id, e); setIsDraggingElement(true); setDragStartPoint(worldPoint); setHasMovedDuringDrag(false); return; }

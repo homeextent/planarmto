@@ -368,3 +368,89 @@ test('FLR-TRIM-R1: persists optional windowInteriorTrim under schema v3 and reje
   assert.throws(()=>readProjectDocument(corrupt),/invalid window interior trim/);
  }
 });
+
+test('WETROOM-R1: persists optional RoomPolygon wet-room and CadStamp custom shower fields under schema v3 and rejects invalid values',()=>{
+ const base=createBlankProject();
+ base.nodes=[
+  {id:'n1',x:0,y:0},{id:'n2',x:10,y:0},{id:'n3',x:10,y:8},{id:'n4',x:0,y:8},
+ ];
+ base.walls=[
+  {id:'w1',startNodeId:'n1',endNodeId:'n2',thickness:0.5,height:9,wallType:'exterior_2x6'},
+  {id:'w2',startNodeId:'n2',endNodeId:'n3',thickness:0.5,height:9,wallType:'exterior_2x6'},
+  {id:'w3',startNodeId:'n3',endNodeId:'n4',thickness:0.5,height:9,wallType:'exterior_2x6'},
+  {id:'w4',startNodeId:'n4',endNodeId:'n1',thickness:0.5,height:9,wallType:'exterior_2x6'},
+ ];
+ base.rooms=[{
+  id:'rm_bath',
+  name:'Primary Ensuite',
+  nodeIds:['n1','n2','n3','n4'],
+  wallIds:['w1','w2','w3','w4'],
+  points:[{x:0,y:0},{x:10,y:0},{x:10,y:8},{x:0,y:8}],
+  area:80,
+  perimeter:36,
+  centroid:{x:5,y:4},
+  floorFinish:'porcelain_tile',
+  tileUnderlaymentMode:'ditra_heat',
+  heatedFloorCoveragePct:75,
+  heatedFloorDedicated240v:true,
+  ceilingHeight:9,
+ }];
+ base.stamps=[{
+  id:'st_sh1',
+  type:'plumbing_shower',
+  x:3,
+  y:3,
+  parentType:'room',
+  parentId:'rm_bath',
+  showerMode:'custom_tiled',
+  showerWidth:5.0,
+  showerDepth:3.0,
+  showerWallCount:3,
+  showerTileHeight:8.0,
+  showerTileCeiling:true,
+  showerPanType:'custom_tiled',
+  showerDrainType:'kerdi_line',
+  showerCurbType:'barrier_free',
+  showerWaterproofing:'kerdi_sheet',
+  showerIncludeTileEdge:true,
+  showerGlassType:'door_inline',
+  showerGlassHeight:6.5,
+  showerNicheCount:2,
+  showerCornerShelfCount:1,
+  showerBenchType:'built_in_kerdi',
+ }];
+
+ const blankDoc=createProjectDocument(createBlankProject(),'floor-wetroom');
+ const doc=replaceWorkspaceGeometry(blankDoc,'floor-wetroom',base);
+ assert.equal(doc.schemaVersion,3);
+ const restored=deserializeProjectDocument(serializeProjectDocument(doc));
+ assert.deepEqual(restored,doc);
+
+ const badCoverage=structuredClone(base) as any;
+ badCoverage.rooms[0].heatedFloorCoveragePct=150;
+ assert.throws(()=>replaceWorkspaceGeometry(blankDoc,'floor-wetroom',badCoverage),/invalid heated floor coverage percentage/);
+
+ const badUnderlay=structuredClone(base) as any;
+ badUnderlay.rooms[0].tileUnderlaymentMode='unknown_mat';
+ assert.throws(()=>replaceWorkspaceGeometry(blankDoc,'floor-wetroom',badUnderlay),/invalid room tile underlayment mode/);
+
+ const badWalls=structuredClone(base) as any;
+ badWalls.stamps[0].showerWallCount=4;
+ assert.throws(()=>replaceWorkspaceGeometry(blankDoc,'floor-wetroom',badWalls),/invalid shower wall count/);
+
+ const badDrain=structuredClone(base) as any;
+ badDrain.stamps[0].showerDrainType='pvc_pipe';
+ assert.throws(()=>replaceWorkspaceGeometry(blankDoc,'floor-wetroom',badDrain),/invalid shower drain type/);
+
+ const badCurb=structuredClone(base) as any;
+ badCurb.stamps[0].showerCurbType='zero_entry';
+ assert.throws(()=>replaceWorkspaceGeometry(blankDoc,'floor-wetroom',badCurb),/invalid shower curb type/);
+
+ const badBench=structuredClone(base) as any;
+ badBench.stamps[0].showerBenchType='cedar_stool';
+ assert.throws(()=>replaceWorkspaceGeometry(blankDoc,'floor-wetroom',badBench),/invalid shower bench type/);
+
+ const badNiche=structuredClone(base) as any;
+ badNiche.stamps[0].showerNicheCount=1.5;
+ assert.throws(()=>replaceWorkspaceGeometry(blankDoc,'floor-wetroom',badNiche),/invalid shower niche count/);
+});

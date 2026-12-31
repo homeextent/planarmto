@@ -5,6 +5,13 @@ import type {
   FloorBeamSpec,
   FloorColumnSpec,
   FloorplanState,
+  ShowerBenchType,
+  ShowerCurbType,
+  ShowerDrainType,
+  ShowerGlassType,
+  ShowerPanType,
+  ShowerWallCount,
+  ShowerWaterproofingType,
   StampType,
 } from '../../../types';
 import { isPointInPolygon, projectPointOntoSegment } from '../../cadMath';
@@ -87,6 +94,133 @@ export const WATER_HEATER_LABELS: Record<NonNullable<CadStamp['heaterType']>, st
   tankless: 'Tankless On-Demand',
   hybrid: 'Hybrid Heat Pump',
 };
+
+export const SHOWER_GLASS_LABELS: Record<Exclude<ShowerGlassType, 'none'>, string> = {
+  fixed_panel: 'Fixed Panel',
+  door_inline: 'Hinged Door + Inline Panel',
+  corner_90: '90° Corner Enclosure',
+};
+
+export const SHOWER_WATERPROOFING_LABELS: Record<ShowerWaterproofingType, string> = {
+  kerdi_sheet: 'Schluter-KERDI Sheet Membrane',
+  liquid_applied: 'Liquid-Applied Waterproofing',
+  none: 'None',
+};
+
+export const SHOWER_DRAIN_LABELS: Record<ShowerDrainType, string> = {
+  kerdi_square: 'Schluter-KERDI-DRAIN (4" Square)',
+  kerdi_line: 'Schluter-KERDI-LINE (Linear)',
+  none: 'None',
+};
+
+export const SHOWER_BENCH_LABELS: Record<ShowerBenchType, string> = {
+  none: 'None',
+  built_in_kerdi: 'Built-In KERDI-BOARD Bench',
+  folding_teak: 'Wall-Mounted Folding Teak Bench',
+};
+
+export interface ResolvedCustomShowerParams {
+  widthFt: number;
+  depthFt: number;
+  wallCount: ShowerWallCount;
+  tileHeightFt: number;
+  tileCeiling: boolean;
+  panType: ShowerPanType;
+  drainType: ShowerDrainType;
+  curbType: ShowerCurbType;
+  waterproofing: ShowerWaterproofingType;
+  includeTileEdge: boolean;
+  glassType: ShowerGlassType;
+  glassHeightFt: number;
+  nicheCount: number;
+  cornerShelfCount: number;
+  benchType: ShowerBenchType;
+  footprintSf: number;
+  wallOnlyTileSf: number;
+  ceilingTileSf: number;
+  wallTileSf: number;
+  waterproofingSf: number;
+  tileEdgeLf: number;
+}
+
+export function resolveCustomShowerParams(
+  st: Pick<
+    CadStamp,
+    | 'showerWidth'
+    | 'showerDepth'
+    | 'showerWallCount'
+    | 'showerTileHeight'
+    | 'showerTileCeiling'
+    | 'showerPanType'
+    | 'showerDrainType'
+    | 'showerCurbType'
+    | 'showerWaterproofing'
+    | 'showerIncludeTileEdge'
+    | 'showerGlassType'
+    | 'showerGlassHeight'
+    | 'showerNicheCount'
+    | 'showerCornerShelfCount'
+    | 'showerBenchType'
+  >
+): ResolvedCustomShowerParams {
+  const widthFt = st.showerWidth && st.showerWidth > 0 ? st.showerWidth : 5.0;
+  const depthFt = st.showerDepth && st.showerDepth > 0 ? st.showerDepth : 3.0;
+  const wallCount: ShowerWallCount = st.showerWallCount === 2 ? 2 : 3;
+  const tileHeightFt = st.showerTileHeight && st.showerTileHeight > 0 ? st.showerTileHeight : 8.0;
+  const tileCeiling = st.showerTileCeiling === true;
+  const panType: ShowerPanType = st.showerPanType === 'prefab_pan' ? 'prefab_pan' : 'custom_tiled';
+  const drainType: ShowerDrainType =
+    panType === 'prefab_pan' ? 'none' : st.showerDrainType ?? 'kerdi_square';
+  const curbType: ShowerCurbType =
+    panType === 'prefab_pan' ? 'curbed' : st.showerCurbType ?? 'curbed';
+  const waterproofing: ShowerWaterproofingType = st.showerWaterproofing ?? 'kerdi_sheet';
+  const includeTileEdge = st.showerIncludeTileEdge !== false;
+  const glassType: ShowerGlassType = st.showerGlassType ?? 'door_inline';
+  const glassHeightFt = st.showerGlassHeight && st.showerGlassHeight > 0 ? st.showerGlassHeight : 6.5;
+  const nicheCount =
+    st.showerNicheCount !== undefined && Number.isFinite(st.showerNicheCount) && st.showerNicheCount > 0
+      ? Math.floor(st.showerNicheCount)
+      : 0;
+  const cornerShelfCount =
+    st.showerCornerShelfCount !== undefined &&
+    Number.isFinite(st.showerCornerShelfCount) &&
+    st.showerCornerShelfCount > 0
+      ? Math.floor(st.showerCornerShelfCount)
+      : 0;
+  const benchType: ShowerBenchType = st.showerBenchType ?? 'none';
+
+  const footprintSf = widthFt * depthFt;
+  const wallOnlyTileSf = (wallCount === 2 ? widthFt + depthFt : widthFt + 2 * depthFt) * tileHeightFt;
+  const ceilingTileSf = tileCeiling ? footprintSf : 0;
+  const wallTileSf = wallOnlyTileSf + ceilingTileSf;
+  const waterproofingSf =
+    waterproofing === 'none' ? 0 : wallTileSf + (panType === 'custom_tiled' ? footprintSf : 0);
+  const tileEdgeLf = includeTileEdge ? 2 * tileHeightFt : 0;
+
+  return {
+    widthFt,
+    depthFt,
+    wallCount,
+    tileHeightFt,
+    tileCeiling,
+    panType,
+    drainType,
+    curbType,
+    waterproofing,
+    includeTileEdge,
+    glassType,
+    glassHeightFt,
+    nicheCount,
+    cornerShelfCount,
+    benchType,
+    footprintSf,
+    wallOnlyTileSf,
+    ceilingTileSf,
+    wallTileSf,
+    waterproofingSf,
+    tileEdgeLf,
+  };
+}
 
 const ELECTRICAL_DEVICE_DEFS: Partial<
   Record<StampType, { code: string; label: string; specification: string }>
@@ -184,7 +318,7 @@ const PLUMBING_FIXTURE_DEFS: Partial<
   plumbing_shower: {
     code: 'floor.mep.plumbing.shower.count',
     label: 'Walk-In Showers',
-    specification: 'Walk-In Shower',
+    specification: 'Shower Valve & Trim',
   },
   plumbing_tub: {
     code: 'floor.mep.plumbing.tub.count',
@@ -271,6 +405,7 @@ export function formatStampTypeLabel(stamp: Pick<CadStamp, 'type'>): string {
   if (stamp.type === 'stair_run') return 'Stair Run Flight';
   if (stamp.type === 'electrical_panel') return 'Electrical Panel';
   if (stamp.type === 'plumbing_water_heater') return 'Water Heater / Boiler';
+  if (stamp.type === 'plumbing_shower') return 'Walk-In Shower';
   const elec = ELECTRICAL_DEVICE_DEFS[stamp.type];
   if (elec) return elec.specification;
   const plumb = PLUMBING_FIXTURE_DEFS[stamp.type];
@@ -562,7 +697,7 @@ export function measureFloorFixtures(
       continue;
     }
 
-    // 7. Plumbing Fixtures (Family 22)
+    // 7. Plumbing Fixtures (Family 22) + Parametric Custom Shower Wet-Room Package (Family 15b)
     const plumbDef = PLUMBING_FIXTURE_DEFS[st.type];
     if (plumbDef) {
       rows.push({
@@ -584,6 +719,293 @@ export function measureFloorFixtures(
         label: plumbDef.label,
         specification: plumbDef.specification,
       });
+
+      if (st.type === 'plumbing_shower' && st.showerMode === 'custom_tiled') {
+        const sp = resolveCustomShowerParams(st);
+        const dimLabel = `${Math.round(sp.widthFt * 12)}"×${Math.round(sp.depthFt * 12)}"`;
+        const barrierFreeNote =
+          sp.panType === 'custom_tiled' && sp.curbType === 'barrier_free'
+            ? ' · Barrier-Free (Recessed Subfloor)'
+            : '';
+
+        // Wall (+ optional tiled ceiling) tile area
+        const wallTileCode = 'floor.wetroom.shower.wall_tile.sf';
+        rows.push({
+          workspaceId,
+          elementId: st.id,
+          entityType: 'fixture',
+          roomId,
+          shellId,
+          physicalId: `stamp:${st.id}:shower_wall_tile`,
+          assemblyId: `shower_wall_tile:${sp.wallCount}w${sp.tileCeiling ? ':ceil' : ''}`,
+          code: wallTileCode,
+          categoryId: resolveCategoryId('15b_wet_room_tile', wallTileCode),
+          unit: 'SF',
+          basis: `${sp.wallCount}-wall custom shower (${dimLabel} × ${formatHeightFeetInches(sp.tileHeightFt)} H${sp.tileCeiling ? ` + tiled ceiling ${sp.ceilingTileSf.toFixed(2)} SF` : ''})`,
+          source,
+          status: 'measured',
+          quantity: sp.wallTileSf,
+          family: '15b_wet_room_tile',
+          label: 'Custom Shower Wall Tile',
+          specification: 'Custom Shower Wall Tile',
+        });
+
+        // Shower Pan / Base, Drain & Curb
+        if (sp.panType === 'custom_tiled') {
+          const floorTileCode = 'floor.wetroom.shower.floor_tile.sf';
+          rows.push({
+            workspaceId,
+            elementId: st.id,
+            entityType: 'fixture',
+            roomId,
+            shellId,
+            physicalId: `stamp:${st.id}:shower_floor_tile`,
+            assemblyId: `shower_floor_tile:${sp.curbType}`,
+            code: floorTileCode,
+            categoryId: resolveCategoryId('15b_wet_room_tile', floorTileCode),
+            unit: 'SF',
+            basis: `custom tiled shower pan footprint (${dimLabel}${barrierFreeNote})`,
+            source,
+            status: 'measured',
+            quantity: sp.footprintSf,
+            family: '15b_wet_room_tile',
+            label: 'Custom Shower Floor Tile (Mosaic)',
+            specification: 'Custom Shower Floor Tile (Mosaic)',
+          });
+
+          if (sp.drainType === 'kerdi_square' || sp.drainType === 'kerdi_line') {
+            const isLine = sp.drainType === 'kerdi_line';
+            const drainCode = isLine
+              ? 'floor.wetroom.shower.drain.kerdi_line.count'
+              : 'floor.wetroom.shower.drain.kerdi_square.count';
+            const drainSpec = isLine
+              ? 'Schluter-KERDI-LINE Linear Drain Channel'
+              : 'Schluter-KERDI-DRAIN 4" Square Grate Kit';
+            rows.push({
+              workspaceId,
+              elementId: st.id,
+              entityType: 'fixture',
+              roomId,
+              shellId,
+              physicalId: `stamp:${st.id}:shower_drain`,
+              assemblyId: `shower_drain:${sp.drainType}`,
+              code: drainCode,
+              categoryId: resolveCategoryId('15b_wet_room_tile', drainCode),
+              unit: 'EA',
+              basis: `custom tiled shower drain assembly (${drainSpec}${barrierFreeNote})`,
+              source,
+              status: 'measured',
+              quantity: 1,
+              family: '15b_wet_room_tile',
+              label: isLine ? 'Linear Shower Drain' : 'Shower Drain Kit',
+              specification: drainSpec,
+            });
+          }
+
+          if (sp.curbType === 'curbed') {
+            const curbCode = 'floor.wetroom.shower.curb.count';
+            rows.push({
+              workspaceId,
+              elementId: st.id,
+              entityType: 'fixture',
+              roomId,
+              shellId,
+              physicalId: `stamp:${st.id}:shower_curb`,
+              assemblyId: 'shower_curb:kerdi_board_sc',
+              code: curbCode,
+              categoryId: resolveCategoryId('15b_wet_room_tile', curbCode),
+              unit: 'EA',
+              basis: `curbed custom shower threshold (${dimLabel})`,
+              source,
+              status: 'measured',
+              quantity: 1,
+              family: '15b_wet_room_tile',
+              label: 'Shower Curb',
+              specification: 'Schluter-KERDI-BOARD-SC Shower Curb',
+            });
+          }
+        } else {
+          const panCode = 'floor.mep.plumbing.shower_pan.count';
+          rows.push({
+            workspaceId,
+            elementId: st.id,
+            entityType: 'fixture',
+            roomId,
+            shellId,
+            physicalId: `stamp:${st.id}:shower_pan`,
+            assemblyId: 'plumbing:shower_pan',
+            code: panCode,
+            categoryId: resolveCategoryId('22_plumbing_fixtures', panCode),
+            unit: 'EA',
+            basis: `prefab shower base / pan (${dimLabel})`,
+            source,
+            status: 'measured',
+            quantity: 1,
+            family: '22_plumbing_fixtures',
+            label: 'Prefab Shower Base / Pan',
+            specification: 'Prefab Shower Base / Pan',
+          });
+        }
+
+        // Waterproofing Membrane (Walls + optional ceiling + custom tiled pan)
+        if (sp.waterproofing !== 'none' && sp.waterproofingSf > 1e-9) {
+          const isKerdi = sp.waterproofing === 'kerdi_sheet';
+          const wpCode = isKerdi
+            ? 'floor.wetroom.waterproofing.kerdi.sf'
+            : 'floor.wetroom.waterproofing.liquid.sf';
+          const wpSpec = isKerdi
+            ? 'Schluter-KERDI Waterproofing Membrane'
+            : 'Liquid-Applied Shower Waterproofing';
+          rows.push({
+            workspaceId,
+            elementId: st.id,
+            entityType: 'fixture',
+            roomId,
+            shellId,
+            physicalId: `stamp:${st.id}:shower_waterproofing`,
+            assemblyId: `shower_waterproofing:${sp.waterproofing}`,
+            code: wpCode,
+            categoryId: resolveCategoryId('15b_wet_room_tile', wpCode),
+            unit: 'SF',
+            basis: `shower walls${sp.tileCeiling ? ' + ceiling' : ''}${sp.panType === 'custom_tiled' ? ' + tiled pan' : ''} (${sp.waterproofingSf.toFixed(2)} SF${barrierFreeNote})`,
+            source,
+            status: 'measured',
+            quantity: sp.waterproofingSf,
+            family: '15b_wet_room_tile',
+            label: 'Shower Waterproofing Membrane',
+            specification: wpSpec,
+          });
+        }
+
+        // Metal Tile Edge Trim (2 × showerTileHeight)
+        if (sp.includeTileEdge && sp.tileEdgeLf > 1e-9) {
+          const edgeCode = 'floor.wetroom.shower.tile_edge.lf';
+          rows.push({
+            workspaceId,
+            elementId: st.id,
+            entityType: 'fixture',
+            roomId,
+            shellId,
+            physicalId: `stamp:${st.id}:shower_tile_edge`,
+            assemblyId: 'shower_tile_edge:schluter',
+            code: edgeCode,
+            categoryId: resolveCategoryId('15b_wet_room_tile', edgeCode),
+            unit: 'LF',
+            basis: `2 vertical exposed tile terminations × ${formatHeightFeetInches(sp.tileHeightFt)} H`,
+            source,
+            status: 'measured',
+            quantity: sp.tileEdgeLf,
+            family: '15b_wet_room_tile',
+            label: 'Metal Tile Edge Trim',
+            specification: 'Schluter Metal Tile Edge Trim',
+          });
+        }
+
+        // Frameless 10mm Shower Glass
+        if (sp.glassType !== 'none') {
+          const glassHeightIn = Math.round(sp.glassHeightFt * 12);
+          const styleLabel = SHOWER_GLASS_LABELS[sp.glassType];
+          const glassCode = `floor.wetroom.shower.glass.${sp.glassType}.count`;
+          const glassSpec = `10mm Frameless Shower Glass — ${styleLabel} (10mm Clear Tempered, Hinges & Standard D-Handle, ${glassHeightIn}" H)`;
+          rows.push({
+            workspaceId,
+            elementId: st.id,
+            entityType: 'fixture',
+            roomId,
+            shellId,
+            physicalId: `stamp:${st.id}:shower_glass`,
+            assemblyId: `shower_glass:${sp.glassType}:${glassHeightIn}`,
+            code: glassCode,
+            categoryId: resolveCategoryId('15b_wet_room_tile', glassCode),
+            unit: 'EA',
+            basis: `frameless shower enclosure (${styleLabel}, ${glassHeightIn}" H, ${dimLabel} opening)`,
+            source,
+            status: 'measured',
+            quantity: 1,
+            family: '15b_wet_room_tile',
+            label: 'Frameless 10mm Shower Glass',
+            specification: glassSpec,
+          });
+        }
+
+        // Recessed Shower Niches
+        if (sp.nicheCount > 0) {
+          const nicheCode = 'floor.wetroom.shower.niche.count';
+          rows.push({
+            workspaceId,
+            elementId: st.id,
+            entityType: 'fixture',
+            roomId,
+            shellId,
+            physicalId: `stamp:${st.id}:shower_niche`,
+            assemblyId: 'shower_niche:kerdi_board_sn',
+            code: nicheCode,
+            categoryId: resolveCategoryId('15b_wet_room_tile', nicheCode),
+            unit: 'EA',
+            basis: `prefabricated waterproof shower niche count (${sp.nicheCount} EA)`,
+            source,
+            status: 'measured',
+            quantity: sp.nicheCount,
+            family: '15b_wet_room_tile',
+            label: 'Recessed Shower Niches',
+            specification: 'Schluter-KERDI-BOARD-SN Recessed Shower Niche',
+          });
+        }
+
+        // Corner Shower Shelves
+        if (sp.cornerShelfCount > 0) {
+          const shelfCode = 'floor.wetroom.shower.corner_shelf.count';
+          rows.push({
+            workspaceId,
+            elementId: st.id,
+            entityType: 'fixture',
+            roomId,
+            shellId,
+            physicalId: `stamp:${st.id}:shower_corner_shelf`,
+            assemblyId: 'shower_corner_shelf:schluter_shelf_e',
+            code: shelfCode,
+            categoryId: resolveCategoryId('15b_wet_room_tile', shelfCode),
+            unit: 'EA',
+            basis: `corner shower shelf count (${sp.cornerShelfCount} EA)`,
+            source,
+            status: 'measured',
+            quantity: sp.cornerShelfCount,
+            family: '15b_wet_room_tile',
+            label: 'Corner Shower Shelves',
+            specification: 'Schluter-SHELF-E Corner Shower Shelf',
+          });
+        }
+
+        // Shower Bench
+        if (sp.benchType === 'built_in_kerdi' || sp.benchType === 'folding_teak') {
+          const isKerdiBench = sp.benchType === 'built_in_kerdi';
+          const benchCode = isKerdiBench
+            ? 'floor.wetroom.shower.bench.kerdi.count'
+            : 'floor.wetroom.shower.bench.folding_teak.count';
+          const benchSpec = isKerdiBench
+            ? 'Built-In Shower Bench (Schluter-KERDI-BOARD-SB)'
+            : 'Wall-Mounted Folding Teak Shower Bench (Stainless Hardware)';
+          rows.push({
+            workspaceId,
+            elementId: st.id,
+            entityType: 'fixture',
+            roomId,
+            shellId,
+            physicalId: `stamp:${st.id}:shower_bench`,
+            assemblyId: `shower_bench:${sp.benchType}`,
+            code: benchCode,
+            categoryId: resolveCategoryId('15b_wet_room_tile', benchCode),
+            unit: 'EA',
+            basis: `custom shower bench (${benchSpec})`,
+            source,
+            status: 'measured',
+            quantity: 1,
+            family: '15b_wet_room_tile',
+            label: isKerdiBench ? 'Built-In Shower Bench' : 'Folding Teak Shower Bench',
+            specification: benchSpec,
+          });
+        }
+      }
       continue;
     }
 
