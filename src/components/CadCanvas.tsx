@@ -163,7 +163,7 @@ import {
 } from '../engine/cadMath';
 import { detectFloorExteriorShells } from '../engine/measurements/floorShell';
 import { isExteriorEnvelopeWall } from '../engine/measurements/floor/exteriorEnvelope';
-import { computePartitionEndpointSetbacks } from '../engine/measurements/floor/wallMeasurements';
+import { computePartitionVisualEndpointOffsets } from './floor/floorWallVisuals';
 import {
   computeFloorGableCanvasOverlays,
   reconcileFloorGablesAfterWallSplit,
@@ -2574,30 +2574,44 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
       const isSelected = isEntitySelected('wall', wall.id);
       const isExtWall = isExteriorEnvelopeWall(wall);
 
-      // Part B: Clip interior partition walls at perpendicular host wall interior faces
-      const { startSetback, endSetback } = computePartitionEndpointSetbacks(
+      // Decoupled visual endpoint offsets for interior partitions (zero impact on FLR-05B wallMeasurements)
+      const { startOffset, endOffset } = computePartitionVisualEndpointOffsets(
         wall,
         state.walls,
         nodeMap,
         isExtWall
       );
-      const isTrimmed = startSetback > 1e-6 || endSetback > 1e-6;
-      const renderStart = isTrimmed
-        ? { x: geom.start.x + geom.dir.x * startSetback, y: geom.start.y + geom.dir.y * startSetback }
-        : geom.start;
-      const renderEnd = isTrimmed
-        ? { x: geom.end.x - geom.dir.x * endSetback, y: geom.end.y - geom.dir.y * endSetback }
-        : geom.end;
+      if (!isExtWall && geom.length + startOffset + endOffset <= 1e-4) return;
+
+      const renderStart = isExtWall
+        ? geom.start
+        : { x: geom.start.x - geom.dir.x * startOffset, y: geom.start.y - geom.dir.y * startOffset };
+      const renderEnd = isExtWall
+        ? geom.end
+        : { x: geom.end.x + geom.dir.x * endOffset, y: geom.end.y + geom.dir.y * endOffset };
       if (distance(renderStart, renderEnd) <= 1e-4) return;
 
       const s1 = worldToScreen(renderStart.x, renderStart.y);
       const s2 = worldToScreen(renderEnd.x, renderEnd.y);
 
+      const clStartOffset = isExtWall ? 0 : Math.min(0, startOffset);
+      const clEndOffset = isExtWall ? 0 : Math.min(0, endOffset);
+      const clStart =
+        clStartOffset !== 0
+          ? { x: geom.start.x - geom.dir.x * clStartOffset, y: geom.start.y - geom.dir.y * clStartOffset }
+          : geom.start;
+      const clEnd =
+        clEndOffset !== 0
+          ? { x: geom.end.x + geom.dir.x * clEndOffset, y: geom.end.y + geom.dir.y * clEndOffset }
+          : geom.end;
+      const c1 = worldToScreen(clStart.x, clStart.y);
+      const c2 = worldToScreen(clEnd.x, clEnd.y);
+
       const halfThickPx = (wall.thickness / 2) * scale;
 
-      // Draw Wall Body (thick stroke; flush butt cap when trimmed at T-junction)
+      // Draw Wall Body (exterior keeps square caps; interior uses butt caps with per-endpoint visual offsets)
       ctx.save();
-      ctx.lineCap = isTrimmed ? 'butt' : 'square';
+      ctx.lineCap = isExtWall ? 'square' : 'butt';
       ctx.lineJoin = 'miter';
 
       // Outline fill
@@ -2624,12 +2638,12 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         ctx.stroke();
       }
 
-      // Centerline
+      // Centerline (clamps positive L-corner extensions to 0 so line terminates cleanly at node)
       ctx.lineWidth = 1;
       ctx.strokeStyle = isSelected ? '#7dd3fc' : 'rgba(255, 255, 255, 0.2)';
       ctx.beginPath();
-      ctx.moveTo(s1.x, s1.y);
-      ctx.lineTo(s2.x, s2.y);
+      ctx.moveTo(c1.x, c1.y);
+      ctx.lineTo(c2.x, c2.y);
       ctx.stroke();
 
       // Freestanding / unclosed wall centerline callout only (closed shells & rooms use Part A architectural dimensions below)
