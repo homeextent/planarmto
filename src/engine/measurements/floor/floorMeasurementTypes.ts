@@ -19,6 +19,7 @@ export type FloorMaterialFamily =
   | '13_ceiling_drywall'
   | '14_paint_coatings'
   | '15_finish_flooring'
+  | '15b_wet_room_tile'
   | '16_interior_trim_baseboard'
   | '17_windows'
   | '18_doors_cased_openings'

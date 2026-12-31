@@ -5,6 +5,7 @@ import { createBlankProject } from '../src/engine/samplePlans';
 import {
   createProjectDocument,
   deserializeProjectDocument,
+  replaceWorkspaceGeometry,
   serializeProjectDocument,
   workspaceFloorplan,
 } from '../src/engine/projectDocument';
@@ -12,6 +13,7 @@ import {
   replaceTakeoffReporting,
   updateWorkspaceView,
 } from '../src/engine/workspaceController';
+import { resolveMaterialCatalogueDefinition } from '../src/engine/reporting/materialCatalogue';
 import { buildProjectTakeoffReport } from '../src/engine/reporting/projectTakeoffEngine';
 import { evaluateTakeoffMaterialPricing } from '../src/engine/reporting/materialPricing';
 import {
@@ -33,6 +35,10 @@ import {
   buildTakeoffExportTitle,
   generateTakeoffCsv,
 } from '../src/utils/takeoffCsvExport';
+import {
+  buildAppliedPricingSnapshots,
+  countStalePricedProjectItems,
+} from '../src/components/reporting/retailSyncHelpers';
 
 function makeWallAndCeilingDrywallDoc() {
   const blank = createBlankProject();
@@ -392,7 +398,7 @@ test('RETAIL-SYNC-R1: preserveManualOverrides protects manual_override entries w
   assert.equal(overwritePreview.applicableEntries[keyManual]?.materialRate, 0.98);
 });
 
-test('RETAIL-SYNC-R1: 163-row Ontario retail CSV (114 original + 43 Site C1D-A/B + 6 Foundation CMU/Piers, 10 HD priced + 153 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
+test('RETAIL-SYNC-R1: 184-row Ontario retail CSV (114 original + 43 Site C1D-A/B + 6 Foundation CMU/Piers + 21 Floor Wet-Room/Tile, 10 HD priced + 174 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
   const hdSampleRates: Record<string, { rate: number; sku: string }> = {
     'lumber.subfloor_sheathing::3/4" t&g osb subfloor::standard::floor subfloor decking::SF': { rate: 0.98, sku: '1000427607' },
     'lumber.subfloor_sheathing::3/4" t&g plywood subfloor::standard::floor subfloor decking::SF': { rate: 1.92, sku: '1000404057' },
@@ -446,9 +452,9 @@ test('RETAIL-SYNC-R1: 163-row Ontario retail CSV (114 original + 43 Site C1D-A/B
     { preserveManualOverrides: true }
   );
 
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 163);
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 184);
   assert.equal(preview.counts.newEntries, 10);
-  assert.equal(preview.counts.skipped, 153);
+  assert.equal(preview.counts.skipped, 174);
   assert.equal(preview.counts.unitMismatches, 0);
   assert.equal(preview.counts.preservedManualOverrides, 0);
   assert.equal(Object.keys(preview.applicableEntries).length, 10);
@@ -848,4 +854,259 @@ test('FND-BLK-PIER-R1: CMU cmu_blocks 4-stage conversion (1.125 blocks/SF, Optio
   assert.ok(headerLine, 'Expected Section 2 main material schedule header');
   assert.equal(headerLine.split(',').length, 20);
   assert.ok(csv.includes('blocks (16""×8"")') || csv.includes('blocks (16"×8")'));
+});
+
+test('RETAIL-SYNC-R1 UX polish: 1-step Apply & Save helper preserves manual overrides, merges Master Catalogue safely, and omits blank cells', () => {
+  const osbKey = 'lumber.subfloor_sheathing::3/4" t&g osb subfloor::standard::floor subfloor decking::SF';
+  const studKey = 'lumber.wall_studs::2x6 spf wall studs::standard::wall framing studs::EA';
+  const roofKey = 'roof.covering_sloped::sloped roof covering (net)::standard::net sloped roof covering::SF';
+  const existingMasterOnlyKey = 'lumber.wall_plates::2x6 spf wall plates::standard::wall framing top & bottom plates::LF';
+
+  const existingProjectEntries = {
+    [osbKey]: {
+      materialRate: 1.55,
+      unit: 'SF' as const,
+      source: 'manual_override' as const,
+      updatedAt: '2026-12-20T12:00:00Z',
+    },
+  };
+  const existingMasterEntries = {
+    [existingMasterOnlyKey]: {
+      materialRate: 0.89,
+      unit: 'LF' as const,
+      source: 'master_profile' as const,
+      updatedAt: '2026-12-10T12:00:00Z',
+    },
+  };
+
+  const incomingCsv = [
+    'Material Variant Key,Catalogue Key,Trade Package,Material & Specification,Unit,Material Rate (CAD),Supplier,SKU,Updated Date',
+    `"${osbKey.replace(/"/g, '""')}",lumber.subfloor_sheathing,Lumber & Framing,"3/4"" T&G OSB Subfloor",SF,0.98,Home Depot Canada,1000427607,2026-12-30`,
+    `${studKey},lumber.wall_studs,Lumber & Framing,2x6 SPF Wall Studs,EA,7.11,Home Depot Canada,1000112113,2026-12-30`,
+    `${roofKey},roof.covering_sloped,Roofing,Sloped Roof Covering (Net),SQ,,,,`,
+  ].join('\n');
+
+  const preview = previewMaterialCatalogueCsvImport(
+    incomingCsv,
+    existingProjectEntries,
+    { [osbKey]: 'SF', [studKey]: 'EA', [roofKey]: 'SQ' },
+    '2026-12-30T15:00:00Z',
+    { preserveManualOverrides: true }
+  );
+  assert.equal(preview.counts.preservedManualOverrides, 1);
+  assert.equal(preview.counts.newEntries, 1);
+  assert.equal(preview.counts.skipped, 1);
+
+  const applied = buildAppliedPricingSnapshots({
+    existingProjectEntries,
+    applicableEntries: preview.applicableEntries,
+    sourceLabel: 'Published Retail Feed',
+    nowIso: '2026-12-30T15:00:00Z',
+    existingMasterEntries,
+  });
+
+  assert.equal(applied.appliedCount, 1);
+  assert.equal(applied.projectSnapshot.currency, 'CAD');
+  assert.equal(applied.projectSnapshot.lastImportSource, 'Published Retail Feed');
+  assert.equal(applied.projectSnapshot.lastImportedAt, '2026-12-30T15:00:00Z');
+  // Manual override protected, new retail rate applied, blank trade-quoted cell omitted (never $0)
+  assert.equal(applied.projectSnapshot.entries[osbKey]?.materialRate, 1.55);
+  assert.equal(applied.projectSnapshot.entries[osbKey]?.source, 'manual_override');
+  assert.equal(applied.projectSnapshot.entries[studKey]?.materialRate, 7.11);
+  assert.equal(applied.projectSnapshot.entries[roofKey], undefined);
+  // Master Catalogue merge retains unrelated Master entries while adding synced & project entries
+  assert.equal(applied.mergedMasterEntries[existingMasterOnlyKey]?.materialRate, 0.89);
+  assert.equal(applied.mergedMasterEntries[studKey]?.materialRate, 7.11);
+  assert.equal(applied.mergedMasterEntries[osbKey]?.materialRate, 1.55);
+  assert.equal(applied.mergedMasterEntries[roofKey], undefined);
+});
+
+test('RETAIL-SYNC-R1 UX polish: 30-day freshness helper gates on retailFeedConfigured and detects Tier 2 stale rates', () => {
+  const doc = makeWallAndCeilingDrywallDoc();
+  const report = buildProjectTakeoffReport(doc, { scopeMode: 'project' });
+  const studVariant = STANDARD_MATERIAL_CATALOGUE_VARIANTS.find(
+    (v) => v.materialVariantKey === 'lumber.wall_studs::2x6 spf wall studs::standard::wall framing studs::EA'
+  )!;
+  const nowMs = Date.parse('2026-12-31T12:00:00Z');
+
+  const staleSnapshot = {
+    currency: 'CAD' as const,
+    entries: {
+      [studVariant.materialVariantKey]: {
+        materialRate: 7.11,
+        unit: 'EA' as const,
+        source: 'csv_import' as const,
+        updatedAt: '2026-11-15', // 46 days old (> 30d)
+      },
+    },
+  };
+  const freshSnapshot = {
+    currency: 'CAD' as const,
+    entries: {
+      [studVariant.materialVariantKey]: {
+        materialRate: 7.25,
+        unit: 'EA' as const,
+        source: 'csv_import' as const,
+        updatedAt: '2026-12-20', // 11 days old (<= 30d)
+      },
+    },
+  };
+
+  // Hidden when retail feed is not configured
+  assert.equal(countStalePricedProjectItems(report.rows, staleSnapshot, false, nowMs), 0);
+  // Surfaced when retail feed is configured and at least one priced project item is >30 days old
+  assert.ok(countStalePricedProjectItems(report.rows, staleSnapshot, true, nowMs) >= 1);
+  // Cleared once rates are within 30 days
+  assert.equal(countStalePricedProjectItems(report.rows, freshSnapshot, true, nowMs), 0);
+});
+
+test('WETROOM-R1 C.2 reporting & catalogue: waterproofing collision fix, all 21 appended variants resolve via Tier 2 with 0 unmapped rows, and 20-column TIG CSV contract intact', () => {
+  // 1. Waterproofing collision fix verification
+  const fndWp = resolveMaterialCatalogueDefinition('foundation.waterproofing.membrane', 'SF', false);
+  assert.equal(fndWp.tradePackageId, 'foundation_concrete');
+  assert.equal(fndWp.catalogueKey, 'foundation.waterproofing');
+
+  const kerdiWp = resolveMaterialCatalogueDefinition('floor.wetroom.waterproofing.kerdi.sf', 'SF', false);
+  assert.equal(kerdiWp.tradePackageId, 'drywall_finishes');
+  assert.equal(kerdiWp.catalogueKey, 'finishes.shower_waterproofing');
+
+  const liquidWp = resolveMaterialCatalogueDefinition('floor.wetroom.waterproofing.liquid.sf', 'SF', false);
+  assert.equal(liquidWp.tradePackageId, 'drywall_finishes');
+  assert.equal(liquidWp.catalogueKey, 'finishes.shower_waterproofing');
+
+  // 2. Build a Floor workspace exercising every wet-room / tile / custom shower variant
+  const state = createBlankProject();
+  state.nodes = [
+    { id: 'n1', x: 0, y: 0 }, { id: 'n2', x: 12, y: 0 }, { id: 'n3', x: 12, y: 10 }, { id: 'n4', x: 0, y: 10 },
+    { id: 'n5', x: 20, y: 0 }, { id: 'n6', x: 20, y: 10 },
+  ];
+  state.walls = [
+    { id: 'w1', startNodeId: 'n1', endNodeId: 'n2', thickness: 0.5, height: 9, wallType: 'exterior_2x6' },
+    { id: 'w2', startNodeId: 'n2', endNodeId: 'n3', thickness: 0.375, height: 9, wallType: 'interior_2x4' },
+    { id: 'w3', startNodeId: 'n3', endNodeId: 'n4', thickness: 0.5, height: 9, wallType: 'exterior_2x6' },
+    { id: 'w4', startNodeId: 'n4', endNodeId: 'n1', thickness: 0.5, height: 9, wallType: 'exterior_2x6' },
+    { id: 'w5', startNodeId: 'n2', endNodeId: 'n5', thickness: 0.5, height: 9, wallType: 'exterior_2x6' },
+    { id: 'w6', startNodeId: 'n5', endNodeId: 'n6', thickness: 0.5, height: 9, wallType: 'exterior_2x6' },
+    { id: 'w7', startNodeId: 'n6', endNodeId: 'n3', thickness: 0.5, height: 9, wallType: 'exterior_2x6' },
+  ];
+  state.rooms = [
+    {
+      id: 'rm_ensuite',
+      name: 'Primary Ensuite',
+      nodeIds: ['n1', 'n2', 'n3', 'n4'],
+      wallIds: ['w1', 'w2', 'w3', 'w4'],
+      points: [{ x: 0, y: 0 }, { x: 12, y: 0 }, { x: 12, y: 10 }, { x: 0, y: 10 }],
+      area: 120,
+      perimeter: 44,
+      centroid: { x: 6, y: 5 },
+      floorFinish: 'porcelain_tile',
+      tileUnderlaymentMode: 'ditra_heat',
+      heatedFloorCoveragePct: 80,
+      heatedFloorDedicated240v: true,
+      ceilingHeight: 9,
+    },
+    {
+      id: 'rm_guest_bath',
+      name: 'Guest Bath',
+      nodeIds: ['n2', 'n5', 'n6', 'n3'],
+      wallIds: ['w5', 'w6', 'w7', 'w2'],
+      points: [{ x: 12, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 10 }, { x: 12, y: 10 }],
+      area: 80,
+      perimeter: 36,
+      centroid: { x: 16, y: 5 },
+      floorFinish: 'porcelain_tile',
+      tileUnderlaymentMode: 'ditra_uncoupling',
+      ceilingHeight: 9,
+    },
+  ];
+  state.stamps = [
+    {
+      id: 'sh_1',
+      type: 'plumbing_shower',
+      x: 4,
+      y: 4,
+      parentType: 'room',
+      parentId: 'rm_ensuite',
+      showerMode: 'custom_tiled',
+      showerWidth: 5,
+      showerDepth: 3,
+      showerWallCount: 3,
+      showerTileHeight: 8,
+      showerTileCeiling: true,
+      showerPanType: 'custom_tiled',
+      showerDrainType: 'kerdi_square',
+      showerCurbType: 'curbed',
+      showerWaterproofing: 'kerdi_sheet',
+      showerIncludeTileEdge: true,
+      showerGlassType: 'door_inline',
+      showerGlassHeight: 6.5,
+      showerNicheCount: 1,
+      showerCornerShelfCount: 2,
+      showerBenchType: 'built_in_kerdi',
+    },
+    {
+      id: 'sh_2',
+      type: 'plumbing_shower',
+      x: 8,
+      y: 4,
+      parentType: 'room',
+      parentId: 'rm_ensuite',
+      showerMode: 'custom_tiled',
+      showerWidth: 4,
+      showerDepth: 3,
+      showerWallCount: 2,
+      showerTileHeight: 8,
+      showerPanType: 'custom_tiled',
+      showerDrainType: 'kerdi_line',
+      showerCurbType: 'barrier_free',
+      showerWaterproofing: 'liquid_applied',
+      showerGlassType: 'corner_90',
+      showerGlassHeight: 7,
+      showerBenchType: 'folding_teak',
+    },
+    {
+      id: 'sh_3',
+      type: 'plumbing_shower',
+      x: 16,
+      y: 5,
+      parentType: 'room',
+      parentId: 'rm_guest_bath',
+      showerMode: 'custom_tiled',
+      showerWidth: 5,
+      showerDepth: 3,
+      showerPanType: 'prefab_pan',
+      showerWaterproofing: 'kerdi_sheet',
+      showerGlassType: 'fixed_panel',
+      showerGlassHeight: 6.5,
+    },
+  ];
+
+  const doc = replaceWorkspaceGeometry(createProjectDocument(createBlankProject(), 'ws-wetroom'), 'ws-wetroom', state);
+  const report = buildProjectTakeoffReport(doc, { scopeMode: 'project' });
+  assert.ok(report.rows.length > 0);
+  assert.ok(
+    report.rows.every((r) => r.isMapped && !r.materialVariantKey.startsWith('unmapped::')),
+    'All wet-room & shower takeoff rows must be mapped with zero unmapped:: keys'
+  );
+
+  // Price all 184 canonical variants and verify 100% completeness (including height-suffixed glass specs via Tier 2)
+  const entries: Record<string, { materialRate: number; unit: any; source: 'csv_import' }> = {};
+  for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
+    entries[v.materialVariantKey] = { materialRate: 25, unit: v.unit, source: 'csv_import' };
+  }
+  const pricing = evaluateTakeoffMaterialPricing(report.rows, { currency: 'CAD', entries });
+  assert.equal(pricing.completeness, 'complete');
+  assert.equal(pricing.unpricedRowCount, 0);
+
+  // Verify 20-column TIG CSV contract intact
+  const csv = generateTakeoffCsv({
+    report,
+    exportRows: report.rows,
+    totalVisibleRowCount: report.rows.length,
+    includePricing: true,
+    pricingSummary: pricing,
+    exportDateIso: '2026-12-31T12:00:00Z',
+  });
+  const header = csv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
+  assert.ok(header && header.split(',').length === 20, '20-column TIG CSV header must remain intact');
 });

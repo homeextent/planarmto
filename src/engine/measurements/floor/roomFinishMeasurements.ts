@@ -1,18 +1,43 @@
 import {
   CEILING_MULTIPLIERS,
   type Aperture,
+  type CadNode,
+  type CadWall,
   type CeilingType,
   type FloorFinish,
   type FloorplanState,
 } from '../../../types';
 import { calculateSignedPolygonArea, distance } from '../../cadMath';
 import type { FloorExteriorShell } from '../floorShell';
+import { resolveCustomShowerParams, resolveStampLocation } from './fixtureMeasurements';
 import { resolveCategoryId } from './floorCategoryRegistry';
 import type { FloorQuantityContribution } from './floorMeasurementTypes';
 import {
   computeRoomNetInteriorWallFaces,
   isFloorLevelBaseboardOpening,
 } from './wallMeasurements';
+
+/**
+ * Sums footprints (W × D SF) of all custom_tiled plumbing_shower stamps located in each room.
+ * Prefab showers do not deduct from room finish flooring.
+ */
+export function computeCustomShowerFootprintByRoomId(
+  state: FloorplanState,
+  shells: FloorExteriorShell[] = []
+): Map<string, number> {
+  const result = new Map<string, number>();
+  if (!state.stamps || state.stamps.length === 0 || state.rooms.length === 0) return result;
+  const wallById = new Map<string, CadWall>(state.walls.map((w) => [w.id, w]));
+  const nodeById = new Map<string, CadNode>(state.nodes.map((n) => [n.id, n]));
+  for (const st of state.stamps) {
+    if (st.type !== 'plumbing_shower' || st.showerMode !== 'custom_tiled') continue;
+    const { roomId } = resolveStampLocation(st, state, shells, wallById, nodeById);
+    if (!roomId) continue;
+    const { footprintSf } = resolveCustomShowerParams(st);
+    result.set(roomId, (result.get(roomId) ?? 0) + footprintSf);
+  }
+  return result;
+}
 
 const FLOOR_FINISH_SPEC_LABELS: Record<Exclude<FloorFinish, 'osb_subfloor_only'>, string> = {
   hardwood: 'Hardwood Flooring',
@@ -65,6 +90,7 @@ export function measureFloorRoomFinishes(
   }
 
   const { facesByRoomId, netPolygonByRoomId } = computeRoomNetInteriorWallFaces(state);
+  const customShowerFootprintByRoomId = computeCustomShowerFootprintByRoomId(state, shells);
 
   for (const room of state.rooms) {
     const netPoly = netPolygonByRoomId.get(room.id);
@@ -72,6 +98,9 @@ export function measureFloorRoomFinishes(
 
     const netFloorAreaSf = Math.abs(calculateSignedPolygonArea(netPoly));
     if (netFloorAreaSf <= 1e-9) continue;
+
+    const customShowerDeductSf = customShowerFootprintByRoomId.get(room.id) ?? 0;
+    const netRoomFloorSf = Math.max(0, netFloorAreaSf - customShowerDeductSf);
 
     const shellId = shellByRoomId.get(room.id);
     const source = { reference: `room:${room.id}`, note: room.name };
@@ -198,10 +227,14 @@ export function measureFloorRoomFinishes(
       });
     }
 
-    // Family 15: Finish Flooring (Net interior polygon area, excluding osb_subfloor_only)
-    if (room.floorFinish && room.floorFinish !== 'osb_subfloor_only') {
+    // Family 15: Finish Flooring (Net interior polygon area minus custom shower footprints, excluding osb_subfloor_only)
+    if (room.floorFinish && room.floorFinish !== 'osb_subfloor_only' && netRoomFloorSf > 1e-9) {
       const finishCode = `floor.finish.flooring.${room.floorFinish}.sf`;
       const finishSpec = FLOOR_FINISH_SPEC_LABELS[room.floorFinish] ?? room.floorFinish;
+      const floorBasis =
+        customShowerDeductSf > 1e-9
+          ? `net interior room polygon area (${netFloorAreaSf.toFixed(2)} SF) minus custom shower footprint (${customShowerDeductSf.toFixed(2)} SF)`
+          : 'net interior room polygon area (getNetInteriorPolygon)';
       rows.push({
         workspaceId,
         elementId: room.id,
@@ -213,14 +246,145 @@ export function measureFloorRoomFinishes(
         code: finishCode,
         categoryId: resolveCategoryId('15_finish_flooring', finishCode),
         unit: 'SF',
-        basis: 'net interior room polygon area (getNetInteriorPolygon)',
+        basis: floorBasis,
         source,
         status: 'measured',
-        quantity: netFloorAreaSf,
+        quantity: netRoomFloorSf,
         family: '15_finish_flooring',
         label: 'Finish Flooring',
         specification: finishSpec,
       });
+    }
+
+    // Family 15b: Room-Level Tile Underlayment & Radiant Heated Floor (strictly porcelain_tile; undefined -> 'none')
+    if (room.floorFinish === 'porcelain_tile') {
+      const underlaymentMode = room.tileUnderlaymentMode ?? 'none';
+
+      if (underlaymentMode === 'ditra_uncoupling' && netRoomFloorSf > 1e-9) {
+        const ditraCode = 'floor.wetroom.membrane.ditra.sf';
+        rows.push({
+          workspaceId,
+          elementId: room.id,
+          entityType: 'room',
+          shellId,
+          roomId: room.id,
+          physicalId: `room:${room.id}:ditra_membrane`,
+          assemblyId: 'wetroom:ditra_uncoupling',
+          code: ditraCode,
+          categoryId: resolveCategoryId('15b_wet_room_tile', ditraCode),
+          unit: 'SF',
+          basis:
+            customShowerDeductSf > 1e-9
+              ? `net tileable floor area (${netRoomFloorSf.toFixed(2)} SF after ${customShowerDeductSf.toFixed(2)} SF custom shower deduction)`
+              : `net tileable floor area (${netRoomFloorSf.toFixed(2)} SF)`,
+          source,
+          status: 'measured',
+          quantity: netRoomFloorSf,
+          family: '15b_wet_room_tile',
+          label: 'Tile Uncoupling Membrane',
+          specification: 'Schluter-DITRA Uncoupling Membrane',
+        });
+      }
+
+      if (underlaymentMode === 'ditra_heat') {
+        const rawPct =
+          room.heatedFloorCoveragePct !== undefined && Number.isFinite(room.heatedFloorCoveragePct)
+            ? room.heatedFloorCoveragePct
+            : 80;
+        const coveragePct = Math.min(100, Math.max(1, rawPct));
+
+        if (netRoomFloorSf > 1e-9) {
+          const ditraHeatCode = 'floor.wetroom.membrane.ditra_heat.sf';
+          rows.push({
+            workspaceId,
+            elementId: room.id,
+            entityType: 'room',
+            shellId,
+            roomId: room.id,
+            physicalId: `room:${room.id}:ditra_heat_membrane`,
+            assemblyId: 'wetroom:ditra_heat_membrane',
+            code: ditraHeatCode,
+            categoryId: resolveCategoryId('15b_wet_room_tile', ditraHeatCode),
+            unit: 'SF',
+            basis:
+              customShowerDeductSf > 1e-9
+                ? `net tileable floor area (${netRoomFloorSf.toFixed(2)} SF after ${customShowerDeductSf.toFixed(2)} SF custom shower deduction)`
+                : `net tileable floor area (${netRoomFloorSf.toFixed(2)} SF)`,
+            source,
+            status: 'measured',
+            quantity: netRoomFloorSf,
+            family: '15b_wet_room_tile',
+            label: 'Heated Floor Uncoupling Membrane',
+            specification: 'Schluter-DITRA-HEAT Uncoupling Membrane',
+          });
+
+          const cableAreaSf = netRoomFloorSf * (coveragePct / 100);
+          const cableCode = 'floor.wetroom.heating_cable.ditra_heat.sf';
+          rows.push({
+            workspaceId,
+            elementId: room.id,
+            entityType: 'room',
+            shellId,
+            roomId: room.id,
+            physicalId: `room:${room.id}:ditra_heat_cable`,
+            assemblyId: `wetroom:ditra_heat_cable:${coveragePct}`,
+            code: cableCode,
+            categoryId: resolveCategoryId('15b_wet_room_tile', cableCode),
+            unit: 'SF',
+            basis: `${coveragePct}% heated coverage × ${netRoomFloorSf.toFixed(2)} SF net tileable floor area`,
+            source,
+            status: 'measured',
+            quantity: cableAreaSf,
+            family: '15b_wet_room_tile',
+            label: 'Heated Floor Cable Coverage',
+            specification: 'Schluter-DITRA-HEAT Electric Heating Cable',
+          });
+        }
+
+        const thermoCode = 'floor.mep.electrical.radiant_thermostat.count';
+        rows.push({
+          workspaceId,
+          elementId: room.id,
+          entityType: 'room',
+          shellId,
+          roomId: room.id,
+          physicalId: `room:${room.id}:radiant_thermostat`,
+          assemblyId: 'electrical:radiant_thermostat',
+          code: thermoCode,
+          categoryId: resolveCategoryId('21_electrical_lighting', thermoCode),
+          unit: 'EA',
+          basis: `Schluter-DITRA-HEAT zone thermostat for ${room.name}`,
+          source,
+          status: 'measured',
+          quantity: 1,
+          family: '21_electrical_lighting',
+          label: 'Heated Floor Thermostats',
+          specification: 'Schluter-DITRA-HEAT Programmable Thermostat',
+        });
+
+        if (room.heatedFloorDedicated240v === true) {
+          const circuitCode = 'floor.mep.electrical.heated_floor_240v.count';
+          rows.push({
+            workspaceId,
+            elementId: room.id,
+            entityType: 'room',
+            shellId,
+            roomId: room.id,
+            physicalId: `room:${room.id}:heated_floor_240v`,
+            assemblyId: 'electrical:heated_floor_240v',
+            code: circuitCode,
+            categoryId: resolveCategoryId('21_electrical_lighting', circuitCode),
+            unit: 'EA',
+            basis: `opt-in 240V dedicated heated floor circuit callout for ${room.name}`,
+            source,
+            status: 'measured',
+            quantity: 1,
+            family: '21_electrical_lighting',
+            label: '240V Heated Floor Circuits',
+            specification: '240V Dedicated Heated Floor Circuit Callout',
+          });
+        }
+      }
     }
 
     // Family 16: Net Baseboard Trim (Net interior perimeter minus floor-level doors & cased openings, clamped >= 0 per wall)
