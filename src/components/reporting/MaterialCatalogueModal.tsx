@@ -345,7 +345,7 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
     const url = URL.createObjectURL(blob);
     const link = window.document.createElement('a');
     link.href = url;
-    link.download = `PlanarMTO_Material_Catalogue_${new Date().toISOString().split('T')[0]}.csv`;
+    link.download = 'catalog_planarmto_current.csv';
     window.document.body.appendChild(link);
     link.click();
     window.document.body.removeChild(link);
