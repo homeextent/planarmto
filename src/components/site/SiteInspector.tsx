@@ -9,7 +9,10 @@ import {
 import { projectedArea } from '../../engine/measurements/roofMeasurements';
 import {
   SITE_DECK_FOOTING_MODE_LABELS,
+  SITE_UTILITY_SERVICE_LABELS,
   computeDeckFramingGeometry,
+  getEnabledTrenchServices,
+  getSiteUtilityMaterialLabel,
   siteLineLength,
 } from '../../engine/measurements/site/siteMeasurements';
 import {
@@ -542,6 +545,33 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                             </span>
                           </div>
                         )}
+                        {(() => {
+                          const enabledSvcs = getEnabledTrenchServices(entity);
+                          if (enabledSvcs.length === 0) return null;
+                          return (
+                            <div className="pt-1 border-t border-slate-800 space-y-1">
+                              <div className="text-[11px] font-medium text-teal-300">
+                                {enabledSvcs.length >= 2
+                                  ? `Shared Utility Services (${enabledSvcs.length})`
+                                  : 'Utility Service Line'}
+                              </div>
+                              {enabledSvcs.map(({ service, material }) => (
+                                <div key={service} className="flex justify-between gap-2 text-[11px]">
+                                  <span className="text-slate-400 shrink-0">
+                                    {SITE_UTILITY_SERVICE_LABELS[service].short}
+                                  </span>
+                                  <span
+                                    className={`truncate text-right ${
+                                      material === null ? 'text-amber-300' : 'text-slate-200'
+                                    }`}
+                                  >
+                                    {getSiteUtilityMaterialLabel(service, material)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })()}
                       </>
                     )}
                     {entity.kind === 'siteLine' && entity.purpose === 'retainingWall' && (

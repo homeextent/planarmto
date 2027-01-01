@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowLeftRight } from 'lucide-react';
 import {
+  SITE_UTILITY_SERVICE_TYPES,
   getSiteLinePoints,
   type SiteEntity,
   type SiteExcavationPreset,
@@ -8,11 +9,18 @@ import {
   type SiteScopeApplicability,
   type SiteTrenchDepthMode,
   type SiteTrenchPreset,
+  type SiteTrenchSharedServicesSpec,
+  type SiteUtilityServiceMaterial,
+  type SiteUtilityServiceType,
 } from '../../engine/measurements/measurementTypes';
 import {
+  DEFAULT_SITE_UTILITY_SERVICE_MATERIAL,
   SITE_EXCAVATION_PRESET_LABELS,
   SITE_FILL_PRESET_LABELS,
   SITE_TRENCH_PRESET_LABELS,
+  SITE_UTILITY_SERVICE_LABELS,
+  SITE_UTILITY_SERVICE_MATERIALS,
+  getEnabledTrenchServices,
   siteLineLength,
 } from '../../engine/measurements/site/siteMeasurements';
 import { siteEntityLabel } from '../../engine/measurements/site/siteController';
@@ -74,6 +82,8 @@ export const SiteEarthworksCard: React.FC<SiteEarthworksCardProps> = ({
     isTrench && entities.length === 1 && primary.kind === 'siteLine'
       ? getSiteLinePoints(primary)
       : null;
+  const enabledTrenchServices = isTrench ? getEnabledTrenchServices(primary) : [];
+  const hasUnspecifiedService = enabledTrenchServices.some((s) => s.material === null);
 
   const summaryBits: string[] = [];
   if (isTrench) {
@@ -88,6 +98,14 @@ export const SiteEarthworksCard: React.FC<SiteEarthworksCardProps> = ({
       );
     } else {
       summaryBits.push(`D ${formatSiteDepthDisplay(depthFt, false, metric)}`);
+    }
+    if (enabledTrenchServices.length >= 2) {
+      summaryBits.push(`Shared (${enabledTrenchServices.length} svc)`);
+    } else if (enabledTrenchServices.length === 1) {
+      summaryBits.push(SITE_UTILITY_SERVICE_LABELS[enabledTrenchServices[0].service].short);
+    }
+    if (hasUnspecifiedService) {
+      summaryBits.push('Material needed');
     }
   } else {
     summaryBits.push(`Depth ${formatSiteDepthDisplay(depthFt, shallowExcavation, metric)}`);
@@ -330,6 +348,131 @@ export const SiteEarthworksCard: React.FC<SiteEarthworksCardProps> = ({
                 />
               </div>
             )}
+
+            {/* Shared Utility Service Lines */}
+            <div className="pt-2 border-t border-slate-800 space-y-2" aria-label="Shared utility services">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold uppercase tracking-wider text-teal-300">
+                  Shared Utility Services
+                </span>
+                {enabledTrenchServices.length >= 2 && (
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-teal-950/80 border border-teal-500/40 text-teal-300 font-semibold">
+                    Shared Trench ({enabledTrenchServices.length})
+                  </span>
+                )}
+              </div>
+              <p className="text-[10px] text-slate-400 leading-snug">
+                Excavation (CY) is counted once per trench. Each checked service adds its pipe/conduit run (LF) along the trench centerline.
+              </p>
+              <div className="space-y-1.5">
+                {SITE_UTILITY_SERVICE_TYPES.map((service: SiteUtilityServiceType) => {
+                  const meta = SITE_UTILITY_SERVICE_LABELS[service];
+                  const entry = primary.site?.sharedServices?.[service];
+                  const checked = Boolean(entry?.enabled);
+                  const currentMaterial = entry?.material ?? null;
+                  const materialOptions = SITE_UTILITY_SERVICE_MATERIALS[service] as ReadonlyArray<{
+                    value: SiteUtilityServiceMaterial;
+                    label: string;
+                  }>;
+
+                  const toggleService = (nextEnabled: boolean) => {
+                    onUpdateEntities(ids, (ent) => {
+                      if (ent.kind !== 'siteLine' || ent.purpose !== 'trench') return ent;
+                      const prevShared: SiteTrenchSharedServicesSpec = ent.site?.sharedServices ?? {};
+                      const prevEntry = prevShared[service];
+                      const nextMaterial =
+                        prevEntry !== undefined
+                          ? prevEntry.material
+                          : DEFAULT_SITE_UTILITY_SERVICE_MATERIAL[service];
+                      const nextShared: SiteTrenchSharedServicesSpec = {
+                        ...prevShared,
+                        [service]: {
+                          enabled: nextEnabled,
+                          material: nextMaterial,
+                        },
+                      };
+                      return {
+                        ...ent,
+                        site: {
+                          version: 1,
+                          preset: (ent.site?.preset as SiteTrenchPreset | undefined) ?? 'general',
+                          ...ent.site,
+                          sharedServices: nextShared,
+                        },
+                      };
+                    });
+                  };
+
+                  const changeMaterial = (rawValue: string) => {
+                    const nextMaterial = (rawValue === '' ? null : rawValue) as SiteUtilityServiceMaterial | null;
+                    onUpdateEntities(ids, (ent) => {
+                      if (ent.kind !== 'siteLine' || ent.purpose !== 'trench') return ent;
+                      const prevShared: SiteTrenchSharedServicesSpec = ent.site?.sharedServices ?? {};
+                      const nextShared: SiteTrenchSharedServicesSpec = {
+                        ...prevShared,
+                        [service]: {
+                          enabled: true,
+                          material: nextMaterial,
+                        },
+                      };
+                      return {
+                        ...ent,
+                        site: {
+                          version: 1,
+                          preset: (ent.site?.preset as SiteTrenchPreset | undefined) ?? 'general',
+                          ...ent.site,
+                          sharedServices: nextShared,
+                        },
+                      };
+                    });
+                  };
+
+                  return (
+                    <div
+                      key={service}
+                      className={`rounded-md border px-2 py-1.5 space-y-1.5 ${
+                        checked
+                          ? 'border-teal-700/60 bg-slate-900/80'
+                          : 'border-slate-800 bg-slate-950/50'
+                      }`}
+                    >
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          aria-label={`Include ${meta.label}`}
+                          checked={checked}
+                          onChange={(e) => toggleService(e.target.checked)}
+                          className="rounded border-slate-600 bg-slate-800 text-teal-500 cursor-pointer"
+                        />
+                        <span className="text-[11px] font-medium text-slate-200">{meta.label}</span>
+                      </label>
+                      {checked && (
+                        <div className="space-y-1 pl-5">
+                          <select
+                            aria-label={meta.materialLabel}
+                            value={currentMaterial ?? ''}
+                            onChange={(e) => changeMaterial(e.target.value)}
+                            className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-[11px] text-slate-100"
+                          >
+                            <option value="">Unspecified (Select material…)</option>
+                            {materialOptions.map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                          {currentMaterial === null && (
+                            <div className="text-[10px] text-amber-300">
+                              Select material to quantify LF (not masked as 0).
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </>
         )}
 

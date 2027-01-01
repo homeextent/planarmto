@@ -24,6 +24,7 @@
  */
 
 import {
+  SITE_UTILITY_SERVICE_TYPES,
   getSiteLinePoints,
   validateContributionSet,
   validateSpecialistEntities,
@@ -44,10 +45,17 @@ import {
   type SiteExcavationPreset,
   type SiteFencePreset,
   type SiteFillPreset,
+  type SiteGasServiceMaterial,
   type SiteHardscapePreset,
+  type SiteHydroServiceMaterial,
   type SiteLandscapePreset,
   type SiteRetainingWallPreset,
+  type SiteSanitaryServiceMaterial,
+  type SiteStormServiceMaterial,
   type SiteTrenchPreset,
+  type SiteUtilityServiceMaterial,
+  type SiteUtilityServiceType,
+  type SiteWaterServiceMaterial,
 } from '../measurementTypes';
 import { projectedArea, simplePolygon } from '../roofMeasurements';
 
@@ -90,11 +98,101 @@ export const SITE_TRENCH_PRESET_LABELS: Record<
     length: 'Utility Trench Run — Hydro / Gas',
   },
   general: {
-    short: 'General Trench',
+    short: 'General Utility Trench',
     volume: 'General Trench Excavation',
     length: 'General Trench Run',
   },
 };
+
+export const SITE_UTILITY_SERVICE_LABELS: Record<
+  SiteUtilityServiceType,
+  { label: string; short: string; materialLabel: string }
+> = {
+  water: { label: 'Water Service', short: 'Water', materialLabel: 'Water pipe material' },
+  sanitary: { label: 'Sanitary Sewer', short: 'Sanitary', materialLabel: 'Sanitary pipe material' },
+  storm: { label: 'Storm Sewer', short: 'Storm', materialLabel: 'Storm pipe material' },
+  hydro: { label: 'Hydro / Electrical', short: 'Hydro', materialLabel: 'Hydro conduit / cable' },
+  gas: { label: 'Gas Service', short: 'Gas', materialLabel: 'Gas pipe material' },
+};
+
+export const SITE_UTILITY_SERVICE_MATERIALS: {
+  water: ReadonlyArray<{ value: SiteWaterServiceMaterial; label: string }>;
+  sanitary: ReadonlyArray<{ value: SiteSanitaryServiceMaterial; label: string }>;
+  storm: ReadonlyArray<{ value: SiteStormServiceMaterial; label: string }>;
+  hydro: ReadonlyArray<{ value: SiteHydroServiceMaterial; label: string }>;
+  gas: ReadonlyArray<{ value: SiteGasServiceMaterial; label: string }>;
+} = {
+  water: [
+    { value: 'pex_a_1', label: '1" PEX-A Municipal Water Service Pipe' },
+    { value: 'copper_type_k_1', label: '1" Type K Soft Copper Water Service Pipe' },
+    { value: 'copper_type_k_3_4', label: '3/4" Type K Soft Copper Water Service Pipe' },
+    { value: 'hdpe_1', label: '1" HDPE Poly Water Service Pipe' },
+  ],
+  sanitary: [
+    { value: 'abs_dwv_4', label: '4" ABS DWV Sanitary Sewer Pipe' },
+    { value: 'pvc_sdr35_4', label: '4" PVC SDR-35 Sanitary Sewer Pipe' },
+    { value: 'pvc_sdr35_6', label: '6" PVC SDR-35 Sanitary Sewer Pipe' },
+  ],
+  storm: [
+    { value: 'pvc_sdr35_4', label: '4" PVC SDR-35 Storm Sewer Pipe' },
+    { value: 'pvc_sdr35_6', label: '6" PVC SDR-35 Storm Sewer Pipe' },
+    { value: 'corrugated_hdpe_4', label: '4" Solid Corrugated HDPE Storm Pipe' },
+  ],
+  hydro: [
+    { value: 'pvc_conduit_2_sch40', label: '2" Rigid PVC Electrical Conduit (Sch 40)' },
+    { value: 'pvc_conduit_3_sch40', label: '3" Rigid PVC Electrical Conduit (Sch 40)' },
+    { value: 'teck90_200a', label: 'TECK90 Direct-Burial Service Cable (200A)' },
+  ],
+  gas: [
+    { value: 'pe_gas_1', label: '1" MDPE Yellow Polyethylene Gas Pipe' },
+    { value: 'pe_gas_1_25', label: '1-1/4" MDPE Yellow Polyethylene Gas Pipe' },
+  ],
+};
+
+export const DEFAULT_SITE_UTILITY_SERVICE_MATERIAL: {
+  water: SiteWaterServiceMaterial;
+  sanitary: SiteSanitaryServiceMaterial;
+  storm: SiteStormServiceMaterial;
+  hydro: SiteHydroServiceMaterial;
+  gas: SiteGasServiceMaterial;
+} = {
+  water: 'pex_a_1',
+  sanitary: 'abs_dwv_4',
+  storm: 'pvc_sdr35_4',
+  hydro: 'pvc_conduit_2_sch40',
+  gas: 'pe_gas_1',
+};
+
+export function getSiteUtilityMaterialLabel(
+  service: SiteUtilityServiceType,
+  material: SiteUtilityServiceMaterial | null
+): string {
+  if (material === null) return 'Unspecified';
+  const list = SITE_UTILITY_SERVICE_MATERIALS[service] as ReadonlyArray<{
+    value: string;
+    label: string;
+  }>;
+  return list.find((item) => item.value === material)?.label ?? material;
+}
+
+export interface EnabledTrenchService {
+  service: SiteUtilityServiceType;
+  material: SiteUtilityServiceMaterial | null;
+}
+
+export function getEnabledTrenchServices(entity: SiteEntity): EnabledTrenchService[] {
+  if (entity.kind !== 'siteLine' || entity.purpose !== 'trench') return [];
+  const ss = entity.site?.sharedServices;
+  if (!ss) return [];
+  const enabled: EnabledTrenchService[] = [];
+  for (const service of SITE_UTILITY_SERVICE_TYPES) {
+    const entry = ss[service];
+    if (entry?.enabled) {
+      enabled.push({ service, material: entry.material });
+    }
+  }
+  return enabled;
+}
 
 export const SITE_FILL_PRESET_LABELS: Record<SiteFillPreset, string> = {
   native_backfill: 'Native Backfill',
@@ -304,6 +402,28 @@ export const SITE_CODE_SPECIFICATIONS: Record<string, string> = {
   'site.deck.framing.post.6x6_pt.ea': '6x6 PT Deck Support Post',
   'site.deck.pier.sonotube.ea': 'Concrete Sonotube Deck Pier Form',
   'site.deck.pier.concrete.cy': 'Poured Concrete — Deck Sonotube Piers',
+
+  // Shared Utility Trench Service Lines
+  'site.utility.water.copper_type_k_3_4.lf': '3/4" Type K Soft Copper Water Service Pipe',
+  'site.utility.water.copper_type_k_1.lf': '1" Type K Soft Copper Water Service Pipe',
+  'site.utility.water.pex_a_1.lf': '1" PEX-A Municipal Water Service Pipe',
+  'site.utility.water.hdpe_1.lf': '1" HDPE Poly Water Service Pipe',
+  'site.utility.water.unspecified.lf': 'Water Service Line (Material Unspecified)',
+  'site.utility.sanitary.abs_dwv_4.lf': '4" ABS DWV Sanitary Sewer Pipe',
+  'site.utility.sanitary.pvc_sdr35_4.lf': '4" PVC SDR-35 Sanitary Sewer Pipe',
+  'site.utility.sanitary.pvc_sdr35_6.lf': '6" PVC SDR-35 Sanitary Sewer Pipe',
+  'site.utility.sanitary.unspecified.lf': 'Sanitary Sewer Line (Material Unspecified)',
+  'site.utility.storm.pvc_sdr35_4.lf': '4" PVC SDR-35 Storm Sewer Pipe',
+  'site.utility.storm.pvc_sdr35_6.lf': '6" PVC SDR-35 Storm Sewer Pipe',
+  'site.utility.storm.corrugated_hdpe_4.lf': '4" Solid Corrugated HDPE Storm Pipe',
+  'site.utility.storm.unspecified.lf': 'Storm Sewer Line (Material Unspecified)',
+  'site.utility.hydro.pvc_conduit_2_sch40.lf': '2" Rigid PVC Electrical Conduit (Sch 40)',
+  'site.utility.hydro.pvc_conduit_3_sch40.lf': '3" Rigid PVC Electrical Conduit (Sch 40)',
+  'site.utility.hydro.teck90_200a.lf': 'TECK90 Direct-Burial Service Cable (200A)',
+  'site.utility.hydro.unspecified.lf': 'Hydro / Electrical Service Line (Material Unspecified)',
+  'site.utility.gas.pe_gas_1.lf': '1" MDPE Yellow Polyethylene Gas Pipe',
+  'site.utility.gas.pe_gas_1_25.lf': '1-1/4" MDPE Yellow Polyethylene Gas Pipe',
+  'site.utility.gas.unspecified.lf': 'Gas Service Line (Material Unspecified)',
 };
 
 const SITE_INFORMATIONAL_CODES = new Set<string>([
@@ -806,6 +926,30 @@ export function measureSite(
           } else {
             const volumeCy = (lengthFt * e.widthFt! * e.depthFt!) / 27;
             add(e, volumeCode, 'CY', 'trench length × width × depth', volumeCy);
+          }
+        }
+
+        // Opt-in Shared Utility Trench Service Lines — zero double-excavation; each enabled
+        // service emits its own linear pipe/conduit LF along the traced trench centerline.
+        const enabledServices = getEnabledTrenchServices(e);
+        if (enabledServices.length > 0) {
+          const serviceBasis =
+            enabledServices.length >= 2
+              ? 'shared utility trench centreline pipe/conduit run'
+              : 'utility trench centreline pipe/conduit run';
+          for (const { service, material } of enabledServices) {
+            if (material === null) {
+              add(
+                e,
+                `site.utility.${service}.unspecified.lf`,
+                'LF',
+                serviceBasis,
+                null,
+                `Select ${SITE_UTILITY_SERVICE_LABELS[service].label} material`
+              );
+            } else {
+              add(e, `site.utility.${service}.${material}.lf`, 'LF', serviceBasis, lengthFt);
+            }
           }
         }
         continue;

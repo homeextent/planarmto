@@ -558,3 +558,115 @@ test('Priority 1 Deck Framing: persists optional SiteDeckFramingSpec under schem
  badLatch.site.deckFraming.guardrailAutoApplied = 1;
  assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badLatch]), /invalid site deck framing spec/);
 });
+
+test('Schema v3 persists additive site trench sharedServices and strictly validates service keys, material enums, and trench-only ownership', () => {
+ const baseDoc = selectWorkspace(multi(), 'site-a');
+
+ const validTrench: any = {
+  id: 'trench-shared-1',
+  physicalId: 'trench-shared-1',
+  assemblyId: 'trench-shared-1',
+  source: { reference: 'General Utility Trench' },
+  kind: 'siteLine',
+  purpose: 'trench',
+  start: { x: 0, y: 0 },
+  end: { x: 40, y: 0 },
+  widthFt: 3,
+  depthFt: 4,
+  depthMode: 'uniform',
+  scopeApplicability: { status: 'included' },
+  site: {
+   version: 1,
+   preset: 'general',
+   sharedServices: {
+    water: { enabled: true, material: 'copper_type_k_1' },
+    sanitary: { enabled: true, material: 'pvc_sdr35_4' },
+    storm: { enabled: false, material: 'pvc_sdr35_4' },
+    hydro: { enabled: true, material: 'pvc_conduit_2_sch40' },
+    gas: { enabled: true, material: null },
+   },
+  },
+ };
+
+ const saved = replaceSpecialistEntities(baseDoc, 'site-a', [validTrench]);
+ assert.equal(saved.schemaVersion, 3);
+ const restored = deserializeProjectDocument(serializeProjectDocument(saved));
+ assert.deepEqual(restored, saved);
+
+ // Legacy single-preset trench with omitted sharedServices loads & saves untouched
+ const legacyTrench: any = {
+  ...structuredClone(validTrench),
+  id: 'trench-legacy-1',
+  physicalId: 'trench-legacy-1',
+  assemblyId: 'trench-legacy-1',
+  site: { version: 1, preset: 'water' },
+ };
+ const savedLegacy = replaceSpecialistEntities(baseDoc, 'site-a', [legacyTrench]);
+ assert.deepEqual(deserializeProjectDocument(serializeProjectDocument(savedLegacy)), savedLegacy);
+
+ // Reject unknown service key
+ const badServiceKey = structuredClone(validTrench);
+ badServiceKey.site.sharedServices.telecom = { enabled: true, material: 'pvc_conduit_2_sch40' };
+ assert.throws(
+  () => replaceSpecialistEntities(baseDoc, 'site-a', [badServiceKey]),
+  /invalid site trench shared services spec/
+ );
+
+ // Reject invalid material enum
+ const badMaterial = structuredClone(validTrench);
+ badMaterial.site.sharedServices.water = { enabled: true, material: 'pvc_fake' };
+ assert.throws(
+  () => replaceSpecialistEntities(baseDoc, 'site-a', [badMaterial]),
+  /invalid site trench shared services spec/
+ );
+
+ // Reject cross-service material mismatch (sanitary ABS material placed on water service)
+ const crossServiceMat = structuredClone(validTrench);
+ crossServiceMat.site.sharedServices.water = { enabled: true, material: 'abs_dwv_4' };
+ assert.throws(
+  () => replaceSpecialistEntities(baseDoc, 'site-a', [crossServiceMat]),
+  /invalid site trench shared services spec/
+ );
+
+ // Reject missing material property (undefined instead of null or enum)
+ const missingMaterial = structuredClone(validTrench);
+ missingMaterial.site.sharedServices.gas = { enabled: true };
+ assert.throws(
+  () => replaceSpecialistEntities(baseDoc, 'site-a', [missingMaterial]),
+  /invalid site trench shared services spec/
+ );
+
+ // Reject non-boolean enabled
+ const badEnabled = structuredClone(validTrench);
+ badEnabled.site.sharedServices.hydro = { enabled: 'yes', material: 'pvc_conduit_2_sch40' };
+ assert.throws(
+  () => replaceSpecialistEntities(baseDoc, 'site-a', [badEnabled]),
+  /invalid site trench shared services spec/
+ );
+
+ // Reject unknown extra property inside service entry
+ const extraProp = structuredClone(validTrench);
+ extraProp.site.sharedServices.water = { enabled: true, material: 'pex_a_1', fittings: 4 };
+ assert.throws(
+  () => replaceSpecialistEntities(baseDoc, 'site-a', [extraProp]),
+  /invalid site trench shared services spec/
+ );
+
+ // Reject sharedServices attached to non-trench siteLine (e.g., fence)
+ const nonTrenchLine: any = {
+  ...structuredClone(validTrench),
+  purpose: 'fence',
+  widthFt: undefined,
+  depthFt: undefined,
+  depthMode: undefined,
+  site: {
+   version: 1,
+   preset: 'wood_privacy',
+   sharedServices: { water: { enabled: true, material: 'pex_a_1' } },
+  },
+ };
+ assert.throws(
+  () => replaceSpecialistEntities(baseDoc, 'site-a', [nonTrenchLine]),
+  /invalid site trench shared services spec/
+ );
+});

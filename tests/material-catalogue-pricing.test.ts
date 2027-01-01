@@ -398,7 +398,7 @@ test('RETAIL-SYNC-R1: preserveManualOverrides protects manual_override entries w
   assert.equal(overwritePreview.applicableEntries[keyManual]?.materialRate, 0.98);
 });
 
-test('RETAIL-SYNC-R1: 198-row Ontario retail CSV (114 original + 43 Site C1D-A/B + 6 Foundation CMU/Piers + 21 Floor Wet-Room/Tile + 14 Site Deck Framing/Piers, 10 HD priced + 188 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
+test('RETAIL-SYNC-R1: 213-row Ontario retail CSV (198 preserved + 15 Site Shared Utility Service Lines, 10 HD priced + 203 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
   const hdSampleRates: Record<string, { rate: number; sku: string }> = {
     'lumber.subfloor_sheathing::3/4" t&g osb subfloor::standard::floor subfloor decking::SF': { rate: 0.98, sku: '1000427607' },
     'lumber.subfloor_sheathing::3/4" t&g plywood subfloor::standard::floor subfloor decking::SF': { rate: 1.92, sku: '1000404057' },
@@ -452,12 +452,30 @@ test('RETAIL-SYNC-R1: 198-row Ontario retail CSV (114 original + 43 Site C1D-A/B
     { preserveManualOverrides: true }
   );
 
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 198);
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 213);
   assert.equal(preview.counts.newEntries, 10);
-  assert.equal(preview.counts.skipped, 188);
+  assert.equal(preview.counts.skipped, 203);
   assert.equal(preview.counts.unitMismatches, 0);
   assert.equal(preview.counts.preservedManualOverrides, 0);
   assert.equal(Object.keys(preview.applicableEntries).length, 10);
+
+  // Tier 2 resolver maps all 15 utility service SKUs cleanly and rejects .unspecified.lf (never silent $0)
+  const tier2Copper = resolveStandardCatalogueVariantForRow({
+    materialVariantKey: 'synthetic::copper-test',
+    catalogueKey: 'site.utility.water',
+    specification: '1" Type K Soft Copper Water Service Pipe',
+    pricingBasisUnit: 'LF',
+    sourceProvenance: [{ specialistCode: 'site.utility.water.copper_type_k_1.lf' }],
+  });
+  assert.equal(tier2Copper?.specialistCode, 'site.utility.water.copper_type_k_1.lf');
+  const tier2Unspec = resolveStandardCatalogueVariantForRow({
+    materialVariantKey: 'synthetic::unspec-test',
+    catalogueKey: 'site.utility.gas',
+    specification: 'Gas Service Line (Material Unspecified)',
+    pricingBasisUnit: 'LF',
+    sourceProvenance: [{ specialistCode: 'site.utility.gas.unspecified.lf' }],
+  });
+  assert.equal(tier2Unspec, undefined);
 
   // Backward-compatible 114-row retail feed CSV still imports cleanly with 0 mismatches
   const legacy114Csv = exportMaterialCatalogueCsv(

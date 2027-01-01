@@ -132,18 +132,31 @@ export const SiteQuantitiesPanel: React.FC<SiteQuantitiesPanelProps> = ({
                       className="px-3 py-2 flex items-center justify-between gap-2"
                     >
                       <div className="min-w-0">
-                        <div className="text-[11px] text-slate-200 truncate">
-                          {row.specification}
-                          {row.purchasingAttributes && (
-                            <span className="text-slate-400"> ({row.purchasingAttributes})</span>
-                          )}
-                          {row.heightFt !== undefined &&
-                            formatSiteFencePurchasingAttributes(row.heightFt, metric) && (
-                              <span className="text-slate-400">
-                                {' '}
-                                ({formatSiteFencePurchasingAttributes(row.heightFt, metric)})
-                              </span>
+                        <div className="text-[11px] text-slate-200 flex items-center gap-1.5 flex-wrap">
+                          <span className="truncate">
+                            {row.specification}
+                            {row.purchasingAttributes && (
+                              <span className="text-slate-400"> ({row.purchasingAttributes})</span>
                             )}
+                            {row.heightFt !== undefined &&
+                              formatSiteFencePurchasingAttributes(row.heightFt, metric) && (
+                                <span className="text-slate-400">
+                                  {' '}
+                                  ({formatSiteFencePurchasingAttributes(row.heightFt, metric)})
+                                </span>
+                              )}
+                          </span>
+                          {row.serviceOriginBadge && (
+                            <span
+                              className={`text-[9px] px-1.5 py-0.5 rounded border font-semibold shrink-0 ${
+                                row.serviceOriginBadge === 'Shared Trench'
+                                  ? 'bg-teal-950/80 border-teal-500/40 text-teal-300'
+                                  : 'bg-slate-800 border-slate-600 text-slate-300'
+                              }`}
+                            >
+                              {row.serviceOriginBadge}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[10px] text-slate-500 font-mono">
                           {row.code}
