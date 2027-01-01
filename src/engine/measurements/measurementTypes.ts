@@ -149,6 +149,9 @@ export type SiteDeckPostCountMode = 'spacing' | 'explicit';
 export type SiteDeckFootingMode = 'none' | 'concrete_sonotube' | 'foundation_helical';
 export type SiteDeckFramingSpec = {
   includeFraming: boolean;
+  heightAboveGroundFt?: number | null;
+  postHeightAuto?: boolean;
+  guardrailAutoApplied?: boolean;
   joistSize: SiteDeckJoistSize;
   joistSpacingInches: SiteDeckJoistSpacing;
   joistOrientation: SiteDeckJoistOrientation;
@@ -395,6 +398,9 @@ export function validateSpecialistEntities(type: string, entities: unknown): ass
         check(
           e.kind==='siteRegion'&&e.purpose==='deck'&&obj(df)&&
           typeof df.includeFraming==='boolean'&&
+          (df.heightAboveGroundFt===undefined||positiveOrMissing(df.heightAboveGroundFt))&&
+          (df.postHeightAuto===undefined||typeof df.postHeightAuto==='boolean')&&
+          (df.guardrailAutoApplied===undefined||typeof df.guardrailAutoApplied==='boolean')&&
           ['2x8_pt','2x10_pt','2x12_pt'].includes(df.joistSize)&&
           (df.joistSpacingInches===12||df.joistSpacingInches===16||df.joistSpacingInches===24)&&
           ['auto','perpendicular_to_ledger','parallel_to_ledger','x_axis','y_axis'].includes(df.joistOrientation)&&

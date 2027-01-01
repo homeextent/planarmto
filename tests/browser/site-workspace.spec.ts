@@ -532,3 +532,105 @@ test('Priority 1 Deck & Porch Structural Framing: opt-in SiteDeckCard controls, 
 
   expect(errors).toEqual([]);
 });
+
+test('Deck Height Above Ground: 16" default, Post Height auto-sync/override/reset, one-shot >= 24" Option B guardrail auto-flip, atomic Undo & Geometry readout', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  await page.goto('/');
+  await addSiteWorkspace(page, 'Site Deck Height');
+
+  const canvas = page.locator('canvas').first();
+  const palette = page.getByRole('complementary', { name: 'Site tool palette' });
+  const inspector = page.getByRole('complementary', { name: 'Site inspector' });
+
+  // 1. Trace a Rectangular Deck and classify Edge 1 as Ledger (leaving Edges 2..4 Open)
+  await palette.getByRole('button', { name: 'DECKS & RAILINGS', exact: true }).click();
+  await palette.getByRole('button', { name: 'Rectangular Deck', exact: true }).click();
+  await canvas.click({ position: { x: 200, y: 140 } });
+  await canvas.click({ position: { x: 440, y: 280 } });
+
+  const deckCard = inspector.locator('details[aria-label="Site deck card"]');
+  await expect(deckCard).toBeVisible();
+  await deckCard.locator('summary').click();
+
+  const edge1Group = deckCard.getByRole('group', { name: 'Deck edge 1 classification' });
+  await edge1Group.getByRole('button', { name: 'Ledger', exact: true }).click();
+
+  // 2. Enable Structural Framing -> defaults to 16" (1.33 ft) Height Above Ground, Auto Post Height, 6x6 PT, open edges untouched
+  await deckCard.getByLabel('Include deck structural framing', { exact: true }).check();
+  const heightInput = deckCard.getByLabel('Deck height above ground', { exact: true });
+  const postHeightInput = deckCard.getByLabel('Deck post height', { exact: true });
+  await expect(heightInput).toHaveValue('1.33');
+  await expect(postHeightInput).toHaveValue('1.33');
+  await expect(deckCard.getByLabel('Deck post size', { exact: true })).toHaveValue('6x6_pt');
+  await expect(deckCard.getByText('Auto', { exact: true })).toBeVisible();
+  await expect(deckCard.getByRole('status')).toHaveCount(0);
+
+  const snapDefault = siteOf(await siteSnapshot(page));
+  const deckDefault = snapDefault.find((e) => e.kind === 'siteRegion' && e.purpose === 'deck')!;
+  const edgesDefault = snapDefault.filter((e) => e.kind === 'siteLine' && e.parentId === deckDefault.id);
+  expect(edgesDefault.filter((e) => e.purpose === 'ledger').length).toBe(1);
+  expect(edgesDefault.filter((e) => e.purpose === 'open').length).toBe(3);
+
+  // 3. Raise Height Above Ground to 3 ft (>= 24") -> flips Open edges to Railing once, keeps Ledger, shows neutral status note, syncs Post Height
+  await heightInput.fill('3');
+  await expect(deckCard.getByRole('status')).toContainText(
+    'Guardrail threshold reached — open edges updated to railing'
+  );
+  await expect(postHeightInput).toHaveValue('3');
+  await expect(deckCard.getByLabel('Deck post size', { exact: true })).toHaveValue('6x6_pt');
+
+  const snapFlipped = siteOf(await siteSnapshot(page));
+  const edgesFlipped = snapFlipped.filter((e) => e.kind === 'siteLine' && e.parentId === deckDefault.id);
+  expect(edgesFlipped.filter((e) => e.purpose === 'ledger').length).toBe(1);
+  expect(edgesFlipped.filter((e) => e.purpose === 'railing').length).toBe(3);
+  expect(edgesFlipped.filter((e) => e.purpose === 'open').length).toBe(0);
+
+  // 4. Single Ctrl+Z atomically reverts BOTH height and auto-flipped edges back to Open
+  await heightInput.blur();
+  await page.keyboard.press('Control+z');
+  const snapUndone = siteOf(await siteSnapshot(page));
+  const deckUndone = snapUndone.find((e) => e.id === deckDefault.id)!;
+  const edgesUndone = snapUndone.filter((e) => e.kind === 'siteLine' && e.parentId === deckDefault.id);
+  expect(deckUndone.site?.deckFraming?.heightAboveGroundFt).toBeCloseTo(16 / 12, 4);
+  expect(edgesUndone.filter((e) => e.purpose === 'open').length).toBe(3);
+
+  // Re-enter 3 ft -> flips open edges again cleanly
+  await heightInput.fill('3');
+  await expect(deckCard.getByRole('status')).toContainText(
+    'Guardrail threshold reached — open edges updated to railing'
+  );
+  await deckCard.getByRole('button', { name: 'Dismiss guardrail status note', exact: true }).click();
+  await expect(deckCard.getByRole('status')).toHaveCount(0);
+
+  // 5. Manually set Edge 2 back to Open, then raise height to 4 ft -> Edge 2 stays Open (never re-flips)
+  const edge2Group = deckCard.getByRole('group', { name: 'Deck edge 2 classification' });
+  await edge2Group.getByRole('button', { name: 'Open', exact: true }).click();
+  await heightInput.fill('4');
+  await expect(deckCard.getByRole('status')).toHaveCount(0);
+  await expect(postHeightInput).toHaveValue('4');
+
+  const snapAfterManualOpen = siteOf(await siteSnapshot(page));
+  const edgesAfterManualOpen = snapAfterManualOpen.filter((e) => e.kind === 'siteLine' && e.parentId === deckDefault.id);
+  expect(edgesAfterManualOpen.filter((e) => e.purpose === 'open').length).toBe(1);
+  expect(edgesAfterManualOpen.filter((e) => e.purpose === 'railing').length).toBe(2);
+  expect(edgesAfterManualOpen.filter((e) => e.purpose === 'ledger').length).toBe(1);
+
+  // 6. Manual Post Height override shows Reset to auto, resists deck height changes, and 1-click Reset to auto re-syncs
+  await postHeightInput.fill('4.5');
+  const resetBtn = deckCard.getByRole('button', { name: 'Reset to auto', exact: true });
+  await expect(resetBtn).toBeVisible();
+  await heightInput.fill('5');
+  await expect(postHeightInput).toHaveValue('4.5');
+  await resetBtn.click();
+  await expect(postHeightInput).toHaveValue('5');
+  await expect(deckCard.getByText('Auto', { exact: true })).toBeVisible();
+
+  // 7. Geometry tab surfaces Deck Height Above Grade readout
+  await inspector.getByRole('tab', { name: 'Geometry', exact: true }).click();
+  await expect(inspector).toContainText('Deck Height Above Grade');
+  await expect(inspector).toContainText(`5'-0" (5 ft)`);
+
+  expect(errors).toEqual([]);
+});

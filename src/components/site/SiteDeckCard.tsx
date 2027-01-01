@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import type {
   SiteDeckBeamPlacement,
   SiteDeckBeamSpec,
@@ -31,7 +32,7 @@ import {
   isSiteDeckChildEdge,
   siteEntityLabel,
 } from '../../engine/measurements/site/siteController';
-import { formatSiteQuantity } from '../../engine/measurements/site/siteTakeoff';
+import { formatSiteFeetInches, formatSiteQuantity } from '../../engine/measurements/site/siteTakeoff';
 import { projectedArea } from '../../engine/measurements/roofMeasurements';
 import { SiteDimensionInput } from './SiteDimensionInput';
 
@@ -45,6 +46,10 @@ interface SiteDeckCardProps {
     entityIds: string[],
     updater: (entity: SiteEntity) => SiteEntity
   ) => void;
+  onUpdateDeckFraming: (
+    deckIds: string[],
+    patch: Partial<SiteDeckFramingSpec>
+  ) => number;
   onMarkOpenAsRailing: (deckIds: string[]) => void;
   onIdentifyEdges?: (edgeIds: string[]) => void;
 }
@@ -78,6 +83,7 @@ export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
   allEntities,
   metric,
   onUpdateEntities,
+  onUpdateDeckFraming,
   onMarkOpenAsRailing,
   onIdentifyEdges,
 }) => {
@@ -90,6 +96,7 @@ export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
     primaryFraming?.postCountOverride != null ? String(primaryFraming.postCountOverride) : ''
   );
   const [postCountFocused, setPostCountFocused] = useState(false);
+  const [guardrailNotice, setGuardrailNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (!postCountFocused) {
@@ -100,10 +107,17 @@ export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
   }, [primaryFraming?.postCountOverride, postCountFocused, primaryDeck?.id]);
 
   useEffect(() => {
+    setGuardrailNotice(null);
     return () => {
       identifyRef.current?.([]);
     };
   }, [primaryDeck?.id]);
+
+  useEffect(() => {
+    if (!guardrailNotice) return;
+    const timer = window.setTimeout(() => setGuardrailNotice(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [guardrailNotice]);
 
   const framingPreview = useMemo(() => {
     if (!primaryDeck || decks.length !== 1 || !primaryFraming?.includeFraming) return null;
@@ -117,27 +131,14 @@ export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
   const framing = primary.site?.deckFraming;
   const includeFraming = Boolean(framing?.includeFraming);
   const activeFraming: SiteDeckFramingSpec = framing ?? DEFAULT_SITE_DECK_FRAMING;
+  const heightAboveGroundFt = activeFraming.heightAboveGroundFt ?? null;
+  const isPostHeightAuto = framing ? framing.postHeightAuto === true : true;
 
   const updateFraming = (patch: Partial<SiteDeckFramingSpec>) => {
-    onUpdateEntities(deckIds, (ent) => {
-      if (ent.kind !== 'siteRegion' || ent.purpose !== 'deck') return ent;
-      const base: SiteDeckFramingSpec = ent.site?.deckFraming ?? {
-        ...DEFAULT_SITE_DECK_FRAMING,
-        includeFraming: true,
-      };
-      return {
-        ...ent,
-        site: {
-          version: 1,
-          preset: (ent.site?.preset as SiteDeckPreset | undefined) ?? 'pressure_treated_wood',
-          ...ent.site,
-          deckFraming: {
-            ...base,
-            ...patch,
-          },
-        },
-      };
-    });
+    const flippedCount = onUpdateDeckFraming(deckIds, patch);
+    if (flippedCount > 0) {
+      setGuardrailNotice('Guardrail threshold reached — open edges updated to railing');
+    }
   };
 
   const childEdges = getDeckChildEdges(allEntities, primary.id);
@@ -338,6 +339,41 @@ export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
             </div>
           ) : (
             <div className="space-y-2.5 pt-1 border-t border-slate-800/80">
+              {/* Height Above Ground (drives Post Height auto-sync and one-shot >= 24" guardrail auto-flip) */}
+              <div className="space-y-1.5">
+                <SiteDimensionInput
+                  label="Height Above Ground"
+                  ariaLabel="Deck height above ground"
+                  valueFt={heightAboveGroundFt}
+                  shallowSection={false}
+                  metric={metric}
+                  labelAccessory={
+                    !metric && heightAboveGroundFt !== null && Number.isFinite(heightAboveGroundFt) ? (
+                      <span className="text-[10px] font-mono text-slate-400">
+                        {formatSiteFeetInches(heightAboveGroundFt)}
+                      </span>
+                    ) : undefined
+                  }
+                  onChangeFt={(nextFt) => updateFraming({ heightAboveGroundFt: nextFt })}
+                />
+                {guardrailNotice && (
+                  <div
+                    role="status"
+                    className="flex items-start justify-between gap-2 rounded border border-sky-700/60 bg-slate-950/90 px-2 py-1.5 text-[10px] text-sky-200 leading-snug"
+                  >
+                    <span>{guardrailNotice}</span>
+                    <button
+                      type="button"
+                      aria-label="Dismiss guardrail status note"
+                      onClick={() => setGuardrailNotice(null)}
+                      className="text-slate-400 hover:text-slate-200 shrink-0"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+              </div>
+
               {/* Joist Member & Spacing (FloorPlatformCard ergonomics) */}
               <div className="grid grid-cols-2 gap-2">
                 <label className="block space-y-0.5">
@@ -517,6 +553,26 @@ export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
                   valueFt={activeFraming.postHeightFt}
                   shallowSection={false}
                   metric={metric}
+                  labelAccessory={
+                    isPostHeightAuto ? (
+                      <span
+                        title="Auto-synced from deck height above ground"
+                        className="text-[9px] font-medium px-1 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300"
+                      >
+                        Auto
+                      </span>
+                    ) : heightAboveGroundFt !== null ? (
+                      <button
+                        type="button"
+                        onClick={() => updateFraming({ postHeightAuto: true })}
+                        className="text-[9px] font-medium text-sky-300 hover:text-sky-200 underline underline-offset-2"
+                      >
+                        Reset to auto
+                      </button>
+                    ) : (
+                      <span className="text-[9px] text-slate-500">Manual</span>
+                    )
+                  }
                   onChangeFt={(nextFt) => updateFraming({ postHeightFt: nextFt })}
                 />
               </div>

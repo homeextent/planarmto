@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import {
   DEFAULT_SITE_DECK_FRAMING,
+  SITE_DECK_DEFAULT_HEIGHT_ABOVE_GROUND_FT,
+  SITE_DECK_GUARDRAIL_THRESHOLD_FT,
   computeDeckFramingGeometry,
   measureSite,
   siteLineLength,
@@ -31,6 +33,7 @@ import {
   setSiteDeckEdgePurpose,
   siteRegionDepthUsesShallowUnits,
   translateSiteEntities,
+  updateSiteDeckFraming,
   updateSiteEntities,
 } from '../src/engine/measurements/site/siteController';
 import {
@@ -1389,4 +1392,156 @@ test('Priority 1 Deck & Porch Structural Framing: opt-in ledger-attached & rotat
   });
   const csvHeader = csv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
   assert.ok(csvHeader && csvHeader.split(',').length === 20);
+});
+
+test('Deck Height Above Ground: 16" default, Post Height auto-sync/override/reset, legacy PR #86 preservation & one-shot >= 24" Option B guardrail auto-flip', () => {
+  assert.ok(Math.abs(SITE_DECK_DEFAULT_HEIGHT_ABOVE_GROUND_FT - 16 / 12) < 1e-12);
+  assert.equal(SITE_DECK_GUARDRAIL_THRESHOLD_FT, 2);
+
+  // 1. Newly traced surface-only deck omits deckFraming completely
+  const commit = commitSiteDeck(
+    [],
+    rect(0, 0, 20, 12),
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, deckPreset: 'pressure_treated_wood' },
+    nextId
+  );
+  let entities = commit.entities;
+  const deckId = commit.selectedIds[0];
+  const initialDeck = entities.find((e) => e.id === deckId)!;
+  assert.equal(initialDeck.site?.deckFraming, undefined);
+
+  // Classify Edge 1 as Ledger; Edges 2..4 remain Open
+  const initialEdges = getDeckChildEdges(entities, deckId);
+  entities = setSiteDeckEdgePurpose(entities, initialEdges[0].id, 'ledger');
+
+  // 2. Newly enabling Structural Framing initializes 16" height, synced post height, 6x6 PT default, and does NOT flip open edges
+  const enabledRes = updateSiteDeckFraming(entities, [deckId], { includeFraming: true });
+  assert.equal(enabledRes.guardrailFlippedCount, 0);
+  entities = enabledRes.entities;
+  const enabledDeck = entities.find((e) => e.id === deckId)!;
+  assert.ok(Math.abs((enabledDeck.site?.deckFraming?.heightAboveGroundFt ?? 0) - 16 / 12) < 1e-12);
+  assert.ok(Math.abs((enabledDeck.site?.deckFraming?.postHeightFt ?? 0) - 16 / 12) < 1e-12);
+  assert.equal(enabledDeck.site?.deckFraming?.postHeightAuto, true);
+  assert.equal(enabledDeck.site?.deckFraming?.postSize, '6x6_pt');
+  assert.equal(enabledDeck.site?.deckFraming?.guardrailAutoApplied, undefined);
+  assert.equal(getDeckChildEdges(entities, deckId).filter((e) => e.purpose === 'open').length, 3);
+
+  // Measured post spec reflects 1'-4" H at default 16" height
+  const defaultMeasured = measureSite('ws-site', entities);
+  const defaultGrouped = groupSiteTakeoff(defaultMeasured.rows, entities);
+  assert.ok(defaultGrouped.some((r) => r.specification === `6x6 PT Deck Support Post · 1'-4" H`));
+
+  // 3. Raising height to 1.75' (< 24") tracks Post Height without triggering guardrail flip
+  const lowRes = updateSiteDeckFraming(entities, [deckId], { heightAboveGroundFt: 1.75 });
+  assert.equal(lowRes.guardrailFlippedCount, 0);
+  entities = lowRes.entities;
+  assert.equal(entities.find((e) => e.id === deckId)?.site?.deckFraming?.postHeightFt, 1.75);
+  assert.equal(getDeckChildEdges(entities, deckId).filter((e) => e.purpose === 'open').length, 3);
+
+  // 4. Clearing Height Above Ground while auto-synced clears Post Height -> unquantified (never silent 0)
+  const clearedRes = updateSiteDeckFraming(entities, [deckId], { heightAboveGroundFt: null });
+  assert.equal(clearedRes.guardrailFlippedCount, 0);
+  entities = clearedRes.entities;
+  assert.equal(entities.find((e) => e.id === deckId)?.site?.deckFraming?.postHeightFt, null);
+  assert.equal(
+    measureSite('ws-site', entities).rows.find((r) => r.code === 'site.deck.framing.post.6x6_pt.ea')?.status,
+    'unquantified'
+  );
+
+  // 5. Crossing >= 24" (2.0 ft) from cleared/below flips Open edges -> Railing ONCE in the same atomic transaction,
+  //    never touches Ledger, syncs Post Height, and never auto-infers Post Size
+  const crossRes = updateSiteDeckFraming(entities, [deckId], { heightAboveGroundFt: 2 });
+  assert.equal(crossRes.guardrailFlippedCount, 3);
+  entities = crossRes.entities;
+  const crossedDeck = entities.find((e) => e.id === deckId)!;
+  assert.equal(crossedDeck.site?.deckFraming?.postHeightFt, 2);
+  assert.equal(crossedDeck.site?.deckFraming?.postSize, '6x6_pt');
+  assert.equal(crossedDeck.site?.deckFraming?.guardrailAutoApplied, true);
+  const crossedEdges = getDeckChildEdges(entities, deckId);
+  assert.equal(crossedEdges[0].purpose, 'ledger');
+  assert.equal(crossedEdges[1].purpose, 'railing');
+  assert.equal(crossedEdges[2].purpose, 'railing');
+  assert.equal(crossedEdges[3].purpose, 'railing');
+
+  // 6. Manual edit of Edge 2 back to 'open' is permanently respected across height edits (including Backspace clear -> re-enter)
+  entities = setSiteDeckEdgePurpose(entities, crossedEdges[1].id, 'open');
+  const raiseRes = updateSiteDeckFraming(entities, [deckId], { heightAboveGroundFt: 3.5 });
+  assert.equal(raiseRes.guardrailFlippedCount, 0);
+  entities = raiseRes.entities;
+  assert.equal(getDeckChildEdges(entities, deckId)[1].purpose, 'open');
+
+  const clearAfterFlip = updateSiteDeckFraming(entities, [deckId], { heightAboveGroundFt: null });
+  assert.equal(clearAfterFlip.guardrailFlippedCount, 0);
+  const reEnterAfterFlip = updateSiteDeckFraming(clearAfterFlip.entities, [deckId], { heightAboveGroundFt: 4 });
+  assert.equal(reEnterAfterFlip.guardrailFlippedCount, 0);
+  entities = reEnterAfterFlip.entities;
+  assert.equal(getDeckChildEdges(entities, deckId)[1].purpose, 'open');
+  assert.equal(entities.find((e) => e.id === deckId)?.site?.deckFraming?.postHeightFt, 4);
+
+  // 7. Manual Post Height override disables postHeightAuto and survives height changes; 1-click reset restores sync
+  const manualOverrideRes = updateSiteDeckFraming(entities, [deckId], { postHeightFt: 5.5 });
+  assert.equal(manualOverrideRes.guardrailFlippedCount, 0);
+  entities = manualOverrideRes.entities;
+  assert.equal(entities.find((e) => e.id === deckId)?.site?.deckFraming?.postHeightAuto, false);
+  assert.equal(entities.find((e) => e.id === deckId)?.site?.deckFraming?.postHeightFt, 5.5);
+
+  const heightWhileManualRes = updateSiteDeckFraming(entities, [deckId], { heightAboveGroundFt: 6 });
+  assert.equal(heightWhileManualRes.guardrailFlippedCount, 0);
+  entities = heightWhileManualRes.entities;
+  assert.equal(entities.find((e) => e.id === deckId)?.site?.deckFraming?.postHeightFt, 5.5);
+  assert.equal(entities.find((e) => e.id === deckId)?.site?.deckFraming?.postHeightAuto, false);
+
+  const resetAutoRes = updateSiteDeckFraming(entities, [deckId], { postHeightAuto: true });
+  entities = resetAutoRes.entities;
+  assert.equal(entities.find((e) => e.id === deckId)?.site?.deckFraming?.postHeightAuto, true);
+  assert.equal(entities.find((e) => e.id === deckId)?.site?.deckFraming?.postHeightFt, 6);
+
+  // 8. Explicit 4x4 PT selection remains respected regardless of height
+  const explicitPostSizeRes = updateSiteDeckFraming(entities, [deckId], { postSize: '4x4_pt' });
+  entities = explicitPostSizeRes.entities;
+  const after4x4HeightRes = updateSiteDeckFraming(entities, [deckId], { heightAboveGroundFt: 8 });
+  entities = after4x4HeightRes.entities;
+  assert.equal(entities.find((e) => e.id === deckId)?.site?.deckFraming?.postSize, '4x4_pt');
+  assert.equal(entities.find((e) => e.id === deckId)?.site?.deckFraming?.postHeightFt, 8);
+
+  // 9. Legacy PR #86 deck (postHeightAuto === undefined, heightAboveGroundFt === undefined, postHeightFt: 4)
+  //    never overwrites manual postHeightFt when heightAboveGroundFt is later set
+  const legacyCommit = commitSiteDeck([], rect(30, 0, 16, 10), DEFAULT_SITE_DRAFT_OPTIONS, nextId);
+  const legacyDeckId = legacyCommit.selectedIds[0];
+  let legacyEntities = updateSiteEntities(legacyCommit.entities, [legacyDeckId], (e) =>
+    e.kind === 'siteRegion' && e.purpose === 'deck'
+      ? {
+          ...e,
+          site: {
+            version: 1,
+            preset: 'pressure_treated_wood',
+            deckFraming: {
+              includeFraming: true,
+              joistSize: '2x10_pt',
+              joistSpacingInches: 16,
+              joistOrientation: 'auto',
+              beamSpec: '2ply_2x10_pt',
+              beamPlacement: 'drop',
+              beamLineCount: 1,
+              postSize: '6x6_pt',
+              postHeightFt: 4,
+              postCountMode: 'spacing',
+              postSpacingFt: 8,
+              postCountOverride: null,
+              footingMode: 'none',
+              pierDiameterIn: 10,
+              pierDepthFt: 4,
+            },
+          },
+        }
+      : e
+  );
+  const legacyEdges = getDeckChildEdges(legacyEntities, legacyDeckId);
+  legacyEntities = setSiteDeckEdgePurpose(legacyEntities, legacyEdges[0].id, 'ledger');
+  const legacyHeightRes = updateSiteDeckFraming(legacyEntities, [legacyDeckId], { heightAboveGroundFt: 3 });
+  assert.equal(legacyHeightRes.guardrailFlippedCount, 3);
+  const legacyAfter = legacyHeightRes.entities.find((e) => e.id === legacyDeckId)!;
+  assert.equal(legacyAfter.site?.deckFraming?.postHeightFt, 4);
+  assert.equal(legacyAfter.site?.deckFraming?.postHeightAuto, undefined);
+  assert.equal(legacyAfter.site?.deckFraming?.guardrailAutoApplied, true);
 });

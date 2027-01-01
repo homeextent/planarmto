@@ -14,6 +14,7 @@ import {
   type SiteCountPreset,
   type SiteCurbPreset,
   type SiteDeckEdgePreset,
+  type SiteDeckFramingSpec,
   type SiteDeckPreset,
   type SiteDrainagePreset,
   type SiteEntity,
@@ -30,9 +31,11 @@ import {
 import { orientedStripFootprint } from '../foundationGeometry';
 import { simplePolygon } from '../roofMeasurements';
 import {
+  DEFAULT_SITE_DECK_FRAMING,
   SITE_COUNT_PURPOSE_LABELS,
   SITE_CURB_PRESET_LABELS,
   SITE_DECK_EDGE_LABELS,
+  SITE_DECK_GUARDRAIL_THRESHOLD_FT,
   SITE_DECK_PRESET_LABELS,
   SITE_DRAINAGE_PRESET_LABELS,
   SITE_EXCAVATION_PRESET_LABELS,
@@ -828,6 +831,107 @@ export function markOpenDeckEdgesAsRailing(
   });
   validateSiteTopology(next);
   return next;
+}
+
+export interface UpdateSiteDeckFramingResult {
+  entities: SiteEntity[];
+  guardrailFlippedCount: number;
+}
+
+/**
+ * Atomically update `SiteDeckFramingSpec` on the target deck(s), maintaining:
+ * 1. `postHeightAuto` synchronization (`heightAboveGroundFt` -> `postHeightFt` while auto,
+ *    switching to manual override on explicit `postHeightFt` edit, 1-click reset when
+ *    `patch.postHeightAuto === true`). Legacy PR #86 decks (`postHeightAuto === undefined`)
+ *    are treated as `false` so existing manual `postHeightFt` values are never overwritten.
+ * 2. One-shot jurisdiction-neutral guardrail auto-flip (`guardrailAutoApplied` latch):
+ *    when `heightAboveGroundFt` crosses `>= 24"` (`2'-0"`) from below/unset, currently
+ *    `'open'` child perimeter edges flip once to `'railing'` in the same atomic transaction
+ *    (never touching `'ledger'` edges), so a single Undo reverts both and manual edits back
+ *    to `'open'` are permanently respected afterward.
+ */
+export function updateSiteDeckFraming(
+  existing: readonly SiteEntity[],
+  deckIds: readonly string[],
+  patch: Partial<SiteDeckFramingSpec>
+): UpdateSiteDeckFramingResult {
+  const deckSet = new Set(deckIds);
+  const autoFlipDeckIds = new Set<string>();
+
+  const updatedDecks = existing.map((ent) => {
+    if (ent.kind !== 'siteRegion' || ent.purpose !== 'deck' || !deckSet.has(ent.id)) {
+      return ent;
+    }
+
+    const existingFraming = ent.site?.deckFraming;
+    const base: SiteDeckFramingSpec = existingFraming ?? {
+      ...DEFAULT_SITE_DECK_FRAMING,
+      includeFraming: true,
+    };
+    const baseAuto = existingFraming ? existingFraming.postHeightAuto === true : true;
+
+    const merged: SiteDeckFramingSpec = {
+      ...base,
+      ...patch,
+    };
+
+    if ('postHeightFt' in patch && patch.postHeightAuto !== true) {
+      merged.postHeightAuto = false;
+    } else if (patch.postHeightAuto === true) {
+      merged.postHeightAuto = true;
+      merged.postHeightFt = merged.heightAboveGroundFt ?? null;
+    } else if ('heightAboveGroundFt' in patch && baseAuto) {
+      merged.postHeightAuto = true;
+      merged.postHeightFt = merged.heightAboveGroundFt ?? null;
+    }
+
+    if ('heightAboveGroundFt' in patch && merged.includeFraming) {
+      const prevHeight = base.heightAboveGroundFt ?? null;
+      const nextHeight = merged.heightAboveGroundFt ?? null;
+      const crossedThreshold =
+        !base.guardrailAutoApplied &&
+        (prevHeight === null || prevHeight < SITE_DECK_GUARDRAIL_THRESHOLD_FT - 1e-9) &&
+        nextHeight !== null &&
+        nextHeight >= SITE_DECK_GUARDRAIL_THRESHOLD_FT - 1e-9;
+      if (crossedThreshold) {
+        autoFlipDeckIds.add(ent.id);
+        merged.guardrailAutoApplied = true;
+      }
+    }
+
+    return {
+      ...ent,
+      site: {
+        version: 1 as const,
+        preset: (ent.site?.preset as SiteDeckPreset | undefined) ?? 'pressure_treated_wood',
+        ...ent.site,
+        deckFraming: merged,
+      },
+    };
+  });
+
+  let guardrailFlippedCount = 0;
+  const next =
+    autoFlipDeckIds.size === 0
+      ? updatedDecks
+      : updatedDecks.map((ent) => {
+          if (!isSiteDeckChildEdge(ent) || !autoFlipDeckIds.has(ent.parentId) || ent.purpose !== 'open') {
+            return ent;
+          }
+          guardrailFlippedCount += 1;
+          return {
+            ...ent,
+            purpose: 'railing' as const,
+            site: {
+              version: 1 as const,
+              ...ent.site,
+              preset: 'deck_railing' as const,
+            },
+          };
+        });
+
+  validateSiteTopology(next);
+  return { entities: next, guardrailFlippedCount };
 }
 
 export function updateSiteEntities(
