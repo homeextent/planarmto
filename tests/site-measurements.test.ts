@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  DEFAULT_SITE_DECK_FRAMING,
+  computeDeckFramingGeometry,
   measureSite,
   siteLineLength,
   validateSiteTopology,
@@ -1073,9 +1075,9 @@ test('SITE-POLY-R1: Continuous open polylines (multi-bend sloped trench, Swap, c
   assert.ok(report.rows.every((r) => r.isMapped && !r.materialVariantKey.startsWith('unmapped::')));
   assert.equal(
     STANDARD_MATERIAL_CATALOGUE_VARIANTS.filter((v) => v.specialistCode.startsWith('site.')).length,
-    43
+    57
   );
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 184);
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 198);
   const pricingEntries: Record<string, { materialRate: number; unit: any; source: 'master_profile' }> = {};
   for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
     pricingEntries[v.materialVariantKey] = { materialRate: 40, unit: v.unit, source: 'master_profile' };
@@ -1090,6 +1092,300 @@ test('SITE-POLY-R1: Continuous open polylines (multi-bend sloped trench, Swap, c
     includePricing: true,
     pricingSummary: pricing,
     exportDateIso: '2026-12-29T18:00:00Z',
+  });
+  const csvHeader = csv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
+  assert.ok(csvHeader && csvHeader.split(',').length === 20);
+});
+
+test('Priority 1 Deck & Porch Structural Framing: opt-in ledger-attached & rotated decks, freestanding overrides, Sonotube CY, Foundation helical pier coordination, unquantified guards & C.2/TIG CSV', () => {
+  // 1. Surface-only deck (includeFraming omitted or false) emits exact legacy surface + child edges only
+  const commit = commitSiteDeck(
+    [],
+    rect(0, 0, 20, 12),
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, deckPreset: 'pressure_treated_wood' },
+    nextId
+  );
+  let entities = commit.entities;
+  const deckId = commit.selectedIds[0];
+  const edges = getDeckChildEdges(entities, deckId);
+  entities = setSiteDeckEdgePurpose(entities, edges[0].id, 'ledger'); // 20' top ledger
+  entities = markOpenDeckEdgesAsRailing(entities, [deckId]); // 12 + 20 + 12 = 44' railing
+
+  const surfaceOnlyMeasured = measureSite('ws-site', entities);
+  assert.ok(
+    !surfaceOnlyMeasured.rows.some(
+      (r) => r.code.startsWith('site.deck.framing.') || r.code.startsWith('site.deck.pier.')
+    ),
+    'Surface-only deck must emit zero framing or pier rows'
+  );
+
+  // Explicit includeFraming: false also emits zero framing or pier rows
+  const optedOutEntities = updateSiteEntities(entities, [deckId], (e) =>
+    e.kind === 'siteRegion' && e.purpose === 'deck'
+      ? {
+          ...e,
+          site: {
+            version: 1,
+            preset: 'pressure_treated_wood',
+            ...e.site,
+            deckFraming: { ...DEFAULT_SITE_DECK_FRAMING, includeFraming: false },
+          },
+        }
+      : e
+  );
+  assert.ok(
+    !measureSite('ws-site', optedOutEntities).rows.some(
+      (r) => r.code.startsWith('site.deck.framing.') || r.code.startsWith('site.deck.pier.')
+    )
+  );
+
+  // 2. Enable opt-in Structural Framing + Concrete Sonotube Piers (10" dia x 4' deep) on 20' x 12' ledger deck
+  const framedEntities = updateSiteEntities(entities, [deckId], (e) =>
+    e.kind === 'siteRegion' && e.purpose === 'deck'
+      ? {
+          ...e,
+          site: {
+            version: 1,
+            preset: 'pressure_treated_wood',
+            ...e.site,
+            deckFraming: {
+              ...DEFAULT_SITE_DECK_FRAMING,
+              includeFraming: true,
+              joistSize: '2x10_pt',
+              joistSpacingInches: 16,
+              joistOrientation: 'auto',
+              beamSpec: '2ply_2x10_pt',
+              beamPlacement: 'drop',
+              beamLineCount: 1,
+              postSize: '6x6_pt',
+              postHeightFt: 4,
+              postCountMode: 'spacing',
+              postSpacingFt: 8,
+              footingMode: 'concrete_sonotube',
+              pierDiameterIn: 10,
+              pierDepthFt: 4,
+            },
+          },
+        }
+      : e
+  );
+
+  const framedMeasured = measureSite('ws-site', framedEntities);
+  assert.equal(framedMeasured.warnings.length, 0);
+  const measuredQty = (code: string) => {
+    const r = framedMeasured.rows.find((row) => row.code === code && row.status === 'measured');
+    assert.ok(r && r.status === 'measured', `Expected measured row for ${code}`);
+    return r.quantity;
+  };
+
+  // Joists: ceil(20 / (16/12)) + 1 = 16 EA (12' commercial stock), informational LF = 16 * 12 = 192 LF
+  assert.equal(measuredQty('site.deck.framing.joists.2x10_pt.ea'), 16);
+  assert.ok(Math.abs(measuredQty('site.deck.framing.joists.2x10_pt.lf') - 192) < 1e-9);
+  // Rim / Band Joist: 64 LF perimeter - 20 LF ledger = 44 LF
+  assert.ok(Math.abs(measuredQty('site.deck.framing.rim_joist.2x10_pt.lf') - 44) < 1e-9);
+  // Ledger remains single authoritative row from child siteLine (never duplicated!)
+  const ledgerRows = framedMeasured.rows.filter((r) => r.code === 'site.deck.ledger.lf');
+  assert.equal(ledgerRows.length, 1);
+  assert.ok(ledgerRows[0].status === 'measured' && Math.abs(ledgerRows[0].quantity - 20) < 1e-9);
+  // Beam: 1 line x 20' x 2 plies = 40 LF
+  assert.ok(Math.abs(measuredQty('site.deck.framing.beam.2ply_2x10_pt.lf') - 40) < 1e-9);
+  // Posts: 1 line x (ceil(20 / 8) + 1) = 4 EA
+  assert.equal(measuredQty('site.deck.framing.post.6x6_pt.ea'), 4);
+  // Sonotube piers: 4 EA + exact cylinder volume 4 * pi * (10/24)^2 * 4 / 27 CY
+  assert.equal(measuredQty('site.deck.pier.sonotube.ea'), 4);
+  const expectedPierCy = (4 * Math.PI * (10 / 24) * (10 / 24) * 4) / 27;
+  assert.ok(Math.abs(measuredQty('site.deck.pier.concrete.cy') - expectedPierCy) < 1e-9);
+
+  // Verify dynamic specs & purchasingAttributes in groupSiteTakeoff
+  const grouped = groupSiteTakeoff(framedMeasured.rows, framedEntities);
+  assert.ok(grouped.some((r) => r.specification === `2x10 PT Deck Joists · 12' Stock @ 16" O.C.`));
+  assert.ok(grouped.some((r) => r.specification === `6x6 PT Deck Support Post · 4'-0" H`));
+  assert.ok(grouped.some((r) => r.specification === `Concrete Sonotube Deck Pier Form · 10" Ø × 4'-0" D`));
+  assert.ok(
+    grouped.some(
+      (r) => r.code === 'site.deck.framing.beam.2ply_2x10_pt.lf' && r.purchasingAttributes === 'Drop Beam'
+    )
+  );
+  assert.ok(
+    grouped.some((r) => r.code === 'site.deck.ledger.lf' && r.purchasingAttributes === '2x10 PT')
+  );
+
+  // 3. Reclassifying Ledger edge back to Open immediately adds 20' back to Rim/Band (44 -> 64 LF)
+  const freestandingEntities = setSiteDeckEdgePurpose(framedEntities, edges[0].id, 'open');
+  const freestandingRim = measureSite('ws-site', freestandingEntities).rows.find(
+    (r) => r.code === 'site.deck.framing.rim_joist.2x10_pt.lf' && r.status === 'measured'
+  );
+  assert.ok(freestandingRim && freestandingRim.status === 'measured' && Math.abs(freestandingRim.quantity - 64) < 1e-9);
+
+  // Freestanding explicit x_axis orientation (joists span 20' -> 20' stock, run width 12' -> 10 EA @ 16" O.C.),
+  // 2 beam lines of 3-Ply 2x10 Flush Beam (2 * 12 * 3 = 72 LF), explicit 6 posts
+  const customFreestanding = updateSiteEntities(freestandingEntities, [deckId], (e) =>
+    e.kind === 'siteRegion' && e.purpose === 'deck'
+      ? {
+          ...e,
+          site: {
+            ...e.site!,
+            deckFraming: {
+              ...e.site!.deckFraming!,
+              joistOrientation: 'x_axis',
+              beamSpec: '3ply_2x10_pt',
+              beamPlacement: 'flush',
+              beamLineCount: 2,
+              postCountMode: 'explicit',
+              postCountOverride: 6,
+              footingMode: 'none',
+            },
+          },
+        }
+      : e
+  );
+  const customMeasured = measureSite('ws-site', customFreestanding);
+  const customJoist = customMeasured.rows.find((r) => r.code === 'site.deck.framing.joists.2x10_pt.ea');
+  assert.equal(customJoist?.status === 'measured' ? customJoist.quantity : 0, 10);
+  const customBeam = customMeasured.rows.find((r) => r.code === 'site.deck.framing.beam.3ply_2x10_pt.lf');
+  assert.ok(customBeam && customBeam.status === 'measured' && Math.abs(customBeam.quantity - 72) < 1e-9);
+  const customPosts = customMeasured.rows.find((r) => r.code === 'site.deck.framing.post.6x6_pt.ea');
+  assert.equal(customPosts?.status === 'measured' ? customPosts.quantity : 0, 6);
+  assert.ok(!customMeasured.rows.some((r) => r.code.startsWith('site.deck.pier.')));
+
+  // 4. Rotated 45° ledger-attached 20' x 12' deck preserves exact span = 12', run = 20' perpendicular to ledger
+  const cos45 = Math.SQRT1_2;
+  const sin45 = Math.SQRT1_2;
+  const rotPoly = rect(0, 0, 20, 12).map((p) => ({
+    x: p.x * cos45 - p.y * sin45,
+    y: p.x * sin45 + p.y * cos45,
+  }));
+  const rotCommit = commitSiteDeck([], rotPoly, DEFAULT_SITE_DRAFT_OPTIONS, nextId);
+  const rotDeckId = rotCommit.selectedIds[0];
+  const rotEdges = getDeckChildEdges(rotCommit.entities, rotDeckId);
+  const rotWithLedger = setSiteDeckEdgePurpose(rotCommit.entities, rotEdges[0].id, 'ledger');
+  const rotDeck = rotWithLedger.find((e) => e.id === rotDeckId && e.kind === 'siteRegion') as Extract<
+    SiteEntity,
+    { kind: 'siteRegion' }
+  >;
+  const rotCalc = computeDeckFramingGeometry(rotDeck, rotWithLedger, DEFAULT_SITE_DECK_FRAMING);
+  assert.ok(Math.abs(rotCalc.spanDepthFt - 12) < 1e-6);
+  assert.ok(Math.abs(rotCalc.runWidthFt - 20) < 1e-6);
+  assert.equal(rotCalc.joistCount, 16);
+  assert.equal(rotCalc.stockLengthFt, 12);
+
+  // 5. Missing inputs emit status: 'unquantified' (never 0)
+  const missingInputsEntities = updateSiteEntities(framedEntities, [deckId], (e) =>
+    e.kind === 'siteRegion' && e.purpose === 'deck'
+      ? {
+          ...e,
+          site: {
+            ...e.site!,
+            deckFraming: {
+              ...e.site!.deckFraming!,
+              postHeightFt: null,
+              pierDiameterIn: null,
+            },
+          },
+        }
+      : e
+  );
+  const missingMeasured = measureSite('ws-site', missingInputsEntities);
+  assert.equal(
+    missingMeasured.rows.find((r) => r.code === 'site.deck.framing.post.6x6_pt.ea')?.status,
+    'unquantified'
+  );
+  assert.equal(
+    missingMeasured.rows.find((r) => r.code === 'site.deck.pier.sonotube.ea')?.status,
+    'unquantified'
+  );
+  assert.equal(
+    missingMeasured.rows.find((r) => r.code === 'site.deck.pier.concrete.cy')?.status,
+    'unquantified'
+  );
+
+  // 6. Parent deck exclusion suppresses all framing & pier rows atomically
+  const excludedFramed = updateSiteEntities(framedEntities, [deckId], (e) => ({
+    ...e,
+    scopeApplicability: { status: 'excluded', reason: 'Deck deferred by owner' },
+  }));
+  assert.equal(measureSite('ws-site', excludedFramed).rows.length, 0);
+
+  // 7. Coordinate with Foundation Helical Piers emits zero Site pier rows so Foundation foundationPier is never double-counted
+  const helicalCoordinated = updateSiteEntities(framedEntities, [deckId], (e) =>
+    e.kind === 'siteRegion' && e.purpose === 'deck'
+      ? {
+          ...e,
+          site: {
+            ...e.site!,
+            deckFraming: {
+              ...e.site!.deckFraming!,
+              footingMode: 'foundation_helical',
+            },
+          },
+        }
+      : e
+  );
+  assert.ok(!measureSite('ws-site', helicalCoordinated).rows.some((r) => r.code.startsWith('site.deck.pier.')));
+
+  let coordDoc = createProjectDocument(createBlankProject(), 'ws-floor');
+  coordDoc = addWorkspace(coordDoc, 'ws-fnd', 'Foundation', 'foundation');
+  coordDoc = replaceSpecialistEntities(coordDoc, 'ws-fnd', [
+    {
+      id: 'fp_1',
+      physicalId: 'fp_1',
+      assemblyId: 'fp_1',
+      source: { reference: 'Deck Helical Piers' },
+      kind: 'foundationPier',
+      purpose: 'helicalPier',
+      point: { x: 5, y: 5 },
+      count: 4,
+      scopeApplicability: { status: 'included' },
+      foundation: { version: 1, material: 'helical pier deck' },
+    },
+  ]);
+  coordDoc = addWorkspace(coordDoc, 'ws-site', 'Site Plan', 'site');
+  coordDoc = replaceSpecialistEntities(coordDoc, 'ws-site', helicalCoordinated);
+  const coordReport = buildProjectTakeoffReport(coordDoc);
+  const helicalRows = coordReport.rows.filter((r) => r.catalogueKey === 'foundation.helical_pier');
+  assert.equal(helicalRows.length, 1);
+  assert.equal(helicalRows[0].measuredSubtotal, 4);
+  assert.ok(!coordReport.rows.some((r) => r.catalogueKey.startsWith('site.deck.pier.')));
+
+  // 8. Full C.2 Takeoff + Tier 2 Retail Pricing (100% priced, 0 unmapped) + 20-column TIG CSV with Sonotube framing
+  let doc = createProjectDocument(createBlankProject(), 'ws-floor');
+  doc = addWorkspace(doc, 'ws-site', 'Main Site', 'site');
+  doc = replaceSpecialistEntities(doc, 'ws-site', framedEntities);
+  const roundTripped = deserializeProjectDocument(serializeProjectDocument(doc));
+  const report = buildProjectTakeoffReport(roundTripped);
+
+  assert.ok(
+    report.rows.every((r) => r.isMapped && !r.materialVariantKey.startsWith('unmapped::')),
+    'All deck framing & pier rows must map canonically with zero unmapped:: entries'
+  );
+  // Joist LF routes strictly to informationalRows (no double-pricing against EA pieces)
+  assert.ok(
+    report.informationalRows.some((r) =>
+      r.specialistCodes.includes('site.deck.framing.joists.2x10_pt.lf')
+    )
+  );
+  assert.ok(
+    !report.rows.some((r) =>
+      r.sourceProvenance.some((p) => p.specialistCode === 'site.deck.framing.joists.2x10_pt.lf')
+    )
+  );
+
+  const pricingEntries: Record<string, { materialRate: number; unit: any; source: 'master_profile' }> = {};
+  for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
+    pricingEntries[v.materialVariantKey] = { materialRate: 35, unit: v.unit, source: 'master_profile' };
+  }
+  const pricing = evaluateTakeoffMaterialPricing(report.rows, { currency: 'CAD', entries: pricingEntries });
+  assert.equal(pricing.completeness, 'complete');
+  assert.equal(pricing.unpricedRowCount, 0);
+  assert.equal(pricing.unitMismatchRowCount, 0);
+
+  const csv = generateTakeoffCsv({
+    report,
+    exportRows: report.rows,
+    totalVisibleRowCount: report.rows.length,
+    includePricing: true,
+    pricingSummary: pricing,
+    exportDateIso: '2027-01-01T10:00:00Z',
   });
   const csvHeader = csv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
   assert.ok(csvHeader && csvHeader.split(',').length === 20);

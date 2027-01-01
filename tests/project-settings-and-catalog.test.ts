@@ -219,10 +219,11 @@ test('QA-B2-02: Vinyl Horizontal vs Board & Batten siding and Single-Hung/Double
   ]);
 });
 
-test('C.2C + SITE-C1D-A/B + FND-BLK-PIER-R1 + WETROOM-R1 standard catalogue alignment: 184 mapped rows (114 preserved + 43 Site + 6 Foundation CMU/Piers + 21 Floor Wet-Room/Tile), zero unmapped entries, and full CSV round-trip', () => {
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 184);
+test('C.2C + SITE-C1D-A/B + FND-BLK-PIER-R1 + WETROOM-R1 + Site Deck Framing standard catalogue alignment: 198 mapped rows (114 preserved + 43 Site + 6 Foundation CMU/Piers + 21 Floor Wet-Room/Tile + 14 Site Deck Framing/Piers), zero unmapped entries, and full CSV round-trip', () => {
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 198);
 
-  const wetroomVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(163);
+  const deckFramingVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(184);
+  const wetroomVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(163, 184);
   const fndCmuPierVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(157, 163);
   const coreVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(0, 114);
   const siteVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(114, 157);
@@ -230,6 +231,15 @@ test('C.2C + SITE-C1D-A/B + FND-BLK-PIER-R1 + WETROOM-R1 standard catalogue alig
   assert.equal(siteVariants.length, 43);
   assert.equal(fndCmuPierVariants.length, 6);
   assert.equal(wetroomVariants.length, 21);
+  assert.equal(deckFramingVariants.length, 14);
+
+  for (const v of deckFramingVariants) {
+    assert.equal(v.tradePackageId, 'site_manual');
+    assert.ok(
+      v.catalogueKey.startsWith('site.deck.'),
+      `Expected site.deck.* catalogueKey for deck framing/pier seed: ${v.catalogueKey}`
+    );
+  }
 
   for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
     assert.ok(
@@ -336,8 +346,8 @@ test('C.2C + SITE-C1D-A/B + FND-BLK-PIER-R1 + WETROOM-R1 standard catalogue alig
   }
 
   const preview = previewMaterialCatalogueCsvImport(csv, {}, expectedUnits, '2026-12-10T12:00:00Z');
-  assert.equal(preview.counts.newEntries, 184);
+  assert.equal(preview.counts.newEntries, 198);
   assert.equal(preview.counts.unitMismatches, 0);
   assert.equal(preview.counts.skipped, 0);
-  assert.equal(Object.keys(preview.applicableEntries).length, 184);
+  assert.equal(Object.keys(preview.applicableEntries).length, 198);
 });

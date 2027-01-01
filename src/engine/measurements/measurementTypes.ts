@@ -130,6 +130,40 @@ export type SiteDeckEdgePreset =
   | 'deck_edge_open'
   | 'deck_railing'
   | 'deck_ledger';
+export type SiteDeckJoistSize = '2x8_pt' | '2x10_pt' | '2x12_pt';
+export type SiteDeckJoistSpacing = 12 | 16 | 24;
+export type SiteDeckJoistOrientation =
+  | 'auto'
+  | 'perpendicular_to_ledger'
+  | 'parallel_to_ledger'
+  | 'x_axis'
+  | 'y_axis';
+export type SiteDeckBeamSpec =
+  | '2ply_2x8_pt'
+  | '2ply_2x10_pt'
+  | '3ply_2x10_pt'
+  | '2ply_2x12_pt';
+export type SiteDeckBeamPlacement = 'drop' | 'flush';
+export type SiteDeckPostSize = '4x4_pt' | '6x6_pt';
+export type SiteDeckPostCountMode = 'spacing' | 'explicit';
+export type SiteDeckFootingMode = 'none' | 'concrete_sonotube' | 'foundation_helical';
+export type SiteDeckFramingSpec = {
+  includeFraming: boolean;
+  joistSize: SiteDeckJoistSize;
+  joistSpacingInches: SiteDeckJoistSpacing;
+  joistOrientation: SiteDeckJoistOrientation;
+  beamSpec: SiteDeckBeamSpec;
+  beamPlacement: SiteDeckBeamPlacement;
+  beamLineCount: number;
+  postSize: SiteDeckPostSize;
+  postHeightFt: number | null;
+  postCountMode: SiteDeckPostCountMode;
+  postSpacingFt: number | null;
+  postCountOverride: number | null;
+  footingMode: SiteDeckFootingMode;
+  pierDiameterIn: number | null;
+  pierDepthFt: number | null;
+};
 export type SiteSubBaseMaterial = 'granular_a' | 'granular_b';
 export type SiteSubBaseSpec = { enabled: boolean; material: SiteSubBaseMaterial; depthFt: number | null };
 export type SiteTopsoilLayerSpec = { enabled: boolean; depthFt: number | null };
@@ -154,6 +188,7 @@ export type SiteMetadata = {
   subBase?: SiteSubBaseSpec;
   topsoilLayer?: SiteTopsoilLayerSpec;
   deckEdgeIndex?: number;
+  deckFraming?: SiteDeckFramingSpec;
 };
 export type SiteEntity = Identity & { site?: SiteMetadata; scopeApplicability?: SiteScopeApplicability } & (
   | { kind: 'siteRegion'; polygon: Point[]; purpose: 'hardscape'|'excavation'|'fill'|'deck'|'landscape'|'reference'; depthFt: number | null; elevationFt: number | null }
@@ -354,6 +389,28 @@ export function validateSpecialistEntities(type: string, entities: unknown): ass
       }
       if(s.deckEdgeIndex!==undefined){
         check(e.kind==='siteLine'&&['ledger','railing','open'].includes(e.purpose)&&Number.isSafeInteger(s.deckEdgeIndex)&&s.deckEdgeIndex>=0,'invalid site deck edge index');
+      }
+      if(s.deckFraming!==undefined){
+        const df=s.deckFraming;
+        check(
+          e.kind==='siteRegion'&&e.purpose==='deck'&&obj(df)&&
+          typeof df.includeFraming==='boolean'&&
+          ['2x8_pt','2x10_pt','2x12_pt'].includes(df.joistSize)&&
+          (df.joistSpacingInches===12||df.joistSpacingInches===16||df.joistSpacingInches===24)&&
+          ['auto','perpendicular_to_ledger','parallel_to_ledger','x_axis','y_axis'].includes(df.joistOrientation)&&
+          ['2ply_2x8_pt','2ply_2x10_pt','3ply_2x10_pt','2ply_2x12_pt'].includes(df.beamSpec)&&
+          ['drop','flush'].includes(df.beamPlacement)&&
+          Number.isSafeInteger(df.beamLineCount)&&df.beamLineCount>=1&&df.beamLineCount<=20&&
+          ['4x4_pt','6x6_pt'].includes(df.postSize)&&
+          positiveOrMissing(df.postHeightFt)&&
+          ['spacing','explicit'].includes(df.postCountMode)&&
+          positiveOrMissing(df.postSpacingFt)&&
+          (df.postCountOverride===null||(Number.isSafeInteger(df.postCountOverride)&&df.postCountOverride>=1))&&
+          ['none','concrete_sonotube','foundation_helical'].includes(df.footingMode)&&
+          positiveOrMissing(df.pierDiameterIn)&&
+          positiveOrMissing(df.pierDepthFt),
+          'invalid site deck framing spec'
+        );
       }
     }
     switch(e.kind) {

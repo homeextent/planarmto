@@ -134,6 +134,9 @@ export const SiteQuantitiesPanel: React.FC<SiteQuantitiesPanelProps> = ({
                       <div className="min-w-0">
                         <div className="text-[11px] text-slate-200 truncate">
                           {row.specification}
+                          {row.purchasingAttributes && (
+                            <span className="text-slate-400"> ({row.purchasingAttributes})</span>
+                          )}
                           {row.heightFt !== undefined &&
                             formatSiteFencePurchasingAttributes(row.heightFt, metric) && (
                               <span className="text-slate-400">

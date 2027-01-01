@@ -454,3 +454,73 @@ test('WETROOM-R1: persists optional RoomPolygon wet-room and CadStamp custom sho
  badNiche.stamps[0].showerNicheCount=1.5;
  assert.throws(()=>replaceWorkspaceGeometry(blankDoc,'floor-wetroom',badNiche),/invalid shower niche count/);
 });
+
+test('Priority 1 Deck Framing: persists optional SiteDeckFramingSpec under schema v3 and rejects invalid values', () => {
+ const baseDoc = selectWorkspace(multi(), 'site-a');
+ const deckEntity = {
+  id: 'deck_1',
+  physicalId: 'deck_1',
+  assemblyId: 'deck_1',
+  source: { reference: 'Rear Deck' },
+  kind: 'siteRegion' as const,
+  purpose: 'deck' as const,
+  polygon: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 12 }, { x: 0, y: 12 }],
+  depthFt: null,
+  elevationFt: null,
+  scopeApplicability: { status: 'included' as const },
+  site: {
+   version: 1 as const,
+   preset: 'pressure_treated_wood' as const,
+   deckFraming: {
+    includeFraming: true,
+    joistSize: '2x10_pt' as const,
+    joistSpacingInches: 16 as const,
+    joistOrientation: 'auto' as const,
+    beamSpec: '2ply_2x10_pt' as const,
+    beamPlacement: 'drop' as const,
+    beamLineCount: 1,
+    postSize: '6x6_pt' as const,
+    postHeightFt: 4,
+    postCountMode: 'spacing' as const,
+    postSpacingFt: 8,
+    postCountOverride: null,
+    footingMode: 'concrete_sonotube' as const,
+    pierDiameterIn: 10,
+    pierDepthFt: 4,
+   },
+  },
+ };
+
+ const saved = replaceSpecialistEntities(baseDoc, 'site-a', [deckEntity]);
+ assert.equal(saved.schemaVersion, 3);
+ const restored = deserializeProjectDocument(serializeProjectDocument(saved));
+ assert.deepEqual(restored, saved);
+
+ // Reject invalid joist size enum
+ const badJoist = structuredClone(deckEntity) as any;
+ badJoist.site.deckFraming.joistSize = '2x6_pt';
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badJoist]), /invalid site deck framing spec/);
+
+ // Reject non-integer or zero beamLineCount
+ const badBeamLines = structuredClone(deckEntity) as any;
+ badBeamLines.site.deckFraming.beamLineCount = 0;
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badBeamLines]), /invalid site deck framing spec/);
+
+ // Reject negative postHeightFt
+ const badPostHeight = structuredClone(deckEntity) as any;
+ badPostHeight.site.deckFraming.postHeightFt = -2;
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badPostHeight]), /invalid site deck framing spec/);
+
+ // Reject fractional postCountOverride
+ const badPostCount = structuredClone(deckEntity) as any;
+ badPostCount.site.deckFraming.postCountOverride = 3.5;
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badPostCount]), /invalid site deck framing spec/);
+
+ // Reject deckFraming attached to non-deck siteRegion
+ const badNonDeck: any = {
+  ...structuredClone(deckEntity),
+  purpose: 'hardscape',
+  site: { version: 1, preset: 'asphalt_driveway', deckFraming: structuredClone(deckEntity.site.deckFraming) },
+ };
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badNonDeck]), /invalid site deck framing spec/);
+});
