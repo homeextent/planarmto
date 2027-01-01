@@ -202,7 +202,11 @@ All 3 stages of the owner-authorized architecture sequence plus **Roof Option B 
 #### Explicitly Deferred *(Low Direct Scope-Cost Impact, Below Priorities 1–4 — Non-Authorizing)*
 - **Linear MEP Distribution:** Cable/conduit, supply/DWV/gas piping, and HVAC ductwork `LF`.
 - **Fasteners & Installation Consumables:** Nails, screws, adhesives, tapes, and sealants.
-- **Workflow & Drafting Convenience Tools:** Copy Perimeter from Floor (`feature/copy-perimeter-from-floor`), Selectable Project Framing Presets, Floor Electrical Wiring Diagrams (`feature/floor-electrical-wiring-diagrams`), and Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`).
+- **Workflow & Drafting Convenience Tools:** Copy Perimeter from Floor (`feature/copy-perimeter-from-floor`), Selectable Project Framing Presets, Floor Electrical Wiring Diagrams (`feature/floor-electrical-wiring-diagrams`), Elevation Keyboard Dimensional Drafting (`UWS-DRF-01`), and:
+  - **Floor Selection & Quantities Scoping UX Polish (`fix/floor-selection-ux-polish` — Class B, UI-only, deferred below Priorities 1–4):**
+    - *Individual room selected:* auto-expand `Room Finishes: [Room Name]` and replace the full `Floor Platform` card with a compact `Part of Floor Assembly N (X rooms) · Edit Platform →` link pill.
+    - *Floor assembly selected:* auto-expand `Floor Platform` (without `Room Finishes`).
+    - *Quantities tab (Selection scope):* badge whole-platform structural totals as `(Shared Assembly)` (preferring explicit badging over hiding them outright so shared dependencies remain visible).
 - **Deferred Specialist & Long-Term Items:** `ROOF-GEN-01` / `ROOF-GEN-02`, `ROOF-DER-03`, `EXT-AUTH-R1-B`, `ELEV-R1-D`, external supplier sync / HD Price Scraper adaptation, and Milestones D–F (Drawing Library, Overlays, Optional 3D, Deterministic Undo-Safe AI Command Layer).
 
 ### Deferred Elevation & Authority Enhancements *(Separately Gated — Not Currently Authorized)*
