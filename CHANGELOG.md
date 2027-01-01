@@ -9,7 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Release Candidate (`v2.21.0`, Baseline `staging` `641b485a3a94f16b805b6cd527cca383646aa8ec`)
+---
+
+## [2.21.0] - 2027-01-01 — Site Deck Structural Framing, Deck Height & Guardrail Auto-Flip, Shared Utility Trench & Catalogue Export Standardization
+
+### Release Candidate (`v2.21.0`, Baseline `staging` `e33905668e221f817dc2747434ab98427a186ab2`)
 
 - **Scope & Verification Baseline:** Succeeds live production release **`v2.20.0`** (`main` `724b9d0cfee6c66c19a4474e588d4ca0c5a5036d`, tag `v2.20.0`, [PR #83](https://github.com/homeextent/planarmto/pull/83)–[PR #84](https://github.com/homeextent/planarmto/pull/84)) and bundles four integrated `staging` PRs: **Material Catalogue CSV Export Filename Standardization** ([PR #85](https://github.com/homeextent/planarmto/pull/85) `29dbe63`, `chore/catalog-export-filename` @ `67ef32b`), **Priority 1 Site Deck & Porch Structural Framing** ([PR #86](https://github.com/homeextent/planarmto/pull/86) `d421eb9`, `feature/site-deck-structural-framing` @ `e33cbbc`), **Site Deck Height Above Ground & One-Shot `>= 24"` Neutral Guardrail Auto-Flip** ([PR #87](https://github.com/homeextent/planarmto/pull/87) `8ee4189`, `feature/deck-height-above-ground` @ `f812c21`), and **Site Shared Utility Trench & Service Lines** ([PR #88](https://github.com/homeextent/planarmto/pull/88) `641b485a3a94f16b805b6cd527cca383646aa8ec`, `feature/site-shared-utility-trench` @ `a48b114`). Expands the Master Material Catalogue to **`213` canonical variants** (indices `0..197` preserved byte-for-byte — `114` core retail-sync keys + `43` Site + `6` Foundation CMU/Piers + `21` Floor Wet-Room & Tile + `14` Site Deck Framing — plus `15` Site Shared Utility Trench Service Lines, zero `unmapped::`), extends Schema `v3` additively (`SiteMetadata.deckFraming` & `SiteMetadata.sharedServices`; zero HVAC stamp changes), keeps `FLR-05B` framing math (`wallMeasurements.ts`) and `foundationPier` untouched, and preserves the protected 20-column TIG Estimating CSV handoff contract. Verified automated CI baseline: **19 mandatory Node test suites (`571/571`)** + **14 Playwright Chromium spec files (`84/84`)** = **`655/655`** + Stage 5 isolated WordPress integration. *(Deferred / not yet shipped: deck stair openings, `fix/floor-selection-ux-polish`, and Priority 2 MEP Equipment & Plumbing Trim Schedules.)*
 
