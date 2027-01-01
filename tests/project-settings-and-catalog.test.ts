@@ -219,10 +219,11 @@ test('QA-B2-02: Vinyl Horizontal vs Board & Batten siding and Single-Hung/Double
   ]);
 });
 
-test('C.2C + SITE-C1D-A/B + FND-BLK-PIER-R1 + WETROOM-R1 + Site Deck Framing standard catalogue alignment: 198 mapped rows (114 preserved + 43 Site + 6 Foundation CMU/Piers + 21 Floor Wet-Room/Tile + 14 Site Deck Framing/Piers), zero unmapped entries, and full CSV round-trip', () => {
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 198);
+test('C.2C + SITE-C1D-A/B + FND-BLK-PIER-R1 + WETROOM-R1 + Site Deck Framing + Shared Utility Trench standard catalogue alignment: 213 mapped rows (198 preserved + 15 Site Shared Utility Service Lines), zero unmapped entries, and full CSV round-trip', () => {
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 213);
 
-  const deckFramingVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(184);
+  const utilityServiceVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(198);
+  const deckFramingVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(184, 198);
   const wetroomVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(163, 184);
   const fndCmuPierVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(157, 163);
   const coreVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(0, 114);
@@ -232,6 +233,22 @@ test('C.2C + SITE-C1D-A/B + FND-BLK-PIER-R1 + WETROOM-R1 + Site Deck Framing sta
   assert.equal(fndCmuPierVariants.length, 6);
   assert.equal(wetroomVariants.length, 21);
   assert.equal(deckFramingVariants.length, 14);
+  assert.equal(utilityServiceVariants.length, 15);
+
+  // Confirm indices 0..197 general trench excavation & run keys remain untouched
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS[122].specialistCode, 'site.trench.general.cy');
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS[122].specification, 'General Trench Excavation');
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS[123].specialistCode, 'site.trench.general.lf');
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS[123].specification, 'General Trench Run');
+
+  for (const v of utilityServiceVariants) {
+    assert.equal(v.tradePackageId, 'site_manual');
+    assert.equal(v.unit, 'LF');
+    assert.ok(
+      v.catalogueKey.startsWith('site.utility.'),
+      `Expected site.utility.* catalogueKey for shared utility seed: ${v.catalogueKey}`
+    );
+  }
 
   for (const v of deckFramingVariants) {
     assert.equal(v.tradePackageId, 'site_manual');
@@ -346,8 +363,8 @@ test('C.2C + SITE-C1D-A/B + FND-BLK-PIER-R1 + WETROOM-R1 + Site Deck Framing sta
   }
 
   const preview = previewMaterialCatalogueCsvImport(csv, {}, expectedUnits, '2026-12-10T12:00:00Z');
-  assert.equal(preview.counts.newEntries, 198);
+  assert.equal(preview.counts.newEntries, 213);
   assert.equal(preview.counts.unitMismatches, 0);
   assert.equal(preview.counts.skipped, 0);
-  assert.equal(Object.keys(preview.applicableEntries).length, 198);
+  assert.equal(Object.keys(preview.applicableEntries).length, 213);
 });

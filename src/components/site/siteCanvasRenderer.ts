@@ -25,6 +25,8 @@ import {
 } from '../../engine/measurements/site/siteController';
 import {
   SITE_DECK_EDGE_LABELS,
+  SITE_UTILITY_SERVICE_LABELS,
+  getEnabledTrenchServices,
   siteLineLength,
   type SiteCountPurpose,
   type SiteDeckEdgePurpose,
@@ -706,7 +708,14 @@ export function renderSiteWorkspace(params: {
       const mx = (sBest.x + tBest.x) / 2;
       const my = (sBest.y + tBest.y) / 2;
       const lenFt = siteLineLength(e);
-      const badge = `${siteEntityLabel(e)} · ${formatSiteQuantity(lenFt, 'LF', metric)}`;
+      const trenchSvcs = e.purpose === 'trench' ? getEnabledTrenchServices(e) : [];
+      const svcSuffix =
+        trenchSvcs.length >= 2
+          ? ` · Shared (${trenchSvcs.length} svc)`
+          : trenchSvcs.length === 1
+            ? ` · ${SITE_UTILITY_SERVICE_LABELS[trenchSvcs[0].service].short}`
+            : '';
+      const badge = `${siteEntityLabel(e)} · ${formatSiteQuantity(lenFt, 'LF', metric)}${svcSuffix}`;
       ctx.font = '600 10px monospace';
       const bw = ctx.measureText(badge).width + 10;
       ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';

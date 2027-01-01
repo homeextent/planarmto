@@ -1074,6 +1074,73 @@ const CATALOGUE_RULES: readonly CatalogueRule[] = [
     }),
   },
 
+  // --- SITE SHARED UTILITY TRENCH SERVICE LINES ---
+  {
+    match: (c) => c.startsWith('site.utility.water.'),
+    build: () => ({
+      catalogueKey: 'site.utility.water',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Underground Water Service Pipe',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('site.utility.sanitary.'),
+    build: () => ({
+      catalogueKey: 'site.utility.sanitary',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Underground Sanitary Sewer Pipe',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('site.utility.storm.'),
+    build: () => ({
+      catalogueKey: 'site.utility.storm',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Underground Storm Sewer Pipe',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('site.utility.hydro.'),
+    build: () => ({
+      catalogueKey: 'site.utility.hydro',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Underground Hydro / Electrical Conduit & Cable',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c) => c.startsWith('site.utility.gas.'),
+    build: () => ({
+      catalogueKey: 'site.utility.gas',
+      tradePackageId: 'site_manual',
+      constructionUse: 'Underground Gas Service Pipe',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+
   // --- DRYWALL & INTERIOR FINISHES ---
   {
     match: (c) => c.includes('.drywall.') && c.startsWith('floor.'),

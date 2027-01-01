@@ -266,6 +266,23 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   { code: 'site.deck.framing.post.6x6_pt.ea', unit: 'EA', specification: '6x6 PT Deck Support Post' },
   { code: 'site.deck.pier.sonotube.ea', unit: 'EA', specification: 'Concrete Sonotube Deck Pier Form' },
   { code: 'site.deck.pier.concrete.cy', unit: 'CY', specification: 'Poured Concrete — Deck Sonotube Piers' },
+
+  // --- 16. SITE SHARED UTILITY TRENCH SERVICE LINES (15 variants; 198 keys above untouched) ---
+  { code: 'site.utility.water.copper_type_k_3_4.lf', unit: 'LF', specification: '3/4" Type K Soft Copper Water Service Pipe' },
+  { code: 'site.utility.water.copper_type_k_1.lf', unit: 'LF', specification: '1" Type K Soft Copper Water Service Pipe' },
+  { code: 'site.utility.water.pex_a_1.lf', unit: 'LF', specification: '1" PEX-A Municipal Water Service Pipe' },
+  { code: 'site.utility.water.hdpe_1.lf', unit: 'LF', specification: '1" HDPE Poly Water Service Pipe' },
+  { code: 'site.utility.sanitary.abs_dwv_4.lf', unit: 'LF', specification: '4" ABS DWV Sanitary Sewer Pipe' },
+  { code: 'site.utility.sanitary.pvc_sdr35_4.lf', unit: 'LF', specification: '4" PVC SDR-35 Sanitary Sewer Pipe' },
+  { code: 'site.utility.sanitary.pvc_sdr35_6.lf', unit: 'LF', specification: '6" PVC SDR-35 Sanitary Sewer Pipe' },
+  { code: 'site.utility.storm.pvc_sdr35_4.lf', unit: 'LF', specification: '4" PVC SDR-35 Storm Sewer Pipe' },
+  { code: 'site.utility.storm.pvc_sdr35_6.lf', unit: 'LF', specification: '6" PVC SDR-35 Storm Sewer Pipe' },
+  { code: 'site.utility.storm.corrugated_hdpe_4.lf', unit: 'LF', specification: '4" Solid Corrugated HDPE Storm Pipe' },
+  { code: 'site.utility.hydro.pvc_conduit_2_sch40.lf', unit: 'LF', specification: '2" Rigid PVC Electrical Conduit (Sch 40)' },
+  { code: 'site.utility.hydro.pvc_conduit_3_sch40.lf', unit: 'LF', specification: '3" Rigid PVC Electrical Conduit (Sch 40)' },
+  { code: 'site.utility.hydro.teck90_200a.lf', unit: 'LF', specification: 'TECK90 Direct-Burial Service Cable (200A)' },
+  { code: 'site.utility.gas.pe_gas_1.lf', unit: 'LF', specification: '1" MDPE Yellow Polyethylene Gas Pipe' },
+  { code: 'site.utility.gas.pe_gas_1_25.lf', unit: 'LF', specification: '1-1/4" MDPE Yellow Polyethylene Gas Pipe' },
 ];
 
 export const STANDARD_MATERIAL_CATALOGUE_VARIANTS: readonly StandardCatalogueVariant[] =
@@ -804,6 +821,81 @@ export function resolveStandardCatalogueVariantForRow(
       }
       if (haystack.includes('standard') || haystack.includes('2-7/8')) {
         return findCandidateBySpec(candidates, (s) => s.includes('standard residential'));
+      }
+      return undefined;
+
+    case 'site.utility.water':
+      if (codes.some((c) => c.endsWith('.unspecified.lf')) || haystack.includes('unspecified')) {
+        return undefined;
+      }
+      if (haystack.includes('copper_type_k_3_4') || haystack.includes('3/4"')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('3/4"') && s.includes('copper'));
+      }
+      if (haystack.includes('copper_type_k_1') || haystack.includes('copper')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('1"') && s.includes('copper'));
+      }
+      if (haystack.includes('pex')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('pex-a'));
+      }
+      if (haystack.includes('hdpe') || haystack.includes('poly')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('hdpe'));
+      }
+      return undefined;
+
+    case 'site.utility.sanitary':
+      if (codes.some((c) => c.endsWith('.unspecified.lf')) || haystack.includes('unspecified')) {
+        return undefined;
+      }
+      if (haystack.includes('abs')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('abs'));
+      }
+      if (haystack.includes('pvc_sdr35_6') || haystack.includes('6"')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('6"') && s.includes('sdr-35'));
+      }
+      if (haystack.includes('pvc_sdr35_4') || haystack.includes('4"')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('4"') && s.includes('sdr-35'));
+      }
+      return undefined;
+
+    case 'site.utility.storm':
+      if (codes.some((c) => c.endsWith('.unspecified.lf')) || haystack.includes('unspecified')) {
+        return undefined;
+      }
+      if (haystack.includes('corrugated') || haystack.includes('hdpe')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('corrugated'));
+      }
+      if (haystack.includes('pvc_sdr35_6') || haystack.includes('6"')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('6"') && s.includes('sdr-35'));
+      }
+      if (haystack.includes('pvc_sdr35_4') || haystack.includes('4"')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('4"') && s.includes('sdr-35'));
+      }
+      return undefined;
+
+    case 'site.utility.hydro':
+      if (codes.some((c) => c.endsWith('.unspecified.lf')) || haystack.includes('unspecified')) {
+        return undefined;
+      }
+      if (haystack.includes('teck90') || haystack.includes('direct-burial')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('teck90'));
+      }
+      if (haystack.includes('pvc_conduit_3') || haystack.includes('3"')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('3"') && s.includes('conduit'));
+      }
+      if (haystack.includes('pvc_conduit_2') || haystack.includes('2"')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2"') && s.includes('conduit'));
+      }
+      return undefined;
+
+    case 'site.utility.gas':
+      if (codes.some((c) => c.endsWith('.unspecified.lf')) || haystack.includes('unspecified')) {
+        return undefined;
+      }
+      if (haystack.includes('pe_gas_1_25') || haystack.includes('1-1/4"')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('1-1/4"'));
+      }
+      if (haystack.includes('pe_gas_1') || haystack.includes('1"')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('1"') && !s.includes('1-1/4"'));
       }
       return undefined;
 

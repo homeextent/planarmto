@@ -380,6 +380,9 @@ export const SiteToolbar: React.FC<SiteToolbarProps> = ({
               />
             </div>
           )}
+          <div className="text-[10px] text-slate-400 leading-snug pt-0.5">
+            Defaults to General Utility Trench. Enable shared utility service lines in the Inspector after tracing.
+          </div>
         </>
       )}
 

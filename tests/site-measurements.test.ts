@@ -387,7 +387,7 @@ test('SITE-C1D-A: Rigid translation, direct corner-vertex & trench-endpoint hand
   assert.equal(extended.ok, true);
   if (extended.ok) {
     const lenRow = measureSite('ws-site', extended.entities).rows.find(
-      (r) => r.code === 'site.trench.water.lf' && r.status === 'measured'
+      (r) => r.code === 'site.trench.general.lf' && r.status === 'measured'
     );
     assert.ok(lenRow && lenRow.status === 'measured' && Math.abs(lenRow.quantity - 35) < 1e-6);
   }
@@ -1078,9 +1078,9 @@ test('SITE-POLY-R1: Continuous open polylines (multi-bend sloped trench, Swap, c
   assert.ok(report.rows.every((r) => r.isMapped && !r.materialVariantKey.startsWith('unmapped::')));
   assert.equal(
     STANDARD_MATERIAL_CATALOGUE_VARIANTS.filter((v) => v.specialistCode.startsWith('site.')).length,
-    57
+    72
   );
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 198);
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 213);
   const pricingEntries: Record<string, { materialRate: number; unit: any; source: 'master_profile' }> = {};
   for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
     pricingEntries[v.materialVariantKey] = { materialRate: 40, unit: v.unit, source: 'master_profile' };
@@ -1544,4 +1544,250 @@ test('Deck Height Above Ground: 16" default, Post Height auto-sync/override/rese
   assert.equal(legacyAfter.site?.deckFraming?.postHeightFt, 4);
   assert.equal(legacyAfter.site?.deckFraming?.postHeightAuto, undefined);
   assert.equal(legacyAfter.site?.deckFraming?.guardrailAutoApplied, true);
+});
+
+test('Shared Utility Trench & Service Lines: General Utility Trench default, zero double-excavation, multi-service LF, Unspecified unquantified guard, scope propagation, drag/reshape & C.2/TIG CSV', () => {
+  // 1. New trenches default to General Utility Trench with all services unchecked (sharedServices omitted)
+  assert.equal(DEFAULT_SITE_DRAFT_OPTIONS.trenchPreset, 'general');
+  const defaultCommit = commitSiteTrench(
+    [],
+    { x: 0, y: 0 },
+    { x: 40, y: 0 },
+    DEFAULT_SITE_DRAFT_OPTIONS,
+    nextId
+  );
+  const defaultTrench = defaultCommit.entities[0];
+  assert.equal(defaultTrench.kind, 'siteLine');
+  assert.equal(defaultTrench.site?.preset, 'general');
+  assert.equal(defaultTrench.site?.sharedServices, undefined);
+
+  const defaultMeasured = measureSite('ws-site', defaultCommit.entities);
+  assert.equal(defaultMeasured.rows.filter((r) => r.code === 'site.trench.general.cy').length, 1);
+  assert.equal(defaultMeasured.rows.filter((r) => r.code === 'site.trench.general.lf').length, 1);
+  assert.equal(defaultMeasured.rows.filter((r) => r.code.startsWith('site.utility.')).length, 0);
+
+  // 2. Multi-bend sloped shared utility trench (30' + 20' = 50 LF, W 3', D 4' -> 6', avg 5' -> 250/9 CY)
+  //    with all 5 services enabled including simultaneous 4" PVC SDR-35 Sanitary + 4" PVC SDR-35 Storm
+  const sharedCommit = commitSitePolyline(
+    [],
+    'site_trench',
+    [
+      { x: 0, y: 0 },
+      { x: 30, y: 0 },
+      { x: 30, y: 20 },
+    ],
+    {
+      ...DEFAULT_SITE_DRAFT_OPTIONS,
+      trenchPreset: 'general',
+      trenchWidthFt: 3,
+      trenchDepthMode: 'sloped',
+      trenchStartDepthFt: 4,
+      trenchEndDepthFt: 6,
+    },
+    nextId
+  );
+  const sharedId = sharedCommit.selectedIds[0];
+  let entities = updateSiteEntities(sharedCommit.entities, [sharedId], (e) =>
+    e.kind === 'siteLine' && e.purpose === 'trench'
+      ? {
+          ...e,
+          site: {
+            version: 1,
+            preset: 'general',
+            sharedServices: {
+              water: { enabled: true, material: 'copper_type_k_1' },
+              sanitary: { enabled: true, material: 'pvc_sdr35_4' },
+              storm: { enabled: true, material: 'pvc_sdr35_4' },
+              hydro: { enabled: true, material: 'pvc_conduit_2_sch40' },
+              gas: { enabled: true, material: 'pe_gas_1' },
+            },
+          },
+        }
+      : e
+  );
+
+  // Add a second single-service trench (20 LF) to verify 'Trench Service' vs 'Shared Trench' badges
+  const singleCommit = commitSiteTrench(
+    entities,
+    { x: 0, y: 40 },
+    { x: 20, y: 40 },
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, trenchPreset: 'water', trenchWidthFt: 2, trenchDepthFt: 4 },
+    nextId
+  );
+  const singleId = singleCommit.selectedIds[0];
+  entities = updateSiteEntities(singleCommit.entities, [singleId], (e) =>
+    e.kind === 'siteLine' && e.purpose === 'trench'
+      ? {
+          ...e,
+          site: {
+            version: 1,
+            preset: 'water',
+            sharedServices: {
+              water: { enabled: true, material: 'pex_a_1' },
+            },
+          },
+        }
+      : e
+  );
+
+  const measured = measureSite('ws-site', entities);
+  // Zero double-excavation: exactly 1 CY & 1 LF trench row for the 5-service shared trench
+  const sharedRows = measured.rows.filter((r) => r.elementId === sharedId);
+  assert.equal(sharedRows.filter((r) => r.code === 'site.trench.general.cy').length, 1);
+  assert.equal(sharedRows.filter((r) => r.code === 'site.trench.general.lf').length, 1);
+  const sharedVol = sharedRows.find((r) => r.code === 'site.trench.general.cy')!;
+  assert.equal(sharedVol.status, 'measured');
+  if (sharedVol.status === 'measured') {
+    assert.ok(Math.abs(sharedVol.quantity - (50 * 3 * 5) / 27) < 1e-9);
+  }
+
+  // Exactly 5 service pipe/conduit LF rows (no fabricated fittings/elbows)
+  const sharedServiceRows = sharedRows.filter((r) => r.code.startsWith('site.utility.'));
+  assert.equal(sharedServiceRows.length, 5);
+  assert.deepEqual(
+    sharedServiceRows.map((r) => r.code),
+    [
+      'site.utility.water.copper_type_k_1.lf',
+      'site.utility.sanitary.pvc_sdr35_4.lf',
+      'site.utility.storm.pvc_sdr35_4.lf',
+      'site.utility.hydro.pvc_conduit_2_sch40.lf',
+      'site.utility.gas.pe_gas_1.lf',
+    ]
+  );
+  for (const r of sharedServiceRows) {
+    assert.equal(r.unit, 'LF');
+    assert.equal(r.status, 'measured');
+    if (r.status === 'measured') {
+      assert.ok(Math.abs(r.quantity - 50) < 1e-9);
+    }
+  }
+
+  // Grouped site takeoff routes utility runs under 'Utility Service Lines' with proper origin badges
+  const grouped = groupSiteTakeoff(measured.rows, entities);
+  const copperGrp = grouped.find((g) => g.code === 'site.utility.water.copper_type_k_1.lf')!;
+  const pexGrp = grouped.find((g) => g.code === 'site.utility.water.pex_a_1.lf')!;
+  assert.equal(copperGrp.category, 'Utility Service Lines');
+  assert.equal(copperGrp.serviceOriginBadge, 'Shared Trench');
+  assert.equal(pexGrp.category, 'Utility Service Lines');
+  assert.equal(pexGrp.serviceOriginBadge, 'Trench Service');
+
+  // 3. Enabled service with material: null emits explicit unquantified (never 0 LF or $0.00)
+  const withUnspecified = updateSiteEntities(entities, [sharedId], (e) =>
+    e.kind === 'siteLine' && e.purpose === 'trench'
+      ? {
+          ...e,
+          widthFt: null,
+          site: {
+            version: 1,
+            preset: 'general',
+            sharedServices: {
+              ...e.site?.sharedServices,
+              gas: { enabled: true, material: null },
+            },
+          },
+        }
+      : e
+  );
+  const unspecMeasured = measureSite('ws-site', withUnspecified);
+  const missingWidthVol = unspecMeasured.rows.find(
+    (r) => r.elementId === sharedId && r.code === 'site.trench.general.cy'
+  )!;
+  assert.equal(missingWidthVol.status, 'unquantified');
+  // Selected services remain measured LF even when trench width is missing
+  const waterStillMeasured = unspecMeasured.rows.find(
+    (r) => r.elementId === sharedId && r.code === 'site.utility.water.copper_type_k_1.lf'
+  )!;
+  assert.equal(waterStillMeasured.status, 'measured');
+  const unspecGas = unspecMeasured.rows.find(
+    (r) => r.elementId === sharedId && r.code === 'site.utility.gas.unspecified.lf'
+  )!;
+  assert.equal(unspecGas.status, 'unquantified');
+
+  let unspecDoc = createProjectDocument(createBlankProject(), 'ws-floor');
+  unspecDoc = addWorkspace(unspecDoc, 'ws-site', 'Main Site', 'site');
+  unspecDoc = replaceSpecialistEntities(unspecDoc, 'ws-site', withUnspecified);
+  const unspecReport = buildProjectTakeoffReport(unspecDoc);
+  assert.ok(
+    unspecReport.issues.some((i) => i.code === 'site.utility.gas.unspecified.lf' && i.tradePackageId === 'site_manual'),
+    'Unspecified service material must surface as an unresolved C.2 issue under site_manual'
+  );
+  assert.equal(
+    unspecReport.rows.some((r) => r.sourceProvenance.some((p) => p.specialistCode === 'site.utility.gas.unspecified.lf')),
+    false,
+    'Unspecified service material must never emit a 0 LF or $0.00 row in C.2'
+  );
+
+  // 4. Scope excluded omits excavation + all service runs; pending marks all unquantified
+  const excludedEntities = updateSiteEntities(entities, [sharedId], (e) => ({
+    ...e,
+    scopeApplicability: { status: 'excluded', reason: 'By utility provider' },
+  }));
+  assert.equal(measureSite('ws-site', excludedEntities).rows.filter((r) => r.elementId === sharedId).length, 0);
+
+  const pendingEntities = updateSiteEntities(entities, [sharedId], (e) => ({
+    ...e,
+    scopeApplicability: { status: 'pending', reason: 'Awaiting civil drawing' },
+  }));
+  const pendingSharedRows = measureSite('ws-site', pendingEntities).rows.filter(
+    (r) => r.elementId === sharedId
+  );
+  assert.equal(pendingSharedRows.length, 7);
+  assert.ok(pendingSharedRows.every((r) => r.status === 'unquantified'));
+
+  // 5. Reshaping trench endpoint updates excavation CY and all 5 service LF runs in lockstep
+  const reshaped = moveSiteLineVertex(entities, sharedId, 2, { x: 30, y: 30 }); // 30' + 30' = 60 LF
+  assert.equal(reshaped.ok, true);
+  if (reshaped.ok) {
+    const reshapedMeasured = measureSite('ws-site', reshaped.entities);
+    const reshapedRows = reshapedMeasured.rows.filter((r) => r.elementId === sharedId);
+    const vol = reshapedRows.find((r) => r.code === 'site.trench.general.cy')!;
+    assert.ok(vol.status === 'measured' && Math.abs(vol.quantity - (60 * 3 * 5) / 27) < 1e-9);
+    for (const r of reshapedRows.filter((x) => x.code.startsWith('site.utility.'))) {
+      assert.ok(r.status === 'measured' && Math.abs(r.quantity - 60) < 1e-9);
+    }
+
+    // Rigid drag preserves exact lengths & volume
+    const translated = translateSiteEntities(reshaped.entities, [sharedId], 5, -5);
+    assert.equal(translated.ok, true);
+    if (translated.ok) {
+      const movedVol = measureSite('ws-site', translated.entities).rows.find(
+        (r) => r.elementId === sharedId && r.code === 'site.trench.general.cy'
+      )!;
+      assert.ok(movedVol.status === 'measured' && Math.abs(movedVol.quantity - (60 * 3 * 5) / 27) < 1e-9);
+    }
+  }
+
+  // 6. Schema v3 round-trip + C.2 consolidation + Shared Trench badge + 213-key pricing + 20-column TIG CSV
+  let doc = createProjectDocument(createBlankProject(), 'ws-floor');
+  doc = addWorkspace(doc, 'ws-site', 'Main Site', 'site');
+  doc = replaceSpecialistEntities(doc, 'ws-site', entities);
+  const restored = deserializeProjectDocument(serializeProjectDocument(doc));
+  const report = buildProjectTakeoffReport(restored);
+  assert.ok(report.rows.every((r) => r.isMapped && !r.materialVariantKey.startsWith('unmapped::')));
+  const c2Copper = report.rows.find((r) => r.specification === '1" Type K Soft Copper Water Service Pipe')!;
+  const c2Pex = report.rows.find((r) => r.specification === '1" PEX-A Municipal Water Service Pipe')!;
+  assert.ok(c2Copper && c2Copper.tradePackageId === 'site_manual');
+  assert.equal(c2Copper.serviceOriginBadge, 'Shared Trench');
+  assert.ok(Math.abs(c2Copper.measuredSubtotal - 50) < 1e-9);
+  assert.ok(c2Pex && c2Pex.serviceOriginBadge === 'Trench Service');
+  assert.ok(Math.abs(c2Pex.measuredSubtotal - 20) < 1e-9);
+
+  const pricingEntries: Record<string, { materialRate: number; unit: any; source: 'master_profile' }> = {};
+  for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
+    pricingEntries[v.materialVariantKey] = { materialRate: 18.5, unit: v.unit, source: 'master_profile' };
+  }
+  const pricing = evaluateTakeoffMaterialPricing(report.rows, { currency: 'CAD', entries: pricingEntries });
+  assert.equal(pricing.completeness, 'complete');
+  assert.equal(pricing.unpricedRowCount, 0);
+
+  const csv = generateTakeoffCsv({
+    report,
+    exportRows: report.rows,
+    totalVisibleRowCount: report.rows.length,
+    includePricing: true,
+    pricingSummary: pricing,
+    exportDateIso: '2027-01-01T12:00:00Z',
+  });
+  const csvHeader = csv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
+  assert.ok(csvHeader && csvHeader.split(',').length === 20);
 });

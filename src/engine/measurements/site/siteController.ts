@@ -112,7 +112,7 @@ export const DEFAULT_SITE_DRAFT_OPTIONS: SiteDraftOptions = {
   excavationPreset: 'bulk_basement',
   excavationBulkDepthFt: 6,
   excavationTopsoilStripDepthFt: 6 / 12, // 6" shallow section
-  trenchPreset: 'water',
+  trenchPreset: 'general',
   trenchWidthFt: 3,
   trenchDepthMode: 'uniform',
   trenchDepthFt: 4,

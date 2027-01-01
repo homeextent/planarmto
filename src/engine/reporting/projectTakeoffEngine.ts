@@ -29,6 +29,7 @@ import { measureSite } from '../measurements/site/siteMeasurements';
 import {
   formatSiteFencePurchasingAttributes,
   groupSiteTakeoff,
+  type SiteServiceOriginBadge,
 } from '../measurements/site/siteTakeoff';
 import { siteEntityLabel } from '../measurements/site/siteController';
 import type {
@@ -101,6 +102,8 @@ export interface ConsolidatedTakeoffRow {
   isMapped: boolean;
   specification: string;
   purchasingAttributes: string;
+  /** Optional non-key badge for shared utility trench service runs. */
+  serviceOriginBadge?: SiteServiceOriginBadge;
   constructionUse: string;
   /** Stage 1: Measurement unit from specialist engine or manual entry. */
   measurementUnit: QuantityUnit;
@@ -249,7 +252,7 @@ const MEP_SCOPE_DISCLOSURES: Partial<Record<TakeoffTradePackageId, string>> = {
 };
 
 const SITE_ACTIVE_SCOPE_DISCLOSURE =
-  'Automated Site measurement covers Phase 1 & 2 earthworks (uniform/sloped trenching), backfill/granular fill, hardscape/paving, grading/landscape, retaining walls, fencing, curbs/edging, site drainage/swales, site point features, and decks with perimeter ledger/railing plus opt-in PT structural framing & concrete Sonotube piers; helical piers belong to Foundation scope (foundationPier), while attached deck stairs and specialized civil structures require manual sourced entries.';
+  'Automated Site measurement covers Phase 1 & 2 earthworks (uniform/sloped trenching with opt-in shared utility pipe/conduit service runs), backfill/granular fill, hardscape/paving, grading/landscape, retaining walls, fencing, curbs/edging, site drainage/swales, site point features, and decks with perimeter ledger/railing plus opt-in PT structural framing & concrete Sonotube piers; helical piers belong to Foundation scope (foundationPier), while utility pipe fittings/elbows, unmodeled bedding lifts, stub-ups/connection fees, attached deck stairs, and specialized civil structures require manual sourced entries.';
 
 interface RawAccumulator {
   materialVariantKey: string;
@@ -258,6 +261,8 @@ interface RawAccumulator {
   isMapped: boolean;
   specification: string;
   purchasingAttributes: string;
+  /** Optional non-key badge for shared utility trench service runs. */
+  serviceOriginBadge?: SiteServiceOriginBadge;
   constructionUse: string;
   measurementUnit: QuantityUnit;
   wasteConversionPolicy: WasteConversionPolicy;
@@ -366,6 +371,7 @@ export function buildProjectTakeoffReport(
     specialistCode: string;
     specification: string;
     purchasingAttributes?: string;
+    serviceOriginBadge?: SiteServiceOriginBadge;
     unit: QuantityUnit;
     quantity: number;
     elementCount?: number;
@@ -393,6 +399,7 @@ export function buildProjectTakeoffReport(
         isMapped: def.isMapped,
         specification: params.specification,
         purchasingAttributes,
+        ...(params.serviceOriginBadge ? { serviceOriginBadge: params.serviceOriginBadge } : {}),
         constructionUse: def.constructionUse,
         measurementUnit: params.unit,
         wasteConversionPolicy: def.wasteConversionPolicy,
@@ -409,6 +416,11 @@ export function buildProjectTakeoffReport(
     }
 
     acc.measuredSubtotal += params.quantity;
+    if (params.serviceOriginBadge === 'Shared Trench') {
+      acc.serviceOriginBadge = 'Shared Trench';
+    } else if (params.serviceOriginBadge && !acc.serviceOriginBadge) {
+      acc.serviceOriginBadge = params.serviceOriginBadge;
+    }
     if (params.unverifiedScale) acc.hasUnverifiedScale = true;
     if (params.unresolved) acc.hasUnresolved = true;
     if (params.conflict) acc.hasConflict = true;
@@ -933,6 +945,7 @@ export function buildProjectTakeoffReport(
             specialistCode: grp.code,
             specification: grp.specification,
             purchasingAttributes,
+            serviceOriginBadge: grp.serviceOriginBadge,
             unit: grp.unit,
             quantity: grp.quantity,
             elementCount: grp.known,
@@ -979,6 +992,7 @@ export function buildProjectTakeoffReport(
       isMapped: acc.isMapped,
       specification: acc.specification,
       purchasingAttributes: acc.purchasingAttributes,
+      ...(acc.serviceOriginBadge ? { serviceOriginBadge: acc.serviceOriginBadge } : {}),
       constructionUse: acc.constructionUse,
       measurementUnit: acc.measurementUnit,
       measuredSubtotal: acc.measuredSubtotal,

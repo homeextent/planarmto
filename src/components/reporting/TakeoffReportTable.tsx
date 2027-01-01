@@ -330,6 +330,17 @@ export const TakeoffReportTable: React.FC<TakeoffReportTableProps> = ({
                                     Manual (Sourced)
                                   </span>
                                 )}
+                                {row.serviceOriginBadge && (
+                                  <span
+                                    className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold ${
+                                      row.serviceOriginBadge === 'Shared Trench'
+                                        ? 'bg-teal-950/80 border-teal-500/40 text-teal-300'
+                                        : 'bg-slate-800 border-slate-600 text-slate-300'
+                                    }`}
+                                  >
+                                    {row.serviceOriginBadge}
+                                  </span>
+                                )}
                                 {!row.isMapped && (
                                   <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-slate-300 font-semibold">
                                     Unmapped

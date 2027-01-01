@@ -16,6 +16,7 @@ import {
   SITE_DECK_BEAM_PLACEMENT_LABELS,
   SITE_DECK_JOIST_SIZE_LABELS,
   computeDeckFramingGeometry,
+  getEnabledTrenchServices,
   isSiteInformationalCode,
   type DeckFramingComputation,
 } from './siteMeasurements';
@@ -23,6 +24,7 @@ import {
 export type SiteTakeoffCategory =
   | 'Area Excavation'
   | 'Trench Excavation'
+  | 'Utility Service Lines'
   | 'Backfill & Granular Fill'
   | 'Hardscape & Paving'
   | 'Grading & Landscape'
@@ -36,6 +38,7 @@ export type SiteTakeoffCategory =
 export const SITE_TAKEOFF_CATEGORY_ORDER: readonly SiteTakeoffCategory[] = [
   'Area Excavation',
   'Trench Excavation',
+  'Utility Service Lines',
   'Backfill & Granular Fill',
   'Hardscape & Paving',
   'Grading & Landscape',
@@ -47,6 +50,8 @@ export const SITE_TAKEOFF_CATEGORY_ORDER: readonly SiteTakeoffCategory[] = [
   'Informational Reference',
 ];
 
+export type SiteServiceOriginBadge = 'Shared Trench' | 'Trench Service';
+
 export interface SiteTakeoffRow {
   key: string;
   category: SiteTakeoffCategory;
@@ -56,6 +61,8 @@ export interface SiteTakeoffRow {
   heightFt?: number | null;
   /** Optional purchasing attribute label (e.g., Drop Beam / Flush Beam, matched PT ledger depth). */
   purchasingAttributes?: string;
+  /** Non-key display badge identifying shared-trench vs single-service trench utility runs. */
+  serviceOriginBadge?: SiteServiceOriginBadge;
   unit: QuantityUnit;
   informational: boolean;
   quantity: number;
@@ -75,6 +82,7 @@ function categoryOfSiteCode(code: string): SiteTakeoffCategory {
   if (isSiteInformationalCode(code)) return 'Informational Reference';
   if (code.startsWith('site.excavation.')) return 'Area Excavation';
   if (code.startsWith('site.trench.')) return 'Trench Excavation';
+  if (code.startsWith('site.utility.')) return 'Utility Service Lines';
   if (
     code.startsWith('site.fill.') ||
     code.startsWith('site.subbase.') ||
@@ -202,6 +210,15 @@ export function groupSiteTakeoff(
       purchasingAttributes ?? null,
     ]);
 
+    const serviceOriginBadge: SiteServiceOriginBadge | undefined =
+      record.code.startsWith('site.utility.') &&
+      entity.kind === 'siteLine' &&
+      entity.purpose === 'trench'
+        ? getEnabledTrenchServices(entity).length >= 2
+          ? 'Shared Trench'
+          : 'Trench Service'
+        : undefined;
+
     const row =
       grouped.get(key) ?? {
         key,
@@ -210,6 +227,7 @@ export function groupSiteTakeoff(
         specification,
         ...(fenceHeightKey !== undefined ? { heightFt: fenceHeightKey } : {}),
         ...(purchasingAttributes !== undefined ? { purchasingAttributes } : {}),
+        ...(serviceOriginBadge !== undefined ? { serviceOriginBadge } : {}),
         unit: record.unit,
         informational,
         quantity: 0,
@@ -217,6 +235,12 @@ export function groupSiteTakeoff(
         pending: 0,
         contributions: [],
       };
+
+    if (serviceOriginBadge === 'Shared Trench') {
+      row.serviceOriginBadge = 'Shared Trench';
+    } else if (serviceOriginBadge && !row.serviceOriginBadge) {
+      row.serviceOriginBadge = serviceOriginBadge;
+    }
 
     row.contributions.push(record);
     if (record.status === 'measured') {

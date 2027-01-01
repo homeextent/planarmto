@@ -155,8 +155,8 @@ test('SITE-C1D-A: direct-commit earthworks, trenches, hardscape (+ sub-base), la
   await inspector.getByRole('tab', { name: 'Quantities', exact: true }).click();
   const qPanel = inspector.getByLabel('Site quantities panel');
   await expect(qPanel).toContainText('site.excavation.bulk.cy');
-  await expect(qPanel).toContainText('site.trench.water.cy');
-  await expect(qPanel).toContainText('site.trench.water.lf');
+  await expect(qPanel).toContainText('site.trench.general.cy');
+  await expect(qPanel).toContainText('site.trench.general.lf');
   await expect(qPanel).toContainText('site.hardscape.gravel.cy');
   await expect(qPanel).toContainText('site.subbase.granular_a.cy');
   await expect(qPanel).toContainText('site.landscape.lawn.sf');
@@ -631,6 +631,128 @@ test('Deck Height Above Ground: 16" default, Post Height auto-sync/override/rese
   await inspector.getByRole('tab', { name: 'Geometry', exact: true }).click();
   await expect(inspector).toContainText('Deck Height Above Grade');
   await expect(inspector).toContainText(`5'-0" (5 ft)`);
+
+  expect(errors).toEqual([]);
+});
+
+test('Shared Utility Trench & Service Lines: General Utility Trench default, pre-selected material + Unspecified guard, toggle memory, zero double-excavation, Shared Trench badges in Quantities & C.2, endpoint reshape & Undo', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  await page.goto('/');
+  await addSiteWorkspace(page, 'Site Shared Utility');
+
+  const canvas = page.locator('canvas').first();
+  const palette = page.getByRole('complementary', { name: 'Site tool palette' });
+  const inspector = page.getByRole('complementary', { name: 'Site inspector' });
+
+  // 1. New trench defaults to General Utility Trench with all 5 service checkboxes unchecked
+  await palette.getByRole('button', { name: 'Trench Excavation', exact: true }).click();
+  await expect(page.getByLabel('Default trench preset', { exact: true })).toHaveValue('general');
+  await canvas.click({ position: { x: 160, y: 200 } });
+  await canvas.click({ position: { x: 360, y: 200 } });
+  await page.keyboard.press('Enter');
+
+  const earthCard = inspector.locator('details[aria-label="Site earthworks card"]');
+  await expect(earthCard).toBeVisible();
+  await expect(earthCard).toContainText('General Utility Trench');
+  await earthCard.locator('summary').click();
+
+  const waterCb = earthCard.getByLabel('Include Water Service', { exact: true });
+  const sanitaryCb = earthCard.getByLabel('Include Sanitary Sewer', { exact: true });
+  const stormCb = earthCard.getByLabel('Include Storm Sewer', { exact: true });
+  const hydroCb = earthCard.getByLabel('Include Hydro / Electrical', { exact: true });
+  const gasCb = earthCard.getByLabel('Include Gas Service', { exact: true });
+  await expect(waterCb).not.toBeChecked();
+  await expect(sanitaryCb).not.toBeChecked();
+  await expect(stormCb).not.toBeChecked();
+  await expect(hydroCb).not.toBeChecked();
+  await expect(gasCb).not.toBeChecked();
+
+  // 2. Check Water Service -> pre-selects default PEX-A; switch to Unspecified -> emits Unquantified (never 0 LF)
+  await waterCb.check();
+  const waterSelect = earthCard.getByLabel('Water pipe material', { exact: true });
+  await expect(waterSelect).toHaveValue('pex_a_1');
+  await waterSelect.selectOption('');
+  await expect(earthCard).toContainText('Select material to quantify LF (not masked as 0)');
+
+  await inspector.getByRole('tab', { name: 'Quantities', exact: true }).click();
+  const qPanel = inspector.getByLabel('Site quantities panel');
+  await expect(qPanel).toContainText('Utility Service Lines');
+  await expect(qPanel).toContainText('site.utility.water.unspecified.lf');
+  await expect(qPanel).toContainText('Unquantified (1)');
+
+  // 3. Pick 1" Type K Soft Copper, toggle Water off & back on -> preserves copper selection; enable Sanitary, Storm, Hydro
+  await inspector.getByRole('tab', { name: 'Construction', exact: true }).click();
+  await earthCard.locator('summary').click();
+  await waterSelect.selectOption('copper_type_k_1');
+  await waterCb.uncheck();
+  await waterCb.check();
+  await expect(waterSelect).toHaveValue('copper_type_k_1');
+
+  await sanitaryCb.check();
+  const sanitarySelect = earthCard.getByLabel('Sanitary pipe material', { exact: true });
+  await expect(sanitarySelect).toHaveValue('abs_dwv_4');
+  await sanitarySelect.selectOption('pvc_sdr35_4');
+
+  await stormCb.check();
+  await expect(earthCard.getByLabel('Storm pipe material', { exact: true })).toHaveValue('pvc_sdr35_4');
+
+  await hydroCb.check();
+  await expect(earthCard.getByLabel('Hydro conduit / cable', { exact: true })).toHaveValue('pvc_conduit_2_sch40');
+
+  await expect(earthCard).toContainText('Shared Trench (4)');
+
+  // 4. Verify Quantities panel shows single CY excavation + 4 utility LF rows with Shared Trench badges & zero Unquantified
+  await inspector.getByRole('tab', { name: 'Quantities', exact: true }).click();
+  await expect(qPanel).toContainText('site.trench.general.cy');
+  await expect(qPanel).toContainText('site.trench.general.lf');
+  await expect(qPanel).toContainText('site.utility.water.copper_type_k_1.lf');
+  await expect(qPanel).toContainText('site.utility.sanitary.pvc_sdr35_4.lf');
+  await expect(qPanel).toContainText('site.utility.storm.pvc_sdr35_4.lf');
+  await expect(qPanel).toContainText('site.utility.hydro.pvc_conduit_2_sch40.lf');
+  await expect(qPanel.getByText('Shared Trench', { exact: true })).toHaveCount(4);
+  await expect(qPanel.getByText('Unquantified (')).toHaveCount(0);
+
+  // 5. Verify C.2 Takeoff Report renders single General Trench Excavation + all 4 badged utility service runs
+  await page.getByRole('button', { name: /Takeoff Report/i }).click();
+  await expect(page.getByText('General Trench Excavation').first()).toBeVisible();
+  await expect(page.getByText('1" Type K Soft Copper Water Service Pipe').first()).toBeVisible();
+  await expect(page.getByText('4" PVC SDR-35 Sanitary Sewer Pipe').first()).toBeVisible();
+  await expect(page.getByText('4" PVC SDR-35 Storm Sewer Pipe').first()).toBeVisible();
+  await expect(page.getByText('2" Rigid PVC Electrical Conduit (Sch 40)').first()).toBeVisible();
+  await expect(page.getByText('Shared Trench', { exact: true }).first()).toBeVisible();
+
+  // 6. Return to Drafting, verify Geometry readout, reshape endpoint handle, check JSON persistence & Ctrl+Z
+  await page.getByRole('button', { name: /Drafting/i }).click();
+  await inspector.getByRole('tab', { name: 'Geometry', exact: true }).click();
+  await expect(inspector).toContainText('Shared Utility Services (4)');
+
+  const beforeDrag = siteOf(await siteSnapshot(page)).find((e) => e.kind === 'siteLine' && e.purpose === 'trench')!;
+  expect(beforeDrag.site?.sharedServices?.water?.material).toBe('copper_type_k_1');
+  expect(beforeDrag.site?.sharedServices?.sanitary?.material).toBe('pvc_sdr35_4');
+  expect(beforeDrag.site?.sharedServices?.storm?.material).toBe('pvc_sdr35_4');
+  expect(beforeDrag.site?.sharedServices?.hydro?.material).toBe('pvc_conduit_2_sch40');
+  const origLen =
+    beforeDrag.kind === 'siteLine'
+      ? Math.hypot(beforeDrag.end.x - beforeDrag.start.x, beforeDrag.end.y - beforeDrag.start.y)
+      : 0;
+
+  await dragOnCanvas(page, { x: 360, y: 200 }, { x: 440, y: 200 });
+  const afterDrag = siteOf(await siteSnapshot(page)).find((e) => e.kind === 'siteLine' && e.purpose === 'trench')!;
+  expect(afterDrag.kind === 'siteLine').toBe(true);
+  if (afterDrag.kind === 'siteLine') {
+    const nextLen = Math.hypot(afterDrag.end.x - afterDrag.start.x, afterDrag.end.y - afterDrag.start.y);
+    expect(nextLen).toBeGreaterThan(origLen + 2);
+    expect(afterDrag.site?.sharedServices?.water?.material).toBe('copper_type_k_1');
+  }
+
+  await page.keyboard.press('Control+z');
+  const afterUndo = siteOf(await siteSnapshot(page)).find((e) => e.kind === 'siteLine' && e.purpose === 'trench')!;
+  if (afterUndo.kind === 'siteLine') {
+    const undoneLen = Math.hypot(afterUndo.end.x - afterUndo.start.x, afterUndo.end.y - afterUndo.start.y);
+    expect(undoneLen).toBeCloseTo(origLen, 4);
+  }
 
   expect(errors).toEqual([]);
 });
