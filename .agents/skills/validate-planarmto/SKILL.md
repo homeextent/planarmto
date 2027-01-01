@@ -16,7 +16,7 @@ npm run build
 ```
 
 ## Mode 2: Full Release & Integration Gate (Class B/C & PR Qualification)
-Matches `.github/workflows/validate.yml` — **19 mandatory Node test suites (`556` tests)** + **14 Playwright Chromium spec files (`79` tests)** = **`635` CI tests** + Stage 5 isolated WordPress integration.
+Matches `.github/workflows/validate.yml` — **19 mandatory Node test suites (`571` tests)** + **14 Playwright Chromium spec files (`84` tests)** = **`655` CI tests** + Stage 5 isolated WordPress integration.
 
 ### Stage 1 — Lint & Node Test Suites
 ```bash

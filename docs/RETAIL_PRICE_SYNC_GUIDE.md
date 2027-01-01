@@ -1,6 +1,6 @@
 # PlanarMTO Retail Price Sync Guide (`RETAIL-SYNC-R1`)
 
-This runbook explains how the 2-tier Ontario retail pricing pipeline works, how administrators refresh prices weekly, how estimators use **`Sync Retail Prices`** inside PlanarMTO, and how to expand the catalogue as PlanarMTO grows beyond the original 114 retail-sync keys *(current `v2.19.0` Master Material Catalogue: `163` canonical variants — `114` core retail-sync keys preserved byte-for-byte + `43` Site + `6` Foundation CMU/Piers)*.
+This runbook explains how the 2-tier Ontario retail pricing pipeline works, how administrators refresh prices weekly, how estimators use **`Sync Retail Prices`** inside PlanarMTO, and how to expand the catalogue as PlanarMTO grows beyond the original 114 retail-sync keys *(current `v2.21.0` Master Material Catalogue: `213` canonical variants — indices `0..197` preserved byte-for-byte: `114` core retail-sync keys + `43` Site + `6` Foundation CMU/Piers + `21` Floor Wet-Room & Tile + `14` Site Deck Framing — plus `15` Site Shared Utility Trench Service Lines, zero `unmapped::`)*.
 
 ---
 
@@ -99,7 +99,7 @@ systemctl --user list-timers planarmto-retail-sync.timer
 
 When future PlanarMTO releases add new pre-seeded material variants:
 
-1. Export the updated baseline CSV from PlanarMTO (**Material Catalogue → Export CSV** on a blank project) and save it in `planarmto-retail-takeoff` (e.g., `catalog_planarmto_v2_17_0.csv`).
+1. Export the updated baseline CSV from PlanarMTO (**Material Catalogue → Export CSV** on a blank project; exported as `catalog_planarmto_current.csv` per PR #85) and save it in `planarmto-retail-takeoff`.
 2. Rebuild the migration workbook while preserving all existing locked SKUs, search queries, and conversion factors:
    ```bash
    cd /media/jeremy/MEDIA/dev/repos/planarmto-retail-takeoff

@@ -25,7 +25,7 @@ Before modifying any file, verify its protection classification. This is a pract
    - `tests/roof-end-flip.test.ts`
    - `tests/browser/roof-interactions.spec.ts`
 
-3. **PROTECTED — Site `C.1D` (`SITE-C1D-A/B` `PR #75`–`#76` & `SITE-POLY-R1` `PR #77`):**
+3. **PROTECTED — Site `C.1D` (`SITE-C1D-A/B` `PR #75`–`#76`, `SITE-POLY-R1` `PR #77`, Deck Framing `PR #86`, Deck Height & `>= 24"` Guardrail Auto-Flip `PR #87`, Shared Utility Trench `PR #88`):**
    - `src/components/Site*`
    - `src/components/site/**`
    - `src/engine/measurements/site/**`

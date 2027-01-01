@@ -9,11 +9,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Release Candidate (`v2.21.0`, Baseline `staging` `641b485a3a94f16b805b6cd527cca383646aa8ec`)
+
+- **Scope & Verification Baseline:** Succeeds live production release **`v2.20.0`** (`main` `724b9d0cfee6c66c19a4474e588d4ca0c5a5036d`, tag `v2.20.0`, [PR #83](https://github.com/homeextent/planarmto/pull/83)–[PR #84](https://github.com/homeextent/planarmto/pull/84)) and bundles four integrated `staging` PRs: **Material Catalogue CSV Export Filename Standardization** ([PR #85](https://github.com/homeextent/planarmto/pull/85) `29dbe63`, `chore/catalog-export-filename` @ `67ef32b`), **Priority 1 Site Deck & Porch Structural Framing** ([PR #86](https://github.com/homeextent/planarmto/pull/86) `d421eb9`, `feature/site-deck-structural-framing` @ `e33cbbc`), **Site Deck Height Above Ground & One-Shot `>= 24"` Neutral Guardrail Auto-Flip** ([PR #87](https://github.com/homeextent/planarmto/pull/87) `8ee4189`, `feature/deck-height-above-ground` @ `f812c21`), and **Site Shared Utility Trench & Service Lines** ([PR #88](https://github.com/homeextent/planarmto/pull/88) `641b485a3a94f16b805b6cd527cca383646aa8ec`, `feature/site-shared-utility-trench` @ `a48b114`). Expands the Master Material Catalogue to **`213` canonical variants** (indices `0..197` preserved byte-for-byte — `114` core retail-sync keys + `43` Site + `6` Foundation CMU/Piers + `21` Floor Wet-Room & Tile + `14` Site Deck Framing — plus `15` Site Shared Utility Trench Service Lines, zero `unmapped::`), extends Schema `v3` additively (`SiteMetadata.deckFraming` & `SiteMetadata.sharedServices`; zero HVAC stamp changes), keeps `FLR-05B` framing math (`wallMeasurements.ts`) and `foundationPier` untouched, and preserves the protected 20-column TIG Estimating CSV handoff contract. Verified automated CI baseline: **19 mandatory Node test suites (`571/571`)** + **14 Playwright Chromium spec files (`84/84`)** = **`655/655`** + Stage 5 isolated WordPress integration. *(Deferred / not yet shipped: deck stair openings, `fix/floor-selection-ux-polish`, and Priority 2 MEP Equipment & Plumbing Trim Schedules.)*
+
+### Site Shared Utility Trench & Service Lines (`PR #88`)
+
+- **Site Shared Utility Trench & Service Lines ([PR #88](https://github.com/homeextent/planarmto/pull/88), `staging` `641b485a3a94f16b805b6cd527cca383646aa8ec`, `feature/site-shared-utility-trench` @ `a48b114` retained):**
+  - Extended Schema `v3` additively with `SiteMetadata.sharedServices` (`SiteTrenchSharedServicesSpec`) restricted strictly to `siteLine` trench entities (`measurementTypes.ts`, `projectDocument.ts`).
+  - Defaulted new utility trenches to **General Utility Trench** (`site.trench.general.cy` / `.lf`) with single shared-trench excavation (zero double-excavation) and multi-service toggles for **Water, Sanitary, Storm, Hydro, and Gas** (`LF`) with pre-selected defaults, toggle memory, `Unspecified` (`null`) unquantified guard, `Shared Trench` badges in Site Quantities and `C.2` Takeoff Report, and endpoint/polyline reshape + atomic Undo/Redo.
+  - Appended **`15` Site Shared Utility Service Line canonical variants** (`198 → 213`, indices `0..197` preserved byte-for-byte, zero `unmapped::`) while preserving the protected 20-column TIG Estimating CSV handoff contract.
+
+### Site Deck Height Above Ground & `>= 24"` Neutral Guardrail Auto-Flip (`PR #87`)
+
+- **Site Deck Height Above Ground & `>= 24"` Neutral Guardrail Auto-Flip ([PR #87](https://github.com/homeextent/planarmto/pull/87), `staging` `8ee4189`, `feature/deck-height-above-ground` @ `f812c21` retained):**
+  - Extended `SiteDeckFramingSpec` additively with `heightAboveGroundFt` (`16"` default), `postHeightAuto`, and `guardrailAutoApplied`.
+  - Added Post Height auto-sync/override/reset, Geometry readout, and one-shot neutral Option B guardrail auto-flip when deck height reaches `>= 24"` (flipping `'open'` perimeter edges to `'railing'` with atomic Undo while preserving ledger/explicit edges; **deck stair openings** remain deferred / not yet shipped).
+
+### Priority 1: Site Deck & Porch Structural Framing (`PR #86`)
+
+- **Site Deck & Porch Structural Framing ([PR #86](https://github.com/homeextent/planarmto/pull/86), `staging` `d421eb9`, `feature/site-deck-structural-framing` @ `e33cbbc` retained):**
+  - Extended Schema `v3` additively with `SiteMetadata.deckFraming` (`SiteDeckFramingSpec`) on `siteRegion` decks (`measurementTypes.ts`, `projectDocument.ts`).
+  - Added opt-in `SiteDeckCard` structural framing controls and engine takeoff (`siteMeasurements.ts`, `siteTakeoff.ts`) for joists (`2x8`/`2x10`/`2x12` PT @ `12"`/`16"`/`24"` O.C., auto/ledger-synced or manual orientation), synced ledger/rim board deduction, drop/flush multi-ply beams, `4x4`/`6x6` PT posts, concrete Sonotube piers (`CY`), Foundation `foundationPier` helical pier coordination, unquantified guards, atomic Undo/Redo, and `C.2` Takeoff Report / TIG CSV integration.
+  - Appended **`14` Site Deck Framing canonical variants** (`184 → 198`, indices `0..183` preserved byte-for-byte, zero `unmapped::`).
+
+### Material Catalogue CSV Export Filename Standardization (`PR #85`)
+
+- **Material Catalogue CSV Export Filename ([PR #85](https://github.com/homeextent/planarmto/pull/85), `staging` `29dbe63`, `chore/catalog-export-filename` @ `67ef32b` retained):**
+  - Standardized `MaterialCatalogueModal.tsx` CSV export filename to `catalog_planarmto_current.csv`.
+
 ---
 
 ## [2.20.0] - 2026-12-31 — Floor Wet-Room & Tile Package (WETROOM-R1), Partition Corner Rendering Decoupling & Retail Sync UX Polish
 
-### Release Candidate (`v2.20.0`, Baseline `staging` `f6603628fa8e82180a6943202ca93b8f692a77be`)
+### Production Release (`v2.20.0`, `main` `724b9d0cfee6c66c19a4474e588d4ca0c5a5036d`, Baseline `staging` `f6603628fa8e82180a6943202ca93b8f692a77be`)
 
 - **Scope & Verification Baseline:** Succeeds production release **`v2.19.0`** (`main` `d7bae2b`) and bundles three integrated `staging` PRs: **Retail Price Sync UX Polish & Audit Advisory Fixes** ([PR #80](https://github.com/homeextent/planarmto/pull/80) `2ff451a`, `feature/retail-sync-ux-polish` @ `a50dfef`), **Floor Wet-Room & Tile Package (`WETROOM-R1`)** ([PR #81](https://github.com/homeextent/planarmto/pull/81) `c6c3b4f`, `feature/floor-wet-room-tile-package` @ `8687b3b`, pre-merge CI [`53006959117`](https://github.com/homeextent/planarmto/actions/runs/53006959117), post-merge CI [`53007980610`](https://github.com/homeextent/planarmto/actions/runs/53007980610)), and **Floor Interior Partition Corner Rendering Decoupling** ([PR #82](https://github.com/homeextent/planarmto/pull/82) `f6603628fa8e82180a6943202ca93b8f692a77be`, `fix/floor-partition-corner-rendering` @ `0dbad80`, pre-merge CI [`53012357872`](https://github.com/homeextent/planarmto/actions/runs/53012357872), post-merge CI [`53013424458`](https://github.com/homeextent/planarmto/actions/runs/53013424458)). Expands the Master Material Catalogue to **`184` canonical variants** (`114` core retail-sync keys preserved byte-for-byte + `43` Site + `6` Foundation CMU/Piers + `21` Floor Wet-Room & Tile, zero `unmapped::`), preserves additive Schema `v3` (zero HVAC stamp or Site deck changes), keeps `FLR-05B` framing math (`wallMeasurements.ts`) untouched, and preserves the protected 20-column TIG Estimating CSV handoff contract. Verified automated CI baseline: **19 mandatory Node test suites (`566/566`)** + **14 Playwright Chromium spec files (`81/81`)** = **`647/647`** + Stage 5 isolated WordPress integration.
 
