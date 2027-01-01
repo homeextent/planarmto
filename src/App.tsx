@@ -82,6 +82,7 @@ import {
   commitSiteRegion,
   deleteSiteSelection,
   markOpenDeckEdgesAsRailing,
+  updateSiteDeckFraming,
   updateSiteEntities,
   type SiteLinearTool,
   type SiteRegionTool,
@@ -1868,6 +1869,16 @@ function AppContent() {
               handleSiteChange(updateSiteEntities(siteEntities, entityIds, updater));
             } catch (err) {
               setStorageWarning(err instanceof Error ? err.message : String(err));
+            }
+          }}
+          onUpdateDeckFraming={(deckIds, patch) => {
+            try {
+              const result = updateSiteDeckFraming(siteEntities, deckIds, patch);
+              handleSiteChange(result.entities);
+              return result.guardrailFlippedCount;
+            } catch (err) {
+              setStorageWarning(err instanceof Error ? err.message : String(err));
+              return 0;
             }
           }}
           onMarkOpenDeckEdgesAsRailing={(deckIds) => {

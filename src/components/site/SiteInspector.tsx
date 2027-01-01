@@ -3,6 +3,7 @@ import { Trash2, X } from 'lucide-react';
 import type { SelectionState } from '../../types';
 import {
   getSiteLinePoints,
+  type SiteDeckFramingSpec,
   type SiteEntity,
 } from '../../engine/measurements/measurementTypes';
 import { projectedArea } from '../../engine/measurements/roofMeasurements';
@@ -18,6 +19,7 @@ import {
 } from '../../engine/measurements/site/siteController';
 import {
   formatSiteDepthDisplay,
+  formatSiteFeetInches,
   formatSiteQuantity,
 } from '../../engine/measurements/site/siteTakeoff';
 import { SiteOverviewCard } from './SiteOverviewCard';
@@ -42,6 +44,10 @@ interface SiteInspectorProps {
     entityIds: string[],
     updater: (entity: SiteEntity) => SiteEntity
   ) => void;
+  onUpdateDeckFraming: (
+    deckIds: string[],
+    patch: Partial<SiteDeckFramingSpec>
+  ) => number;
   onMarkOpenDeckEdgesAsRailing: (deckIds: string[]) => void;
   onIdentifyEdges?: (edgeIds: string[]) => void;
 }
@@ -64,6 +70,7 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
   onSelect,
   onDelete,
   onUpdateEntities,
+  onUpdateDeckFraming,
   onMarkOpenDeckEdgesAsRailing,
   onIdentifyEdges,
 }) => {
@@ -343,6 +350,7 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                     allEntities={entities}
                     metric={metric}
                     onUpdateEntities={onUpdateEntities}
+                    onUpdateDeckFraming={onUpdateDeckFraming}
                     onMarkOpenAsRailing={onMarkOpenDeckEdgesAsRailing}
                     onIdentifyEdges={onIdentifyEdges}
                   />
@@ -449,6 +457,18 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                         {deckFramingCalc && entity.site?.deckFraming && (
                           <>
                             <div className="flex justify-between text-xs pt-1 border-t border-slate-800">
+                              <span className="text-slate-400">Deck Height Above Grade</span>
+                              <span className="font-mono text-slate-200">
+                                {entity.site.deckFraming.heightAboveGroundFt !== null &&
+                                entity.site.deckFraming.heightAboveGroundFt !== undefined &&
+                                Number.isFinite(entity.site.deckFraming.heightAboveGroundFt)
+                                  ? metric
+                                    ? formatSiteDepthDisplay(entity.site.deckFraming.heightAboveGroundFt, false, true)
+                                    : `${formatSiteFeetInches(entity.site.deckFraming.heightAboveGroundFt)} (${formatSiteDepthDisplay(entity.site.deckFraming.heightAboveGroundFt, false, false)})`
+                                  : 'Unspecified'}
+                              </span>
+                            </div>
+                            <div className="flex justify-between text-xs">
                               <span className="text-slate-400">Joist Span ({deckFramingCalc.orientationSummary})</span>
                               <span className="font-mono text-amber-300">
                                 {formatSiteDepthDisplay(deckFramingCalc.spanDepthFt, false, metric)} → {deckFramingCalc.stockLengthFt}&apos; stock

@@ -207,8 +207,12 @@ export const SITE_DECK_FOOTING_MODE_LABELS: Record<SiteDeckFootingMode, string> 
   foundation_helical: 'Coordinate with Foundation Helical Piers',
 };
 
+export const SITE_DECK_DEFAULT_HEIGHT_ABOVE_GROUND_FT = 16 / 12;
+export const SITE_DECK_GUARDRAIL_THRESHOLD_FT = 2;
+
 export const DEFAULT_SITE_DECK_FRAMING: SiteDeckFramingSpec = {
   includeFraming: true,
+  heightAboveGroundFt: SITE_DECK_DEFAULT_HEIGHT_ABOVE_GROUND_FT,
   joistSize: '2x10_pt',
   joistSpacingInches: 16,
   joistOrientation: 'auto',
@@ -216,7 +220,8 @@ export const DEFAULT_SITE_DECK_FRAMING: SiteDeckFramingSpec = {
   beamPlacement: 'drop',
   beamLineCount: 1,
   postSize: '6x6_pt',
-  postHeightFt: 4,
+  postHeightFt: SITE_DECK_DEFAULT_HEIGHT_ABOVE_GROUND_FT,
+  postHeightAuto: true,
   postCountMode: 'spacing',
   postSpacingFt: 8,
   postCountOverride: null,

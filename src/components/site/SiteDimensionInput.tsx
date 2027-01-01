@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 
 interface SiteDimensionInputProps {
   label: string;
@@ -8,6 +8,7 @@ interface SiteDimensionInputProps {
   shallowSection: boolean;
   metric: boolean;
   placeholder?: string;
+  labelAccessory?: React.ReactNode;
   onChangeFt: (nextFt: number | null) => void;
 }
 
@@ -43,8 +44,10 @@ export const SiteDimensionInput: React.FC<SiteDimensionInputProps> = ({
   shallowSection,
   metric,
   placeholder,
+  labelAccessory,
   onChangeFt,
 }) => {
+  const inputId = useId();
   const [text, setText] = useState(() => ftToDisplay(valueFt, shallowSection, metric));
   const [focused, setFocused] = useState(false);
 
@@ -71,11 +74,15 @@ export const SiteDimensionInput: React.FC<SiteDimensionInputProps> = ({
       : 0.5;
 
   return (
-    <label className="block space-y-0.5">
-      <span className="text-[10px] text-slate-400">
-        {label} ({unitSuffix})
-      </span>
+    <div className="block space-y-0.5">
+      <div className="flex items-center justify-between gap-1">
+        <label htmlFor={inputId} className="text-[10px] text-slate-400">
+          {label} ({unitSuffix})
+        </label>
+        {labelAccessory && <div className="shrink-0">{labelAccessory}</div>}
+      </div>
       <input
+        id={inputId}
         type="number"
         aria-label={ariaLabel}
         min={0}
@@ -101,6 +108,6 @@ export const SiteDimensionInput: React.FC<SiteDimensionInputProps> = ({
         }}
         className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100 placeholder:text-slate-500"
       />
-    </label>
+    </div>
   );
 };

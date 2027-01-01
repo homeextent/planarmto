@@ -523,4 +523,38 @@ test('Priority 1 Deck Framing: persists optional SiteDeckFramingSpec under schem
   site: { version: 1, preset: 'asphalt_driveway', deckFraming: structuredClone(deckEntity.site.deckFraming) },
  };
  assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badNonDeck]), /invalid site deck framing spec/);
+
+ // Round-trip additive Deck Height Above Ground, postHeightAuto & guardrailAutoApplied fields (plus null cleared height)
+ const withHeight = structuredClone(deckEntity) as any;
+ withHeight.site.deckFraming.heightAboveGroundFt = 16 / 12;
+ withHeight.site.deckFraming.postHeightFt = 16 / 12;
+ withHeight.site.deckFraming.postHeightAuto = true;
+ withHeight.site.deckFraming.guardrailAutoApplied = false;
+ const savedHeight = replaceSpecialistEntities(baseDoc, 'site-a', [withHeight]);
+ assert.deepEqual(deserializeProjectDocument(serializeProjectDocument(savedHeight)), savedHeight);
+
+ const clearedHeight = structuredClone(withHeight) as any;
+ clearedHeight.site.deckFraming.heightAboveGroundFt = null;
+ clearedHeight.site.deckFraming.postHeightFt = null;
+ clearedHeight.site.deckFraming.guardrailAutoApplied = true;
+ const savedCleared = replaceSpecialistEntities(baseDoc, 'site-a', [clearedHeight]);
+ assert.deepEqual(deserializeProjectDocument(serializeProjectDocument(savedCleared)), savedCleared);
+
+ // Reject invalid heightAboveGroundFt (0, negative, NaN)
+ const zeroHeight = structuredClone(withHeight) as any;
+ zeroHeight.site.deckFraming.heightAboveGroundFt = 0;
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [zeroHeight]), /invalid site deck framing spec/);
+
+ const negHeight = structuredClone(withHeight) as any;
+ negHeight.site.deckFraming.heightAboveGroundFt = -1.5;
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [negHeight]), /invalid site deck framing spec/);
+
+ // Reject non-boolean postHeightAuto and guardrailAutoApplied
+ const badAuto = structuredClone(withHeight) as any;
+ badAuto.site.deckFraming.postHeightAuto = 'auto';
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badAuto]), /invalid site deck framing spec/);
+
+ const badLatch = structuredClone(withHeight) as any;
+ badLatch.site.deckFraming.guardrailAutoApplied = 1;
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badLatch]), /invalid site deck framing spec/);
 });
