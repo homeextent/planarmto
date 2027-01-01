@@ -13,12 +13,18 @@ import type {
 } from '../measurementTypes';
 import {
   SITE_CODE_SPECIFICATIONS,
+  SITE_DECK_BEAM_PLACEMENT_LABELS,
+  SITE_DECK_JOIST_SIZE_LABELS,
+  computeDeckFramingGeometry,
+  getEnabledTrenchServices,
   isSiteInformationalCode,
+  type DeckFramingComputation,
 } from './siteMeasurements';
 
 export type SiteTakeoffCategory =
   | 'Area Excavation'
   | 'Trench Excavation'
+  | 'Utility Service Lines'
   | 'Backfill & Granular Fill'
   | 'Hardscape & Paving'
   | 'Grading & Landscape'
@@ -26,11 +32,13 @@ export type SiteTakeoffCategory =
   | 'Fencing, Curbs & Drainage'
   | 'Site Features & Counts'
   | 'Decks & Perimeter Railings'
+  | 'Deck Structural Framing & Piers'
   | 'Informational Reference';
 
 export const SITE_TAKEOFF_CATEGORY_ORDER: readonly SiteTakeoffCategory[] = [
   'Area Excavation',
   'Trench Excavation',
+  'Utility Service Lines',
   'Backfill & Granular Fill',
   'Hardscape & Paving',
   'Grading & Landscape',
@@ -38,8 +46,11 @@ export const SITE_TAKEOFF_CATEGORY_ORDER: readonly SiteTakeoffCategory[] = [
   'Fencing, Curbs & Drainage',
   'Site Features & Counts',
   'Decks & Perimeter Railings',
+  'Deck Structural Framing & Piers',
   'Informational Reference',
 ];
+
+export type SiteServiceOriginBadge = 'Shared Trench' | 'Trench Service';
 
 export interface SiteTakeoffRow {
   key: string;
@@ -48,6 +59,10 @@ export interface SiteTakeoffRow {
   specification: string;
   /** Optional purchasing attribute detail (e.g., Fence height) without altering canonical specification. */
   heightFt?: number | null;
+  /** Optional purchasing attribute label (e.g., Drop Beam / Flush Beam, matched PT ledger depth). */
+  purchasingAttributes?: string;
+  /** Non-key display badge identifying shared-trench vs single-service trench utility runs. */
+  serviceOriginBadge?: SiteServiceOriginBadge;
   unit: QuantityUnit;
   informational: boolean;
   quantity: number;
@@ -56,10 +71,18 @@ export interface SiteTakeoffRow {
   contributions: QuantityContribution[];
 }
 
+export function formatSiteFeetInches(feet: number): string {
+  const wholeFt = Math.floor(feet + 1e-6);
+  const remIn = Math.round((feet - wholeFt) * 12);
+  if (remIn === 12) return `${wholeFt + 1}'-0"`;
+  return `${wholeFt}'-${remIn}"`;
+}
+
 function categoryOfSiteCode(code: string): SiteTakeoffCategory {
   if (isSiteInformationalCode(code)) return 'Informational Reference';
   if (code.startsWith('site.excavation.')) return 'Area Excavation';
   if (code.startsWith('site.trench.')) return 'Trench Excavation';
+  if (code.startsWith('site.utility.')) return 'Utility Service Lines';
   if (
     code.startsWith('site.fill.') ||
     code.startsWith('site.subbase.') ||
@@ -78,6 +101,9 @@ function categoryOfSiteCode(code: string): SiteTakeoffCategory {
     return 'Fencing, Curbs & Drainage';
   }
   if (code.startsWith('site.count.')) return 'Site Features & Counts';
+  if (code.startsWith('site.deck.framing.') || code.startsWith('site.deck.pier.')) {
+    return 'Deck Structural Framing & Piers';
+  }
   if (code.startsWith('site.deck.')) return 'Decks & Perimeter Railings';
   return 'Informational Reference';
 }
@@ -101,6 +127,15 @@ export function groupSiteTakeoff(
   entities: readonly SiteEntity[]
 ): SiteTakeoffRow[] {
   const byId = new Map(entities.map((e) => [e.id, e]));
+  const deckCalcCache = new Map<string, DeckFramingComputation>();
+  const getDeckCalc = (deck: Extract<SiteEntity, { kind: 'siteRegion' }>): DeckFramingComputation => {
+    let cached = deckCalcCache.get(deck.id);
+    if (!cached) {
+      cached = computeDeckFramingGeometry(deck, entities);
+      deckCalcCache.set(deck.id, cached);
+    }
+    return cached;
+  };
   const grouped = new Map<string, SiteTakeoffRow>();
 
   for (const record of ledger) {
@@ -113,7 +148,53 @@ export function groupSiteTakeoff(
 
     const informational = isSiteInformationalCode(record.code);
     const category = categoryOfSiteCode(record.code);
-    const specification = describeSiteCode(record.code);
+    let specification = describeSiteCode(record.code);
+    let purchasingAttributes: string | undefined;
+
+    if (
+      entity.kind === 'siteRegion' &&
+      entity.purpose === 'deck' &&
+      entity.site?.deckFraming?.includeFraming
+    ) {
+      const framing = entity.site.deckFraming;
+      if (record.code.startsWith('site.deck.framing.joists.')) {
+        const calc = getDeckCalc(entity);
+        specification = `${specification} · ${calc.stockLengthFt}' Stock @ ${framing.joistSpacingInches}" O.C.`;
+      } else if (record.code.startsWith('site.deck.framing.beam.')) {
+        purchasingAttributes = SITE_DECK_BEAM_PLACEMENT_LABELS[framing.beamPlacement];
+      } else if (record.code.startsWith('site.deck.framing.post.')) {
+        specification =
+          framing.postHeightFt !== null &&
+          Number.isFinite(framing.postHeightFt) &&
+          framing.postHeightFt > 0
+            ? `${specification} · ${formatSiteFeetInches(framing.postHeightFt)} H`
+            : `${specification} (Height Unspecified)`;
+      } else if (record.code === 'site.deck.pier.sonotube.ea') {
+        specification =
+          framing.pierDiameterIn !== null &&
+          Number.isFinite(framing.pierDiameterIn) &&
+          framing.pierDiameterIn > 0 &&
+          framing.pierDepthFt !== null &&
+          Number.isFinite(framing.pierDepthFt) &&
+          framing.pierDepthFt > 0
+            ? `${specification} · ${Number(framing.pierDiameterIn.toFixed(2))}" Ø × ${formatSiteFeetInches(framing.pierDepthFt)} D`
+            : `${specification} (Dimensions Unspecified)`;
+      }
+    } else if (
+      entity.kind === 'siteLine' &&
+      entity.purpose === 'ledger' &&
+      entity.parentId
+    ) {
+      const parent = byId.get(entity.parentId);
+      if (
+        parent?.kind === 'siteRegion' &&
+        parent.purpose === 'deck' &&
+        parent.site?.deckFraming?.includeFraming
+      ) {
+        purchasingAttributes = SITE_DECK_JOIST_SIZE_LABELS[parent.site.deckFraming.joistSize];
+      }
+    }
+
     const fenceHeightKey =
       entity.kind === 'siteLine' && entity.purpose === 'fence'
         ? entity.heightFt !== undefined && entity.heightFt !== null && Number.isFinite(entity.heightFt)
@@ -126,7 +207,17 @@ export function groupSiteTakeoff(
       specification,
       informational,
       fenceHeightKey ?? null,
+      purchasingAttributes ?? null,
     ]);
+
+    const serviceOriginBadge: SiteServiceOriginBadge | undefined =
+      record.code.startsWith('site.utility.') &&
+      entity.kind === 'siteLine' &&
+      entity.purpose === 'trench'
+        ? getEnabledTrenchServices(entity).length >= 2
+          ? 'Shared Trench'
+          : 'Trench Service'
+        : undefined;
 
     const row =
       grouped.get(key) ?? {
@@ -135,6 +226,8 @@ export function groupSiteTakeoff(
         code: record.code,
         specification,
         ...(fenceHeightKey !== undefined ? { heightFt: fenceHeightKey } : {}),
+        ...(purchasingAttributes !== undefined ? { purchasingAttributes } : {}),
+        ...(serviceOriginBadge !== undefined ? { serviceOriginBadge } : {}),
         unit: record.unit,
         informational,
         quantity: 0,
@@ -142,6 +235,12 @@ export function groupSiteTakeoff(
         pending: 0,
         contributions: [],
       };
+
+    if (serviceOriginBadge === 'Shared Trench') {
+      row.serviceOriginBadge = 'Shared Trench';
+    } else if (serviceOriginBadge && !row.serviceOriginBadge) {
+      row.serviceOriginBadge = serviceOriginBadge;
+    }
 
     row.contributions.push(record);
     if (record.status === 'measured') {

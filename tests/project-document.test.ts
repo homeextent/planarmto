@@ -454,3 +454,219 @@ test('WETROOM-R1: persists optional RoomPolygon wet-room and CadStamp custom sho
  badNiche.stamps[0].showerNicheCount=1.5;
  assert.throws(()=>replaceWorkspaceGeometry(blankDoc,'floor-wetroom',badNiche),/invalid shower niche count/);
 });
+
+test('Priority 1 Deck Framing: persists optional SiteDeckFramingSpec under schema v3 and rejects invalid values', () => {
+ const baseDoc = selectWorkspace(multi(), 'site-a');
+ const deckEntity = {
+  id: 'deck_1',
+  physicalId: 'deck_1',
+  assemblyId: 'deck_1',
+  source: { reference: 'Rear Deck' },
+  kind: 'siteRegion' as const,
+  purpose: 'deck' as const,
+  polygon: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 12 }, { x: 0, y: 12 }],
+  depthFt: null,
+  elevationFt: null,
+  scopeApplicability: { status: 'included' as const },
+  site: {
+   version: 1 as const,
+   preset: 'pressure_treated_wood' as const,
+   deckFraming: {
+    includeFraming: true,
+    joistSize: '2x10_pt' as const,
+    joistSpacingInches: 16 as const,
+    joistOrientation: 'auto' as const,
+    beamSpec: '2ply_2x10_pt' as const,
+    beamPlacement: 'drop' as const,
+    beamLineCount: 1,
+    postSize: '6x6_pt' as const,
+    postHeightFt: 4,
+    postCountMode: 'spacing' as const,
+    postSpacingFt: 8,
+    postCountOverride: null,
+    footingMode: 'concrete_sonotube' as const,
+    pierDiameterIn: 10,
+    pierDepthFt: 4,
+   },
+  },
+ };
+
+ const saved = replaceSpecialistEntities(baseDoc, 'site-a', [deckEntity]);
+ assert.equal(saved.schemaVersion, 3);
+ const restored = deserializeProjectDocument(serializeProjectDocument(saved));
+ assert.deepEqual(restored, saved);
+
+ // Reject invalid joist size enum
+ const badJoist = structuredClone(deckEntity) as any;
+ badJoist.site.deckFraming.joistSize = '2x6_pt';
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badJoist]), /invalid site deck framing spec/);
+
+ // Reject non-integer or zero beamLineCount
+ const badBeamLines = structuredClone(deckEntity) as any;
+ badBeamLines.site.deckFraming.beamLineCount = 0;
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badBeamLines]), /invalid site deck framing spec/);
+
+ // Reject negative postHeightFt
+ const badPostHeight = structuredClone(deckEntity) as any;
+ badPostHeight.site.deckFraming.postHeightFt = -2;
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badPostHeight]), /invalid site deck framing spec/);
+
+ // Reject fractional postCountOverride
+ const badPostCount = structuredClone(deckEntity) as any;
+ badPostCount.site.deckFraming.postCountOverride = 3.5;
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badPostCount]), /invalid site deck framing spec/);
+
+ // Reject deckFraming attached to non-deck siteRegion
+ const badNonDeck: any = {
+  ...structuredClone(deckEntity),
+  purpose: 'hardscape',
+  site: { version: 1, preset: 'asphalt_driveway', deckFraming: structuredClone(deckEntity.site.deckFraming) },
+ };
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badNonDeck]), /invalid site deck framing spec/);
+
+ // Round-trip additive Deck Height Above Ground, postHeightAuto & guardrailAutoApplied fields (plus null cleared height)
+ const withHeight = structuredClone(deckEntity) as any;
+ withHeight.site.deckFraming.heightAboveGroundFt = 16 / 12;
+ withHeight.site.deckFraming.postHeightFt = 16 / 12;
+ withHeight.site.deckFraming.postHeightAuto = true;
+ withHeight.site.deckFraming.guardrailAutoApplied = false;
+ const savedHeight = replaceSpecialistEntities(baseDoc, 'site-a', [withHeight]);
+ assert.deepEqual(deserializeProjectDocument(serializeProjectDocument(savedHeight)), savedHeight);
+
+ const clearedHeight = structuredClone(withHeight) as any;
+ clearedHeight.site.deckFraming.heightAboveGroundFt = null;
+ clearedHeight.site.deckFraming.postHeightFt = null;
+ clearedHeight.site.deckFraming.guardrailAutoApplied = true;
+ const savedCleared = replaceSpecialistEntities(baseDoc, 'site-a', [clearedHeight]);
+ assert.deepEqual(deserializeProjectDocument(serializeProjectDocument(savedCleared)), savedCleared);
+
+ // Reject invalid heightAboveGroundFt (0, negative, NaN)
+ const zeroHeight = structuredClone(withHeight) as any;
+ zeroHeight.site.deckFraming.heightAboveGroundFt = 0;
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [zeroHeight]), /invalid site deck framing spec/);
+
+ const negHeight = structuredClone(withHeight) as any;
+ negHeight.site.deckFraming.heightAboveGroundFt = -1.5;
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [negHeight]), /invalid site deck framing spec/);
+
+ // Reject non-boolean postHeightAuto and guardrailAutoApplied
+ const badAuto = structuredClone(withHeight) as any;
+ badAuto.site.deckFraming.postHeightAuto = 'auto';
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badAuto]), /invalid site deck framing spec/);
+
+ const badLatch = structuredClone(withHeight) as any;
+ badLatch.site.deckFraming.guardrailAutoApplied = 1;
+ assert.throws(() => replaceSpecialistEntities(baseDoc, 'site-a', [badLatch]), /invalid site deck framing spec/);
+});
+
+test('Schema v3 persists additive site trench sharedServices and strictly validates service keys, material enums, and trench-only ownership', () => {
+ const baseDoc = selectWorkspace(multi(), 'site-a');
+
+ const validTrench: any = {
+  id: 'trench-shared-1',
+  physicalId: 'trench-shared-1',
+  assemblyId: 'trench-shared-1',
+  source: { reference: 'General Utility Trench' },
+  kind: 'siteLine',
+  purpose: 'trench',
+  start: { x: 0, y: 0 },
+  end: { x: 40, y: 0 },
+  widthFt: 3,
+  depthFt: 4,
+  depthMode: 'uniform',
+  scopeApplicability: { status: 'included' },
+  site: {
+   version: 1,
+   preset: 'general',
+   sharedServices: {
+    water: { enabled: true, material: 'copper_type_k_1' },
+    sanitary: { enabled: true, material: 'pvc_sdr35_4' },
+    storm: { enabled: false, material: 'pvc_sdr35_4' },
+    hydro: { enabled: true, material: 'pvc_conduit_2_sch40' },
+    gas: { enabled: true, material: null },
+   },
+  },
+ };
+
+ const saved = replaceSpecialistEntities(baseDoc, 'site-a', [validTrench]);
+ assert.equal(saved.schemaVersion, 3);
+ const restored = deserializeProjectDocument(serializeProjectDocument(saved));
+ assert.deepEqual(restored, saved);
+
+ // Legacy single-preset trench with omitted sharedServices loads & saves untouched
+ const legacyTrench: any = {
+  ...structuredClone(validTrench),
+  id: 'trench-legacy-1',
+  physicalId: 'trench-legacy-1',
+  assemblyId: 'trench-legacy-1',
+  site: { version: 1, preset: 'water' },
+ };
+ const savedLegacy = replaceSpecialistEntities(baseDoc, 'site-a', [legacyTrench]);
+ assert.deepEqual(deserializeProjectDocument(serializeProjectDocument(savedLegacy)), savedLegacy);
+
+ // Reject unknown service key
+ const badServiceKey = structuredClone(validTrench);
+ badServiceKey.site.sharedServices.telecom = { enabled: true, material: 'pvc_conduit_2_sch40' };
+ assert.throws(
+  () => replaceSpecialistEntities(baseDoc, 'site-a', [badServiceKey]),
+  /invalid site trench shared services spec/
+ );
+
+ // Reject invalid material enum
+ const badMaterial = structuredClone(validTrench);
+ badMaterial.site.sharedServices.water = { enabled: true, material: 'pvc_fake' };
+ assert.throws(
+  () => replaceSpecialistEntities(baseDoc, 'site-a', [badMaterial]),
+  /invalid site trench shared services spec/
+ );
+
+ // Reject cross-service material mismatch (sanitary ABS material placed on water service)
+ const crossServiceMat = structuredClone(validTrench);
+ crossServiceMat.site.sharedServices.water = { enabled: true, material: 'abs_dwv_4' };
+ assert.throws(
+  () => replaceSpecialistEntities(baseDoc, 'site-a', [crossServiceMat]),
+  /invalid site trench shared services spec/
+ );
+
+ // Reject missing material property (undefined instead of null or enum)
+ const missingMaterial = structuredClone(validTrench);
+ missingMaterial.site.sharedServices.gas = { enabled: true };
+ assert.throws(
+  () => replaceSpecialistEntities(baseDoc, 'site-a', [missingMaterial]),
+  /invalid site trench shared services spec/
+ );
+
+ // Reject non-boolean enabled
+ const badEnabled = structuredClone(validTrench);
+ badEnabled.site.sharedServices.hydro = { enabled: 'yes', material: 'pvc_conduit_2_sch40' };
+ assert.throws(
+  () => replaceSpecialistEntities(baseDoc, 'site-a', [badEnabled]),
+  /invalid site trench shared services spec/
+ );
+
+ // Reject unknown extra property inside service entry
+ const extraProp = structuredClone(validTrench);
+ extraProp.site.sharedServices.water = { enabled: true, material: 'pex_a_1', fittings: 4 };
+ assert.throws(
+  () => replaceSpecialistEntities(baseDoc, 'site-a', [extraProp]),
+  /invalid site trench shared services spec/
+ );
+
+ // Reject sharedServices attached to non-trench siteLine (e.g., fence)
+ const nonTrenchLine: any = {
+  ...structuredClone(validTrench),
+  purpose: 'fence',
+  widthFt: undefined,
+  depthFt: undefined,
+  depthMode: undefined,
+  site: {
+   version: 1,
+   preset: 'wood_privacy',
+   sharedServices: { water: { enabled: true, material: 'pex_a_1' } },
+  },
+ };
+ assert.throws(
+  () => replaceSpecialistEntities(baseDoc, 'site-a', [nonTrenchLine]),
+  /invalid site trench shared services spec/
+ );
+});

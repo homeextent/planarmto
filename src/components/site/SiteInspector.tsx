@@ -3,10 +3,18 @@ import { Trash2, X } from 'lucide-react';
 import type { SelectionState } from '../../types';
 import {
   getSiteLinePoints,
+  type SiteDeckFramingSpec,
   type SiteEntity,
 } from '../../engine/measurements/measurementTypes';
 import { projectedArea } from '../../engine/measurements/roofMeasurements';
-import { siteLineLength } from '../../engine/measurements/site/siteMeasurements';
+import {
+  SITE_DECK_FOOTING_MODE_LABELS,
+  SITE_UTILITY_SERVICE_LABELS,
+  computeDeckFramingGeometry,
+  getEnabledTrenchServices,
+  getSiteUtilityMaterialLabel,
+  siteLineLength,
+} from '../../engine/measurements/site/siteMeasurements';
 import {
   getDeckChildEdges,
   siteEntityLabel,
@@ -14,6 +22,7 @@ import {
 } from '../../engine/measurements/site/siteController';
 import {
   formatSiteDepthDisplay,
+  formatSiteFeetInches,
   formatSiteQuantity,
 } from '../../engine/measurements/site/siteTakeoff';
 import { SiteOverviewCard } from './SiteOverviewCard';
@@ -38,6 +47,10 @@ interface SiteInspectorProps {
     entityIds: string[],
     updater: (entity: SiteEntity) => SiteEntity
   ) => void;
+  onUpdateDeckFraming: (
+    deckIds: string[],
+    patch: Partial<SiteDeckFramingSpec>
+  ) => number;
   onMarkOpenDeckEdgesAsRailing: (deckIds: string[]) => void;
   onIdentifyEdges?: (edgeIds: string[]) => void;
 }
@@ -60,6 +73,7 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
   onSelect,
   onDelete,
   onUpdateEntities,
+  onUpdateDeckFraming,
   onMarkOpenDeckEdgesAsRailing,
   onIdentifyEdges,
 }) => {
@@ -339,6 +353,7 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                     allEntities={entities}
                     metric={metric}
                     onUpdateEntities={onUpdateEntities}
+                    onUpdateDeckFraming={onUpdateDeckFraming}
                     onMarkOpenAsRailing={onMarkOpenDeckEdgesAsRailing}
                     onIdentifyEdges={onIdentifyEdges}
                   />
@@ -380,6 +395,12 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                 const deckOpenLf = deckEdges
                   .filter((ed) => ed.purpose === 'open')
                   .reduce((s, ed) => s + Math.hypot(ed.end.x - ed.start.x, ed.end.y - ed.start.y), 0);
+                const deckFramingCalc =
+                  entity.kind === 'siteRegion' &&
+                  entity.purpose === 'deck' &&
+                  entity.site?.deckFraming?.includeFraming
+                    ? computeDeckFramingGeometry(entity, entities, entity.site.deckFraming)
+                    : null;
 
                 return (
                   <div
@@ -436,6 +457,46 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                             {formatSiteQuantity(deckOpenLf, 'LF', metric)}
                           </span>
                         </div>
+                        {deckFramingCalc && entity.site?.deckFraming && (
+                          <>
+                            <div className="flex justify-between text-xs pt-1 border-t border-slate-800">
+                              <span className="text-slate-400">Deck Height Above Grade</span>
+                              <span className="font-mono text-slate-200">
+                                {entity.site.deckFraming.heightAboveGroundFt !== null &&
+                                entity.site.deckFraming.heightAboveGroundFt !== undefined &&
+                                Number.isFinite(entity.site.deckFraming.heightAboveGroundFt)
+                                  ? metric
+                                    ? formatSiteDepthDisplay(entity.site.deckFraming.heightAboveGroundFt, false, true)
+                                    : `${formatSiteFeetInches(entity.site.deckFraming.heightAboveGroundFt)} (${formatSiteDepthDisplay(entity.site.deckFraming.heightAboveGroundFt, false, false)})`
+                                  : 'Unspecified'}
+                              </span>
+                            </div>
+                            <div className="flex justify-between text-xs">
+                              <span className="text-slate-400">Joist Span ({deckFramingCalc.orientationSummary})</span>
+                              <span className="font-mono text-amber-300">
+                                {formatSiteDepthDisplay(deckFramingCalc.spanDepthFt, false, metric)} → {deckFramingCalc.stockLengthFt}&apos; stock
+                              </span>
+                            </div>
+                            <div className="flex justify-between text-xs">
+                              <span className="text-slate-400">Beam Run Width</span>
+                              <span className="font-mono text-slate-200">
+                                {formatSiteQuantity(deckFramingCalc.runWidthFt, 'LF', metric)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between text-xs">
+                              <span className="text-slate-400">Rim / Band Run</span>
+                              <span className="font-mono text-slate-200">
+                                {formatSiteQuantity(deckFramingCalc.rimBandLf, 'LF', metric)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between text-xs">
+                              <span className="text-slate-400">Footings / Piers</span>
+                              <span className="font-mono text-slate-200 truncate max-w-[160px]">
+                                {SITE_DECK_FOOTING_MODE_LABELS[entity.site.deckFraming.footingMode]}
+                              </span>
+                            </div>
+                          </>
+                        )}
                       </>
                     )}
                     {lengthFt !== null && (
@@ -484,6 +545,33 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                             </span>
                           </div>
                         )}
+                        {(() => {
+                          const enabledSvcs = getEnabledTrenchServices(entity);
+                          if (enabledSvcs.length === 0) return null;
+                          return (
+                            <div className="pt-1 border-t border-slate-800 space-y-1">
+                              <div className="text-[11px] font-medium text-teal-300">
+                                {enabledSvcs.length >= 2
+                                  ? `Shared Utility Services (${enabledSvcs.length})`
+                                  : 'Utility Service Line'}
+                              </div>
+                              {enabledSvcs.map(({ service, material }) => (
+                                <div key={service} className="flex justify-between gap-2 text-[11px]">
+                                  <span className="text-slate-400 shrink-0">
+                                    {SITE_UTILITY_SERVICE_LABELS[service].short}
+                                  </span>
+                                  <span
+                                    className={`truncate text-right ${
+                                      material === null ? 'text-amber-300' : 'text-slate-200'
+                                    }`}
+                                  >
+                                    {getSiteUtilityMaterialLabel(service, material)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          );
+                        })()}
                       </>
                     )}
                     {entity.kind === 'siteLine' && entity.purpose === 'retainingWall' && (

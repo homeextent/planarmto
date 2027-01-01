@@ -24,6 +24,7 @@
  */
 
 import {
+  SITE_UTILITY_SERVICE_TYPES,
   getSiteLinePoints,
   validateContributionSet,
   validateSpecialistEntities,
@@ -31,16 +32,30 @@ import {
   type QuantityContribution,
   type QuantityUnit,
   type SiteCurbPreset,
+  type SiteDeckBeamPlacement,
+  type SiteDeckBeamSpec,
+  type SiteDeckFootingMode,
+  type SiteDeckFramingSpec,
+  type SiteDeckJoistOrientation,
+  type SiteDeckJoistSize,
+  type SiteDeckPostSize,
   type SiteDeckPreset,
   type SiteDrainagePreset,
   type SiteEntity,
   type SiteExcavationPreset,
   type SiteFencePreset,
   type SiteFillPreset,
+  type SiteGasServiceMaterial,
   type SiteHardscapePreset,
+  type SiteHydroServiceMaterial,
   type SiteLandscapePreset,
   type SiteRetainingWallPreset,
+  type SiteSanitaryServiceMaterial,
+  type SiteStormServiceMaterial,
   type SiteTrenchPreset,
+  type SiteUtilityServiceMaterial,
+  type SiteUtilityServiceType,
+  type SiteWaterServiceMaterial,
 } from '../measurementTypes';
 import { projectedArea, simplePolygon } from '../roofMeasurements';
 
@@ -83,11 +98,101 @@ export const SITE_TRENCH_PRESET_LABELS: Record<
     length: 'Utility Trench Run — Hydro / Gas',
   },
   general: {
-    short: 'General Trench',
+    short: 'General Utility Trench',
     volume: 'General Trench Excavation',
     length: 'General Trench Run',
   },
 };
+
+export const SITE_UTILITY_SERVICE_LABELS: Record<
+  SiteUtilityServiceType,
+  { label: string; short: string; materialLabel: string }
+> = {
+  water: { label: 'Water Service', short: 'Water', materialLabel: 'Water pipe material' },
+  sanitary: { label: 'Sanitary Sewer', short: 'Sanitary', materialLabel: 'Sanitary pipe material' },
+  storm: { label: 'Storm Sewer', short: 'Storm', materialLabel: 'Storm pipe material' },
+  hydro: { label: 'Hydro / Electrical', short: 'Hydro', materialLabel: 'Hydro conduit / cable' },
+  gas: { label: 'Gas Service', short: 'Gas', materialLabel: 'Gas pipe material' },
+};
+
+export const SITE_UTILITY_SERVICE_MATERIALS: {
+  water: ReadonlyArray<{ value: SiteWaterServiceMaterial; label: string }>;
+  sanitary: ReadonlyArray<{ value: SiteSanitaryServiceMaterial; label: string }>;
+  storm: ReadonlyArray<{ value: SiteStormServiceMaterial; label: string }>;
+  hydro: ReadonlyArray<{ value: SiteHydroServiceMaterial; label: string }>;
+  gas: ReadonlyArray<{ value: SiteGasServiceMaterial; label: string }>;
+} = {
+  water: [
+    { value: 'pex_a_1', label: '1" PEX-A Municipal Water Service Pipe' },
+    { value: 'copper_type_k_1', label: '1" Type K Soft Copper Water Service Pipe' },
+    { value: 'copper_type_k_3_4', label: '3/4" Type K Soft Copper Water Service Pipe' },
+    { value: 'hdpe_1', label: '1" HDPE Poly Water Service Pipe' },
+  ],
+  sanitary: [
+    { value: 'abs_dwv_4', label: '4" ABS DWV Sanitary Sewer Pipe' },
+    { value: 'pvc_sdr35_4', label: '4" PVC SDR-35 Sanitary Sewer Pipe' },
+    { value: 'pvc_sdr35_6', label: '6" PVC SDR-35 Sanitary Sewer Pipe' },
+  ],
+  storm: [
+    { value: 'pvc_sdr35_4', label: '4" PVC SDR-35 Storm Sewer Pipe' },
+    { value: 'pvc_sdr35_6', label: '6" PVC SDR-35 Storm Sewer Pipe' },
+    { value: 'corrugated_hdpe_4', label: '4" Solid Corrugated HDPE Storm Pipe' },
+  ],
+  hydro: [
+    { value: 'pvc_conduit_2_sch40', label: '2" Rigid PVC Electrical Conduit (Sch 40)' },
+    { value: 'pvc_conduit_3_sch40', label: '3" Rigid PVC Electrical Conduit (Sch 40)' },
+    { value: 'teck90_200a', label: 'TECK90 Direct-Burial Service Cable (200A)' },
+  ],
+  gas: [
+    { value: 'pe_gas_1', label: '1" MDPE Yellow Polyethylene Gas Pipe' },
+    { value: 'pe_gas_1_25', label: '1-1/4" MDPE Yellow Polyethylene Gas Pipe' },
+  ],
+};
+
+export const DEFAULT_SITE_UTILITY_SERVICE_MATERIAL: {
+  water: SiteWaterServiceMaterial;
+  sanitary: SiteSanitaryServiceMaterial;
+  storm: SiteStormServiceMaterial;
+  hydro: SiteHydroServiceMaterial;
+  gas: SiteGasServiceMaterial;
+} = {
+  water: 'pex_a_1',
+  sanitary: 'abs_dwv_4',
+  storm: 'pvc_sdr35_4',
+  hydro: 'pvc_conduit_2_sch40',
+  gas: 'pe_gas_1',
+};
+
+export function getSiteUtilityMaterialLabel(
+  service: SiteUtilityServiceType,
+  material: SiteUtilityServiceMaterial | null
+): string {
+  if (material === null) return 'Unspecified';
+  const list = SITE_UTILITY_SERVICE_MATERIALS[service] as ReadonlyArray<{
+    value: string;
+    label: string;
+  }>;
+  return list.find((item) => item.value === material)?.label ?? material;
+}
+
+export interface EnabledTrenchService {
+  service: SiteUtilityServiceType;
+  material: SiteUtilityServiceMaterial | null;
+}
+
+export function getEnabledTrenchServices(entity: SiteEntity): EnabledTrenchService[] {
+  if (entity.kind !== 'siteLine' || entity.purpose !== 'trench') return [];
+  const ss = entity.site?.sharedServices;
+  if (!ss) return [];
+  const enabled: EnabledTrenchService[] = [];
+  for (const service of SITE_UTILITY_SERVICE_TYPES) {
+    const entry = ss[service];
+    if (entry?.enabled) {
+      enabled.push({ service, material: entry.material });
+    }
+  }
+  return enabled;
+}
 
 export const SITE_FILL_PRESET_LABELS: Record<SiteFillPreset, string> = {
   native_backfill: 'Native Backfill',
@@ -156,6 +261,73 @@ export const SITE_DECK_EDGE_LABELS: Record<SiteDeckEdgePurpose, string> = {
   ledger: 'Ledger (House Attachment)',
 };
 
+export const SITE_DECK_JOIST_SIZE_LABELS: Record<SiteDeckJoistSize, string> = {
+  '2x8_pt': '2x8 PT',
+  '2x10_pt': '2x10 PT',
+  '2x12_pt': '2x12 PT',
+};
+
+export const SITE_DECK_JOIST_ORIENTATION_LABELS: Record<SiteDeckJoistOrientation, string> = {
+  auto: 'Auto (Perp. to Ledger / Short Span)',
+  perpendicular_to_ledger: 'Perpendicular to Ledger',
+  parallel_to_ledger: 'Parallel to Ledger',
+  x_axis: 'Horizontal (X-Axis)',
+  y_axis: 'Vertical (Y-Axis)',
+};
+
+export const SITE_DECK_BEAM_SPEC_LABELS: Record<SiteDeckBeamSpec, string> = {
+  '2ply_2x8_pt': '2-Ply 2x8 PT',
+  '2ply_2x10_pt': '2-Ply 2x10 PT',
+  '3ply_2x10_pt': '3-Ply 2x10 PT',
+  '2ply_2x12_pt': '2-Ply 2x12 PT',
+};
+
+export const SITE_DECK_BEAM_PLIES: Record<SiteDeckBeamSpec, number> = {
+  '2ply_2x8_pt': 2,
+  '2ply_2x10_pt': 2,
+  '3ply_2x10_pt': 3,
+  '2ply_2x12_pt': 2,
+};
+
+export const SITE_DECK_BEAM_PLACEMENT_LABELS: Record<SiteDeckBeamPlacement, string> = {
+  drop: 'Drop Beam',
+  flush: 'Flush Beam',
+};
+
+export const SITE_DECK_POST_SIZE_LABELS: Record<SiteDeckPostSize, string> = {
+  '4x4_pt': '4x4 PT',
+  '6x6_pt': '6x6 PT',
+};
+
+export const SITE_DECK_FOOTING_MODE_LABELS: Record<SiteDeckFootingMode, string> = {
+  none: 'None / Existing Footings',
+  concrete_sonotube: 'Concrete Sonotube Piers',
+  foundation_helical: 'Coordinate with Foundation Helical Piers',
+};
+
+export const SITE_DECK_DEFAULT_HEIGHT_ABOVE_GROUND_FT = 16 / 12;
+export const SITE_DECK_GUARDRAIL_THRESHOLD_FT = 2;
+
+export const DEFAULT_SITE_DECK_FRAMING: SiteDeckFramingSpec = {
+  includeFraming: true,
+  heightAboveGroundFt: SITE_DECK_DEFAULT_HEIGHT_ABOVE_GROUND_FT,
+  joistSize: '2x10_pt',
+  joistSpacingInches: 16,
+  joistOrientation: 'auto',
+  beamSpec: '2ply_2x10_pt',
+  beamPlacement: 'drop',
+  beamLineCount: 1,
+  postSize: '6x6_pt',
+  postHeightFt: SITE_DECK_DEFAULT_HEIGHT_ABOVE_GROUND_FT,
+  postHeightAuto: true,
+  postCountMode: 'spacing',
+  postSpacingFt: 8,
+  postCountOverride: null,
+  footingMode: 'none',
+  pierDiameterIn: 10,
+  pierDepthFt: 4,
+};
+
 export const SITE_CODE_SPECIFICATIONS: Record<string, string> = {
   // Phase 1 (SITE-C1D-A)
   'site.excavation.bulk.cy': 'Bulk / Basement Excavation',
@@ -211,6 +383,47 @@ export const SITE_CODE_SPECIFICATIONS: Record<string, string> = {
   'site.deck.cedar.sf': 'Cedar Deck',
   'site.deck.ledger.lf': 'Deck Ledger (House Attachment)',
   'site.deck.railing.lf': 'Deck Guardrail / Railing',
+
+  // Priority 1: Deck & Porch Structural Framing (Opt-In)
+  'site.deck.framing.joists.2x8_pt.ea': '2x8 PT Deck Joists',
+  'site.deck.framing.joists.2x10_pt.ea': '2x10 PT Deck Joists',
+  'site.deck.framing.joists.2x12_pt.ea': '2x12 PT Deck Joists',
+  'site.deck.framing.joists.2x8_pt.lf': '2x8 PT Deck Joists (Total LF Reference)',
+  'site.deck.framing.joists.2x10_pt.lf': '2x10 PT Deck Joists (Total LF Reference)',
+  'site.deck.framing.joists.2x12_pt.lf': '2x12 PT Deck Joists (Total LF Reference)',
+  'site.deck.framing.rim_joist.2x8_pt.lf': '2x8 PT Deck Rim / Band Joist',
+  'site.deck.framing.rim_joist.2x10_pt.lf': '2x10 PT Deck Rim / Band Joist',
+  'site.deck.framing.rim_joist.2x12_pt.lf': '2x12 PT Deck Rim / Band Joist',
+  'site.deck.framing.beam.2ply_2x8_pt.lf': '2-Ply 2x8 PT Deck Beam (Ply LF)',
+  'site.deck.framing.beam.2ply_2x10_pt.lf': '2-Ply 2x10 PT Deck Beam (Ply LF)',
+  'site.deck.framing.beam.3ply_2x10_pt.lf': '3-Ply 2x10 PT Deck Beam (Ply LF)',
+  'site.deck.framing.beam.2ply_2x12_pt.lf': '2-Ply 2x12 PT Deck Beam (Ply LF)',
+  'site.deck.framing.post.4x4_pt.ea': '4x4 PT Deck Support Post',
+  'site.deck.framing.post.6x6_pt.ea': '6x6 PT Deck Support Post',
+  'site.deck.pier.sonotube.ea': 'Concrete Sonotube Deck Pier Form',
+  'site.deck.pier.concrete.cy': 'Poured Concrete — Deck Sonotube Piers',
+
+  // Shared Utility Trench Service Lines
+  'site.utility.water.copper_type_k_3_4.lf': '3/4" Type K Soft Copper Water Service Pipe',
+  'site.utility.water.copper_type_k_1.lf': '1" Type K Soft Copper Water Service Pipe',
+  'site.utility.water.pex_a_1.lf': '1" PEX-A Municipal Water Service Pipe',
+  'site.utility.water.hdpe_1.lf': '1" HDPE Poly Water Service Pipe',
+  'site.utility.water.unspecified.lf': 'Water Service Line (Material Unspecified)',
+  'site.utility.sanitary.abs_dwv_4.lf': '4" ABS DWV Sanitary Sewer Pipe',
+  'site.utility.sanitary.pvc_sdr35_4.lf': '4" PVC SDR-35 Sanitary Sewer Pipe',
+  'site.utility.sanitary.pvc_sdr35_6.lf': '6" PVC SDR-35 Sanitary Sewer Pipe',
+  'site.utility.sanitary.unspecified.lf': 'Sanitary Sewer Line (Material Unspecified)',
+  'site.utility.storm.pvc_sdr35_4.lf': '4" PVC SDR-35 Storm Sewer Pipe',
+  'site.utility.storm.pvc_sdr35_6.lf': '6" PVC SDR-35 Storm Sewer Pipe',
+  'site.utility.storm.corrugated_hdpe_4.lf': '4" Solid Corrugated HDPE Storm Pipe',
+  'site.utility.storm.unspecified.lf': 'Storm Sewer Line (Material Unspecified)',
+  'site.utility.hydro.pvc_conduit_2_sch40.lf': '2" Rigid PVC Electrical Conduit (Sch 40)',
+  'site.utility.hydro.pvc_conduit_3_sch40.lf': '3" Rigid PVC Electrical Conduit (Sch 40)',
+  'site.utility.hydro.teck90_200a.lf': 'TECK90 Direct-Burial Service Cable (200A)',
+  'site.utility.hydro.unspecified.lf': 'Hydro / Electrical Service Line (Material Unspecified)',
+  'site.utility.gas.pe_gas_1.lf': '1" MDPE Yellow Polyethylene Gas Pipe',
+  'site.utility.gas.pe_gas_1_25.lf': '1-1/4" MDPE Yellow Polyethylene Gas Pipe',
+  'site.utility.gas.unspecified.lf': 'Gas Service Line (Material Unspecified)',
 };
 
 const SITE_INFORMATIONAL_CODES = new Set<string>([
@@ -219,6 +432,9 @@ const SITE_INFORMATIONAL_CODES = new Set<string>([
   'site.retaining_wall.concrete.lf',
   'site.retaining_wall.interlock_block.lf',
   'site.retaining_wall.timber_armour_stone.lf',
+  'site.deck.framing.joists.2x8_pt.lf',
+  'site.deck.framing.joists.2x10_pt.lf',
+  'site.deck.framing.joists.2x12_pt.lf',
 ]);
 
 export function isSiteInformationalCode(code: string): boolean {
@@ -253,6 +469,265 @@ export function siteLineLength(
     total += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
   }
   return total;
+}
+
+function snapDeckStockLengthFt(spanFt: number): number {
+  return Math.max(8, Math.ceil((spanFt - 1e-9) / 2) * 2);
+}
+
+export interface DeckFramingComputation {
+  hasLedger: boolean;
+  ledgerLf: number;
+  totalPerimeterLf: number;
+  rimBandLf: number;
+  spanDepthFt: number;
+  runWidthFt: number;
+  orientationSummary: string;
+  joistCount: number;
+  stockLengthFt: number;
+  totalJoistLf: number;
+  beamPlyCount: number;
+  beamPlyLf: number;
+  postCount: number | null;
+  postMissingReason: string | null;
+  postHeightMissingReason: string | null;
+  pierCount: number | null;
+  pierConcreteCy: number | null;
+  pierMissingReason: string | null;
+}
+
+/**
+ * Pure deterministic framing solver shared by `measureSite()`, `groupSiteTakeoff()`,
+ * `SiteDeckCard`, and `SiteInspector`. Preserves full Float64 precision internally.
+ */
+export function computeDeckFramingGeometry(
+  deck: Extract<SiteEntity, { kind: 'siteRegion' }>,
+  entities: readonly SiteEntity[],
+  framingOverride?: SiteDeckFramingSpec
+): DeckFramingComputation {
+  const framing = framingOverride ?? deck.site?.deckFraming ?? DEFAULT_SITE_DECK_FRAMING;
+  const poly = deck.polygon;
+
+  let totalPerimeterLf = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    totalPerimeterLf += Math.hypot(b.x - a.x, b.y - a.y);
+  }
+
+  const ledgerEdges = entities.filter(
+    (ent): ent is Extract<SiteEntity, { kind: 'siteLine' }> =>
+      ent.kind === 'siteLine' &&
+      ent.parentId === deck.id &&
+      ent.purpose === 'ledger' &&
+      ent.scopeApplicability?.status !== 'excluded'
+  );
+
+  let ledgerLf = 0;
+  let primaryLedger: Extract<SiteEntity, { kind: 'siteLine' }> | null = null;
+  let primaryLedgerLen = -1;
+  for (const edge of ledgerEdges) {
+    const len = siteLineLength(edge);
+    ledgerLf += len;
+    const edgeIdx = edge.site?.deckEdgeIndex ?? 999;
+    const curIdx = primaryLedger?.site?.deckEdgeIndex ?? 999;
+    if (
+      len > primaryLedgerLen + 1e-6 ||
+      (Math.abs(len - primaryLedgerLen) <= 1e-6 && edgeIdx < curIdx)
+    ) {
+      primaryLedger = edge;
+      primaryLedgerLen = len;
+    }
+  }
+
+  const hasLedger = primaryLedger !== null && primaryLedgerLen > 1e-6;
+  const rimBandLf = Math.max(0, totalPerimeterLf - ledgerLf);
+
+  const xs = poly.map((p) => p.x);
+  const ys = poly.map((p) => p.y);
+  const bboxW = Math.max(...xs) - Math.min(...xs);
+  const bboxH = Math.max(...ys) - Math.min(...ys);
+
+  let uLedger: Point | null = null;
+  let nLedger: Point | null = null;
+  if (hasLedger && primaryLedger) {
+    const dx = primaryLedger.end.x - primaryLedger.start.x;
+    const dy = primaryLedger.end.y - primaryLedger.start.y;
+    const len = Math.hypot(dx, dy);
+    if (len > 1e-6) {
+      uLedger = { x: dx / len, y: dy / len };
+      nLedger = { x: -dy / len, y: dx / len };
+    }
+  }
+
+  let uJoist: Point;
+  let uDist: Point;
+  let orientationSummary: string;
+
+  if (framing.joistOrientation === 'x_axis') {
+    uJoist = { x: 1, y: 0 };
+    uDist = { x: 0, y: 1 };
+    orientationSummary = 'Horizontal (X-axis)';
+  } else if (framing.joistOrientation === 'y_axis') {
+    uJoist = { x: 0, y: 1 };
+    uDist = { x: 1, y: 0 };
+    orientationSummary = 'Vertical (Y-axis)';
+  } else if (framing.joistOrientation === 'parallel_to_ledger') {
+    if (uLedger && nLedger) {
+      uJoist = uLedger;
+      uDist = nLedger;
+      orientationSummary = 'Parallel to ledger';
+    } else if (bboxW >= bboxH) {
+      uJoist = { x: 1, y: 0 };
+      uDist = { x: 0, y: 1 };
+      orientationSummary = 'Long span X-axis (no ledger classified)';
+    } else {
+      uJoist = { x: 0, y: 1 };
+      uDist = { x: 1, y: 0 };
+      orientationSummary = 'Long span Y-axis (no ledger classified)';
+    }
+  } else if (framing.joistOrientation === 'perpendicular_to_ledger') {
+    if (uLedger && nLedger) {
+      uJoist = nLedger;
+      uDist = uLedger;
+      orientationSummary = 'Perpendicular to ledger';
+    } else if (bboxW <= bboxH) {
+      uJoist = { x: 1, y: 0 };
+      uDist = { x: 0, y: 1 };
+      orientationSummary = 'Short span X-axis (no ledger classified)';
+    } else {
+      uJoist = { x: 0, y: 1 };
+      uDist = { x: 1, y: 0 };
+      orientationSummary = 'Short span Y-axis (no ledger classified)';
+    }
+  } else {
+    // 'auto'
+    if (uLedger && nLedger) {
+      uJoist = nLedger;
+      uDist = uLedger;
+      orientationSummary = 'Perpendicular to ledger';
+    } else if (bboxW <= bboxH) {
+      uJoist = { x: 1, y: 0 };
+      uDist = { x: 0, y: 1 };
+      orientationSummary = 'Short span (X-axis)';
+    } else {
+      uJoist = { x: 0, y: 1 };
+      uDist = { x: 1, y: 0 };
+      orientationSummary = 'Short span (Y-axis)';
+    }
+  }
+
+  let minJ = Infinity;
+  let maxJ = -Infinity;
+  let minD = Infinity;
+  let maxD = -Infinity;
+  for (const p of poly) {
+    const j = p.x * uJoist.x + p.y * uJoist.y;
+    const d = p.x * uDist.x + p.y * uDist.y;
+    if (j < minJ) minJ = j;
+    if (j > maxJ) maxJ = j;
+    if (d < minD) minD = d;
+    if (d > maxD) maxD = d;
+  }
+
+  const spanDepthFt = Math.max(0, maxJ - minJ);
+  const runWidthFt = Math.max(0, maxD - minD);
+
+  const spacingFt = framing.joistSpacingInches / 12;
+  const joistCount = Math.ceil(runWidthFt / spacingFt - 1e-9) + 1;
+  const stockLengthFt = snapDeckStockLengthFt(spanDepthFt);
+  const totalJoistLf = joistCount * spanDepthFt;
+
+  const beamPlyCount = SITE_DECK_BEAM_PLIES[framing.beamSpec];
+  const beamPlyLf = framing.beamLineCount * runWidthFt * beamPlyCount;
+
+  let postCount: number | null = null;
+  let postMissingReason: string | null = null;
+  if (framing.postCountMode === 'explicit') {
+    if (
+      framing.postCountOverride !== null &&
+      Number.isSafeInteger(framing.postCountOverride) &&
+      framing.postCountOverride >= 1
+    ) {
+      postCount = framing.postCountOverride;
+    } else {
+      postMissingReason = 'Enter deck post count';
+    }
+  } else {
+    if (
+      framing.postSpacingFt !== null &&
+      Number.isFinite(framing.postSpacingFt) &&
+      framing.postSpacingFt > 0
+    ) {
+      const postsPerBeam = Math.max(2, Math.ceil(runWidthFt / framing.postSpacingFt - 1e-9) + 1);
+      postCount = framing.beamLineCount * postsPerBeam;
+    } else {
+      postMissingReason = 'Enter deck post spacing';
+    }
+  }
+
+  const postHeightMissingReason =
+    framing.postHeightFt === null ||
+    !Number.isFinite(framing.postHeightFt) ||
+    framing.postHeightFt <= 0
+      ? 'Enter deck post height'
+      : null;
+
+  let pierCount: number | null = null;
+  let pierConcreteCy: number | null = null;
+  let pierMissingReason: string | null = null;
+
+  if (framing.footingMode === 'concrete_sonotube') {
+    const missingPierParts: string[] = [];
+    if (postCount === null) {
+      missingPierParts.push(
+        framing.postCountMode === 'explicit' ? 'deck post count' : 'deck post spacing'
+      );
+    }
+    if (
+      framing.pierDiameterIn === null ||
+      !Number.isFinite(framing.pierDiameterIn) ||
+      framing.pierDiameterIn <= 0
+    ) {
+      missingPierParts.push('pier diameter');
+    }
+    if (
+      framing.pierDepthFt === null ||
+      !Number.isFinite(framing.pierDepthFt) ||
+      framing.pierDepthFt <= 0
+    ) {
+      missingPierParts.push('pier depth');
+    }
+
+    if (missingPierParts.length > 0 || postCount === null) {
+      pierMissingReason = `Enter ${missingPierParts.join(' and ')}`;
+    } else {
+      pierCount = postCount;
+      const radiusFt = framing.pierDiameterIn! / 24;
+      pierConcreteCy = (pierCount * Math.PI * radiusFt * radiusFt * framing.pierDepthFt!) / 27;
+    }
+  }
+
+  return {
+    hasLedger,
+    ledgerLf,
+    totalPerimeterLf,
+    rimBandLf,
+    spanDepthFt,
+    runWidthFt,
+    orientationSummary,
+    joistCount,
+    stockLengthFt,
+    totalJoistLf,
+    beamPlyCount,
+    beamPlyLf,
+    postCount,
+    postMissingReason,
+    postHeightMissingReason,
+    pierCount,
+    pierConcreteCy,
+    pierMissingReason,
+  };
 }
 
 export function validateSiteTopology(entities: SiteEntity[]): void {
@@ -453,6 +928,30 @@ export function measureSite(
             add(e, volumeCode, 'CY', 'trench length × width × depth', volumeCy);
           }
         }
+
+        // Opt-in Shared Utility Trench Service Lines — zero double-excavation; each enabled
+        // service emits its own linear pipe/conduit LF along the traced trench centerline.
+        const enabledServices = getEnabledTrenchServices(e);
+        if (enabledServices.length > 0) {
+          const serviceBasis =
+            enabledServices.length >= 2
+              ? 'shared utility trench centreline pipe/conduit run'
+              : 'utility trench centreline pipe/conduit run';
+          for (const { service, material } of enabledServices) {
+            if (material === null) {
+              add(
+                e,
+                `site.utility.${service}.unspecified.lf`,
+                'LF',
+                serviceBasis,
+                null,
+                `Select ${SITE_UTILITY_SERVICE_LABELS[service].label} material`
+              );
+            } else {
+              add(e, `site.utility.${service}.${material}.lf`, 'LF', serviceBasis, lengthFt);
+            }
+          }
+        }
         continue;
       }
 
@@ -580,6 +1079,114 @@ export function measureSite(
             ? 'site.deck.cedar.sf'
             : 'site.deck.pressure_treated.sf';
       add(e, code, 'SF', 'traced deck footprint area', areaSF);
+
+      const framing = e.site?.deckFraming;
+      if (framing?.includeFraming) {
+        const calc = computeDeckFramingGeometry(e, active, framing);
+
+        // 1. Bounded joist piece count (EA, snapped to 2-ft commercial stock) + informational total LF
+        add(
+          e,
+          `site.deck.framing.joists.${framing.joistSize}.ea`,
+          'EA',
+          `bounded deck joist convention (${calc.orientationSummary}): ceil(${calc.runWidthFt.toFixed(2)}' / ${framing.joistSpacingInches}") + 1; span ${calc.spanDepthFt.toFixed(2)}' → ${calc.stockLengthFt}' stock`,
+          calc.joistCount
+        );
+        add(
+          e,
+          `site.deck.framing.joists.${framing.joistSize}.lf`,
+          'LF',
+          `${calc.joistCount} joists × ${calc.spanDepthFt.toFixed(2)}' span (informational reference)`,
+          calc.totalJoistLf
+        );
+
+        // 2. Perimeter rim / band joists (LF) deducting synchronized child ledger edges
+        if (calc.rimBandLf > 1e-6) {
+          add(
+            e,
+            `site.deck.framing.rim_joist.${framing.joistSize}.lf`,
+            'LF',
+            calc.hasLedger
+              ? `deck perimeter (${calc.totalPerimeterLf.toFixed(2)}') − synchronized ledger (${calc.ledgerLf.toFixed(2)}')`
+              : `freestanding deck full perimeter (${calc.totalPerimeterLf.toFixed(2)}')`,
+            calc.rimBandLf
+          );
+        }
+
+        // 3. Support beams (ply-multiplied LF)
+        const placementLabel = SITE_DECK_BEAM_PLACEMENT_LABELS[framing.beamPlacement];
+        add(
+          e,
+          `site.deck.framing.beam.${framing.beamSpec}.lf`,
+          'LF',
+          `${framing.beamLineCount} beam line(s) × ${calc.runWidthFt.toFixed(2)}' run × ${calc.beamPlyCount} plies (${placementLabel})`,
+          calc.beamPlyLf
+        );
+
+        // 4. Support posts (whole-integer EA with confirmed height)
+        const postCode = `site.deck.framing.post.${framing.postSize}.ea`;
+        const missingPostParts: string[] = [];
+        if (calc.postMissingReason) missingPostParts.push(calc.postMissingReason);
+        if (calc.postHeightMissingReason) missingPostParts.push(calc.postHeightMissingReason);
+        if (missingPostParts.length > 0 || calc.postCount === null) {
+          add(
+            e,
+            postCode,
+            'EA',
+            'deck support post count with confirmed height',
+            null,
+            missingPostParts.join(' and ') || 'Enter deck post parameters'
+          );
+        } else {
+          add(
+            e,
+            postCode,
+            'EA',
+            framing.postCountMode === 'explicit'
+              ? `explicit post count (${calc.postCount} EA @ ${framing.postHeightFt!.toFixed(2)}' H)`
+              : `${framing.beamLineCount} beam line(s) @ ${framing.postSpacingFt!.toFixed(2)}' max spacing (${calc.postCount} EA @ ${framing.postHeightFt!.toFixed(2)}' H)`,
+            calc.postCount
+          );
+        }
+
+        // 5. Footings / Piers — emitted ONLY when footingMode === 'concrete_sonotube'
+        //    ('none' and 'foundation_helical' emit zero pier rows so Foundation foundationPier is never double-counted)
+        if (framing.footingMode === 'concrete_sonotube') {
+          if (calc.pierMissingReason || calc.pierCount === null || calc.pierConcreteCy === null) {
+            add(
+              e,
+              'site.deck.pier.sonotube.ea',
+              'EA',
+              'concrete Sonotube pier form count matching deck support posts',
+              null,
+              calc.pierMissingReason ?? 'Enter Sonotube pier dimensions'
+            );
+            add(
+              e,
+              'site.deck.pier.concrete.cy',
+              'CY',
+              'poured cylinder concrete volume: count × π × (D/2)² × depth / 27',
+              null,
+              calc.pierMissingReason ?? 'Enter Sonotube pier dimensions'
+            );
+          } else {
+            add(
+              e,
+              'site.deck.pier.sonotube.ea',
+              'EA',
+              `${calc.pierCount} Sonotube pier form(s) (${framing.pierDiameterIn}" Ø × ${framing.pierDepthFt!.toFixed(2)}' D)`,
+              calc.pierCount
+            );
+            add(
+              e,
+              'site.deck.pier.concrete.cy',
+              'CY',
+              `${calc.pierCount} piers × π × (${framing.pierDiameterIn}"/2)² × ${framing.pierDepthFt!.toFixed(2)}' / 27`,
+              calc.pierConcreteCy
+            );
+          }
+        }
+      }
       continue;
     }
 

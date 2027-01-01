@@ -2,7 +2,19 @@
 
 The [material takeoff and reporting architecture](../SYSTEM_BIBLE.md#material-takeoff-reporting-and-pricing-boundaries) and [roadmap](../ROADMAP.md) govern current scope and milestone sequencing. Earlier transition and validation records follow the current handoff.
 
-## Current release checkpoint (`v2.19.0`)
+## Current release checkpoint (`v2.21.0`)
+
+**PlanarMTO `v2.21.0`** (`staging` application baseline `641b485a3a94f16b805b6cd527cca383646aa8ec`) succeeds live production release **`v2.20.0`** (`main` `724b9d0cfee6c66c19a4474e588d4ca0c5a5036d`, tag `v2.20.0`, [PR #83](https://github.com/homeextent/planarmto/pull/83)–[PR #84](https://github.com/homeextent/planarmto/pull/84)) following four integrated feature PRs: **Material Catalogue CSV Export Filename Standardization (`catalog_planarmto_current.csv`)** ([PR #85](https://github.com/homeextent/planarmto/pull/85) `29dbe63`), **Priority 1 Site Deck & Porch Structural Framing** ([PR #86](https://github.com/homeextent/planarmto/pull/86) `d421eb9`), **Site Deck Height Above Ground (`16"` default) & One-Shot `>= 24"` Neutral Guardrail Auto-Flip** ([PR #87](https://github.com/homeextent/planarmto/pull/87) `8ee4189`), and **Site Shared Utility Trench & Service Lines** ([PR #88](https://github.com/homeextent/planarmto/pull/88) `641b485a3a94f16b805b6cd527cca383646aa8ec`).
+
+| Reference | Identity |
+| --- | --- |
+| Current release baseline (`v2.21.0`, schema `v3`) | `staging` `641b485a3a94f16b805b6cd527cca383646aa8ec` (retained `chore/catalog-export-filename` @ `67ef32b`, `feature/site-deck-structural-framing` @ `e33cbbc`, `feature/deck-height-above-ground` @ `f812c21`, `feature/site-shared-utility-trench` @ `a48b114`) |
+| Live production `main` (`PR #84` merge, tag `v2.20.0`) | `724b9d0cfee6c66c19a4474e588d4ca0c5a5036d` (`v2.20.0`, schema `v3`) |
+| Master Material Catalogue & CSV Contract | **`213` canonical variants** (indices `0..197` preserved byte-for-byte — `114` core retail-sync keys + `43` Site + `6` Foundation CMU/Piers + `21` Floor Wet-Room & Tile + `14` Site Deck Framing — plus `15` Site Shared Utility Trench Service Lines, zero `unmapped::`); protected 20-column TIG Estimating CSV handoff contract intact |
+| Verified CI Baseline (`Validate PlanarMTO`) | **19 mandatory Node test suites (`571/571`) + 14 Playwright Chromium spec files (`84/84`) = `655/655` + Stage 5 isolated WordPress integration** |
+| Deferred / not-yet-shipped roadmap items | **Priority 2 MEP (`MEP Equipment & Plumbing Trim Schedules`)**, **Deck Stair Openings**, **`fix/floor-selection-ux-polish`**, Floor Stairs Landings & Turns (`feature/floor-stairs-landings`) + 2D Path-Drawn Railing Tool, Cabinetry & Architectural Millwork, Copy Perimeter from Floor (`feature/copy-perimeter-from-floor`), Floor Electrical Wiring Diagrams (`feature/floor-electrical-wiring-diagrams`), `EXT-AUTH-R1-B`, `ELEV-R1-D`, `UWS-DRF-01`, and `ROOF-DER-03` |
+
+## Prior production checkpoint (`v2.19.0`)
 
 **PlanarMTO `v2.19.0`** (`staging` application baseline `7b61e2e608fa38a248374f79370e1fb8d1bedefd`) succeeds prior production release **`v2.18.0`** (`6c24d011b1bcb26be24601628d59c7cc4657638b`, annotated tag `v2.18.0` `b61a279`) following six integrated feature PRs: **Takeoff CSV `ELEV-PHOTO-R1` Provenance & TIG Estimating Handoff Contract** ([PR #73](https://github.com/homeextent/planarmto/pull/73) `63a9456`), **`CAD-EDIT-R1` Foundation & Roof Rigid `Select & Move`, Scoped Roof `Edit vertex` & Idle `Dimensions` Cleanup** ([PR #74](https://github.com/homeextent/planarmto/pull/74) `2e5145e`), **Site Workspace Phase 1 & Earthworks Migration (`SITE-C1D-A`)** ([PR #75](https://github.com/homeextent/planarmto/pull/75) `c824233`), **Site Workspace Phase 2 (`SITE-C1D-B`)** ([PR #76](https://github.com/homeextent/planarmto/pull/76) `f082783`), **Continuous Open Polylines for Standalone Site Linear Tools (`SITE-POLY-R1`)** ([PR #77](https://github.com/homeextent/planarmto/pull/77) `b6266a7`), and **Foundation CMU Block Walls & Helical Piers (`FND-BLK-PIER-R1`)** ([PR #78](https://github.com/homeextent/planarmto/pull/78) `7b61e2e`).
 
