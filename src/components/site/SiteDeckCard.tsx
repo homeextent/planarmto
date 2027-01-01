@@ -1,11 +1,28 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type {
+  SiteDeckBeamPlacement,
+  SiteDeckBeamSpec,
+  SiteDeckFootingMode,
+  SiteDeckFramingSpec,
+  SiteDeckJoistOrientation,
+  SiteDeckJoistSize,
+  SiteDeckJoistSpacing,
+  SiteDeckPostCountMode,
+  SiteDeckPostSize,
   SiteDeckPreset,
   SiteEntity,
   SiteScopeApplicability,
 } from '../../engine/measurements/measurementTypes';
 import {
+  DEFAULT_SITE_DECK_FRAMING,
+  SITE_DECK_BEAM_PLACEMENT_LABELS,
+  SITE_DECK_BEAM_SPEC_LABELS,
+  SITE_DECK_FOOTING_MODE_LABELS,
+  SITE_DECK_JOIST_ORIENTATION_LABELS,
+  SITE_DECK_JOIST_SIZE_LABELS,
+  SITE_DECK_POST_SIZE_LABELS,
   SITE_DECK_PRESET_LABELS,
+  computeDeckFramingGeometry,
   type SiteDeckEdgePurpose,
 } from '../../engine/measurements/site/siteMeasurements';
 import {
@@ -16,6 +33,7 @@ import {
 } from '../../engine/measurements/site/siteController';
 import { formatSiteQuantity } from '../../engine/measurements/site/siteTakeoff';
 import { projectedArea } from '../../engine/measurements/roofMeasurements';
+import { SiteDimensionInput } from './SiteDimensionInput';
 
 type SiteDeckRegion = Extract<SiteEntity, { kind: 'siteRegion' }>;
 
@@ -53,6 +71,8 @@ const EDGE_MODES: ReadonlyArray<{
   },
 ];
 
+const PIER_DIAMETER_PRESETS_IN = [8, 10, 12, 14, 16] as const;
+
 export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
   decks,
   allEntities,
@@ -64,16 +84,61 @@ export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
   const identifyRef = useRef(onIdentifyEdges);
   identifyRef.current = onIdentifyEdges;
 
+  const primaryDeck = decks[0];
+  const primaryFraming = primaryDeck?.site?.deckFraming;
+  const [postCountText, setPostCountText] = useState<string>(() =>
+    primaryFraming?.postCountOverride != null ? String(primaryFraming.postCountOverride) : ''
+  );
+  const [postCountFocused, setPostCountFocused] = useState(false);
+
+  useEffect(() => {
+    if (!postCountFocused) {
+      setPostCountText(
+        primaryFraming?.postCountOverride != null ? String(primaryFraming.postCountOverride) : ''
+      );
+    }
+  }, [primaryFraming?.postCountOverride, postCountFocused, primaryDeck?.id]);
+
   useEffect(() => {
     return () => {
       identifyRef.current?.([]);
     };
-  }, [decks[0]?.id]);
+  }, [primaryDeck?.id]);
+
+  const framingPreview = useMemo(() => {
+    if (!primaryDeck || decks.length !== 1 || !primaryFraming?.includeFraming) return null;
+    return computeDeckFramingGeometry(primaryDeck, allEntities, primaryFraming);
+  }, [primaryDeck, decks.length, allEntities, primaryFraming]);
 
   if (decks.length === 0) return null;
   const primary = decks[0];
   const deckIds = decks.map((d) => d.id);
   const preset = (primary.site?.preset as SiteDeckPreset | undefined) ?? 'pressure_treated_wood';
+  const framing = primary.site?.deckFraming;
+  const includeFraming = Boolean(framing?.includeFraming);
+  const activeFraming: SiteDeckFramingSpec = framing ?? DEFAULT_SITE_DECK_FRAMING;
+
+  const updateFraming = (patch: Partial<SiteDeckFramingSpec>) => {
+    onUpdateEntities(deckIds, (ent) => {
+      if (ent.kind !== 'siteRegion' || ent.purpose !== 'deck') return ent;
+      const base: SiteDeckFramingSpec = ent.site?.deckFraming ?? {
+        ...DEFAULT_SITE_DECK_FRAMING,
+        includeFraming: true,
+      };
+      return {
+        ...ent,
+        site: {
+          version: 1,
+          preset: (ent.site?.preset as SiteDeckPreset | undefined) ?? 'pressure_treated_wood',
+          ...ent.site,
+          deckFraming: {
+            ...base,
+            ...patch,
+          },
+        },
+      };
+    });
+  };
 
   const childEdges = getDeckChildEdges(allEntities, primary.id);
   const allChildIds = allEntities
@@ -92,6 +157,11 @@ export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
       : '';
 
   const summaryBits: string[] = [formatSiteQuantity(totalAreaSf, 'SF', metric)];
+  if (includeFraming) {
+    summaryBits.push(
+      `${SITE_DECK_JOIST_SIZE_LABELS[activeFraming.joistSize]} @ ${activeFraming.joistSpacingInches}" O.C.`
+    );
+  }
   if (decks.length === 1 && childEdges.length > 0) {
     summaryBits.push(`${ledgerCount}L · ${railingCount}R · ${openCount} Open`);
   }
@@ -243,8 +313,421 @@ export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
           </div>
         )}
 
+        {/* Progressive-Disclosure Opt-In Structural Framing */}
+        <div
+          aria-label="Deck structural framing"
+          className="space-y-2 rounded-lg bg-slate-900/70 border border-slate-800 p-2"
+        >
+          <label className="flex items-center gap-2 text-[11px] font-semibold text-slate-100 cursor-pointer">
+            <input
+              type="checkbox"
+              aria-label="Include deck structural framing"
+              checked={includeFraming}
+              onChange={(e) => {
+                const enabled = e.target.checked;
+                updateFraming({ includeFraming: enabled });
+              }}
+              className="rounded border-slate-600 bg-slate-800 text-amber-500"
+            />
+            <span>Include Structural Framing</span>
+          </label>
+
+          {!includeFraming ? (
+            <div className="text-[10px] text-slate-400 leading-snug">
+              Opt in to quantify PT joists, rim/band joists (deducting ledger edges), multi-ply beams, posts, and Sonotube piers.
+            </div>
+          ) : (
+            <div className="space-y-2.5 pt-1 border-t border-slate-800/80">
+              {/* Joist Member & Spacing (FloorPlatformCard ergonomics) */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                    Joist Size
+                  </span>
+                  <select
+                    aria-label="Deck joist size"
+                    value={activeFraming.joistSize}
+                    onChange={(e) =>
+                      updateFraming({ joistSize: e.target.value as SiteDeckJoistSize })
+                    }
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    {(Object.entries(SITE_DECK_JOIST_SIZE_LABELS) as [SiteDeckJoistSize, string][]).map(
+                      ([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </label>
+
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                    Spacing
+                  </span>
+                  <select
+                    aria-label="Deck joist spacing"
+                    value={activeFraming.joistSpacingInches}
+                    onChange={(e) =>
+                      updateFraming({
+                        joistSpacingInches: Number(e.target.value) as SiteDeckJoistSpacing,
+                      })
+                    }
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    <option value={12}>12&quot; O.C.</option>
+                    <option value={16}>16&quot; O.C.</option>
+                    <option value={24}>24&quot; O.C.</option>
+                  </select>
+                </label>
+              </div>
+
+              <label className="block space-y-0.5">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                  Joist Orientation
+                </span>
+                <select
+                  aria-label="Deck joist orientation"
+                  value={activeFraming.joistOrientation}
+                  onChange={(e) =>
+                    updateFraming({
+                      joistOrientation: e.target.value as SiteDeckJoistOrientation,
+                    })
+                  }
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                >
+                  {(
+                    Object.entries(SITE_DECK_JOIST_ORIENTATION_LABELS) as [
+                      SiteDeckJoistOrientation,
+                      string,
+                    ][]
+                  ).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {/* Support Beam Spec, Placement & Lines */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                    Support Beam
+                  </span>
+                  <select
+                    aria-label="Deck beam specification"
+                    value={activeFraming.beamSpec}
+                    onChange={(e) =>
+                      updateFraming({ beamSpec: e.target.value as SiteDeckBeamSpec })
+                    }
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    {(Object.entries(SITE_DECK_BEAM_SPEC_LABELS) as [SiteDeckBeamSpec, string][]).map(
+                      ([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </label>
+
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                    Placement
+                  </span>
+                  <select
+                    aria-label="Deck beam placement"
+                    value={activeFraming.beamPlacement}
+                    onChange={(e) =>
+                      updateFraming({
+                        beamPlacement: e.target.value as SiteDeckBeamPlacement,
+                      })
+                    }
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    {(
+                      Object.entries(SITE_DECK_BEAM_PLACEMENT_LABELS) as [
+                        SiteDeckBeamPlacement,
+                        string,
+                      ][]
+                    ).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <label className="block space-y-0.5">
+                <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                  Beam Run Lines
+                </span>
+                <select
+                  aria-label="Deck beam line count"
+                  value={activeFraming.beamLineCount}
+                  onChange={(e) =>
+                    updateFraming({ beamLineCount: Math.max(1, Number(e.target.value)) })
+                  }
+                  className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                >
+                  <option value={1}>1 Beam Line</option>
+                  <option value={2}>2 Beam Lines</option>
+                  <option value={3}>3 Beam Lines</option>
+                  <option value={4}>4 Beam Lines</option>
+                </select>
+              </label>
+
+              {decks.length === 1 && ledgerCount === 0 && activeFraming.beamLineCount === 1 && (
+                <div className="text-[10px] text-amber-300/90 bg-amber-950/30 border border-amber-500/30 rounded px-2 py-1 leading-snug">
+                  Freestanding deck (no ledger edge): consider 2 beam lines if both ends bear on posts.
+                </div>
+              )}
+
+              {/* Support Posts */}
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                    Post Size
+                  </span>
+                  <select
+                    aria-label="Deck post size"
+                    value={activeFraming.postSize}
+                    onChange={(e) =>
+                      updateFraming({ postSize: e.target.value as SiteDeckPostSize })
+                    }
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    {(Object.entries(SITE_DECK_POST_SIZE_LABELS) as [SiteDeckPostSize, string][]).map(
+                      ([k, v]) => (
+                        <option key={k} value={k}>
+                          {v}
+                        </option>
+                      )
+                    )}
+                  </select>
+                </label>
+
+                <SiteDimensionInput
+                  label="Post Height"
+                  ariaLabel="Deck post height"
+                  valueFt={activeFraming.postHeightFt}
+                  shallowSection={false}
+                  metric={metric}
+                  onChangeFt={(nextFt) => updateFraming({ postHeightFt: nextFt })}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                    Post Layout
+                  </span>
+                  <select
+                    aria-label="Deck post layout mode"
+                    value={activeFraming.postCountMode}
+                    onChange={(e) => {
+                      const mode = e.target.value as SiteDeckPostCountMode;
+                      updateFraming({
+                        postCountMode: mode,
+                        ...(mode === 'explicit' && activeFraming.postCountOverride === null
+                          ? { postCountOverride: framingPreview?.postCount ?? 4 }
+                          : {}),
+                      });
+                    }}
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    <option value="spacing">By Max Spacing</option>
+                    <option value="explicit">Explicit Count</option>
+                  </select>
+                </label>
+
+                {activeFraming.postCountMode === 'spacing' ? (
+                  <SiteDimensionInput
+                    label="Post Spacing"
+                    ariaLabel="Deck post spacing"
+                    valueFt={activeFraming.postSpacingFt}
+                    shallowSection={false}
+                    metric={metric}
+                    onChangeFt={(nextFt) => updateFraming({ postSpacingFt: nextFt })}
+                  />
+                ) : (
+                  <label className="block space-y-0.5">
+                    <span className="text-[10px] text-slate-400">Post Count (EA)</span>
+                    <input
+                      type="number"
+                      aria-label="Deck post count"
+                      min={1}
+                      step={1}
+                      placeholder="Unspecified"
+                      value={postCountText}
+                      onFocus={() => setPostCountFocused(true)}
+                      onBlur={() => {
+                        setPostCountFocused(false);
+                        setPostCountText(
+                          activeFraming.postCountOverride != null
+                            ? String(activeFraming.postCountOverride)
+                            : ''
+                        );
+                      }}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        setPostCountText(raw);
+                        if (raw.trim() === '') {
+                          updateFraming({ postCountOverride: null });
+                          return;
+                        }
+                        const parsed = Number(raw);
+                        if (Number.isInteger(parsed) && parsed >= 1) {
+                          updateFraming({ postCountOverride: parsed });
+                        }
+                      }}
+                      className="w-full rounded bg-slate-800 border border-slate-600 px-2 py-1 text-xs text-slate-100 placeholder:text-slate-500"
+                    />
+                  </label>
+                )}
+              </div>
+
+              {/* Footings / Piers Mode */}
+              <div className="space-y-2 pt-1.5 border-t border-slate-800/80">
+                <label className="block space-y-0.5">
+                  <span className="text-[10px] uppercase font-bold text-slate-400 block">
+                    Footings / Piers
+                  </span>
+                  <select
+                    aria-label="Deck footing and pier mode"
+                    value={activeFraming.footingMode}
+                    onChange={(e) =>
+                      updateFraming({
+                        footingMode: e.target.value as SiteDeckFootingMode,
+                      })
+                    }
+                    className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                  >
+                    {(
+                      Object.entries(SITE_DECK_FOOTING_MODE_LABELS) as [
+                        SiteDeckFootingMode,
+                        string,
+                      ][]
+                    ).map(([k, v]) => (
+                      <option key={k} value={k}>
+                        {v}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                {activeFraming.footingMode === 'concrete_sonotube' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block space-y-0.5">
+                      <span className="text-[10px] text-slate-400">
+                        Pier Diameter ({metric ? 'mm' : 'in'})
+                      </span>
+                      <select
+                        aria-label="Deck pier diameter"
+                        value={
+                          activeFraming.pierDiameterIn !== null
+                            ? String(activeFraming.pierDiameterIn)
+                            : ''
+                        }
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          updateFraming({
+                            pierDiameterIn: raw === '' ? null : Number(raw),
+                          });
+                        }}
+                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                      >
+                        <option value="">Unspecified</option>
+                        {PIER_DIAMETER_PRESETS_IN.map((inVal) => (
+                          <option key={inVal} value={String(inVal)}>
+                            {metric
+                              ? `${Math.round(inVal * 25.4)} mm (${inVal}")`
+                              : `${inVal}" Ø`}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <SiteDimensionInput
+                      label="Pier Depth"
+                      ariaLabel="Deck pier depth"
+                      valueFt={activeFraming.pierDepthFt}
+                      shallowSection={false}
+                      metric={metric}
+                      onChangeFt={(nextFt) => updateFraming({ pierDepthFt: nextFt })}
+                    />
+                  </div>
+                )}
+
+                {activeFraming.footingMode === 'foundation_helical' && (
+                  <div
+                    role="note"
+                    className="text-[10px] text-sky-200/90 bg-sky-950/35 border border-sky-500/30 rounded px-2 py-1.5 leading-snug"
+                  >
+                    Coordinated with Foundation workspace (<code className="font-mono">foundationPier</code>). Zero pier or concrete rows are emitted in Site to prevent double-counting.
+                    {framingPreview?.postCount !== null && framingPreview?.postCount !== undefined && (
+                      <span className="block font-mono text-sky-300 mt-0.5">
+                        Estimated support points: {framingPreview.postCount} EA
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Compact Live Framing Summary */}
+              {framingPreview && (
+                <div
+                  data-testid="deck-framing-summary"
+                  className="rounded-lg border border-slate-800 bg-slate-950/75 p-2 space-y-0.5 text-[10px] font-mono text-slate-300"
+                >
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-400">Joists ({framingPreview.orientationSummary})</span>
+                    <span className="text-amber-300">
+                      {framingPreview.joistCount} EA ({framingPreview.stockLengthFt}&apos; stock)
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-400">Rim/Band · Ledger</span>
+                    <span>
+                      {formatSiteQuantity(framingPreview.rimBandLf, 'LF', metric)} ·{' '}
+                      {formatSiteQuantity(framingPreview.ledgerLf, 'LF', metric)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-400">Beam (Ply LF) · Posts</span>
+                    <span>
+                      {formatSiteQuantity(framingPreview.beamPlyLf, 'LF', metric)} ·{' '}
+                      {framingPreview.postCount !== null && !framingPreview.postHeightMissingReason
+                        ? `${framingPreview.postCount} EA`
+                        : 'Unquantified'}
+                    </span>
+                  </div>
+                  {activeFraming.footingMode === 'concrete_sonotube' && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-slate-400">Sonotube Piers</span>
+                      <span
+                        className={
+                          framingPreview.pierConcreteCy !== null ? 'text-emerald-300' : 'text-amber-300'
+                        }
+                      >
+                        {framingPreview.pierCount !== null && framingPreview.pierConcreteCy !== null
+                          ? `${framingPreview.pierCount} EA · ${formatSiteQuantity(framingPreview.pierConcreteCy, 'CY', metric)}`
+                          : 'Unquantified'}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         <div className="text-[10px] text-slate-500 leading-snug">
-          Note: Deck helical piers &amp; concrete footings belong to Foundation scope; stair flights are tracked separately.
+          Note: Helical piers belong to Foundation scope; stair flights are tracked separately.
         </div>
 
         {/* Scope Applicability (syncs parent Deck + child edges atomically) */}

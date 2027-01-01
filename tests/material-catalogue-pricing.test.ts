@@ -398,7 +398,7 @@ test('RETAIL-SYNC-R1: preserveManualOverrides protects manual_override entries w
   assert.equal(overwritePreview.applicableEntries[keyManual]?.materialRate, 0.98);
 });
 
-test('RETAIL-SYNC-R1: 184-row Ontario retail CSV (114 original + 43 Site C1D-A/B + 6 Foundation CMU/Piers + 21 Floor Wet-Room/Tile, 10 HD priced + 174 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
+test('RETAIL-SYNC-R1: 198-row Ontario retail CSV (114 original + 43 Site C1D-A/B + 6 Foundation CMU/Piers + 21 Floor Wet-Room/Tile + 14 Site Deck Framing/Piers, 10 HD priced + 188 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
   const hdSampleRates: Record<string, { rate: number; sku: string }> = {
     'lumber.subfloor_sheathing::3/4" t&g osb subfloor::standard::floor subfloor decking::SF': { rate: 0.98, sku: '1000427607' },
     'lumber.subfloor_sheathing::3/4" t&g plywood subfloor::standard::floor subfloor decking::SF': { rate: 1.92, sku: '1000404057' },
@@ -452,9 +452,9 @@ test('RETAIL-SYNC-R1: 184-row Ontario retail CSV (114 original + 43 Site C1D-A/B
     { preserveManualOverrides: true }
   );
 
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 184);
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 198);
   assert.equal(preview.counts.newEntries, 10);
-  assert.equal(preview.counts.skipped, 174);
+  assert.equal(preview.counts.skipped, 188);
   assert.equal(preview.counts.unitMismatches, 0);
   assert.equal(preview.counts.preservedManualOverrides, 0);
   assert.equal(Object.keys(preview.applicableEntries).length, 10);

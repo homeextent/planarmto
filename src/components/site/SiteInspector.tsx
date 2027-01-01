@@ -6,7 +6,11 @@ import {
   type SiteEntity,
 } from '../../engine/measurements/measurementTypes';
 import { projectedArea } from '../../engine/measurements/roofMeasurements';
-import { siteLineLength } from '../../engine/measurements/site/siteMeasurements';
+import {
+  SITE_DECK_FOOTING_MODE_LABELS,
+  computeDeckFramingGeometry,
+  siteLineLength,
+} from '../../engine/measurements/site/siteMeasurements';
 import {
   getDeckChildEdges,
   siteEntityLabel,
@@ -380,6 +384,12 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                 const deckOpenLf = deckEdges
                   .filter((ed) => ed.purpose === 'open')
                   .reduce((s, ed) => s + Math.hypot(ed.end.x - ed.start.x, ed.end.y - ed.start.y), 0);
+                const deckFramingCalc =
+                  entity.kind === 'siteRegion' &&
+                  entity.purpose === 'deck' &&
+                  entity.site?.deckFraming?.includeFraming
+                    ? computeDeckFramingGeometry(entity, entities, entity.site.deckFraming)
+                    : null;
 
                 return (
                   <div
@@ -436,6 +446,34 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                             {formatSiteQuantity(deckOpenLf, 'LF', metric)}
                           </span>
                         </div>
+                        {deckFramingCalc && entity.site?.deckFraming && (
+                          <>
+                            <div className="flex justify-between text-xs pt-1 border-t border-slate-800">
+                              <span className="text-slate-400">Joist Span ({deckFramingCalc.orientationSummary})</span>
+                              <span className="font-mono text-amber-300">
+                                {formatSiteDepthDisplay(deckFramingCalc.spanDepthFt, false, metric)} → {deckFramingCalc.stockLengthFt}&apos; stock
+                              </span>
+                            </div>
+                            <div className="flex justify-between text-xs">
+                              <span className="text-slate-400">Beam Run Width</span>
+                              <span className="font-mono text-slate-200">
+                                {formatSiteQuantity(deckFramingCalc.runWidthFt, 'LF', metric)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between text-xs">
+                              <span className="text-slate-400">Rim / Band Run</span>
+                              <span className="font-mono text-slate-200">
+                                {formatSiteQuantity(deckFramingCalc.rimBandLf, 'LF', metric)}
+                              </span>
+                            </div>
+                            <div className="flex justify-between text-xs">
+                              <span className="text-slate-400">Footings / Piers</span>
+                              <span className="font-mono text-slate-200 truncate max-w-[160px]">
+                                {SITE_DECK_FOOTING_MODE_LABELS[entity.site.deckFraming.footingMode]}
+                              </span>
+                            </div>
+                          </>
+                        )}
                       </>
                     )}
                     {lengthFt !== null && (

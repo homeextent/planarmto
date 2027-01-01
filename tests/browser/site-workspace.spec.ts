@@ -443,3 +443,92 @@ test('SITE-POLY-R1: Multi-bend sloped trench (Finish run, double-click, Enter), 
 
   expect(errors).toEqual([]);
 });
+
+test('Priority 1 Deck & Porch Structural Framing: opt-in SiteDeckCard controls, synced ledger/rim deduction, Sonotube piers, Foundation helical pier coordination, Undo/Redo & C.2 Takeoff Report', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+
+  await page.goto('/');
+  await addSiteWorkspace(page, 'Site Deck Framing');
+
+  const canvas = page.locator('canvas').first();
+  const palette = page.getByRole('complementary', { name: 'Site tool palette' });
+  const inspector = page.getByRole('complementary', { name: 'Site inspector' });
+
+  // 1. Trace a Rectangular Deck
+  await palette.getByRole('button', { name: 'DECKS & RAILINGS', exact: true }).click();
+  await palette.getByRole('button', { name: 'Rectangular Deck', exact: true }).click();
+  await canvas.click({ position: { x: 200, y: 140 } });
+  await canvas.click({ position: { x: 440, y: 280 } });
+
+  const deckCard = inspector.locator('details[aria-label="Site deck card"]');
+  await expect(deckCard).toBeVisible();
+  await deckCard.locator('summary').click();
+
+  // Opt-in checkbox starts unchecked (existing surface-only default preserved)
+  const includeFraming = deckCard.getByLabel('Include deck structural framing', { exact: true });
+  await expect(includeFraming).not.toBeChecked();
+
+  // Classify Edge 1 as Ledger and remaining edges as Railing
+  const edge1Group = deckCard.getByRole('group', { name: 'Deck edge 1 classification' });
+  await edge1Group.getByRole('button', { name: 'Ledger', exact: true }).click();
+  await deckCard.getByRole('button', { name: 'Set Open → Railing', exact: true }).click();
+
+  // 2. Enable Structural Framing and configure Joists, Beam, Posts & Concrete Sonotube Piers
+  await includeFraming.check();
+  await expect(deckCard.getByTestId('deck-framing-summary')).toBeVisible();
+
+  await deckCard.getByLabel('Deck joist size', { exact: true }).selectOption('2x10_pt');
+  await deckCard.getByLabel('Deck joist spacing', { exact: true }).selectOption('16');
+  await deckCard.getByLabel('Deck beam specification', { exact: true }).selectOption('2ply_2x10_pt');
+  await deckCard.getByLabel('Deck beam placement', { exact: true }).selectOption('drop');
+  await deckCard.getByLabel('Deck post size', { exact: true }).selectOption('6x6_pt');
+  await deckCard.getByLabel('Deck footing and pier mode', { exact: true }).selectOption('concrete_sonotube');
+  await deckCard.getByLabel('Deck pier diameter', { exact: true }).selectOption('10');
+
+  // Verify JSON snapshot persists additive SiteDeckFramingSpec cleanly
+  const snap1 = siteOf(await siteSnapshot(page));
+  const deck1 = snap1.find((e) => e.kind === 'siteRegion' && e.purpose === 'deck')!;
+  expect(deck1.site?.deckFraming?.includeFraming).toBe(true);
+  expect(deck1.site?.deckFraming?.footingMode).toBe('concrete_sonotube');
+  expect(deck1.site?.deckFraming?.pierDiameterIn).toBe(10);
+
+  // 3. Verify Quantities tab displays framing & Sonotube pier codes with zero Unquantified badges
+  await inspector.getByRole('tab', { name: 'Quantities', exact: true }).click();
+  const qPanel = inspector.getByLabel('Site quantities panel');
+  await expect(qPanel).toContainText('Deck Structural Framing & Piers');
+  await expect(qPanel).toContainText('site.deck.framing.joists.2x10_pt.ea');
+  await expect(qPanel).toContainText('site.deck.framing.rim_joist.2x10_pt.lf');
+  await expect(qPanel).toContainText('site.deck.framing.beam.2ply_2x10_pt.lf');
+  await expect(qPanel).toContainText('site.deck.framing.post.6x6_pt.ea');
+  await expect(qPanel).toContainText('site.deck.pier.sonotube.ea');
+  await expect(qPanel).toContainText('site.deck.pier.concrete.cy');
+  await expect(qPanel.getByText('Unquantified (')).toHaveCount(0);
+
+  // 4. Verify C.2 Takeoff Report renders PT Deck Framing & Sonotube Piers cleanly
+  await page.getByRole('button', { name: /Takeoff Report/i }).click();
+  await expect(page.getByText(/2x10 PT Deck Joists/).first()).toBeVisible();
+  await expect(page.getByText('2x10 PT Deck Rim / Band Joist').first()).toBeVisible();
+  await expect(page.getByText('2-Ply 2x10 PT Deck Beam (Ply LF)').first()).toBeVisible();
+  await expect(page.getByText(/6x6 PT Deck Support Post/).first()).toBeVisible();
+  await expect(page.getByText(/Concrete Sonotube Deck Pier Form/).first()).toBeVisible();
+  await expect(page.getByText('Poured Concrete — Deck Sonotube Piers').first()).toBeVisible();
+
+  // 5. Return to Drafting, switch Footings to Coordinate with Foundation Helical Piers & verify zero Site pier rows
+  await page.getByRole('button', { name: /Drafting/i }).click();
+  await inspector.getByRole('tab', { name: 'Construction', exact: true }).click();
+  await deckCard.locator('summary').click();
+  await deckCard.getByLabel('Deck footing and pier mode', { exact: true }).selectOption('foundation_helical');
+  await expect(deckCard).toContainText('Coordinated with Foundation workspace');
+
+  await inspector.getByRole('tab', { name: 'Quantities', exact: true }).click();
+  await expect(qPanel).toContainText('site.deck.framing.joists.2x10_pt.ea');
+  await expect(qPanel).not.toContainText('site.deck.pier.sonotube.ea');
+  await expect(qPanel).not.toContainText('site.deck.pier.concrete.cy');
+
+  // Ctrl+Z restores Concrete Sonotube Piers cleanly
+  await page.keyboard.press('Control+z');
+  await expect(qPanel).toContainText('site.deck.pier.sonotube.ea');
+
+  expect(errors).toEqual([]);
+});

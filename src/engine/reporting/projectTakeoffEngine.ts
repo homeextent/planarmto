@@ -249,7 +249,7 @@ const MEP_SCOPE_DISCLOSURES: Partial<Record<TakeoffTradePackageId, string>> = {
 };
 
 const SITE_ACTIVE_SCOPE_DISCLOSURE =
-  'Automated Site measurement covers Phase 1 & 2 earthworks (uniform/sloped trenching), backfill/granular fill, hardscape/paving, grading/landscape, retaining walls, fencing, curbs/edging, site drainage/swales, site point features, and decks with perimeter ledger/railing; deck footings/piers (Foundation scope), attached deck stairs, and specialized civil structures require manual sourced entries.';
+  'Automated Site measurement covers Phase 1 & 2 earthworks (uniform/sloped trenching), backfill/granular fill, hardscape/paving, grading/landscape, retaining walls, fencing, curbs/edging, site drainage/swales, site point features, and decks with perimeter ledger/railing plus opt-in PT structural framing & concrete Sonotube piers; helical piers belong to Foundation scope (foundationPier), while attached deck stairs and specialized civil structures require manual sourced entries.';
 
 interface RawAccumulator {
   materialVariantKey: string;
@@ -895,7 +895,9 @@ export function buildProjectTakeoffReport(
               workspaceName: ws.name,
               note: grp.code.startsWith('site.retaining_wall.')
                 ? 'Site retaining wall linear run reference (non-additive; excluded from purchasing & pricing totals)'
-                : 'Site surface reference (non-additive; excluded from purchasing & pricing totals)',
+                : grp.code.startsWith('site.deck.framing.joists.')
+                  ? 'Deck joist linear footage reference (non-additive; excluded from purchasing & pricing totals)'
+                  : 'Site surface reference (non-additive; excluded from purchasing & pricing totals)',
             });
           }
           continue;
@@ -920,9 +922,10 @@ export function buildProjectTakeoffReport(
 
         if (grp.known > 0) {
           const purchasingAttributes =
-            grp.heightFt !== undefined
+            grp.purchasingAttributes ??
+            (grp.heightFt !== undefined
               ? formatSiteFencePurchasingAttributes(grp.heightFt, isMetric)
-              : undefined;
+              : undefined);
           addMeasuredContribution({
             workspaceId: ws.id,
             workspaceName: ws.name,

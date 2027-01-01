@@ -250,6 +250,22 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   { code: 'floor.mep.plumbing.shower_pan.count', unit: 'EA', specification: 'Prefab Shower Base / Pan' },
   { code: 'floor.mep.electrical.radiant_thermostat.count', unit: 'EA', specification: 'Schluter-DITRA-HEAT Programmable Thermostat' },
   { code: 'floor.mep.electrical.heated_floor_240v.count', unit: 'EA', specification: '240V Dedicated Heated Floor Circuit Callout' },
+
+  // --- 15. SITE DECK & PORCH STRUCTURAL FRAMING & SONOTUBE PIERS (Priority 1 — 14 variants; 184 keys above untouched) ---
+  { code: 'site.deck.framing.joists.2x8_pt.ea', unit: 'EA', specification: '2x8 PT Deck Joists' },
+  { code: 'site.deck.framing.joists.2x10_pt.ea', unit: 'EA', specification: '2x10 PT Deck Joists' },
+  { code: 'site.deck.framing.joists.2x12_pt.ea', unit: 'EA', specification: '2x12 PT Deck Joists' },
+  { code: 'site.deck.framing.rim_joist.2x8_pt.lf', unit: 'LF', specification: '2x8 PT Deck Rim / Band Joist' },
+  { code: 'site.deck.framing.rim_joist.2x10_pt.lf', unit: 'LF', specification: '2x10 PT Deck Rim / Band Joist' },
+  { code: 'site.deck.framing.rim_joist.2x12_pt.lf', unit: 'LF', specification: '2x12 PT Deck Rim / Band Joist' },
+  { code: 'site.deck.framing.beam.2ply_2x8_pt.lf', unit: 'LF', specification: '2-Ply 2x8 PT Deck Beam (Ply LF)' },
+  { code: 'site.deck.framing.beam.2ply_2x10_pt.lf', unit: 'LF', specification: '2-Ply 2x10 PT Deck Beam (Ply LF)' },
+  { code: 'site.deck.framing.beam.3ply_2x10_pt.lf', unit: 'LF', specification: '3-Ply 2x10 PT Deck Beam (Ply LF)' },
+  { code: 'site.deck.framing.beam.2ply_2x12_pt.lf', unit: 'LF', specification: '2-Ply 2x12 PT Deck Beam (Ply LF)' },
+  { code: 'site.deck.framing.post.4x4_pt.ea', unit: 'EA', specification: '4x4 PT Deck Support Post' },
+  { code: 'site.deck.framing.post.6x6_pt.ea', unit: 'EA', specification: '6x6 PT Deck Support Post' },
+  { code: 'site.deck.pier.sonotube.ea', unit: 'EA', specification: 'Concrete Sonotube Deck Pier Form' },
+  { code: 'site.deck.pier.concrete.cy', unit: 'CY', specification: 'Poured Concrete — Deck Sonotube Piers' },
 ];
 
 export const STANDARD_MATERIAL_CATALOGUE_VARIANTS: readonly StandardCatalogueVariant[] =
@@ -724,6 +740,43 @@ export function resolveStandardCatalogueVariantForRow(
       }
       if (haystack.includes('pressure') || haystack.includes('treated')) {
         return findCandidateBySpec(candidates, (s) => s.includes('pressure'));
+      }
+      return undefined;
+
+    case 'site.deck.framing.joists_count':
+    case 'site.deck.framing.rim_joist':
+      if (haystack.includes('2x12')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2x12'));
+      }
+      if (haystack.includes('2x10')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2x10'));
+      }
+      if (haystack.includes('2x8')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2x8'));
+      }
+      return undefined;
+
+    case 'site.deck.framing.beam':
+      if (haystack.includes('3-ply') || haystack.includes('3ply')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('3-ply'));
+      }
+      if (haystack.includes('2x12')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2x12'));
+      }
+      if (haystack.includes('2x10')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2-ply 2x10'));
+      }
+      if (haystack.includes('2x8')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2x8'));
+      }
+      return undefined;
+
+    case 'site.deck.framing.post':
+      if (haystack.includes('6x6')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('6x6'));
+      }
+      if (haystack.includes('4x4')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('4x4'));
       }
       return undefined;
 
