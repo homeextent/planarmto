@@ -39,6 +39,7 @@ import {
   formatStampTypeLabel,
   resolveStampLocation,
 } from '../engine/measurements/floor/fixtureMeasurements';
+import type { DimensionalJoistMaxStockFt } from '../engine/measurements/joistSpanRules';
 import { Trash2, X } from 'lucide-react';
 
 type FloorInspectorTab = 'Construction' | 'Geometry' | 'Quantities';
@@ -56,6 +57,7 @@ interface FloorInspectorProps {
   exteriorAuthorityLedger?: ProjectExteriorEnvelopeLedger;
   onOpenExteriorAuthorityModal?: () => void;
   onApplyRecommendedExteriorAuthority?: () => void;
+  maxDimensionalJoistStockFt?: DimensionalJoistMaxStockFt;
 }
 
 const PLATFORM_SHORT: Record<FloorPlatformSystem, string> = {
@@ -88,6 +90,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
   exteriorAuthorityLedger,
   onOpenExteriorAuthorityModal,
   onApplyRecommendedExteriorAuthority,
+  maxDimensionalJoistStockFt,
 }) => {
   const [tab, setTab] = useState<FloorInspectorTab>('Construction');
   const [showPlatformBeforeClose, setShowPlatformBeforeClose] = useState(false);
@@ -101,8 +104,8 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
   }, [state.nodes]);
 
   const measurementResult = useMemo(
-    () => measureFloor(workspaceId, state),
-    [workspaceId, state]
+    () => measureFloor(workspaceId, state, { maxDimensionalJoistStockFt }),
+    [workspaceId, state, maxDimensionalJoistStockFt]
   );
   const shell = measurementResult.shell;
   const shells = measurementResult.shells;
@@ -481,6 +484,7 @@ export const FloorInspector: React.FC<FloorInspectorProps> = ({
                 platform={platform}
                 walls={state.walls}
                 metric={metric}
+                maxDimensionalJoistStockFt={maxDimensionalJoistStockFt}
                 defaultOpen={false}
                 onSelectTargetShell={setSelectedShellId}
                 onUpdatePlatform={updatePlatform}

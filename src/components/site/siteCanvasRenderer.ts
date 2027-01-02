@@ -24,13 +24,20 @@ import {
   siteFootprint,
 } from '../../engine/measurements/site/siteController';
 import {
+  SITE_DECK_BEAM_PLACEMENT_LABELS,
+  SITE_DECK_BEAM_SPEC_LABELS,
   SITE_DECK_EDGE_LABELS,
   SITE_UTILITY_SERVICE_LABELS,
+  computeDeckFramingGeometry,
   getEnabledTrenchServices,
   siteLineLength,
   type SiteCountPurpose,
   type SiteDeckEdgePurpose,
 } from '../../engine/measurements/site/siteMeasurements';
+import {
+  clipAxisLineToPolygon,
+  type DimensionalJoistMaxStockFt,
+} from '../../engine/measurements/joistSpanRules';
 import { formatSiteQuantity } from '../../engine/measurements/site/siteTakeoff';
 
 export type SiteHandleTarget =
@@ -474,6 +481,7 @@ export function renderSiteWorkspace(params: {
   movePreview: SiteMovePreview | null;
   handlePreview: SiteHandleDragPreview | null;
   metric: boolean;
+  maxDimensionalJoistStockFt?: DimensionalJoistMaxStockFt;
   formatLength: (ft: number) => string;
 }): void {
   const {
@@ -496,6 +504,7 @@ export function renderSiteWorkspace(params: {
     movePreview,
     handlePreview,
     metric,
+    maxDimensionalJoistStockFt,
     formatLength,
   } = params;
 
@@ -554,6 +563,82 @@ export function renderSiteWorkspace(params: {
         if (style.dashed || isExcluded) ctx.setLineDash([7, 4]);
         ctx.stroke();
         ctx.setLineDash([]);
+
+        // Non-interactive dashed deck support beam lines when structural framing is active
+        if (
+          e.purpose === 'deck' &&
+          !isExcluded &&
+          e.site?.deckFraming?.includeFraming
+        ) {
+          const calc = computeDeckFramingGeometry(e, entities, e.site.deckFraming, {
+            maxDimensionalJoistStockFt,
+          });
+          const k = calc.effectiveBeamLines;
+          if (k >= 1 && calc.spanDepthFt > 0.25) {
+            const inset = Math.min(1.5, calc.spanDepthFt * 0.12);
+            const jPositions: number[] = [];
+            if (calc.hasLedger && calc.primaryLedgerJ !== null) {
+              const ledgerNearMin =
+                Math.abs(calc.primaryLedgerJ - calc.minJ) <=
+                Math.abs(calc.primaryLedgerJ - calc.maxJ);
+              const jLedger = ledgerNearMin ? calc.minJ : calc.maxJ;
+              const jFar = ledgerNearMin ? calc.maxJ : calc.minJ;
+              const dir = ledgerNearMin ? 1 : -1;
+              for (let i = 1; i <= k; i++) {
+                if (i < k) {
+                  jPositions.push(jLedger + dir * (i / k) * calc.spanDepthFt);
+                } else {
+                  jPositions.push(jFar - dir * inset);
+                }
+              }
+            } else if (k === 1) {
+              jPositions.push((calc.minJ + calc.maxJ) / 2);
+            } else {
+              const usable = Math.max(0, calc.spanDepthFt - 2 * inset);
+              for (let i = 0; i < k; i++) {
+                jPositions.push(calc.minJ + inset + (i / (k - 1)) * usable);
+              }
+            }
+
+            const beamLabel = `${SITE_DECK_BEAM_SPEC_LABELS[e.site.deckFraming.beamSpec]} ${
+              SITE_DECK_BEAM_PLACEMENT_LABELS[e.site.deckFraming.beamPlacement]
+            }`;
+            ctx.save();
+            ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+            ctx.lineWidth = 1.75;
+            ctx.setLineDash([6, 4]);
+            let labeled = false;
+            for (const jPos of jPositions) {
+              const segs = clipAxisLineToPolygon(e.polygon, calc.uJoist, calc.uDist, jPos);
+              for (const seg of segs) {
+                const s1 = worldToScreen(seg.start.x, seg.start.y);
+                const s2 = worldToScreen(seg.end.x, seg.end.y);
+                ctx.beginPath();
+                ctx.moveTo(s1.x, s1.y);
+                ctx.lineTo(s2.x, s2.y);
+                ctx.stroke();
+
+                if (!labeled && Math.hypot(s2.x - s1.x, s2.y - s1.y) >= 64) {
+                  labeled = true;
+                  const lx = (s1.x + s2.x) / 2;
+                  const ly = (s1.y + s2.y) / 2;
+                  ctx.save();
+                  ctx.setLineDash([]);
+                  ctx.font = '600 9px system-ui, sans-serif';
+                  const lw = ctx.measureText(beamLabel).width + 8;
+                  ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+                  ctx.fillRect(lx - lw / 2, ly - 7, lw, 14);
+                  ctx.fillStyle = '#fde68a';
+                  ctx.textAlign = 'center';
+                  ctx.textBaseline = 'middle';
+                  ctx.fillText(beamLabel, lx, ly);
+                  ctx.restore();
+                }
+              }
+            }
+            ctx.restore();
+          }
+        }
 
         // Centroid badge
         const cx = pts.reduce((s, p) => s + p.x, 0) / pts.length;

@@ -12,6 +12,8 @@ import {
   healCollinearWallsAtNodes,
 } from '../src/engine/cadMath';
 import { filterFloorMeasurementResult, measureFloor } from '../src/engine/measurements/floor/measureFloor';
+import { computeFloorPlatformFraming } from '../src/engine/measurements/floor/platformMeasurements';
+import { clipAxisLineToPolygon } from '../src/engine/measurements/joistSpanRules';
 import {
   FLOOR_CATEGORY_REGISTRY,
   FLOOR_MASTER_TRADES,
@@ -349,7 +351,7 @@ function makeClosed20x15ExteriorShell(
   };
 }
 
-test('FLR-04 Test A: Closed 20x15 exterior shell emits exact 300 SF subfloor, bounded joists (16 EA @ 16" O.C. / 11 EA @ 24" O.C.), and 70 LF rim board ahead of wall framing', () => {
+test('FLR-04 Test A: Closed 20x15 exterior shell emits exact 300 SF subfloor, OBC-split bounded joists (32 EA @ 16" O.C. / 22 EA @ 24" O.C. with 1 auto bearing line & 10\' stock), and 70 LF rim board ahead of wall framing', () => {
   const state16 = makeClosed20x15ExteriorShell('2x10_spf', 16);
   const result16 = measureFloor('floor-p16', state16);
   validateContributionSet(result16.rows);
@@ -365,12 +367,13 @@ test('FLR-04 Test A: Closed 20x15 exterior shell emits exact 300 SF subfloor, bo
 
   assert.ok(subfloor && joistCount && joistLf && rim);
   assert.ok(Math.abs(subfloor.quantity - 300) < 1e-6);
-  assert.equal(joistCount.quantity, 16);
+  // 15' short span exceeds 14.0' OBC max for 2x10 SPF @ 16" O.C. -> 1 auto bearing line (2 bays of 7.5' + 1.0' drop lap = 8.5' -> 10' stock)
+  assert.equal(joistCount.quantity, 32);
   assert.ok(Math.abs(joistLf.quantity - 240) < 1e-6);
   assert.ok(Math.abs(rim.quantity - 70) < 1e-6);
   assert.equal(subfloor.specification, '3/4" T&G OSB');
-  assert.equal(joistCount.specification, '2x10 SPF · 16\' Stock @ 16" O.C.');
-  assert.equal(joistLf.specification, '2x10 SPF · 16\' Stock @ 16" O.C.');
+  assert.equal(joistCount.specification, '2x10 SPF · 10\' Stock @ 16" O.C.');
+  assert.equal(joistLf.specification, '2x10 SPF · 10\' Stock @ 16" O.C.');
 
   // FAMILY_ORDER invariant: 01_floor_subfloor -> 02_floor_framing (count, lf, rim) -> 03_exterior_wall_framing
   assert.equal(result16.measuredGroups[0].code, 'floor.platform.subfloor.sf');
@@ -379,15 +382,15 @@ test('FLR-04 Test A: Closed 20x15 exterior shell emits exact 300 SF subfloor, bo
   assert.equal(result16.measuredGroups[3].code, 'floor.platform.rim_board.lf');
   assert.equal(result16.measuredGroups[4].code, 'floor.wall.plates.lf');
 
-  // Changing spacing to 24" O.C. dynamically updates to 11 EA / 165.00 LF (ceil(20 / 2) + 1 = 11)
+  // Changing spacing to 24" O.C. dynamically updates to 22 EA (11 runs x 2 bays) / 165.00 LF (raw geometric LF preserved)
   const state24 = makeClosed20x15ExteriorShell('2x10_spf', 24);
   const result24 = measureFloor('floor-p24', state24);
   validateContributionSet(result24.rows);
   const joistCount24 = result24.measuredGroups.find((g) => g.code === 'floor.platform.joists.count');
   const joistLf24 = result24.measuredGroups.find((g) => g.code === 'floor.platform.joists.lf');
   assert.ok(joistCount24 && joistLf24);
-  assert.equal(joistCount24.quantity, 11);
-  assert.equal(joistCount24.specification, '2x10 SPF · 16\' Stock @ 24" O.C.');
+  assert.equal(joistCount24.quantity, 22);
+  assert.equal(joistCount24.specification, '2x10 SPF · 10\' Stock @ 24" O.C.');
   assert.ok(Math.abs(joistLf24.quantity - 165) < 1e-6);
 });
 
@@ -2718,4 +2721,162 @@ test('Floor Visual Offsets: interior-to-exterior T-junction, interior-to-interio
     assert.ok(Math.abs(stubOff.startOffset - -3.25 / 12) < 1e-6);
     assert.equal(stubOff.endOffset, 0);
   }
+});
+
+test('Dimensional Joist Stock Cap & OBC Auto Bearing Lines: 32\'-4" Floor 2x10_spf splits into 3 bays, manual override triggers advisory + 16\'/20\' cap, i_joist/floor_truss exempt, and opt-in beam LF zero double-counting', () => {
+  const makeShell = (widthFt: number, depthFt: number): FloorplanState => {
+    const base = createBlankProject();
+    const t = 6.5 / 12;
+    const ext = [
+      { x: 0, y: 0 },
+      { x: widthFt, y: 0 },
+      { x: widthFt, y: depthFt },
+      { x: 0, y: depthFt },
+    ];
+    const cl = convertPolygonToCenterlineNodes(ext, t, 'exterior_face');
+    const nodes = cl.map((p, i) => ({ id: `span_n${i + 1}`, x: p.x, y: p.y }));
+    const walls: CadWall[] = [
+      { id: 'sw1', startNodeId: 'span_n1', endNodeId: 'span_n2', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+      { id: 'sw2', startNodeId: 'span_n2', endNodeId: 'span_n3', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+      { id: 'sw3', startNodeId: 'span_n3', endNodeId: 'span_n4', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+      { id: 'sw4', startNodeId: 'span_n4', endNodeId: 'span_n1', thickness: t, height: 9, wallType: 'exterior_2x6', customStudSpacing: 16, finishExterior: 'vinyl_siding', insulationType: 'mineral_wool_batt_r22' },
+    ];
+    return { ...base, nodes, walls, rooms: detectRoomFaces(nodes, walls, [], 9) };
+  };
+
+  // 1. 40' x 32'-4" (32.3333') Floor 2x10_spf @ 16" O.C. (OBC max 14.0') -> 2 auto bearing lines, 3 bays (10.78' bay + 1.0' drop lap = 11.78' -> 12' Stock)
+  const span32_4 = 32 + 4 / 12;
+  const state32 = makeShell(40, span32_4);
+  state32.floorPlatform = { system: '2x10_spf', subfloor: 'osb_34_tg', joistSpacingInches: 16, rimBoard: true };
+  const res32 = measureFloor('flr-32-4', state32);
+  validateContributionSet(res32.rows);
+
+  const calc32 = computeFloorPlatformFraming(res32.shell, state32.floorPlatform);
+  assert.equal(calc32.requiredInteriorBeams, 2);
+  assert.equal(calc32.effectiveInteriorBeams, 2);
+  assert.equal(calc32.bays, 3);
+  assert.equal(calc32.stockLengthFt, 12);
+  assert.equal(calc32.obcAdvisory, null);
+
+  const joists32 = res32.measuredGroups.find((g) => g.code === 'floor.platform.joists.count')!;
+  const joistsLf32 = res32.measuredGroups.find((g) => g.code === 'floor.platform.joists.lf')!;
+  // joistRuns = ceil(40 / (16/12)) + 1 = 31; 31 * 3 bays = 93 EA; raw geometric LF = 31 * 32.3333'
+  assert.equal(joists32.quantity, 93);
+  assert.equal(joists32.specification, '2x10 SPF · 12\' Stock @ 16" O.C.');
+  assert.ok(Math.abs(joistsLf32.quantity - 31 * span32_4) < 1e-6);
+  // Default bearingBeamSpec === 'none' emits zero platform beam rows
+  assert.equal(res32.rows.some((r) => r.code.startsWith('floor.structural.beam.')), false);
+
+  // 34' span with 2x10_spf @ 16" O.C.: 3 bays (11.333' + 1.0' drop lap = 12.333' -> 14' Stock; flush -> 12' Stock)
+  const state34 = makeShell(40, 34);
+  state34.floorPlatform = { system: '2x10_spf', subfloor: 'osb_34_tg', joistSpacingInches: 16, rimBoard: true, bearingBeamPlacement: 'drop' };
+  const res34Drop = measureFloor('flr-34-drop', state34);
+  assert.equal(
+    res34Drop.measuredGroups.find((g) => g.code === 'floor.platform.joists.count')?.specification,
+    '2x10 SPF · 14\' Stock @ 16" O.C.'
+  );
+  state34.floorPlatform.bearingBeamPlacement = 'flush';
+  const res34Flush = measureFloor('flr-34-flush', state34);
+  assert.equal(
+    res34Flush.measuredGroups.find((g) => g.code === 'floor.platform.joists.count')?.specification,
+    '2x10 SPF · 12\' Stock @ 16" O.C.'
+  );
+
+  // 2. Manual override below OBC limit (0 interior bearing lines on 32'-4" span):
+  //    emits non-blocking OBC advisory while still enforcing 16' commercial stock cap (and 20' when preset is 20)
+  state32.floorPlatform = {
+    system: '2x10_spf',
+    subfloor: 'osb_34_tg',
+    joistSpacingInches: 16,
+    rimBoard: true,
+    bearingLinesAuto: false,
+    intermediateBearingLines: 0,
+    bearingBeamPlacement: 'drop',
+  };
+  const override16 = computeFloorPlatformFraming(res32.shell, state32.floorPlatform, {
+    maxDimensionalJoistStockFt: 16,
+  });
+  assert.ok(override16.obcAdvisory && /exceeds OBC max 14\.0'/.test(override16.obcAdvisory));
+  assert.equal(override16.effectiveInteriorBeams, 0);
+  assert.equal(override16.piecesPerRun, 3); // ceil(32.333 / 16) = 3 safety-net pieces
+  assert.ok(override16.stockLengthFt <= 16);
+  assert.equal(override16.stockLengthFt, 12);
+
+  const override20 = computeFloorPlatformFraming(res32.shell, state32.floorPlatform, {
+    maxDimensionalJoistStockFt: 20,
+  });
+  assert.ok(override20.obcAdvisory !== null);
+  assert.equal(override20.piecesPerRun, 2); // ceil(32.333 / 20) = 2 safety-net pieces (16.167 + 1.0 = 17.167 -> 18' stock)
+  assert.equal(override20.stockLengthFt, 18);
+  assert.ok(override20.stockLengthFt <= 20);
+
+  // 3. Engineered systems (`i_joist` and `floor_truss`) remain exempt from 16' dimensional cap and OBC splitting
+  state32.floorPlatform = {
+    system: 'i_joist',
+    subfloor: 'osb_34_tg',
+    joistSpacingInches: 16,
+    rimBoard: true,
+    framingDepthInches: 14,
+  };
+  const resIJoist = measureFloor('flr-ijoist-32', state32);
+  const iJoistRow = resIJoist.measuredGroups.find((g) => g.code === 'floor.platform.joists.count')!;
+  assert.equal(iJoistRow.quantity, 31);
+  assert.equal(iJoistRow.specification, '14" Engineered I-Joist · 34\' Stock @ 16" O.C.');
+
+  state32.floorPlatform = {
+    system: 'floor_truss',
+    subfloor: 'osb_34_tg',
+    joistSpacingInches: 16,
+    rimBoard: true,
+    framingDepthInches: 16,
+  };
+  const resTruss = measureFloor('flr-truss-32', state32);
+  const trussRow = resTruss.measuredGroups.find((g) => g.code === 'floor.platform.joists.count')!;
+  assert.equal(trussRow.quantity, 31);
+  assert.equal(trussRow.specification, '16" Floor Truss · 34\' Stock @ 16" O.C.');
+
+  // 4. Opt-in Floor platform support beam LF emits cleanly and remains independent of standalone Beam Segment stamps
+  state32.floorPlatform = {
+    system: '2x10_spf',
+    subfloor: 'osb_34_tg',
+    joistSpacingInches: 16,
+    rimBoard: true,
+    bearingBeamSpec: '3ply_2x10_spf',
+    bearingBeamPlacement: 'drop',
+  };
+  state32.stamps = [
+    {
+      id: 'st_beam_1',
+      type: 'beam_segment',
+      x: 10,
+      y: 10,
+      parentType: 'canvas',
+      length: 12,
+      beamSpec: '2ply_lvl',
+    },
+  ];
+  const resWithBeam = measureFloor('flr-beam-optin', state32);
+  validateContributionSet(resWithBeam.rows);
+  const platBeam = resWithBeam.measuredGroups.find((g) => g.code === 'floor.structural.beam.2x10.lf');
+  const stampBeam = resWithBeam.measuredGroups.find((g) => g.code === 'floor.structural.beam.lvl.lf');
+  assert.ok(platBeam && stampBeam);
+  // 2 interior bearing lines x 40' run x 3 plies = 240 LF; standalone stamp 12' x 2 plies = 24 LF
+  assert.ok(Math.abs(platBeam.quantity - 240) < 1e-6);
+  assert.ok(Math.abs(stampBeam.quantity - 24) < 1e-6);
+
+  // 5. Polygon line-clipping helper handles L-shaped footprints accurately
+  const lPoly = [
+    { x: 0, y: 0 },
+    { x: 30, y: 0 },
+    { x: 30, y: 10 },
+    { x: 15, y: 10 },
+    { x: 15, y: 20 },
+    { x: 0, y: 20 },
+  ];
+  const segLow = clipAxisLineToPolygon(lPoly, { x: 0, y: 1 }, { x: 1, y: 0 }, 5);
+  const segHigh = clipAxisLineToPolygon(lPoly, { x: 0, y: 1 }, { x: 1, y: 0 }, 15);
+  assert.equal(segLow.length, 1);
+  assert.ok(Math.abs(segLow[0].end.x - segLow[0].start.x - 30) < 1e-6);
+  assert.equal(segHigh.length, 1);
+  assert.ok(Math.abs(segHigh[0].end.x - segHigh[0].start.x - 15) < 1e-6);
 });

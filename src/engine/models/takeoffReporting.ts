@@ -68,6 +68,7 @@ export const TAKEOFF_MANUAL_DOMAINS: readonly TakeoffManualItemDomain[] = [
 
 export type TakeoffStockPresetKey =
   | 'plateStockLengthFt'
+  | 'maxDimensionalJoistStockFt'
   | 'drywallSheetAreaSf'
   | 'ceilingDrywallSheetAreaSf'
   | 'sheathingSheetAreaSf'
@@ -78,6 +79,8 @@ export type TakeoffStockPresetKey =
 export interface TakeoffStockConversionPreset {
   /** Plate lumber stock length in feet (default: 16). */
   plateStockLengthFt?: 16 | 12 | 10 | 8;
+  /** Maximum commercial dimensional joist stock length in feet (default: 16; optional 20). */
+  maxDimensionalJoistStockFt?: 16 | 20;
   /** Wall drywall sheet area in SF (default: 32 for 4x8; 40 for 4x10; 48 for 4x12). */
   drywallSheetAreaSf?: 32 | 40 | 48;
   /** Ceiling drywall sheet area in SF (default: 40 for 4x10; 32 for 4x8; 48 for 4x12). */
@@ -167,6 +170,7 @@ const VALID_RATE_SOURCES = new Set<string>([
 ]);
 const VALID_STOCK_PRESET_KEYS = new Set<string>([
   'plateStockLengthFt',
+  'maxDimensionalJoistStockFt',
   'drywallSheetAreaSf',
   'ceilingDrywallSheetAreaSf',
   'sheathingSheetAreaSf',
@@ -226,6 +230,12 @@ export function validateTakeoffReporting(
             s.plateStockLengthFt === 12 ||
             s.plateStockLengthFt === 16,
           'plateStockLengthFt must be 8, 10, 12, or 16'
+        );
+      }
+      if (s.maxDimensionalJoistStockFt !== undefined) {
+        requireReporting(
+          s.maxDimensionalJoistStockFt === 16 || s.maxDimensionalJoistStockFt === 20,
+          'maxDimensionalJoistStockFt must be 16 or 20'
         );
       }
       if (s.drywallSheetAreaSf !== undefined) {

@@ -33,6 +33,7 @@ import {
   siteEntityLabel,
 } from '../../engine/measurements/site/siteController';
 import { formatSiteFeetInches, formatSiteQuantity } from '../../engine/measurements/site/siteTakeoff';
+import type { DimensionalJoistMaxStockFt } from '../../engine/measurements/joistSpanRules';
 import { projectedArea } from '../../engine/measurements/roofMeasurements';
 import { SiteDimensionInput } from './SiteDimensionInput';
 
@@ -42,6 +43,7 @@ interface SiteDeckCardProps {
   decks: readonly SiteDeckRegion[];
   allEntities: readonly SiteEntity[];
   metric: boolean;
+  maxDimensionalJoistStockFt?: DimensionalJoistMaxStockFt;
   onUpdateEntities: (
     entityIds: string[],
     updater: (entity: SiteEntity) => SiteEntity
@@ -82,6 +84,7 @@ export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
   decks,
   allEntities,
   metric,
+  maxDimensionalJoistStockFt,
   onUpdateEntities,
   onUpdateDeckFraming,
   onMarkOpenAsRailing,
@@ -121,8 +124,10 @@ export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
 
   const framingPreview = useMemo(() => {
     if (!primaryDeck || decks.length !== 1 || !primaryFraming?.includeFraming) return null;
-    return computeDeckFramingGeometry(primaryDeck, allEntities, primaryFraming);
-  }, [primaryDeck, decks.length, allEntities, primaryFraming]);
+    return computeDeckFramingGeometry(primaryDeck, allEntities, primaryFraming, {
+      maxDimensionalJoistStockFt,
+    });
+  }, [primaryDeck, decks.length, allEntities, primaryFraming, maxDimensionalJoistStockFt]);
 
   if (decks.length === 0) return null;
   const primary = decks[0];
@@ -133,6 +138,11 @@ export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
   const activeFraming: SiteDeckFramingSpec = framing ?? DEFAULT_SITE_DECK_FRAMING;
   const heightAboveGroundFt = activeFraming.heightAboveGroundFt ?? null;
   const isPostHeightAuto = framing ? framing.postHeightAuto === true : true;
+  const isBeamLinesAuto = framing ? framing.beamLineCountAuto !== false : true;
+  const displayedBeamLines = framingPreview
+    ? framingPreview.effectiveBeamLines
+    : activeFraming.beamLineCount;
+  const maxBeamLineOption = Math.max(4, displayedBeamLines);
 
   const updateFraming = (patch: Partial<SiteDeckFramingSpec>) => {
     const flippedCount = onUpdateDeckFraming(deckIds, patch);
@@ -498,26 +508,57 @@ export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
                 </label>
               </div>
 
-              <label className="block space-y-0.5">
-                <span className="text-[10px] uppercase font-bold text-slate-400 block">
-                  Beam Run Lines
-                </span>
+              <div className="space-y-0.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] uppercase font-bold text-slate-400">
+                    Beam Run Lines
+                  </span>
+                  {isBeamLinesAuto ? (
+                    <span
+                      title="Auto-calculated from OBC Part 9 deck joist span limits"
+                      className="text-[9px] font-medium px-1 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300"
+                    >
+                      Auto
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => updateFraming({ beamLineCountAuto: true })}
+                      className="text-[9px] font-medium text-sky-300 hover:text-sky-200 underline underline-offset-2"
+                    >
+                      Reset to auto
+                    </button>
+                  )}
+                </div>
                 <select
                   aria-label="Deck beam line count"
-                  value={activeFraming.beamLineCount}
+                  value={displayedBeamLines}
                   onChange={(e) =>
-                    updateFraming({ beamLineCount: Math.max(1, Number(e.target.value)) })
+                    updateFraming({
+                      beamLineCount: Math.max(1, Number(e.target.value)),
+                      beamLineCountAuto: false,
+                    })
                   }
                   className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
                 >
-                  <option value={1}>1 Beam Line</option>
-                  <option value={2}>2 Beam Lines</option>
-                  <option value={3}>3 Beam Lines</option>
-                  <option value={4}>4 Beam Lines</option>
+                  {Array.from({ length: maxBeamLineOption }, (_, idx) => idx + 1).map((n) => (
+                    <option key={n} value={n}>
+                      {n === 1 ? '1 Beam Line' : `${n} Beam Lines`}
+                    </option>
+                  ))}
                 </select>
-              </label>
+              </div>
 
-              {decks.length === 1 && ledgerCount === 0 && activeFraming.beamLineCount === 1 && (
+              {framingPreview?.obcAdvisory && (
+                <div
+                  role="alert"
+                  className="text-[10px] text-amber-300/95 bg-amber-950/35 border border-amber-500/35 rounded px-2 py-1 leading-snug"
+                >
+                  {framingPreview.obcAdvisory}
+                </div>
+              )}
+
+              {decks.length === 1 && ledgerCount === 0 && displayedBeamLines === 1 && (
                 <div className="text-[10px] text-amber-300/90 bg-amber-950/30 border border-amber-500/30 rounded px-2 py-1 leading-snug">
                   Freestanding deck (no ledger edge): consider 2 beam lines if both ends bear on posts.
                 </div>
@@ -743,7 +784,8 @@ export const SiteDeckCard: React.FC<SiteDeckCardProps> = ({
                   <div className="flex justify-between gap-2">
                     <span className="text-slate-400">Joists ({framingPreview.orientationSummary})</span>
                     <span className="text-amber-300">
-                      {framingPreview.joistCount} EA ({framingPreview.stockLengthFt}&apos; stock)
+                      {framingPreview.joistCount} EA ({framingPreview.stockLengthFt}&apos; stock
+                      {framingPreview.piecesPerRun > 1 ? ` · ${framingPreview.bays} bays` : ''})
                     </span>
                   </div>
                   <div className="flex justify-between gap-2">

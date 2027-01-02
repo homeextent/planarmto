@@ -125,6 +125,17 @@ export const DEFAULT_EXTERIOR_ENVELOPE: Required<
   cladding: 'vinyl_siding',
 };
 
+export type FloorPlatformBearingBeamSpec =
+  | 'none'
+  | '3ply_2x10_spf'
+  | '3ply_2x12_spf'
+  | '2ply_lvl'
+  | '3ply_lvl'
+  | 'w8_steel'
+  | 'glulam';
+
+export type FloorPlatformBearingBeamPlacement = 'drop' | 'flush';
+
 export interface FloorPlatformSpec {
   system: FloorPlatformSystem;
   subfloor?: FloorSubfloorMaterial;
@@ -134,6 +145,14 @@ export interface FloorPlatformSpec {
   framingDepthInches?: number;
   /** Optional advanced rim-band exterior envelope exceptions and overrides. */
   rimEnvelope?: FloorRimEnvelopeOverride;
+  /** Auto-calculate intermediate bearing lines from OBC Part 9 dimensional joist spans (default true). */
+  bearingLinesAuto?: boolean;
+  /** Manual override for intermediate interior bearing/beam lines (0..6) when bearingLinesAuto is false. */
+  intermediateBearingLines?: number;
+  /** Opt-in platform support beam material (default 'none' — Bearing Wall or Drawn Beam, zero double-counting). */
+  bearingBeamSpec?: FloorPlatformBearingBeamSpec;
+  /** Drop Beam (+1.0' interior splice lap) vs Flush Beam (0' lap) for dimensional joists (default 'drop'). */
+  bearingBeamPlacement?: FloorPlatformBearingBeamPlacement;
 }
 
 export interface FloorPlatformAssemblyOverride {

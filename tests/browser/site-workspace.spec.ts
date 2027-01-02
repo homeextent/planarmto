@@ -564,7 +564,8 @@ test('Deck Height Above Ground: 16" default, Post Height auto-sync/override/rese
   await expect(heightInput).toHaveValue('1.33');
   await expect(postHeightInput).toHaveValue('1.33');
   await expect(deckCard.getByLabel('Deck post size', { exact: true })).toHaveValue('6x6_pt');
-  await expect(deckCard.getByText('Auto', { exact: true })).toBeVisible();
+  await expect(deckCard.getByTitle('Auto-synced from deck height above ground')).toBeVisible();
+  await expect(deckCard.getByTitle('Auto-calculated from OBC Part 9 deck joist span limits')).toBeVisible();
   await expect(deckCard.getByRole('status')).toHaveCount(0);
 
   const snapDefault = siteOf(await siteSnapshot(page));
@@ -625,7 +626,7 @@ test('Deck Height Above Ground: 16" default, Post Height auto-sync/override/rese
   await expect(postHeightInput).toHaveValue('4.5');
   await resetBtn.click();
   await expect(postHeightInput).toHaveValue('5');
-  await expect(deckCard.getByText('Auto', { exact: true })).toBeVisible();
+  await expect(deckCard.getByTitle('Auto-synced from deck height above ground')).toBeVisible();
 
   // 7. Geometry tab surfaces Deck Height Above Grade readout
   await inspector.getByRole('tab', { name: 'Geometry', exact: true }).click();

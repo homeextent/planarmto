@@ -198,6 +198,7 @@ export type SiteDeckFramingSpec = {
   beamSpec: SiteDeckBeamSpec;
   beamPlacement: SiteDeckBeamPlacement;
   beamLineCount: number;
+  beamLineCountAuto?: boolean;
   postSize: SiteDeckPostSize;
   postHeightFt: number | null;
   postCountMode: SiteDeckPostCountMode;
@@ -448,6 +449,7 @@ export function validateSpecialistEntities(type: string, entities: unknown): ass
           ['2ply_2x8_pt','2ply_2x10_pt','3ply_2x10_pt','2ply_2x12_pt'].includes(df.beamSpec)&&
           ['drop','flush'].includes(df.beamPlacement)&&
           Number.isSafeInteger(df.beamLineCount)&&df.beamLineCount>=1&&df.beamLineCount<=20&&
+          (df.beamLineCountAuto===undefined||typeof df.beamLineCountAuto==='boolean')&&
           ['4x4_pt','6x6_pt'].includes(df.postSize)&&
           positiveOrMissing(df.postHeightFt)&&
           ['spacing','explicit'].includes(df.postCountMode)&&

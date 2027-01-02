@@ -632,20 +632,20 @@ test('FLR-04: Closed 20x15 exterior box displays Floor Subfloor (300 SF), bounde
   const measured=inspector.getByLabel('Measured material quantities');
   await expect(measured.locator('[data-quantity-code="floor.platform.subfloor.sf"]')).toContainText('300.00 SF');
   await expect(measured.locator('[data-quantity-code="floor.platform.subfloor.sf"]')).toContainText('3/4" T&G OSB');
-  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('16 EA');
-  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('2x10 SPF · 16\' Stock @ 16" O.C.');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('32 EA');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('2x10 SPF · 10\' Stock @ 16" O.C.');
   await expect(measured.locator('[data-quantity-code="floor.platform.joists.lf"]')).toContainText('240.00 LF');
   await expect(measured.locator('[data-quantity-code="floor.platform.rim_board.lf"]')).toContainText('70.00 LF');
   await page.screenshot({path:'/tmp/flr04-bounded-16oc.png',fullPage:false});
 
-  // Switch Joist Spacing dropdown to 24" O.C. and verify live update to 11 EA / 165.00 LF.
+  // Switch Joist Spacing dropdown to 24" O.C. and verify live update to 22 EA / 165.00 LF.
   await inspector.getByRole('tab',{name:'Construction'}).click();
   await inspector.getByText('Floor Platform', { exact: true }).click();
   await inspector.getByLabel('Joist spacing').selectOption('24');
   await inspector.getByRole('tab',{name:'Quantities'}).click();
   await inspector.getByRole('button',{name:'Expand All'}).click();
-  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('11 EA');
-  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('2x10 SPF · 16\' Stock @ 24" O.C.');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('22 EA');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('2x10 SPF · 10\' Stock @ 24" O.C.');
   await expect(measured.locator('[data-quantity-code="floor.platform.joists.lf"]')).toContainText('165.00 LF');
   await page.screenshot({path:'/tmp/flr04-bounded-24oc.png',fullPage:false});
 

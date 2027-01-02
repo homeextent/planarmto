@@ -25,6 +25,7 @@ import {
   formatSiteFeetInches,
   formatSiteQuantity,
 } from '../../engine/measurements/site/siteTakeoff';
+import type { DimensionalJoistMaxStockFt } from '../../engine/measurements/joistSpanRules';
 import { SiteOverviewCard } from './SiteOverviewCard';
 import { SiteEarthworksCard } from './SiteEarthworksCard';
 import { SiteHardscapeCard } from './SiteHardscapeCard';
@@ -41,6 +42,7 @@ interface SiteInspectorProps {
   entities: readonly SiteEntity[];
   selection: SelectionState;
   metric: boolean;
+  maxDimensionalJoistStockFt?: DimensionalJoistMaxStockFt;
   onSelect: (selection: SelectionState) => void;
   onDelete: () => void;
   onUpdateEntities: (
@@ -70,6 +72,7 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
   entities,
   selection,
   metric,
+  maxDimensionalJoistStockFt,
   onSelect,
   onDelete,
   onUpdateEntities,
@@ -352,6 +355,7 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                     decks={selectedDecks}
                     allEntities={entities}
                     metric={metric}
+                    maxDimensionalJoistStockFt={maxDimensionalJoistStockFt}
                     onUpdateEntities={onUpdateEntities}
                     onUpdateDeckFraming={onUpdateDeckFraming}
                     onMarkOpenAsRailing={onMarkOpenDeckEdgesAsRailing}
@@ -399,7 +403,9 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
                   entity.kind === 'siteRegion' &&
                   entity.purpose === 'deck' &&
                   entity.site?.deckFraming?.includeFraming
-                    ? computeDeckFramingGeometry(entity, entities, entity.site.deckFraming)
+                    ? computeDeckFramingGeometry(entity, entities, entity.site.deckFraming, {
+                        maxDimensionalJoistStockFt,
+                      })
                     : null;
 
                 return (
@@ -636,6 +642,7 @@ export const SiteInspector: React.FC<SiteInspectorProps> = ({
             entities={entities}
             selectedIds={selectedIds}
             metric={metric}
+            maxDimensionalJoistStockFt={maxDimensionalJoistStockFt}
           />
         )}
       </div>

@@ -92,6 +92,7 @@ import type { RoofEntity, FoundationEntity, SiteEntity, SpecialistEntity, WallOp
 import { validateRoofTopology } from './engine/measurements/roofMeasurements';
 import { replaceElevationState, replaceExteriorEnvelopeAuthority, replaceSpecialistEntities, replaceTakeoffReporting, restoreWorkspaceSnapshot, canReportProjectTakeoff, setScopeAssignment } from './engine/workspaceController';
 import type { ProjectTakeoffPricingSnapshot, ProjectTakeoffReportingConfig } from './engine/models/takeoffReporting';
+import { resolveStockPresets } from './engine/reporting/purchasingConversions';
 import { buildAutoSeededPricingSnapshotFromMaster } from './engine/reporting/masterCatalogueStorage';
 import { TakeoffReportView } from './components/reporting/TakeoffReportView';
 import { MaterialCatalogueModal } from './components/reporting/MaterialCatalogueModal';
@@ -1789,6 +1790,10 @@ function AppContent() {
             activeWallPreset={activeWallPreset}
             floorLayerVisibility={floorLayerVisibility}
             onFloorLayerVisibilityChange={activeWorkspace.type === 'floor' ? setFloorLayerVisibility : undefined}
+            maxDimensionalJoistStockFt={
+              resolveStockPresets(document.takeoffReporting?.purchasing?.stockPresets)
+                .maxDimensionalJoistStockFt
+            }
             onContextMenu={roofEntities||foundationEntities||siteEntities||isElevationWorkspace ? undefined : (e, worldPos) => {
               setContextMenu({
                 x: e.clientX,
@@ -1862,6 +1867,10 @@ function AppContent() {
           entities={siteEntities}
           selection={selection}
           metric={state.settings.unitSystem === 'metric'}
+          maxDimensionalJoistStockFt={
+            resolveStockPresets(document.takeoffReporting?.purchasing?.stockPresets)
+              .maxDimensionalJoistStockFt
+          }
           onSelect={setSelection}
           onDelete={handleDeleteSelected}
           onUpdateEntities={(entityIds, updater) => {
@@ -1918,6 +1927,10 @@ function AppContent() {
             exteriorAuthorityLedger={exteriorAuthorityLedger}
             onOpenExteriorAuthorityModal={() => setIsExteriorAuthorityModalOpen(true)}
             onApplyRecommendedExteriorAuthority={handleApplyRecommendedExteriorAuthority}
+            maxDimensionalJoistStockFt={
+              resolveStockPresets(document.takeoffReporting?.purchasing?.stockPresets)
+                .maxDimensionalJoistStockFt
+            }
           />
         )}
 

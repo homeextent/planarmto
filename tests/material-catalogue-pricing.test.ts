@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createBlankProject } from '../src/engine/samplePlans';
+import { convertPolygonToCenterlineNodes, detectRoomFaces } from '../src/engine/cadMath';
 import {
   createProjectDocument,
   deserializeProjectDocument,
@@ -1127,4 +1128,96 @@ test('WETROOM-R1 C.2 reporting & catalogue: waterproofing collision fix, all 21 
   });
   const header = csv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
   assert.ok(header && header.split(',').length === 20, '20-column TIG CSV header must remain intact');
+});
+
+test('Dimensional joist commercial stock cap (16\' / 20\') & Floor opt-in platform beam preserve all 213 canonical keys, Tier 2 pricing completeness, Schema v3 validation, and 20-column TIG CSV', () => {
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 213);
+
+  const blank = createBlankProject();
+  let doc = createProjectDocument(blank, 'floor-1');
+  const floor = workspaceFloorplan(doc, 'floor-1');
+  const wallT = 6.5 / 12;
+  const extPoly = [
+    { x: 0, y: 0 },
+    { x: 40, y: 0 },
+    { x: 40, y: 32 + 4 / 12 },
+    { x: 0, y: 32 + 4 / 12 },
+  ];
+  const clPts = convertPolygonToCenterlineNodes(extPoly, wallT, 'exterior_face');
+  const nodes = clPts.map((p, i) => ({ id: `j${i + 1}`, x: p.x, y: p.y }));
+  const walls = [
+    { id: 'jw1', startNodeId: 'j1', endNodeId: 'j2', thickness: wallT, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const },
+    { id: 'jw2', startNodeId: 'j2', endNodeId: 'j3', thickness: wallT, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const },
+    { id: 'jw3', startNodeId: 'j3', endNodeId: 'j4', thickness: wallT, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const },
+    { id: 'jw4', startNodeId: 'j4', endNodeId: 'j1', thickness: wallT, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const },
+  ];
+  const rooms = detectRoomFaces(nodes, walls, [], 9).map((r) => ({ ...r, name: 'Great Room', floorFinish: 'hardwood' as const }));
+  doc = updateWorkspaceView(doc, 'floor-1', {
+    ...floor,
+    nodes,
+    walls,
+    rooms,
+    floorPlatform: {
+      system: '2x10_spf',
+      subfloor: 'osb_34_tg',
+      joistSpacingInches: 16,
+      rimBoard: true,
+      bearingBeamSpec: '3ply_2x10_spf',
+      bearingBeamPlacement: 'drop',
+    },
+  });
+
+  // Valid maxDimensionalJoistStockFt (16 or 20) round-trips through Schema v3; invalid (18) is rejected
+  doc = replaceTakeoffReporting(doc, {
+    purchasing: {
+      stockPresets: {
+        maxDimensionalJoistStockFt: 20,
+        confirmedPresets: { maxDimensionalJoistStockFt: true },
+      },
+    },
+  });
+  const roundTripped = deserializeProjectDocument(serializeProjectDocument(doc));
+  assert.equal(
+    roundTripped.takeoffReporting?.purchasing?.stockPresets?.maxDimensionalJoistStockFt,
+    20
+  );
+  assert.throws(() =>
+    replaceTakeoffReporting(doc, {
+      purchasing: {
+        stockPresets: {
+          // @ts-expect-error testing invalid dimensional joist max stock length
+          maxDimensionalJoistStockFt: 18,
+        },
+      },
+    })
+  );
+
+  const report = buildProjectTakeoffReport(roundTripped, { scopeMode: 'project' });
+  assert.ok(report.rows.every((r) => r.isMapped && !r.materialVariantKey.startsWith('unmapped::')));
+  const joistRow = report.rows.find((r) => r.catalogueKey === 'lumber.floor_joists_count')!;
+  const beamRow = report.rows.find((r) => r.catalogueKey === 'lumber.structural_beams')!;
+  assert.ok(joistRow && beamRow);
+  assert.equal(joistRow.specification, '2x10 SPF · 12\' Stock @ 16" O.C.');
+  assert.equal(joistRow.measuredSubtotal, 93);
+  assert.ok(Math.abs(beamRow.measuredSubtotal - 240) < 1e-6);
+
+  const canonicalEntries: Record<string, { materialRate: number; unit: any; source: 'csv_import' }> = {};
+  for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
+    canonicalEntries[v.materialVariantKey] = { materialRate: 15, unit: v.unit, source: 'csv_import' };
+  }
+  const pricing = evaluateTakeoffMaterialPricing(report.rows, { currency: 'CAD', entries: canonicalEntries });
+  assert.equal(pricing.completeness, 'complete');
+  assert.equal(pricing.unpricedRowCount, 0);
+  assert.equal(pricing.unitMismatchRowCount, 0);
+
+  const csv = generateTakeoffCsv({
+    report,
+    exportRows: report.rows,
+    totalVisibleRowCount: report.rows.length,
+    includePricing: true,
+    pricingSummary: pricing,
+    exportDateIso: '2027-01-02T10:00:00Z',
+  });
+  const csvHeader = csv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
+  assert.ok(csvHeader && csvHeader.split(',').length === 20);
 });

@@ -37,6 +37,7 @@ import {
   SITE_DECK_EDGE_LABELS,
   SITE_DECK_GUARDRAIL_THRESHOLD_FT,
   SITE_DECK_PRESET_LABELS,
+  computeDeckFramingGeometry,
   SITE_DRAINAGE_PRESET_LABELS,
   SITE_EXCAVATION_PRESET_LABELS,
   SITE_FENCE_PRESET_LABELS,
@@ -883,6 +884,16 @@ export function updateSiteDeckFraming(
     } else if ('heightAboveGroundFt' in patch && baseAuto) {
       merged.postHeightAuto = true;
       merged.postHeightFt = merged.heightAboveGroundFt ?? null;
+    }
+
+    if ('beamLineCount' in patch && patch.beamLineCountAuto !== true) {
+      merged.beamLineCountAuto = false;
+    } else if (patch.beamLineCountAuto === true || !existingFraming) {
+      merged.beamLineCountAuto = true;
+      merged.beamLineCount = computeDeckFramingGeometry(ent, existing, {
+        ...merged,
+        beamLineCountAuto: true,
+      }).autoBeamLineCount;
     }
 
     if ('heightAboveGroundFt' in patch && merged.includeFraming) {

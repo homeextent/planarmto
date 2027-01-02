@@ -359,6 +359,54 @@ function validateGeometry(value: unknown): asserts value is WorkspaceGeometry {
       }
     }
   }
+  if (value.floorPlatform !== undefined) {
+    validateFloorPlatformAdditiveFields(value.floorPlatform);
+  }
+  if (value.floorPlatformAssemblies !== undefined) {
+    requireValue(Array.isArray(value.floorPlatformAssemblies), 'invalid floor platform assemblies');
+    for (const asm of value.floorPlatformAssemblies) {
+      if (record(asm) && asm.platform !== undefined) {
+        validateFloorPlatformAdditiveFields(asm.platform);
+      }
+    }
+  }
+}
+
+function validateFloorPlatformAdditiveFields(platform: unknown): void {
+  requireValue(record(platform), 'invalid floor platform');
+  if (platform.bearingLinesAuto !== undefined) {
+    requireValue(typeof platform.bearingLinesAuto === 'boolean', 'invalid floor platform bearingLinesAuto');
+  }
+  if (platform.intermediateBearingLines !== undefined) {
+    requireValue(
+      typeof platform.intermediateBearingLines === 'number' &&
+        Number.isSafeInteger(platform.intermediateBearingLines) &&
+        platform.intermediateBearingLines >= 0 &&
+        platform.intermediateBearingLines <= 6,
+      'invalid floor platform intermediateBearingLines'
+    );
+  }
+  if (platform.bearingBeamSpec !== undefined) {
+    const validBeamSpecs = [
+      'none',
+      '3ply_2x10_spf',
+      '3ply_2x12_spf',
+      '2ply_lvl',
+      '3ply_lvl',
+      'w8_steel',
+      'glulam',
+    ];
+    requireValue(
+      typeof platform.bearingBeamSpec === 'string' && validBeamSpecs.includes(platform.bearingBeamSpec),
+      'invalid floor platform bearingBeamSpec'
+    );
+  }
+  if (platform.bearingBeamPlacement !== undefined) {
+    requireValue(
+      platform.bearingBeamPlacement === 'drop' || platform.bearingBeamPlacement === 'flush',
+      'invalid floor platform bearingBeamPlacement'
+    );
+  }
 }
 function validateDocument(value: unknown): asserts value is ProjectDocument {
   requireValue(record(value) && value.schemaVersion === 3, 'unsupported schema version');

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import type { SiteEntity } from '../../engine/measurements/measurementTypes';
+import type { DimensionalJoistMaxStockFt } from '../../engine/measurements/joistSpanRules';
 import { measureSite } from '../../engine/measurements/site/siteMeasurements';
 import {
   SITE_TAKEOFF_CATEGORY_ORDER,
@@ -16,6 +17,7 @@ interface SiteQuantitiesPanelProps {
   entities: readonly SiteEntity[];
   selectedIds: readonly string[];
   metric: boolean;
+  maxDimensionalJoistStockFt?: DimensionalJoistMaxStockFt;
 }
 
 export const SiteQuantitiesPanel: React.FC<SiteQuantitiesPanelProps> = ({
@@ -23,13 +25,15 @@ export const SiteQuantitiesPanel: React.FC<SiteQuantitiesPanelProps> = ({
   entities,
   selectedIds,
   metric,
+  maxDimensionalJoistStockFt,
 }) => {
   const [scope, setScope] = useState<'all' | 'selection'>('all');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
 
   const { rows, warnings } = useMemo(() => {
     try {
-      const measured = measureSite(workspaceId, [...entities]);
+      const joistOptions = { maxDimensionalJoistStockFt };
+      const measured = measureSite(workspaceId, [...entities], joistOptions);
       const allowedIds = new Set<string>(
         scope === 'selection' && selectedIds.length > 0
           ? selectedIds
@@ -43,7 +47,7 @@ export const SiteQuantitiesPanel: React.FC<SiteQuantitiesPanelProps> = ({
         }
       }
       const scopedLedger = measured.rows.filter((r) => allowedIds.has(r.elementId));
-      const grouped = groupSiteTakeoff(scopedLedger, entities);
+      const grouped = groupSiteTakeoff(scopedLedger, entities, joistOptions);
       return { rows: grouped, warnings: measured.warnings };
     } catch (err) {
       return {
@@ -51,7 +55,7 @@ export const SiteQuantitiesPanel: React.FC<SiteQuantitiesPanelProps> = ({
         warnings: [err instanceof Error ? err.message : String(err)],
       };
     }
-  }, [workspaceId, entities, selectedIds, scope]);
+  }, [workspaceId, entities, selectedIds, scope, maxDimensionalJoistStockFt]);
 
   const byCategory = useMemo(() => {
     const map = new Map<SiteTakeoffCategory, typeof rows>();

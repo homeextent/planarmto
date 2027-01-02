@@ -61,6 +61,7 @@ import {
 } from './materialCatalogue';
 import {
   computeRowPurchasingConversion,
+  resolveStockPresets,
   type PurchasingConversionConfidence,
   type WasteResolutionSource,
 } from './purchasingConversions';
@@ -340,13 +341,20 @@ export function buildProjectTakeoffReport(
 
   const isMetric = doc.settings.unitSystem === 'metric';
   const purchasingConfig = doc.takeoffReporting?.purchasing;
+  const maxDimensionalJoistStockFt = resolveStockPresets(
+    purchasingConfig?.stockPresets
+  ).maxDimensionalJoistStockFt;
+  const joistMeasurementOptions = { maxDimensionalJoistStockFt };
 
   // 1. Pre-measure Floor workspaces once and run Exterior Envelope Authority reconciliation project-wide FIRST
   //    (never reclaimed by workspace filters).
   const floorByWorkspaceId = new Map<string, ReturnType<typeof measureFloor>>();
   for (const ws of doc.workspaces) {
     if (ws.type === 'floor') {
-      floorByWorkspaceId.set(ws.id, measureFloor(ws.id, workspaceFloorplan(doc, ws.id)));
+      floorByWorkspaceId.set(
+        ws.id,
+        measureFloor(ws.id, workspaceFloorplan(doc, ws.id), joistMeasurementOptions)
+      );
     }
   }
   const extLedger = reconcileProjectExteriorEnvelope(doc, { floorByWorkspaceId });
@@ -669,7 +677,8 @@ export function buildProjectTakeoffReport(
 
     if (ws.type === 'floor') {
       const floorResult =
-        floorByWorkspaceId.get(ws.id) ?? measureFloor(ws.id, workspaceFloorplan(doc, ws.id));
+        floorByWorkspaceId.get(ws.id) ??
+        measureFloor(ws.id, workspaceFloorplan(doc, ws.id), joistMeasurementOptions);
 
       for (const excl of floorResult.excludedItems) {
         if (EXTERIOR_ENVELOPE_FLOOR_FAMILIES.has(excl.family)) continue;
@@ -891,8 +900,8 @@ export function buildProjectTakeoffReport(
         }
       }
 
-      const siteResult = measureSite(ws.id, siteEntities);
-      const grouped = groupSiteTakeoff(siteResult.rows, siteEntities);
+      const siteResult = measureSite(ws.id, siteEntities, joistMeasurementOptions);
+      const grouped = groupSiteTakeoff(siteResult.rows, siteEntities, joistMeasurementOptions);
 
       for (const grp of grouped) {
         const def = resolveMaterialCatalogueDefinition(grp.code, grp.unit, grp.informational);

@@ -12,7 +12,7 @@ import type {
   FloorQuantityScope,
 } from './floorMeasurementTypes';
 import { measureFloorWalls } from './wallMeasurements';
-import { measureFloorPlatform } from './platformMeasurements';
+import { measureFloorPlatform, type FloorPlatformMeasurementOptions } from './platformMeasurements';
 import { measureFloorGables } from './gableMeasurements';
 import { measureFloorRoomFinishes } from './roomFinishMeasurements';
 import { measureFloorOpenings } from './openingMeasurements';
@@ -212,7 +212,11 @@ export function filterFloorMeasurementResult(
  * Preserves full floating-point precision in canonical feet and remains strictly
  * independent of legacy financial rates, waste factors, and src/engine/estimator.ts.
  */
-export function measureFloor(workspaceId: string, state: FloorplanState): FloorMeasurementResult {
+export function measureFloor(
+  workspaceId: string,
+  state: FloorplanState,
+  options?: FloorPlatformMeasurementOptions
+): FloorMeasurementResult {
   const rawShells = detectFloorExteriorShells(state.nodes, state.walls, state.rooms);
   const shells = rawShells.map((s) => ({
     ...s,
@@ -222,7 +226,7 @@ export function measureFloor(workspaceId: string, state: FloorplanState): FloorM
     shells.find((s) => s.status === 'closed') ??
     shells[0] ??
     detectFloorExteriorShell(state.nodes, state.walls, state.rooms);
-  const platformResult = measureFloorPlatform(workspaceId, state, shells);
+  const platformResult = measureFloorPlatform(workspaceId, state, shells, options);
   const gableResult = measureFloorGables(workspaceId, state, shells);
   const wallRows = measureFloorWalls(workspaceId, state, shells);
   const roomFinishRows = measureFloorRoomFinishes(workspaceId, state, shells);
