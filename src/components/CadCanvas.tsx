@@ -161,7 +161,18 @@ import {
   classifyWalls,
   getCollinearExteriorWallRun,
 } from '../engine/cadMath';
-import { detectFloorExteriorShells } from '../engine/measurements/floorShell';
+import {
+  detectFloorExteriorShells,
+  resolveShellPlatformSpec,
+} from '../engine/measurements/floorShell';
+import {
+  FLOOR_PLATFORM_BEARING_BEAM_DEFS,
+  computeFloorPlatformFraming,
+} from '../engine/measurements/floor/platformMeasurements';
+import {
+  clipAxisLineToPolygon,
+  type DimensionalJoistMaxStockFt,
+} from '../engine/measurements/joistSpanRules';
 import { isExteriorEnvelopeWall } from '../engine/measurements/floor/exteriorEnvelope';
 import { computePartitionVisualEndpointOffsets } from './floor/floorWallVisuals';
 import {
@@ -280,6 +291,7 @@ interface CadCanvasProps {
   floorLayerVisibility?: FloorLayerVisibility;
   onFloorLayerVisibilityChange?: (layer: FloorLayerVisibility) => void;
   highlightedGableId?: string | null;
+  maxDimensionalJoistStockFt?: DimensionalJoistMaxStockFt;
   onContextMenu?: (e: React.MouseEvent, worldPos: Point2D) => void;
 }
 
@@ -441,6 +453,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
   floorLayerVisibility = 'all' as FloorLayerVisibility,
   onFloorLayerVisibilityChange,
   highlightedGableId = null,
+  maxDimensionalJoistStockFt,
   onContextMenu,
   foundationEntities,
   foundationAreaMode = 'rectangle',
@@ -2564,6 +2577,85 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     detectedShells.forEach((s) => {
       if (s.status === 'closed') s.wallIds.forEach((wid) => closedShellWallIds.add(wid));
     });
+
+    // 3b. Non-interactive Floor Platform Intermediate Bearing / Support Beam Line Overlays
+    if (
+      !foundationEntities &&
+      !roofEntities &&
+      !siteEntities &&
+      !isElevationWorkspace &&
+      (floorLayerVisibility === 'all' || floorLayerVisibility === 'framing_finishes')
+    ) {
+      for (const shell of detectedShells) {
+        if (shell.status !== 'closed' || shell.exteriorFacePolygon.length < 3) continue;
+        const platform = resolveShellPlatformSpec(shell, state);
+        if (platform.system !== '2x10_spf' && platform.system !== '2x12_spf') continue;
+        const framingCalc = computeFloorPlatformFraming(shell, platform, {
+          maxDimensionalJoistStockFt,
+        });
+        if (framingCalc.effectiveInteriorBeams <= 0 || framingCalc.shortSpan <= 0.25) continue;
+
+        const beamDef = FLOOR_PLATFORM_BEARING_BEAM_DEFS[framingCalc.bearingBeamSpec];
+        const placementWord = framingCalc.bearingBeamPlacement === 'flush' ? 'Flush' : 'Drop';
+        const overlayLabel =
+          framingCalc.bearingBeamSpec === 'none'
+            ? beamDef.canvasLabel
+            : `${beamDef.canvasLabel} ${placementWord} Beam`;
+        const strokeColor =
+          state.settings.theme === 'light'
+            ? 'rgba(180, 83, 9, 0.58)'
+            : 'rgba(245, 158, 11, 0.62)';
+        const pillBg =
+          state.settings.theme === 'light'
+            ? 'rgba(255, 251, 235, 0.88)'
+            : 'rgba(15, 23, 42, 0.80)';
+        const pillText = state.settings.theme === 'light' ? '#92400e' : '#fcd34d';
+
+        ctx.save();
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([8, 5]);
+
+        const k = framingCalc.effectiveInteriorBeams;
+        for (let i = 1; i <= k; i++) {
+          const jOffset = framingCalc.minJ + (i / (k + 1)) * framingCalc.shortSpan;
+          const segs = clipAxisLineToPolygon(
+            shell.exteriorFacePolygon,
+            framingCalc.uJoist,
+            framingCalc.uDist,
+            jOffset
+          );
+          for (const seg of segs) {
+            const p1 = worldToScreen(seg.start.x, seg.start.y);
+            const p2 = worldToScreen(seg.end.x, seg.end.y);
+            ctx.beginPath();
+            ctx.moveTo(p1.x, p1.y);
+            ctx.lineTo(p2.x, p2.y);
+            ctx.stroke();
+
+            if (Math.hypot(p2.x - p1.x, p2.y - p1.y) >= 72) {
+              const mx = (p1.x + p2.x) / 2;
+              const my = (p1.y + p2.y) / 2;
+              ctx.save();
+              ctx.setLineDash([]);
+              ctx.font = '600 9.5px system-ui, sans-serif';
+              const tw = ctx.measureText(overlayLabel).width + 10;
+              ctx.fillStyle = pillBg;
+              ctx.fillRect(mx - tw / 2, my - 7.5, tw, 15);
+              ctx.strokeStyle = strokeColor;
+              ctx.lineWidth = 0.75;
+              ctx.strokeRect(mx - tw / 2, my - 7.5, tw, 15);
+              ctx.fillStyle = pillText;
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(overlayLabel, mx, my);
+              ctx.restore();
+            }
+          }
+        }
+        ctx.restore();
+      }
+    }
     const roomWallIds = new Set<string>();
     state.rooms.forEach((r) => (r.wallIds || []).forEach((wid) => roomWallIds.add(wid)));
 
@@ -5222,6 +5314,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
         movePreview: siteMovePreview,
         handlePreview: siteHandlePreview,
         metric: state.settings.unitSystem === 'metric',
+        maxDimensionalJoistStockFt,
         formatLength,
       });
     }
@@ -5247,7 +5340,7 @@ export const CadCanvas: React.FC<CadCanvasProps> = ({
     foundationEntities,visibleFoundation,canvasHoveredFoundationId,foundationWallMiterMap,foundationDraftOptions,foundationPrimitiveSpec,foundationCursor,foundationSnapResult,foundationVertices,foundationMarquee,foundationMovePreview,
     roofEntities, identifiedRoofEdges, identifiedRoofSegment, roofFlipHover, highlightedGableId, roofPrimitiveSpec, roofVertices, roofCursor, roofSnapResult, roofVertex, roofMarquee, roofMovePreview,
     siteEntities, canvasHoveredSiteId, canvasHoveredSiteHandle, identifiedSiteEdges, canvasHoveredSiteDeckEdgeId, siteCountPurpose, sitePrimitiveSpec, siteVertices, siteCursor, siteSnapResult, siteMarquee, siteMovePreview, siteHandlePreview,
-    floorPlacementActive, floorAcquired, floorLayerVisibility, wallFlipSide, floorPolygonDraft, closePerimeterHovered, activeWallPreset,
+    floorPlacementActive, floorAcquired, floorLayerVisibility, wallFlipSide, floorPolygonDraft, closePerimeterHovered, activeWallPreset, maxDimensionalJoistStockFt,
     isElevationWorkspace, elevationEntities, hoveredElevationId, canvasHoveredElevationId, elevationDraftPoints, elevationCursor, elevationSnap, elevationCloseHovered, elevationMarquee, elevationMovePreview,
   ]);
 

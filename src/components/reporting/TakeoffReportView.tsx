@@ -596,6 +596,40 @@ export const TakeoffReportView: React.FC<TakeoffReportViewProps> = ({
               </div>
             </div>
 
+            {/* Dimensional Joist Commercial Max Stock */}
+            <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-3 space-y-2">
+              <span className="font-semibold text-slate-200 block">
+                Dimensional Joist Max Stock
+              </span>
+              <div className="flex items-center justify-between gap-2">
+                <select
+                  aria-label="Max dimensional joist stock length"
+                  value={stockPresets.maxDimensionalJoistStockFt}
+                  onChange={(e) =>
+                    handleStockPresetChange(
+                      'maxDimensionalJoistStockFt',
+                      Number(e.target.value) as 16 | 20
+                    )
+                  }
+                  className="rounded bg-slate-900 border border-slate-700 px-2 py-1 text-slate-100"
+                >
+                  <option value={16}>16&apos; max (Standard)</option>
+                  <option value={20}>20&apos; max (Long Stock)</option>
+                </select>
+                <label className="flex items-center gap-1.5 text-[11px] text-emerald-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={stockPresets.confirmedPresets.maxDimensionalJoistStockFt === true}
+                    onChange={(e) =>
+                      handleConfirmPresetToggle('maxDimensionalJoistStockFt', e.target.checked)
+                    }
+                    className="rounded border-slate-600 bg-slate-950 text-emerald-500"
+                  />
+                  Confirm spec
+                </label>
+              </div>
+            </div>
+
             {/* Wall Drywall Sheets */}
             <div className="rounded-lg bg-slate-950/70 border border-slate-800 p-3 space-y-2">
               <span className="font-semibold text-slate-200 block">Wall Drywall Sheet Size</span>

@@ -6,12 +6,19 @@ import {
   type ExteriorSheathingMaterial,
   type ExteriorWrbMode,
   type FloorJoistSpacing,
+  type FloorPlatformBearingBeamPlacement,
+  type FloorPlatformBearingBeamSpec,
   type FloorPlatformSpec,
   type FloorPlatformSystem,
   type FloorRimEnvelopeOverride,
   type FloorSubfloorMaterial,
 } from '../../types';
 import type { FloorExteriorShell } from '../../engine/measurements/floorShell';
+import {
+  FLOOR_PLATFORM_BEARING_BEAM_DEFS,
+  computeFloorPlatformFraming,
+} from '../../engine/measurements/floor/platformMeasurements';
+import type { DimensionalJoistMaxStockFt } from '../../engine/measurements/joistSpanRules';
 import {
   ENGINEERED_FRAMING_DEPTH_PRESETS,
   EXTERIOR_CLADDING_LABELS,
@@ -46,6 +53,7 @@ interface FloorPlatformCardProps {
   platform: FloorPlatformSpec;
   walls?: CadWall[];
   metric: boolean;
+  maxDimensionalJoistStockFt?: DimensionalJoistMaxStockFt;
   defaultOpen?: boolean;
   onSelectTargetShell?: (shellId: string) => void;
   onUpdatePlatform: (patch: Partial<FloorPlatformSpec>) => void;
@@ -72,12 +80,14 @@ export const FloorPlatformCard: React.FC<FloorPlatformCardProps> = ({
   platform,
   walls = [],
   metric,
+  maxDimensionalJoistStockFt,
   defaultOpen = false,
   onSelectTargetShell,
   onUpdatePlatform,
   onRenameAssembly,
 }) => {
   const [customDepthOpen, setCustomDepthOpen] = useState(false);
+  const [showManualBearingControls, setShowManualBearingControls] = useState(false);
 
   const roomCount = activeShell?.roomIds.length ?? 0;
   const roomBadge =
@@ -86,9 +96,22 @@ export const FloorPlatformCard: React.FC<FloorPlatformCardProps> = ({
       : 'Default Platform';
 
   const isEngineered = platform.system === 'i_joist' || platform.system === 'floor_truss';
+  const isDimensional = platform.system === '2x10_spf' || platform.system === '2x12_spf';
   const framingDepth = resolvePlatformFramingDepth(platform);
   const rimBandHeight = resolveRimBandHeight(platform);
   const rimOverride = platform.rimEnvelope ?? {};
+
+  const framingPreview = useMemo(() => {
+    if (
+      !activeShell ||
+      activeShell.status !== 'closed' ||
+      activeShell.exteriorFacePolygon.length < 3 ||
+      platform.system === 'slab_on_grade'
+    ) {
+      return null;
+    }
+    return computeFloorPlatformFraming(activeShell, platform, { maxDimensionalJoistStockFt });
+  }, [activeShell, platform, maxDimensionalJoistStockFt]);
 
   const depthVal = platform.framingDepthInches;
   const isPresetDepth = typeof depthVal === 'number' && PRESET_DEPTH_VALUES.has(depthVal);
@@ -354,6 +377,161 @@ export const FloorPlatformCard: React.FC<FloorPlatformCardProps> = ({
                 </select>
               </div>
             </div>
+
+            {/* Intermediate Bearing Lines & Support Beam (Dimensional Systems Only) */}
+            {isDimensional && framingPreview && (
+              <div
+                data-testid="floor-bearing-controls"
+                className="rounded-lg border border-slate-800 bg-slate-950/70 p-2 space-y-2 text-[11px]"
+              >
+                {framingPreview.effectiveInteriorBeams > 0 ||
+                !framingPreview.bearingLinesAuto ||
+                showManualBearingControls ? (
+                  <>
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="text-[10px] uppercase font-bold text-slate-400">
+                          Intermediate Bearing Lines
+                        </label>
+                        {framingPreview.bearingLinesAuto ? (
+                          <span
+                            title="Auto-calculated from OBC Part 9 dimensional joist span limits"
+                            className="text-[9px] font-medium px-1 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300"
+                          >
+                            Auto
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdatePlatform({
+                                bearingLinesAuto: true,
+                                intermediateBearingLines: undefined,
+                              })
+                            }
+                            className="text-[9px] font-medium text-sky-300 hover:text-sky-200 underline underline-offset-2"
+                          >
+                            Reset to auto
+                          </button>
+                        )}
+                      </div>
+                      <select
+                        aria-label="Intermediate bearing lines"
+                        value={framingPreview.effectiveInteriorBeams}
+                        onChange={(e) =>
+                          onUpdatePlatform({
+                            bearingLinesAuto: false,
+                            intermediateBearingLines: Math.max(0, Math.min(6, Number(e.target.value))),
+                          })
+                        }
+                        className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                      >
+                        {[0, 1, 2, 3, 4, 5, 6].map((n) => (
+                          <option key={n} value={n}>
+                            {n === 0
+                              ? '0 Bearing Lines (Single Span)'
+                              : `${n} Bearing ${n === 1 ? 'Line' : 'Lines'} (${n + 1} Bays)`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {framingPreview.effectiveInteriorBeams > 0 && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                            Support Beam
+                          </label>
+                          <select
+                            aria-label="Platform support beam"
+                            value={framingPreview.bearingBeamSpec}
+                            onChange={(e) =>
+                              onUpdatePlatform({
+                                bearingBeamSpec: e.target.value as FloorPlatformBearingBeamSpec,
+                              })
+                            }
+                            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                          >
+                            {(
+                              Object.entries(FLOOR_PLATFORM_BEARING_BEAM_DEFS) as [
+                                FloorPlatformBearingBeamSpec,
+                                (typeof FLOOR_PLATFORM_BEARING_BEAM_DEFS)[FloorPlatformBearingBeamSpec],
+                              ][]
+                            ).map(([k, def]) => (
+                              <option key={k} value={k}>
+                                {def.uiLabel}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                            Beam Placement
+                          </label>
+                          <select
+                            aria-label="Platform beam placement"
+                            value={framingPreview.bearingBeamPlacement}
+                            onChange={(e) =>
+                              onUpdatePlatform({
+                                bearingBeamPlacement: e.target
+                                  .value as FloorPlatformBearingBeamPlacement,
+                              })
+                            }
+                            className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-slate-100"
+                          >
+                            <option value="drop">Drop Beam (+1&apos; lap)</option>
+                            <option value="flush">Flush Beam (0&apos; lap)</option>
+                          </select>
+                        </div>
+                      </div>
+                    )}
+
+                    {framingPreview.obcAdvisory && (
+                      <div
+                        role="alert"
+                        className="text-[10px] text-amber-300/95 bg-amber-950/35 border border-amber-500/35 rounded px-2 py-1 leading-snug"
+                      >
+                        {framingPreview.obcAdvisory}
+                      </div>
+                    )}
+
+                    <div className="text-[10px] font-mono text-slate-300 space-y-0.5 pt-1 border-t border-slate-800/80">
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-400">
+                          Joists ({framingPreview.bays} {framingPreview.bays === 1 ? 'bay' : 'bays'} · {fmtLen(framingPreview.baySpanFt, metric)})
+                        </span>
+                        <span className="text-amber-300">
+                          {framingPreview.totalPieceCount} EA ({framingPreview.stockLengthFt}&apos; stock)
+                        </span>
+                      </div>
+                      {framingPreview.effectiveInteriorBeams > 0 &&
+                        framingPreview.bearingBeamSpec !== 'none' && (
+                          <div className="flex justify-between gap-2">
+                            <span className="text-slate-400">Support Beam (Ply LF)</span>
+                            <span className="text-sky-300">
+                              {fmtLen(framingPreview.beamPlyLf, metric)}
+                            </span>
+                          </div>
+                        )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex items-center justify-between gap-2 text-[10px]">
+                    <span className="text-slate-400 font-mono">
+                      Single span ({fmtLen(framingPreview.shortSpan, metric)}) · {framingPreview.totalPieceCount} EA ({framingPreview.stockLengthFt}&apos; stock)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowManualBearingControls(true)}
+                      className="text-sky-300 hover:text-sky-200 underline underline-offset-2 shrink-0"
+                    >
+                      Bearing lines
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Compact Rim-Band Exterior Envelope Summary */}
             <div

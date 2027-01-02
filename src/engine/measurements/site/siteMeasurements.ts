@@ -58,6 +58,12 @@ import {
   type SiteWaterServiceMaterial,
 } from '../measurementTypes';
 import { projectedArea, simplePolygon } from '../roofMeasurements';
+import {
+  DEFAULT_MAX_DIMENSIONAL_JOIST_STOCK_FT,
+  getDeckDimensionalMaxSpanFt,
+  solveDimensionalJoistSpan,
+  type DimensionalJoistMaxStockFt,
+} from '../joistSpanRules';
 
 export type SiteScopeDiagnostic = {
   elementId: string;
@@ -317,6 +323,7 @@ export const DEFAULT_SITE_DECK_FRAMING: SiteDeckFramingSpec = {
   beamSpec: '2ply_2x10_pt',
   beamPlacement: 'drop',
   beamLineCount: 1,
+  beamLineCountAuto: true,
   postSize: '6x6_pt',
   postHeightFt: SITE_DECK_DEFAULT_HEIGHT_ABOVE_GROUND_FT,
   postHeightAuto: true,
@@ -471,8 +478,8 @@ export function siteLineLength(
   return total;
 }
 
-function snapDeckStockLengthFt(spanFt: number): number {
-  return Math.max(8, Math.ceil((spanFt - 1e-9) / 2) * 2);
+export interface SiteMeasurementOptions {
+  maxDimensionalJoistStockFt?: DimensionalJoistMaxStockFt;
 }
 
 export interface DeckFramingComputation {
@@ -482,12 +489,29 @@ export interface DeckFramingComputation {
   rimBandLf: number;
   spanDepthFt: number;
   runWidthFt: number;
+  uJoist: Point;
+  uDist: Point;
+  minJ: number;
+  maxJ: number;
+  primaryLedgerJ: number | null;
   orientationSummary: string;
+  joistRunCount: number;
+  maxAllowedSpanFt: number;
+  maxStockLengthFt: DimensionalJoistMaxStockFt;
+  requiredBays: number;
+  autoBeamLineCount: number;
+  effectiveBeamLines: number;
+  beamLineCountAuto: boolean;
+  bays: number;
+  baySpanFt: number;
+  piecesPerRun: number;
+  lapAllowanceFt: number;
   joistCount: number;
   stockLengthFt: number;
   totalJoistLf: number;
   beamPlyCount: number;
   beamPlyLf: number;
+  obcAdvisory: string | null;
   postCount: number | null;
   postMissingReason: string | null;
   postHeightMissingReason: string | null;
@@ -498,12 +522,13 @@ export interface DeckFramingComputation {
 
 /**
  * Pure deterministic framing solver shared by `measureSite()`, `groupSiteTakeoff()`,
- * `SiteDeckCard`, and `SiteInspector`. Preserves full Float64 precision internally.
+ * `SiteDeckCard`, `SiteInspector`, and `siteCanvasRenderer`. Preserves full Float64 precision internally.
  */
 export function computeDeckFramingGeometry(
   deck: Extract<SiteEntity, { kind: 'siteRegion' }>,
   entities: readonly SiteEntity[],
-  framingOverride?: SiteDeckFramingSpec
+  framingOverride?: SiteDeckFramingSpec,
+  options?: SiteMeasurementOptions
 ): DeckFramingComputation {
   const framing = framingOverride ?? deck.site?.deckFraming ?? DEFAULT_SITE_DECK_FRAMING;
   const poly = deck.polygon;
@@ -632,14 +657,47 @@ export function computeDeckFramingGeometry(
 
   const spanDepthFt = Math.max(0, maxJ - minJ);
   const runWidthFt = Math.max(0, maxD - minD);
+  const primaryLedgerJ =
+    hasLedger && primaryLedger
+      ? ((primaryLedger.start.x + primaryLedger.end.x) / 2) * uJoist.x +
+        ((primaryLedger.start.y + primaryLedger.end.y) / 2) * uJoist.y
+      : null;
 
   const spacingFt = framing.joistSpacingInches / 12;
-  const joistCount = Math.ceil(runWidthFt / spacingFt - 1e-9) + 1;
-  const stockLengthFt = snapDeckStockLengthFt(spanDepthFt);
-  const totalJoistLf = joistCount * spanDepthFt;
+  const joistRunCount = Math.ceil(runWidthFt / spacingFt - 1e-9) + 1;
+  const maxAllowedSpanFt = getDeckDimensionalMaxSpanFt(
+    framing.joistSize,
+    framing.joistSpacingInches
+  );
+  const maxStockLengthFt: DimensionalJoistMaxStockFt =
+    options?.maxDimensionalJoistStockFt === 20 ? 20 : DEFAULT_MAX_DIMENSIONAL_JOIST_STOCK_FT;
+  const requiredBays = Math.max(1, Math.ceil(spanDepthFt / maxAllowedSpanFt - 1e-9));
+  const autoBeamLineCount = hasLedger ? requiredBays : requiredBays + 1;
+  const beamLineCountAuto = framing.beamLineCountAuto !== false;
+  const effectiveBeamLines = beamLineCountAuto
+    ? autoBeamLineCount
+    : Math.max(1, Math.floor(framing.beamLineCount));
+  const bays = hasLedger
+    ? Math.max(1, effectiveBeamLines)
+    : Math.max(1, effectiveBeamLines - 1);
+
+  const solved = solveDimensionalJoistSpan({
+    totalSpanFt: spanDepthFt,
+    joistRunCount,
+    bays,
+    maxAllowedSpanFt,
+    placement: framing.beamPlacement,
+    maxStockLengthFt,
+    memberLabel: SITE_DECK_JOIST_SIZE_LABELS[framing.joistSize],
+    spacingInches: framing.joistSpacingInches,
+  });
+
+  const joistCount = solved.totalPieceCount;
+  const stockLengthFt = solved.stockLengthFt;
+  const totalJoistLf = solved.totalJoistLf;
 
   const beamPlyCount = SITE_DECK_BEAM_PLIES[framing.beamSpec];
-  const beamPlyLf = framing.beamLineCount * runWidthFt * beamPlyCount;
+  const beamPlyLf = effectiveBeamLines * runWidthFt * beamPlyCount;
 
   let postCount: number | null = null;
   let postMissingReason: string | null = null;
@@ -660,7 +718,7 @@ export function computeDeckFramingGeometry(
       framing.postSpacingFt > 0
     ) {
       const postsPerBeam = Math.max(2, Math.ceil(runWidthFt / framing.postSpacingFt - 1e-9) + 1);
-      postCount = framing.beamLineCount * postsPerBeam;
+      postCount = effectiveBeamLines * postsPerBeam;
     } else {
       postMissingReason = 'Enter deck post spacing';
     }
@@ -715,12 +773,29 @@ export function computeDeckFramingGeometry(
     rimBandLf,
     spanDepthFt,
     runWidthFt,
+    uJoist,
+    uDist,
+    minJ,
+    maxJ,
+    primaryLedgerJ,
     orientationSummary,
+    joistRunCount,
+    maxAllowedSpanFt,
+    maxStockLengthFt,
+    requiredBays,
+    autoBeamLineCount,
+    effectiveBeamLines,
+    beamLineCountAuto,
+    bays: solved.bays,
+    baySpanFt: solved.baySpanFt,
+    piecesPerRun: solved.piecesPerRun,
+    lapAllowanceFt: solved.lapAllowanceFt,
     joistCount,
     stockLengthFt,
     totalJoistLf,
     beamPlyCount,
     beamPlyLf,
+    obcAdvisory: solved.obcAdvisory,
     postCount,
     postMissingReason,
     postHeightMissingReason,
@@ -787,7 +862,8 @@ export function validateSiteTopology(entities: SiteEntity[]): void {
 
 export function measureSite(
   workspaceId: string,
-  entities: SiteEntity[]
+  entities: SiteEntity[],
+  options?: SiteMeasurementOptions
 ): SiteMeasurementResult {
   validateSiteTopology(entities);
 
@@ -1082,21 +1158,23 @@ export function measureSite(
 
       const framing = e.site?.deckFraming;
       if (framing?.includeFraming) {
-        const calc = computeDeckFramingGeometry(e, active, framing);
+        const calc = computeDeckFramingGeometry(e, active, framing, options);
 
-        // 1. Bounded joist piece count (EA, snapped to 2-ft commercial stock) + informational total LF
+        // 1. Bounded joist piece count (EA, snapped to 2-ft commercial stock, capped at maxStockLengthFt) + informational total LF
         add(
           e,
           `site.deck.framing.joists.${framing.joistSize}.ea`,
           'EA',
-          `bounded deck joist convention (${calc.orientationSummary}): ceil(${calc.runWidthFt.toFixed(2)}' / ${framing.joistSpacingInches}") + 1; span ${calc.spanDepthFt.toFixed(2)}' → ${calc.stockLengthFt}' stock`,
+          calc.piecesPerRun > 1
+            ? `bounded deck joist convention (${calc.orientationSummary}): (ceil(${calc.runWidthFt.toFixed(2)}' / ${framing.joistSpacingInches}") + 1) × ${calc.piecesPerRun} pcs/run (${calc.bays} bay(s), ${calc.baySpanFt.toFixed(2)}' bay + ${calc.lapAllowanceFt.toFixed(1)}' lap → ${calc.stockLengthFt}' stock, max ${calc.maxStockLengthFt}')`
+            : `bounded deck joist convention (${calc.orientationSummary}): ceil(${calc.runWidthFt.toFixed(2)}' / ${framing.joistSpacingInches}") + 1; span ${calc.spanDepthFt.toFixed(2)}' → ${calc.stockLengthFt}' stock`,
           calc.joistCount
         );
         add(
           e,
           `site.deck.framing.joists.${framing.joistSize}.lf`,
           'LF',
-          `${calc.joistCount} joists × ${calc.spanDepthFt.toFixed(2)}' span (informational reference)`,
+          `${calc.joistRunCount} joist runs × ${calc.spanDepthFt.toFixed(2)}' span (informational reference)`,
           calc.totalJoistLf
         );
 
@@ -1119,7 +1197,7 @@ export function measureSite(
           e,
           `site.deck.framing.beam.${framing.beamSpec}.lf`,
           'LF',
-          `${framing.beamLineCount} beam line(s) × ${calc.runWidthFt.toFixed(2)}' run × ${calc.beamPlyCount} plies (${placementLabel})`,
+          `${calc.effectiveBeamLines} beam line(s) × ${calc.runWidthFt.toFixed(2)}' run × ${calc.beamPlyCount} plies (${placementLabel})`,
           calc.beamPlyLf
         );
 
@@ -1144,7 +1222,7 @@ export function measureSite(
             'EA',
             framing.postCountMode === 'explicit'
               ? `explicit post count (${calc.postCount} EA @ ${framing.postHeightFt!.toFixed(2)}' H)`
-              : `${framing.beamLineCount} beam line(s) @ ${framing.postSpacingFt!.toFixed(2)}' max spacing (${calc.postCount} EA @ ${framing.postHeightFt!.toFixed(2)}' H)`,
+              : `${calc.effectiveBeamLines} beam line(s) @ ${framing.postSpacingFt!.toFixed(2)}' max spacing (${calc.postCount} EA @ ${framing.postHeightFt!.toFixed(2)}' H)`,
             calc.postCount
           );
         }

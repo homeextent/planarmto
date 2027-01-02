@@ -1,6 +1,10 @@
 import {
   DEFAULT_EXTERIOR_ENVELOPE,
   type CadWall,
+  type FloorJoistSpacing,
+  type FloorPlatformBearingBeamPlacement,
+  type FloorPlatformBearingBeamSpec,
+  type FloorPlatformSpec,
   type FloorPlatformSystem,
   type FloorSubfloorMaterial,
   type FloorplanState,
@@ -15,6 +19,14 @@ import {
   resolveShellPlatformSpec,
   type FloorExteriorShell,
 } from '../floorShell';
+import {
+  DEFAULT_MAX_DIMENSIONAL_JOIST_STOCK_FT,
+  getFloorDimensionalMaxSpanFt,
+  snapCommercialJoistStockFt,
+  solveDimensionalJoistSpan,
+  type DimensionalJoistMaxStockFt,
+} from '../joistSpanRules';
+import type { Point } from '../measurementTypes';
 import {
   getWallExteriorEnvelopeSpec,
   isExteriorEnvelopeWall,
@@ -49,8 +61,218 @@ const FRAMING_SYSTEM_LABELS: Record<Exclude<FloorPlatformSystem, 'slab_on_grade'
   floor_truss: 'Floor Truss',
 };
 
-function snapStockLengthFt(spanFt: number): number {
-  return Math.max(8, Math.ceil((spanFt - 1e-9) / 2) * 2);
+export const FLOOR_PLATFORM_BEARING_BEAM_DEFS: Record<
+  FloorPlatformBearingBeamSpec,
+  { plyCount: number; code: string; specification: string; uiLabel: string; canvasLabel: string }
+> = {
+  none: {
+    plyCount: 0,
+    code: '',
+    specification: '',
+    uiLabel: 'None / Bearing Wall or Drawn Beam',
+    canvasLabel: 'Bearing Line',
+  },
+  '3ply_2x10_spf': {
+    plyCount: 3,
+    code: 'floor.structural.beam.2x10.lf',
+    specification: '2x10 SPF Platform Support Beam (3-Ply)',
+    uiLabel: '3-Ply 2x10 SPF',
+    canvasLabel: '3-Ply 2x10',
+  },
+  '3ply_2x12_spf': {
+    plyCount: 3,
+    code: 'floor.structural.beam.2x12.lf',
+    specification: '2x12 SPF Platform Support Beam (3-Ply)',
+    uiLabel: '3-Ply 2x12 SPF',
+    canvasLabel: '3-Ply 2x12',
+  },
+  '2ply_lvl': {
+    plyCount: 2,
+    code: 'floor.structural.beam.lvl.lf',
+    specification: '1-3/4" LVL Platform Support Beam (2-Ply)',
+    uiLabel: '2-Ply 1-3/4" LVL',
+    canvasLabel: '2-Ply LVL',
+  },
+  '3ply_lvl': {
+    plyCount: 3,
+    code: 'floor.structural.beam.lvl.lf',
+    specification: '1-3/4" LVL Platform Support Beam (3-Ply)',
+    uiLabel: '3-Ply 1-3/4" LVL',
+    canvasLabel: '3-Ply LVL',
+  },
+  w8_steel: {
+    plyCount: 1,
+    code: 'floor.structural.beam.steel_w8.lf',
+    specification: 'W8 Steel I-Beam Platform Support',
+    uiLabel: 'W8 Steel I-Beam',
+    canvasLabel: 'W8 Steel',
+  },
+  glulam: {
+    plyCount: 1,
+    code: 'floor.structural.beam.glulam.lf',
+    specification: 'Glulam Platform Support Beam',
+    uiLabel: 'Glulam Beam',
+    canvasLabel: 'Glulam',
+  },
+};
+
+export interface FloorPlatformMeasurementOptions {
+  maxDimensionalJoistStockFt?: DimensionalJoistMaxStockFt;
+}
+
+export interface FloorPlatformFramingComputation {
+  isDimensional: boolean;
+  shortSpan: number;
+  longRun: number;
+  uJoist: Point;
+  uDist: Point;
+  minJ: number;
+  maxJ: number;
+  spacingInches: FloorJoistSpacing;
+  joistRunCount: number;
+  maxAllowedSpanFt: number | null;
+  maxStockLengthFt: DimensionalJoistMaxStockFt;
+  requiredInteriorBeams: number;
+  bearingLinesAuto: boolean;
+  effectiveInteriorBeams: number;
+  bays: number;
+  baySpanFt: number;
+  piecesPerRun: number;
+  lapAllowanceFt: number;
+  stockLengthFt: number;
+  totalPieceCount: number;
+  totalJoistLf: number;
+  bearingBeamSpec: FloorPlatformBearingBeamSpec;
+  bearingBeamPlacement: FloorPlatformBearingBeamPlacement;
+  beamPlyCount: number;
+  beamPlyLf: number;
+  obcAdvisory: string | null;
+}
+
+/**
+ * Pure Floor Platform framing solver shared by `measureFloorPlatform()`,
+ * `FloorPlatformCard`, and `CadCanvas` bearing-line overlays.
+ */
+export function computeFloorPlatformFraming(
+  shell: Pick<FloorExteriorShell, 'exteriorFacePolygon'>,
+  platform: FloorPlatformSpec,
+  options?: FloorPlatformMeasurementOptions
+): FloorPlatformFramingComputation {
+  const xs = shell.exteriorFacePolygon.map((p) => p.x);
+  const ys = shell.exteriorFacePolygon.map((p) => p.y);
+  const minX = xs.length > 0 ? Math.min(...xs) : 0;
+  const maxX = xs.length > 0 ? Math.max(...xs) : 0;
+  const minY = ys.length > 0 ? Math.min(...ys) : 0;
+  const maxY = ys.length > 0 ? Math.max(...ys) : 0;
+  const bboxW = maxX - minX;
+  const bboxH = maxY - minY;
+  const shortSpanIsX = bboxW <= bboxH;
+  const shortSpan = shortSpanIsX ? bboxW : bboxH;
+  const longRun = shortSpanIsX ? bboxH : bboxW;
+  const uJoist: Point = shortSpanIsX ? { x: 1, y: 0 } : { x: 0, y: 1 };
+  const uDist: Point = shortSpanIsX ? { x: 0, y: 1 } : { x: 1, y: 0 };
+  const minJ = shortSpanIsX ? minX : minY;
+  const maxJ = shortSpanIsX ? maxX : maxY;
+
+  const spacingInches: FloorJoistSpacing = platform.joistSpacingInches ?? 16;
+  const spacingFt = spacingInches / 12;
+  const joistRunCount = Math.ceil(longRun / spacingFt - 1e-9) + 1;
+  const maxStockLengthFt: DimensionalJoistMaxStockFt =
+    options?.maxDimensionalJoistStockFt === 20 ? 20 : DEFAULT_MAX_DIMENSIONAL_JOIST_STOCK_FT;
+  const bearingBeamSpec: FloorPlatformBearingBeamSpec = platform.bearingBeamSpec ?? 'none';
+  const bearingBeamPlacement: FloorPlatformBearingBeamPlacement =
+    platform.bearingBeamPlacement ?? 'drop';
+
+  if (platform.system === '2x10_spf' || platform.system === '2x12_spf') {
+    const maxAllowedSpanFt = getFloorDimensionalMaxSpanFt(platform.system, spacingInches);
+    const requiredInteriorBeams = Math.max(0, Math.ceil(shortSpan / maxAllowedSpanFt - 1e-9) - 1);
+    const bearingLinesAuto = platform.bearingLinesAuto !== false;
+    const manualLines =
+      typeof platform.intermediateBearingLines === 'number' &&
+      Number.isFinite(platform.intermediateBearingLines)
+        ? Math.max(0, Math.min(6, Math.round(platform.intermediateBearingLines)))
+        : requiredInteriorBeams;
+    const effectiveInteriorBeams = bearingLinesAuto ? requiredInteriorBeams : manualLines;
+    const bays = effectiveInteriorBeams + 1;
+
+    const solved = solveDimensionalJoistSpan({
+      totalSpanFt: shortSpan,
+      joistRunCount,
+      bays,
+      maxAllowedSpanFt,
+      placement: bearingBeamPlacement,
+      maxStockLengthFt,
+      memberLabel: FRAMING_SYSTEM_LABELS[platform.system],
+      spacingInches,
+    });
+
+    const beamDef = FLOOR_PLATFORM_BEARING_BEAM_DEFS[bearingBeamSpec];
+    const beamPlyCount = beamDef.plyCount;
+    const beamPlyLf =
+      effectiveInteriorBeams > 0 && bearingBeamSpec !== 'none'
+        ? effectiveInteriorBeams * longRun * beamPlyCount
+        : 0;
+
+    return {
+      isDimensional: true,
+      shortSpan,
+      longRun,
+      uJoist,
+      uDist,
+      minJ,
+      maxJ,
+      spacingInches,
+      joistRunCount,
+      maxAllowedSpanFt,
+      maxStockLengthFt,
+      requiredInteriorBeams,
+      bearingLinesAuto,
+      effectiveInteriorBeams,
+      bays: solved.bays,
+      baySpanFt: solved.baySpanFt,
+      piecesPerRun: solved.piecesPerRun,
+      lapAllowanceFt: solved.lapAllowanceFt,
+      stockLengthFt: solved.stockLengthFt,
+      totalPieceCount: solved.totalPieceCount,
+      totalJoistLf: solved.totalJoistLf,
+      bearingBeamSpec,
+      bearingBeamPlacement,
+      beamPlyCount,
+      beamPlyLf,
+      obcAdvisory: solved.obcAdvisory,
+    };
+  }
+
+  // Engineered systems (`i_joist`, `floor_truss`) are exempt from dimensional stock caps & OBC splitting
+  const stockLengthFt = snapCommercialJoistStockFt(shortSpan);
+  return {
+    isDimensional: false,
+    shortSpan,
+    longRun,
+    uJoist,
+    uDist,
+    minJ,
+    maxJ,
+    spacingInches,
+    joistRunCount,
+    maxAllowedSpanFt: null,
+    maxStockLengthFt,
+    requiredInteriorBeams: 0,
+    bearingLinesAuto: true,
+    effectiveInteriorBeams: 0,
+    bays: 1,
+    baySpanFt: shortSpan,
+    piecesPerRun: 1,
+    lapAllowanceFt: 0,
+    stockLengthFt,
+    totalPieceCount: joistRunCount,
+    totalJoistLf: joistRunCount * shortSpan,
+    bearingBeamSpec: 'none',
+    bearingBeamPlacement,
+    beamPlyCount: 0,
+    beamPlyLf: 0,
+    obcAdvisory: null,
+  };
 }
 
 /**
@@ -59,7 +281,8 @@ function snapStockLengthFt(spanFt: number): number {
 export function measureFloorPlatform(
   workspaceId: string,
   state: FloorplanState,
-  shells: FloorExteriorShell[]
+  shells: FloorExteriorShell[],
+  options?: FloorPlatformMeasurementOptions
 ): {
   rows: FloorQuantityContribution[];
   excludedItems: FloorExcludedItem[];
@@ -166,12 +389,8 @@ export function measureFloorPlatform(
         note: `${assemblyName} · ${shell.wallIds.length} exterior shell walls`,
       };
 
-      const xs = shell.exteriorFacePolygon.map((p) => p.x);
-      const ys = shell.exteriorFacePolygon.map((p) => p.y);
-      const bboxW = Math.max(...xs) - Math.min(...xs);
-      const bboxH = Math.max(...ys) - Math.min(...ys);
-      const shortSpan = Math.min(bboxW, bboxH);
-      const longRun = Math.max(bboxW, bboxH);
+      const framingCalc = computeFloorPlatformFraming(shell, platform, options);
+      const { shortSpan, longRun } = framingCalc;
 
       // Family 01: Subfloor Sheathing
       const subCode = 'floor.platform.subfloor.sf';
@@ -195,10 +414,9 @@ export function measureFloorPlatform(
       });
 
       // Family 02: Bounded Joist Piece Count (EA) & Total Linear Footage (LF)
-      const spacingFt = spacingIn / 12;
-      const joistCount = Math.ceil(longRun / spacingFt - 1e-9) + 1;
-      const stockLengthFt = snapStockLengthFt(shortSpan);
-      const totalJoistLf = joistCount * shortSpan;
+      const joistCount = framingCalc.totalPieceCount;
+      const stockLengthFt = framingCalc.stockLengthFt;
+      const totalJoistLf = framingCalc.totalJoistLf;
       const systemLabel = FRAMING_SYSTEM_LABELS[platform.system];
       const framingDepth = resolvePlatformFramingDepth(platform);
       const isEngineered = platform.system === 'i_joist' || platform.system === 'floor_truss';
@@ -212,6 +430,10 @@ export function measureFloorPlatform(
           : `${systemLabel} (Depth Unspecified)`
         : systemLabel;
       const joistSpec = `${joistMemberLabel} · ${stockLengthFt}' Stock @ ${spacingIn}" O.C.`;
+      const joistCountBasis =
+        framingCalc.piecesPerRun > 1
+          ? `short-span convention: (ceil(${longRun.toFixed(2)}' / ${spacingIn}") + 1) × ${framingCalc.piecesPerRun} pcs/run (${framingCalc.bays} bay(s), ${framingCalc.baySpanFt.toFixed(2)}' bay + ${framingCalc.lapAllowanceFt.toFixed(1)}' lap -> ${stockLengthFt}' stock, max ${framingCalc.maxStockLengthFt}')`
+          : `short-span convention: ceil(${longRun.toFixed(2)}' / ${spacingIn}") + 1; span ${shortSpan.toFixed(2)}' -> ${stockLengthFt}' stock`;
 
       const joistCountCode = 'floor.platform.joists.count';
       rows.push({
@@ -224,7 +446,7 @@ export function measureFloorPlatform(
         code: joistCountCode,
         categoryId: resolveCategoryId('02_floor_framing', joistCountCode),
         unit: 'EA',
-        basis: `short-span convention: ceil(${longRun.toFixed(2)}' / ${spacingIn}") + 1; span ${shortSpan.toFixed(2)}' -> ${stockLengthFt}' stock`,
+        basis: joistCountBasis,
         source,
         status: 'measured',
         quantity: joistCount,
@@ -244,7 +466,7 @@ export function measureFloorPlatform(
         code: joistLfCode,
         categoryId: resolveCategoryId('02_floor_framing', joistLfCode),
         unit: 'LF',
-        basis: `${joistCount} joists × ${shortSpan.toFixed(2)}' short span`,
+        basis: `${framingCalc.joistRunCount} joist runs × ${shortSpan.toFixed(2)}' short span`,
         source,
         status: 'measured',
         quantity: totalJoistLf,
@@ -252,6 +474,35 @@ export function measureFloorPlatform(
         label: 'Floor Joists (Total LF)',
         specification: joistSpec,
       });
+
+      // Family 05B (Opt-In): Platform Intermediate Support Beam LF (independent of standalone Beam Segment stamps)
+      if (
+        framingCalc.isDimensional &&
+        framingCalc.effectiveInteriorBeams > 0 &&
+        framingCalc.bearingBeamSpec !== 'none' &&
+        framingCalc.beamPlyLf > 0
+      ) {
+        const beamDef = FLOOR_PLATFORM_BEARING_BEAM_DEFS[framingCalc.bearingBeamSpec];
+        const placementLabel = framingCalc.bearingBeamPlacement === 'flush' ? 'Flush' : 'Drop';
+        rows.push({
+          workspaceId,
+          elementId: shell.id,
+          entityType: 'shell',
+          shellId: shell.id,
+          physicalId: `platform:${shell.id}:bearing_beam`,
+          assemblyId: `platform:bearing_beam:${framingCalc.bearingBeamSpec}:${framingCalc.bearingBeamPlacement}`,
+          code: beamDef.code,
+          categoryId: resolveCategoryId('05_structural_beams_columns', beamDef.code),
+          unit: 'LF',
+          basis: `${framingCalc.effectiveInteriorBeams} bearing line(s) × ${longRun.toFixed(2)}' run × ${framingCalc.beamPlyCount} plies (${placementLabel} Beam)`,
+          source,
+          status: 'measured',
+          quantity: framingCalc.beamPlyLf,
+          family: '05_structural_beams_columns',
+          label: 'Platform Support Beam',
+          specification: `${beamDef.specification} · ${placementLabel}`,
+        });
+      }
 
       // Family 02: Rim Board / Band Joist
       if (platform.rimBoard !== false && shell.exteriorPerimeterLf > 0) {

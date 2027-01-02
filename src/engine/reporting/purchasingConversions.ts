@@ -31,6 +31,7 @@ export type PurchasingConversionConfidence =
 
 export interface ResolvedStockPresets {
   plateStockLengthFt: 8 | 10 | 12 | 16;
+  maxDimensionalJoistStockFt: 16 | 20;
   drywallSheetAreaSf: 32 | 40 | 48;
   ceilingDrywallSheetAreaSf: 32 | 40 | 48;
   sheathingSheetAreaSf: 32 | 40 | 48;
@@ -43,6 +44,7 @@ export interface ResolvedStockPresets {
 
 export const DEFAULT_STOCK_PRESETS: ResolvedStockPresets = {
   plateStockLengthFt: 16,
+  maxDimensionalJoistStockFt: 16,
   drywallSheetAreaSf: 32,
   ceilingDrywallSheetAreaSf: 40,
   sheathingSheetAreaSf: 32,
@@ -58,6 +60,8 @@ export function resolveStockPresets(
 ): ResolvedStockPresets {
   return {
     plateStockLengthFt: presets?.plateStockLengthFt ?? DEFAULT_STOCK_PRESETS.plateStockLengthFt,
+    maxDimensionalJoistStockFt:
+      presets?.maxDimensionalJoistStockFt ?? DEFAULT_STOCK_PRESETS.maxDimensionalJoistStockFt,
     drywallSheetAreaSf: presets?.drywallSheetAreaSf ?? DEFAULT_STOCK_PRESETS.drywallSheetAreaSf,
     ceilingDrywallSheetAreaSf:
       presets?.ceilingDrywallSheetAreaSf ?? DEFAULT_STOCK_PRESETS.ceilingDrywallSheetAreaSf,

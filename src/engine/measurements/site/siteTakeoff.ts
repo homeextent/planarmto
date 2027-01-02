@@ -19,6 +19,7 @@ import {
   getEnabledTrenchServices,
   isSiteInformationalCode,
   type DeckFramingComputation,
+  type SiteMeasurementOptions,
 } from './siteMeasurements';
 
 export type SiteTakeoffCategory =
@@ -124,14 +125,15 @@ export function formatSiteFencePurchasingAttributes(
 
 export function groupSiteTakeoff(
   ledger: readonly QuantityContribution[],
-  entities: readonly SiteEntity[]
+  entities: readonly SiteEntity[],
+  options?: SiteMeasurementOptions
 ): SiteTakeoffRow[] {
   const byId = new Map(entities.map((e) => [e.id, e]));
   const deckCalcCache = new Map<string, DeckFramingComputation>();
   const getDeckCalc = (deck: Extract<SiteEntity, { kind: 'siteRegion' }>): DeckFramingComputation => {
     let cached = deckCalcCache.get(deck.id);
     if (!cached) {
-      cached = computeDeckFramingGeometry(deck, entities);
+      cached = computeDeckFramingGeometry(deck, entities, undefined, options);
       deckCalcCache.set(deck.id, cached);
     }
     return cached;

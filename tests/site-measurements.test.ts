@@ -58,6 +58,7 @@ import {
 import {
   addWorkspace,
   replaceSpecialistEntities,
+  replaceTakeoffReporting,
   setScopeAssignment,
 } from '../src/engine/workspaceController';
 import { reconcileHistorySelection } from '../src/engine/historySelection';
@@ -1220,8 +1221,10 @@ test('Priority 1 Deck & Porch Structural Framing: opt-in ledger-attached & rotat
   );
   assert.ok(freestandingRim && freestandingRim.status === 'measured' && Math.abs(freestandingRim.quantity - 64) < 1e-9);
 
-  // Freestanding explicit x_axis orientation (joists span 20' -> 20' stock, run width 12' -> 10 EA @ 16" O.C.),
-  // 2 beam lines of 3-Ply 2x10 Flush Beam (2 * 12 * 3 = 72 LF), explicit 6 posts
+  // Freestanding explicit x_axis orientation (20' span, 12' run -> 10 joist runs @ 16" O.C.):
+  // Manual override to 2 beam lines of 3-Ply 2x10 Flush Beam (2 * 12 * 3 = 72 LF), explicit 6 posts.
+  // Because 2 beam lines freestanding = 1 bay of 20' (> 16' commercial stock cap & > 13.0' OBC max),
+  // the commercial stock safety net splits each run into 2 pieces (20 EA of 10' Stock flush) and emits OBC advisory.
   const customFreestanding = updateSiteEntities(freestandingEntities, [deckId], (e) =>
     e.kind === 'siteRegion' && e.purpose === 'deck'
       ? {
@@ -1234,6 +1237,7 @@ test('Priority 1 Deck & Porch Structural Framing: opt-in ledger-attached & rotat
               beamSpec: '3ply_2x10_pt',
               beamPlacement: 'flush',
               beamLineCount: 2,
+              beamLineCountAuto: false,
               postCountMode: 'explicit',
               postCountOverride: 6,
               footingMode: 'none',
@@ -1244,7 +1248,14 @@ test('Priority 1 Deck & Porch Structural Framing: opt-in ledger-attached & rotat
   );
   const customMeasured = measureSite('ws-site', customFreestanding);
   const customJoist = customMeasured.rows.find((r) => r.code === 'site.deck.framing.joists.2x10_pt.ea');
-  assert.equal(customJoist?.status === 'measured' ? customJoist.quantity : 0, 10);
+  assert.equal(customJoist?.status === 'measured' ? customJoist.quantity : 0, 20);
+  const customDeckEnt = customFreestanding.find((e) => e.id === deckId && e.kind === 'siteRegion') as Extract<
+    SiteEntity,
+    { kind: 'siteRegion' }
+  >;
+  const customCalc = computeDeckFramingGeometry(customDeckEnt, customFreestanding);
+  assert.equal(customCalc.stockLengthFt, 10);
+  assert.ok(customCalc.obcAdvisory && /exceeds OBC max 13\.0'/.test(customCalc.obcAdvisory));
   const customBeam = customMeasured.rows.find((r) => r.code === 'site.deck.framing.beam.3ply_2x10_pt.lf');
   assert.ok(customBeam && customBeam.status === 'measured' && Math.abs(customBeam.quantity - 72) < 1e-9);
   const customPosts = customMeasured.rows.find((r) => r.code === 'site.deck.framing.post.6x6_pt.ea');
@@ -1790,4 +1801,148 @@ test('Shared Utility Trench & Service Lines: General Utility Trench default, zer
   });
   const csvHeader = csv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
   assert.ok(csvHeader && csvHeader.split(',').length === 20);
+});
+
+
+test('Site Deck OBC Auto Beam Lines & Commercial Stock Cap: 27.21\' 2x10_pt deck ledger vs freestanding, Drop (+1.0\') vs Flush (0\') lap, manual override + Reset to Auto, 16\'/20\' cap & C.2/TIG CSV', () => {
+  // 20' width (along X) x 27.21' depth (along Y) deck
+  const commit = commitSiteDeck(
+    [],
+    rect(0, 0, 20, 27.21),
+    { ...DEFAULT_SITE_DRAFT_OPTIONS, deckPreset: 'pressure_treated_wood' },
+    nextId
+  );
+  let entities = commit.entities;
+  const deckId = commit.selectedIds[0];
+  const edges = getDeckChildEdges(entities, deckId);
+  // Classify top 20' edge (Edge 1) as Ledger -> joists run along Y (spanDepthFt = 27.21', runWidthFt = 20')
+  entities = setSiteDeckEdgePurpose(entities, edges[0].id, 'ledger');
+
+  // 1. Newly enabling framing initializes beamLineCountAuto: true -> 3 auto beam lines (requiredBays = ceil(27.21 / 13.0) = 3)
+  entities = updateSiteDeckFraming(entities, [deckId], {
+    includeFraming: true,
+    joistSize: '2x10_pt',
+    joistSpacingInches: 16,
+    beamSpec: '2ply_2x10_pt',
+    beamPlacement: 'drop',
+    postHeightFt: 3,
+    postSpacingFt: 8,
+  }).entities;
+
+  const deckEnt = () =>
+    entities.find((e) => e.id === deckId && e.kind === 'siteRegion') as Extract<
+      SiteEntity,
+      { kind: 'siteRegion' }
+    >;
+
+  const ledgerDropCalc = computeDeckFramingGeometry(deckEnt(), entities);
+  assert.equal(ledgerDropCalc.hasLedger, true);
+  assert.equal(ledgerDropCalc.requiredBays, 3);
+  assert.equal(ledgerDropCalc.autoBeamLineCount, 3);
+  assert.equal(ledgerDropCalc.effectiveBeamLines, 3);
+  assert.equal(ledgerDropCalc.bays, 3);
+  assert.ok(Math.abs(ledgerDropCalc.baySpanFt - 27.21 / 3) < 1e-6); // 9.07'
+  // Drop beam (+1.0' lap): 9.07 + 1.0 = 10.07' -> 12' Stock; 16 runs x 3 bays = 48 EA
+  assert.equal(ledgerDropCalc.stockLengthFt, 12);
+  assert.equal(ledgerDropCalc.joistCount, 48);
+  assert.ok(Math.abs(ledgerDropCalc.totalJoistLf - 16 * 27.21) < 1e-6);
+  assert.ok(Math.abs(ledgerDropCalc.beamPlyLf - 3 * 20 * 2) < 1e-6); // 120 LF
+  assert.equal(ledgerDropCalc.postCount, 12); // 3 beam lines x 4 posts/beam
+  assert.equal(ledgerDropCalc.obcAdvisory, null);
+
+  const groupedDrop = groupSiteTakeoff(measureSite('ws-site', entities).rows, entities);
+  assert.ok(groupedDrop.some((r) => r.specification === `2x10 PT Deck Joists · 12' Stock @ 16" O.C.`));
+
+  // 2. Switch to Flush Beam (0' lap): 9.07' -> 10' Stock (48 EA)
+  entities = updateSiteDeckFraming(entities, [deckId], { beamPlacement: 'flush' }).entities;
+  const ledgerFlushCalc = computeDeckFramingGeometry(deckEnt(), entities);
+  assert.equal(ledgerFlushCalc.stockLengthFt, 10);
+  assert.equal(ledgerFlushCalc.joistCount, 48);
+
+  // 3. Reclassify Ledger -> Open (Freestanding, explicit y_axis so span stays 27.21'):
+  //    autoBeamLineCount = requiredBays + 1 = 4 beam lines (3 bays, 4 x 20 x 2 = 160 LF beam, 16 posts)
+  entities = setSiteDeckEdgePurpose(entities, edges[0].id, 'open');
+  entities = updateSiteDeckFraming(entities, [deckId], {
+    joistOrientation: 'y_axis',
+    beamPlacement: 'drop',
+  }).entities;
+  const freeDropCalc = computeDeckFramingGeometry(deckEnt(), entities);
+  assert.equal(freeDropCalc.hasLedger, false);
+  assert.equal(freeDropCalc.autoBeamLineCount, 4);
+  assert.equal(freeDropCalc.effectiveBeamLines, 4);
+  assert.equal(freeDropCalc.bays, 3);
+  assert.equal(freeDropCalc.stockLengthFt, 12);
+  assert.equal(freeDropCalc.joistCount, 48);
+  assert.ok(Math.abs(freeDropCalc.beamPlyLf - 4 * 20 * 2) < 1e-6); // 160 LF
+  assert.equal(freeDropCalc.postCount, 16);
+  assert.equal(freeDropCalc.obcAdvisory, null);
+
+  // 4. Manual override to 2 beam lines freestanding (1 bay of 27.21' > 13.0' OBC max & > 16'/20' stock cap):
+  //    sets beamLineCountAuto: false, triggers non-blocking OBC advisory, and enforces 16' & 20' safety net
+  entities = updateSiteDeckFraming(entities, [deckId], { beamLineCount: 2 }).entities;
+  assert.equal(deckEnt().site?.deckFraming?.beamLineCountAuto, false);
+  const manual16 = computeDeckFramingGeometry(deckEnt(), entities, undefined, {
+    maxDimensionalJoistStockFt: 16,
+  });
+  assert.equal(manual16.effectiveBeamLines, 2);
+  assert.equal(manual16.bays, 1);
+  assert.equal(manual16.piecesPerRun, 2); // ceil(27.21 / 16) = 2 -> 13.605 + 1.0 = 14.605 -> 16' stock
+  assert.equal(manual16.stockLengthFt, 16);
+  assert.ok(manual16.obcAdvisory && /exceeds OBC max 13\.0'/.test(manual16.obcAdvisory));
+
+  const manual20 = computeDeckFramingGeometry(deckEnt(), entities, undefined, {
+    maxDimensionalJoistStockFt: 20,
+  });
+  assert.equal(manual20.piecesPerRun, 2); // ceil(27.21 / 20) = 2 -> 13.605 + 1.0 = 14.605 -> 16' stock (<= 20')
+  assert.ok(manual20.stockLengthFt <= 20);
+
+  // 5. Reset to Auto restores 4 beam lines freestanding and clears advisory
+  entities = updateSiteDeckFraming(entities, [deckId], { beamLineCountAuto: true }).entities;
+  assert.equal(deckEnt().site?.deckFraming?.beamLineCountAuto, true);
+  assert.equal(deckEnt().site?.deckFraming?.beamLineCount, 4);
+  const resetCalc = computeDeckFramingGeometry(deckEnt(), entities);
+  assert.equal(resetCalc.effectiveBeamLines, 4);
+  assert.equal(resetCalc.obcAdvisory, null);
+
+  // 6. Schema v3 round-trip with maxDimensionalJoistStockFt: 20 + C.2 Tier 2 pricing + 20-column TIG CSV
+  let doc = createProjectDocument(createBlankProject(), 'ws-floor');
+  doc = addWorkspace(doc, 'ws-site', 'Long Deck Site', 'site');
+  doc = replaceSpecialistEntities(doc, 'ws-site', entities);
+  doc = replaceTakeoffReporting(doc, {
+    purchasing: {
+      stockPresets: {
+        maxDimensionalJoistStockFt: 20,
+        confirmedPresets: { maxDimensionalJoistStockFt: true },
+      },
+    },
+  });
+  const roundTripped = deserializeProjectDocument(serializeProjectDocument(doc));
+  assert.equal(
+    roundTripped.takeoffReporting?.purchasing?.stockPresets?.maxDimensionalJoistStockFt,
+    20
+  );
+  const report = buildProjectTakeoffReport(roundTripped);
+  assert.ok(report.rows.every((r) => r.isMapped && !r.materialVariantKey.startsWith('unmapped::')));
+  const joistRow = report.rows.find((r) => r.catalogueKey === 'site.deck.framing.joists_count')!;
+  assert.equal(joistRow.measuredSubtotal, 48);
+  assert.equal(joistRow.specification, `2x10 PT Deck Joists · 12' Stock @ 16" O.C.`);
+
+  const pricingEntries: Record<string, { materialRate: number; unit: any; source: 'master_profile' }> = {};
+  for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
+    pricingEntries[v.materialVariantKey] = { materialRate: 28, unit: v.unit, source: 'master_profile' };
+  }
+  const pricing = evaluateTakeoffMaterialPricing(report.rows, { currency: 'CAD', entries: pricingEntries });
+  assert.equal(pricing.completeness, 'complete');
+  assert.equal(pricing.unpricedRowCount, 0);
+
+  const csv = generateTakeoffCsv({
+    report,
+    exportRows: report.rows,
+    totalVisibleRowCount: report.rows.length,
+    includePricing: true,
+    pricingSummary: pricing,
+    exportDateIso: '2027-01-02T10:00:00Z',
+  });
+  const csvHeader2 = csv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
+  assert.ok(csvHeader2 && csvHeader2.split(',').length === 20);
 });
