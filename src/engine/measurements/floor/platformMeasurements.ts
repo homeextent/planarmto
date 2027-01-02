@@ -22,7 +22,6 @@ import {
 import {
   DEFAULT_MAX_DIMENSIONAL_JOIST_STOCK_FT,
   getFloorDimensionalMaxSpanFt,
-  snapCommercialJoistStockFt,
   solveDimensionalJoistSpan,
   type DimensionalJoistMaxStockFt,
 } from '../joistSpanRules';
@@ -139,7 +138,7 @@ export interface FloorPlatformFramingComputation {
   baySpanFt: number;
   piecesPerRun: number;
   lapAllowanceFt: number;
-  stockLengthFt: number;
+  stockLengthFt: number | null;
   totalPieceCount: number;
   totalJoistLf: number;
   bearingBeamSpec: FloorPlatformBearingBeamSpec;
@@ -147,6 +146,13 @@ export interface FloorPlatformFramingComputation {
   beamPlyCount: number;
   beamPlyLf: number;
   obcAdvisory: string | null;
+  engineeredMemberLengthFt: number | null;
+  engineeredEquivalentPieceCount: number | null;
+  engineeredConfirmedPieceCount: number | null;
+}
+
+function formatFeetCompact(ft: number): string {
+  return Number.isInteger(ft) ? `${ft}'` : `${parseFloat(ft.toFixed(2))}'`;
 }
 
 /**
@@ -240,11 +246,32 @@ export function computeFloorPlatformFraming(
       beamPlyCount,
       beamPlyLf,
       obcAdvisory: solved.obcAdvisory,
+      engineeredMemberLengthFt: null,
+      engineeredEquivalentPieceCount: null,
+      engineeredConfirmedPieceCount: null,
     };
   }
 
   // Engineered systems (`i_joist`, `floor_truss`) are exempt from dimensional stock caps & OBC splitting
-  const stockLengthFt = snapCommercialJoistStockFt(shortSpan);
+  const totalJoistLf = joistRunCount * shortSpan;
+  const engineeredMemberLengthFt =
+    typeof platform.engineeredMemberLengthFt === 'number' &&
+    Number.isFinite(platform.engineeredMemberLengthFt) &&
+    platform.engineeredMemberLengthFt > 0
+      ? platform.engineeredMemberLengthFt
+      : null;
+  const engineeredEquivalentPieceCount =
+    engineeredMemberLengthFt !== null && totalJoistLf > 0
+      ? Math.ceil(totalJoistLf / engineeredMemberLengthFt - 1e-9)
+      : null;
+  const engineeredConfirmedPieceCount =
+    engineeredMemberLengthFt !== null &&
+    typeof platform.engineeredConfirmedPieceCount === 'number' &&
+    Number.isSafeInteger(platform.engineeredConfirmedPieceCount) &&
+    platform.engineeredConfirmedPieceCount >= 1
+      ? platform.engineeredConfirmedPieceCount
+      : null;
+
   return {
     isDimensional: false,
     shortSpan,
@@ -264,14 +291,17 @@ export function computeFloorPlatformFraming(
     baySpanFt: shortSpan,
     piecesPerRun: 1,
     lapAllowanceFt: 0,
-    stockLengthFt,
+    stockLengthFt: null,
     totalPieceCount: joistRunCount,
-    totalJoistLf: joistRunCount * shortSpan,
+    totalJoistLf,
     bearingBeamSpec: 'none',
     bearingBeamPlacement,
     beamPlyCount: 0,
     beamPlyLf: 0,
     obcAdvisory: null,
+    engineeredMemberLengthFt,
+    engineeredEquivalentPieceCount,
+    engineeredConfirmedPieceCount,
   };
 }
 
@@ -413,9 +443,7 @@ export function measureFloorPlatform(
         specification: subfloorSpec,
       });
 
-      // Family 02: Bounded Joist Piece Count (EA) & Total Linear Footage (LF)
-      const joistCount = framingCalc.totalPieceCount;
-      const stockLengthFt = framingCalc.stockLengthFt;
+      // Family 02: Floor Framing — Dimensional (primary EA + secondary LF) vs Engineered (primary LF + informational EA)
       const totalJoistLf = framingCalc.totalJoistLf;
       const systemLabel = FRAMING_SYSTEM_LABELS[platform.system];
       const framingDepth = resolvePlatformFramingDepth(platform);
@@ -429,51 +457,156 @@ export function measureFloorPlatform(
           ? `${framingDepth.depthLabel} ${systemLabel}`
           : `${systemLabel} (Depth Unspecified)`
         : systemLabel;
-      const joistSpec = `${joistMemberLabel} · ${stockLengthFt}' Stock @ ${spacingIn}" O.C.`;
-      const joistCountBasis =
-        framingCalc.piecesPerRun > 1
-          ? `short-span convention: (ceil(${longRun.toFixed(2)}' / ${spacingIn}") + 1) × ${framingCalc.piecesPerRun} pcs/run (${framingCalc.bays} bay(s), ${framingCalc.baySpanFt.toFixed(2)}' bay + ${framingCalc.lapAllowanceFt.toFixed(1)}' lap -> ${stockLengthFt}' stock, max ${framingCalc.maxStockLengthFt}')`
-          : `short-span convention: ceil(${longRun.toFixed(2)}' / ${spacingIn}") + 1; span ${shortSpan.toFixed(2)}' -> ${stockLengthFt}' stock`;
 
-      const joistCountCode = 'floor.platform.joists.count';
-      rows.push({
-        workspaceId,
-        elementId: shell.id,
-        entityType: 'shell',
-        shellId: shell.id,
-        physicalId: `platform:${shell.id}`,
-        assemblyId: `platform:joists_count:${platform.system}:${depthAssemblyToken}:${stockLengthFt}:${spacingIn}`,
-        code: joistCountCode,
-        categoryId: resolveCategoryId('02_floor_framing', joistCountCode),
-        unit: 'EA',
-        basis: joistCountBasis,
-        source,
-        status: 'measured',
-        quantity: joistCount,
-        family: '02_floor_framing',
-        label: 'Floor Joists',
-        specification: joistSpec,
-      });
+      if (isEngineered) {
+        const engineeredSpec = `${joistMemberLabel} @ ${spacingIn}" O.C.`;
+        const engineeredLfCode =
+          platform.system === 'i_joist'
+            ? 'floor.platform.joists.i_joist.lf'
+            : 'floor.platform.joists.floor_truss.lf';
+        const engineeredLfLabel =
+          platform.system === 'i_joist' ? 'Engineered I-Joists' : 'Engineered Floor Trusses';
 
-      const joistLfCode = 'floor.platform.joists.lf';
-      rows.push({
-        workspaceId,
-        elementId: shell.id,
-        entityType: 'shell',
-        shellId: shell.id,
-        physicalId: `platform:${shell.id}`,
-        assemblyId: `platform:joists_lf:${platform.system}:${depthAssemblyToken}:${stockLengthFt}:${spacingIn}`,
-        code: joistLfCode,
-        categoryId: resolveCategoryId('02_floor_framing', joistLfCode),
-        unit: 'LF',
-        basis: `${framingCalc.joistRunCount} joist runs × ${shortSpan.toFixed(2)}' short span`,
-        source,
-        status: 'measured',
-        quantity: totalJoistLf,
-        family: '02_floor_framing',
-        label: 'Floor Joists (Total LF)',
-        specification: joistSpec,
-      });
+        rows.push({
+          workspaceId,
+          elementId: shell.id,
+          entityType: 'shell',
+          shellId: shell.id,
+          physicalId: `platform:${shell.id}`,
+          assemblyId: `platform:joists_engineered_lf:${platform.system}:${depthAssemblyToken}:${spacingIn}`,
+          code: engineeredLfCode,
+          categoryId: resolveCategoryId('02_floor_framing', engineeredLfCode),
+          unit: 'LF',
+          basis: `${framingCalc.joistRunCount} runs × ${shortSpan.toFixed(2)}' short span (${spacingIn}" O.C.)`,
+          source,
+          status: 'measured',
+          quantity: totalJoistLf,
+          family: '02_floor_framing',
+          label: engineeredLfLabel,
+          specification: engineeredSpec,
+        });
+
+        const engCountCode = 'floor.platform.joists.engineered.count';
+        rows.push({
+          workspaceId,
+          elementId: shell.id,
+          entityType: 'shell',
+          shellId: shell.id,
+          physicalId: `platform:${shell.id}`,
+          assemblyId: `platform:joists_engineered_count:${platform.system}:${depthAssemblyToken}:${spacingIn}`,
+          code: engCountCode,
+          categoryId: resolveCategoryId('02_floor_framing', engCountCode),
+          unit: 'EA',
+          basis: `Geometric run count: ceil(${longRun.toFixed(2)}' / ${spacingIn}") + 1 across ${shortSpan.toFixed(2)}' span (non-additive; primary takeoff is total LF)`,
+          source,
+          status: 'measured',
+          quantity: framingCalc.joistRunCount,
+          family: '02_floor_framing',
+          label:
+            platform.system === 'i_joist'
+              ? 'Engineered I-Joist Runs (Reference)'
+              : 'Floor Truss Runs (Reference)',
+          specification: `${joistMemberLabel} @ ${spacingIn}" O.C. (${shortSpan.toFixed(2)}' span)`,
+          informational: true,
+        });
+
+        if (framingCalc.engineeredMemberLengthFt !== null) {
+          const lenLabel = formatFeetCompact(framingCalc.engineeredMemberLengthFt);
+          if (framingCalc.engineeredConfirmedPieceCount !== null) {
+            const confirmedCode = 'floor.platform.joists.engineered.confirmed.count';
+            const confirmedRefLf =
+              framingCalc.engineeredConfirmedPieceCount * framingCalc.engineeredMemberLengthFt;
+            rows.push({
+              workspaceId,
+              elementId: shell.id,
+              entityType: 'shell',
+              shellId: shell.id,
+              physicalId: `platform:${shell.id}`,
+              assemblyId: `platform:joists_engineered_confirmed:${platform.system}:${depthAssemblyToken}:${framingCalc.engineeredMemberLengthFt}`,
+              code: confirmedCode,
+              categoryId: resolveCategoryId('02_floor_framing', confirmedCode),
+              unit: 'EA',
+              basis: `Confirmed shop-drawing schedule: ${framingCalc.engineeredConfirmedPieceCount} EA × ${lenLabel} (${confirmedRefLf.toFixed(2)} LF ref); spacing-derived equivalent: ${framingCalc.engineeredEquivalentPieceCount ?? 0} EA (non-additive alongside primary LF)`,
+              source,
+              status: 'measured',
+              quantity: framingCalc.engineeredConfirmedPieceCount,
+              family: '02_floor_framing',
+              label: 'Confirmed Shop-Drawing Schedule (Reference)',
+              specification: `${joistMemberLabel} · ${lenLabel} Confirmed Pieces`,
+              informational: true,
+            });
+          } else if (framingCalc.engineeredEquivalentPieceCount !== null) {
+            const layoutCode = 'floor.platform.joists.engineered.layout.count';
+            rows.push({
+              workspaceId,
+              elementId: shell.id,
+              entityType: 'shell',
+              shellId: shell.id,
+              physicalId: `platform:${shell.id}`,
+              assemblyId: `platform:joists_engineered_layout:${platform.system}:${depthAssemblyToken}:${framingCalc.engineeredMemberLengthFt}`,
+              code: layoutCode,
+              categoryId: resolveCategoryId('02_floor_framing', layoutCode),
+              unit: 'EA',
+              basis: `Spacing-derived equivalent: ceil(${totalJoistLf.toFixed(2)} LF / ${lenLabel}) = ${framingCalc.engineeredEquivalentPieceCount} EA (non-additive alongside primary LF)`,
+              source,
+              status: 'measured',
+              quantity: framingCalc.engineeredEquivalentPieceCount,
+              family: '02_floor_framing',
+              label: 'Engineered Member Equivalent Pieces (Reference)',
+              specification: `${joistMemberLabel} · ${lenLabel} Member Length`,
+              informational: true,
+            });
+          }
+        }
+      } else {
+        const joistCount = framingCalc.totalPieceCount;
+        const stockLengthFt = framingCalc.stockLengthFt ?? 0;
+        const joistSpec = `${joistMemberLabel} · ${stockLengthFt}' Stock @ ${spacingIn}" O.C.`;
+        const joistCountBasis =
+          framingCalc.piecesPerRun > 1
+            ? `short-span convention: (ceil(${longRun.toFixed(2)}' / ${spacingIn}") + 1) × ${framingCalc.piecesPerRun} pcs/run (${framingCalc.bays} bay(s), ${framingCalc.baySpanFt.toFixed(2)}' bay + ${framingCalc.lapAllowanceFt.toFixed(1)}' lap -> ${stockLengthFt}' stock, max ${framingCalc.maxStockLengthFt}')`
+            : `short-span convention: ceil(${longRun.toFixed(2)}' / ${spacingIn}") + 1; span ${shortSpan.toFixed(2)}' -> ${stockLengthFt}' stock`;
+
+        const joistCountCode = 'floor.platform.joists.count';
+        rows.push({
+          workspaceId,
+          elementId: shell.id,
+          entityType: 'shell',
+          shellId: shell.id,
+          physicalId: `platform:${shell.id}`,
+          assemblyId: `platform:joists_count:${platform.system}:${depthAssemblyToken}:${stockLengthFt}:${spacingIn}`,
+          code: joistCountCode,
+          categoryId: resolveCategoryId('02_floor_framing', joistCountCode),
+          unit: 'EA',
+          basis: joistCountBasis,
+          source,
+          status: 'measured',
+          quantity: joistCount,
+          family: '02_floor_framing',
+          label: 'Floor Joists',
+          specification: joistSpec,
+        });
+
+        const joistLfCode = 'floor.platform.joists.lf';
+        rows.push({
+          workspaceId,
+          elementId: shell.id,
+          entityType: 'shell',
+          shellId: shell.id,
+          physicalId: `platform:${shell.id}`,
+          assemblyId: `platform:joists_lf:${platform.system}:${depthAssemblyToken}:${stockLengthFt}:${spacingIn}`,
+          code: joistLfCode,
+          categoryId: resolveCategoryId('02_floor_framing', joistLfCode),
+          unit: 'LF',
+          basis: `${framingCalc.joistRunCount} joist runs × ${shortSpan.toFixed(2)}' short span`,
+          source,
+          status: 'measured',
+          quantity: totalJoistLf,
+          family: '02_floor_framing',
+          label: 'Floor Joists (Total LF)',
+          specification: joistSpec,
+        });
+      }
 
       // Family 05B (Opt-In): Platform Intermediate Support Beam LF (independent of standalone Beam Segment stamps)
       if (

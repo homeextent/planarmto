@@ -407,6 +407,24 @@ function validateFloorPlatformAdditiveFields(platform: unknown): void {
       'invalid floor platform bearingBeamPlacement'
     );
   }
+  if (platform.engineeredMemberLengthFt !== undefined) {
+    requireValue(
+      typeof platform.engineeredMemberLengthFt === 'number' &&
+        Number.isFinite(platform.engineeredMemberLengthFt) &&
+        platform.engineeredMemberLengthFt > 0 &&
+        platform.engineeredMemberLengthFt <= 120,
+      'invalid floor platform engineeredMemberLengthFt'
+    );
+  }
+  if (platform.engineeredConfirmedPieceCount !== undefined) {
+    requireValue(
+      typeof platform.engineeredConfirmedPieceCount === 'number' &&
+        Number.isSafeInteger(platform.engineeredConfirmedPieceCount) &&
+        platform.engineeredConfirmedPieceCount >= 1 &&
+        platform.engineeredConfirmedPieceCount <= 10000,
+      'invalid floor platform engineeredConfirmedPieceCount'
+    );
+  }
 }
 function validateDocument(value: unknown): asserts value is ProjectDocument {
   requireValue(record(value) && value.schemaVersion === 3, 'unsupported schema version');

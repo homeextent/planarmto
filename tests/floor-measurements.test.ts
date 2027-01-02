@@ -1514,18 +1514,25 @@ test('RIM-ENV-R1 Test A: Conventional 2x10 (9-1/4") and 2x12 (11-1/4") automatic
   assert.ok(singleWall.measuredGroups.find((g) => g.code === 'floor.wall.exterior.sheathing.sf'));
 });
 
-test('RIM-ENV-R1 Test B: Engineered I-Joist and Floor Truss preserve structural counts with Depth Unspecified until confirmed, then resolve structural specs & rim-band SF', () => {
+test('RIM-ENV-R1 Test B: Engineered I-Joist and Floor Truss preserve primary LF & informational EA run counts with Depth Unspecified until confirmed, then resolve structural specs & rim-band SF', () => {
   const state = makeClosed20x15ExteriorShell();
   state.floorPlatform = { system: 'i_joist', subfloor: 'osb_34_tg', joistSpacingInches: 16, rimBoard: true };
 
-  // Unconfirmed depth: structural joists/rim board still measure with Depth Unspecified; rim-band envelope is unquantified
+  // Unconfirmed depth: engineered joists emit primary LF + informational EA run count with Depth Unspecified; rim-band envelope is unquantified
   const unconfirmed = measureFloor('floor-rim-ijoist-unconfirmed', state);
   validateContributionSet(unconfirmed.rows);
-  const unconfJoists = unconfirmed.measuredGroups.find((g) => g.code === 'floor.platform.joists.count');
+  const unconfJoistsLf = unconfirmed.measuredGroups.find((g) => g.code === 'floor.platform.joists.i_joist.lf');
+  const unconfJoistRuns = unconfirmed.informationalGroups.find(
+    (g) => g.code === 'floor.platform.joists.engineered.count'
+  );
   const unconfRim = unconfirmed.measuredGroups.find((g) => g.code === 'floor.platform.rim_board.lf');
-  assert.ok(unconfJoists && unconfRim);
-  assert.equal(unconfJoists.quantity, 16);
-  assert.match(unconfJoists.specification, /Engineered I-Joist \(Depth Unspecified\)/);
+  assert.ok(unconfJoistsLf && unconfJoistRuns && unconfRim);
+  assert.equal(unconfirmed.measuredGroups.find((g) => g.code === 'floor.platform.joists.count'), undefined);
+  assert.ok(Math.abs(unconfJoistsLf.quantity - 240) < 1e-6);
+  assert.equal(unconfJoistsLf.specification, 'Engineered I-Joist (Depth Unspecified) @ 16" O.C.');
+  assert.equal(unconfJoistsLf.specification.includes('Stock'), false);
+  assert.equal(unconfJoistRuns.quantity, 16);
+  assert.equal(unconfJoistRuns.informational, true);
   assert.equal(unconfRim.specification, '1-1/8" Rim Board (Depth Unspecified)');
   assert.equal(
     unconfirmed.measuredGroups.find((g) => g.code === 'floor.platform.rim_envelope.sheathing.sf'),
@@ -1537,13 +1544,13 @@ test('RIM-ENV-R1 Test B: Engineered I-Joist and Floor Truss preserve structural 
     )
   );
 
-  // Confirm 11-7/8" depth -> resolves structural specs and rim-band SF
+  // Confirm 11-7/8" depth -> resolves structural specs and rim-band SF (zero arbitrary stock text)
   state.floorPlatform.framingDepthInches = 11.875;
   const confirmed = measureFloor('floor-rim-ijoist-confirmed', state);
   validateContributionSet(confirmed.rows);
   assert.equal(
-    confirmed.measuredGroups.find((g) => g.code === 'floor.platform.joists.count')?.specification,
-    '11-7/8" Engineered I-Joist · 16\' Stock @ 16" O.C.'
+    confirmed.measuredGroups.find((g) => g.code === 'floor.platform.joists.i_joist.lf')?.specification,
+    '11-7/8" Engineered I-Joist @ 16" O.C.'
   );
   assert.equal(
     confirmed.measuredGroups.find((g) => g.code === 'floor.platform.rim_board.lf')?.specification,
@@ -1568,9 +1575,13 @@ test('RIM-ENV-R1 Test B: Engineered I-Joist and Floor Truss preserve structural 
   };
   const trussRes = measureFloor('floor-rim-truss', state);
   validateContributionSet(trussRes.rows);
-  assert.match(
-    trussRes.measuredGroups.find((g) => g.code === 'floor.platform.joists.count')?.specification ?? '',
-    /^16" Floor Truss/
+  const trussLf = trussRes.measuredGroups.find((g) => g.code === 'floor.platform.joists.floor_truss.lf');
+  assert.ok(trussLf);
+  assert.equal(trussLf.specification, '16" Floor Truss @ 16" O.C.');
+  assert.ok(Math.abs(trussLf.quantity - 240) < 1e-6);
+  assert.equal(
+    trussRes.informationalGroups.find((g) => g.code === 'floor.platform.joists.engineered.count')?.quantity,
+    16
   );
   assert.ok(
     Math.abs(
@@ -2810,7 +2821,8 @@ test('Dimensional Joist Stock Cap & OBC Auto Bearing Lines: 32\'-4" Floor 2x10_s
   assert.equal(override20.stockLengthFt, 18);
   assert.ok(override20.stockLengthFt <= 20);
 
-  // 3. Engineered systems (`i_joist` and `floor_truss`) remain exempt from 16' dimensional cap and OBC splitting
+  // 3. Engineered systems (`i_joist` and `floor_truss`) remain exempt from 16' dimensional cap and OBC splitting,
+  //    emit primary LF with zero fabricated stock text, and route run counts + optional layout inputs as informational EA.
   state32.floorPlatform = {
     system: 'i_joist',
     subfloor: 'osb_34_tg',
@@ -2818,22 +2830,75 @@ test('Dimensional Joist Stock Cap & OBC Auto Bearing Lines: 32\'-4" Floor 2x10_s
     rimBoard: true,
     framingDepthInches: 14,
   };
+  const calcIJoist = computeFloorPlatformFraming(res32.shell, state32.floorPlatform);
+  assert.equal(calcIJoist.stockLengthFt, null);
+  assert.equal(calcIJoist.effectiveInteriorBeams, 0);
   const resIJoist = measureFloor('flr-ijoist-32', state32);
-  const iJoistRow = resIJoist.measuredGroups.find((g) => g.code === 'floor.platform.joists.count')!;
-  assert.equal(iJoistRow.quantity, 31);
-  assert.equal(iJoistRow.specification, '14" Engineered I-Joist · 34\' Stock @ 16" O.C.');
+  const iJoistRow = resIJoist.measuredGroups.find((g) => g.code === 'floor.platform.joists.i_joist.lf')!;
+  const iJoistRunInfo = resIJoist.informationalGroups.find(
+    (g) => g.code === 'floor.platform.joists.engineered.count'
+  )!;
+  assert.ok(Math.abs(iJoistRow.quantity - 31 * span32_4) < 1e-6);
+  assert.equal(iJoistRow.specification, '14" Engineered I-Joist @ 16" O.C.');
+  assert.equal(iJoistRow.specification.includes('Stock'), false);
+  assert.equal(iJoistRunInfo.quantity, 31);
+  assert.equal(iJoistRunInfo.informational, true);
 
+  // Opt-in engineered member length (20') -> spacing-derived equivalent piece count ceil(1002.3333 / 20) = 51 EA;
+  // changing spacing to 24" O.C. recalculates total LF (21 * 32.3333 = 679.0 LF) -> ceil(679 / 20) = 34 EA without inventing bearing walls.
+  state32.floorPlatform = {
+    ...state32.floorPlatform,
+    engineeredMemberLengthFt: 20,
+  };
+  const resIJoistLayout16 = measureFloor('flr-ijoist-layout-16', state32);
+  const layoutInfo16 = resIJoistLayout16.informationalGroups.find(
+    (g) => g.code === 'floor.platform.joists.engineered.layout.count'
+  )!;
+  assert.equal(layoutInfo16.quantity, 51);
+  assert.equal(layoutInfo16.informational, true);
+
+  state32.floorPlatform = {
+    ...state32.floorPlatform,
+    joistSpacingInches: 24,
+  };
+  const calcIJoist24 = computeFloorPlatformFraming(res32.shell, state32.floorPlatform);
+  assert.equal(calcIJoist24.effectiveInteriorBeams, 0);
+  assert.equal(calcIJoist24.engineeredEquivalentPieceCount, 34);
+  const resIJoistLayout24 = measureFloor('flr-ijoist-layout-24', state32);
+  assert.equal(
+    resIJoistLayout24.informationalGroups.find((g) => g.code === 'floor.platform.joists.engineered.layout.count')
+      ?.quantity,
+    34
+  );
+
+  // Opt-in confirmed supplier shop-drawing piece count alongside member length -> informational confirmed schedule, zero double-counting in measuredGroups
   state32.floorPlatform = {
     system: 'floor_truss',
     subfloor: 'osb_34_tg',
     joistSpacingInches: 16,
     rimBoard: true,
     framingDepthInches: 16,
+    engineeredMemberLengthFt: 32.5,
+    engineeredConfirmedPieceCount: 33,
   };
   const resTruss = measureFloor('flr-truss-32', state32);
-  const trussRow = resTruss.measuredGroups.find((g) => g.code === 'floor.platform.joists.count')!;
-  assert.equal(trussRow.quantity, 31);
-  assert.equal(trussRow.specification, '16" Floor Truss · 34\' Stock @ 16" O.C.');
+  const trussRow = resTruss.measuredGroups.find((g) => g.code === 'floor.platform.joists.floor_truss.lf')!;
+  const trussRunInfo = resTruss.informationalGroups.find(
+    (g) => g.code === 'floor.platform.joists.engineered.count'
+  )!;
+  const trussConfirmedInfo = resTruss.informationalGroups.find(
+    (g) => g.code === 'floor.platform.joists.engineered.confirmed.count'
+  )!;
+  assert.ok(Math.abs(trussRow.quantity - 31 * span32_4) < 1e-6);
+  assert.equal(trussRow.specification, '16" Floor Truss @ 16" O.C.');
+  assert.equal(trussRow.specification.includes('Stock'), false);
+  assert.equal(trussRunInfo.quantity, 31);
+  assert.equal(trussConfirmedInfo.quantity, 33);
+  assert.equal(trussConfirmedInfo.informational, true);
+  assert.equal(
+    resTruss.measuredGroups.filter((g) => g.code.startsWith('floor.platform.joists.')).length,
+    1
+  );
 
   // 4. Opt-in Floor platform support beam LF emits cleanly and remains independent of standalone Beam Segment stamps
   state32.floorPlatform = {

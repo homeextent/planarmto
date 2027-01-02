@@ -24,7 +24,9 @@ import {
   validateMasterMaterialCatalogue,
 } from '../src/engine/reporting/masterCatalogueStorage';
 import {
+  buildCanonicalMasterCsvRows,
   exportMaterialCatalogueCsv,
+  parseCsvRecords,
   previewMaterialCatalogueCsvImport,
 } from '../src/engine/reporting/materialCsvExchange';
 import {
@@ -1315,33 +1317,33 @@ test('Floor structural beam variants (indices 213..216) & Engineered Floor Truss
       expectedIndex: undefined,
     },
     {
-      // Step 2b fallback (without sourceProvenance) for floor_truss confirmed & unspecified depth + i_joist
+      // Deterministic LF Tier 2 routing for floor_truss confirmed & unspecified depth + i_joist
       row: {
-        materialVariantKey: 'lumber.floor_joists_count::16" floor truss · 20\' stock @ 16" o.c.::standard::floor platform joists (pre-counted pieces)::EA',
-        catalogueKey: 'lumber.floor_joists_count',
-        specification: '16" Floor Truss · 20\' Stock @ 16" O.C.',
-        pricingBasisUnit: 'EA',
-        sourceProvenance: [{ specialistCode: 'floor.platform.joists.count' }],
+        materialVariantKey: 'lumber.floor_joists_truss::16" floor truss @ 16" o.c.::standard::engineered floor trusses (linear)::LF',
+        catalogueKey: 'lumber.floor_joists_truss',
+        specification: '16" Floor Truss @ 16" O.C.',
+        pricingBasisUnit: 'LF',
+        sourceProvenance: [{ specialistCode: 'floor.platform.joists.floor_truss.lf' }],
       },
       expectedIndex: 217,
     },
     {
       row: {
-        materialVariantKey: 'lumber.floor_joists_count::floor truss (depth unspecified) · 20\' stock @ 16" o.c.::standard::floor platform joists (pre-counted pieces)::EA',
-        catalogueKey: 'lumber.floor_joists_count',
-        specification: 'Floor Truss (Depth Unspecified) · 20\' Stock @ 16" O.C.',
-        pricingBasisUnit: 'EA',
-        sourceProvenance: [{ specialistCode: 'floor.platform.joists.count' }],
+        materialVariantKey: 'lumber.floor_joists_truss::floor truss (depth unspecified) @ 16" o.c.::standard::engineered floor trusses (linear)::LF',
+        catalogueKey: 'lumber.floor_joists_truss',
+        specification: 'Floor Truss (Depth Unspecified) @ 16" O.C.',
+        pricingBasisUnit: 'LF',
+        sourceProvenance: [{ specialistCode: 'floor.platform.joists.floor_truss.lf' }],
       },
       expectedIndex: 217,
     },
     {
       row: {
-        materialVariantKey: 'lumber.floor_joists_count::11-7/8" engineered i-joist · 20\' stock @ 16" o.c.::standard::floor platform joists (pre-counted pieces)::EA',
-        catalogueKey: 'lumber.floor_joists_count',
-        specification: '11-7/8" Engineered I-Joist · 20\' Stock @ 16" O.C.',
-        pricingBasisUnit: 'EA',
-        sourceProvenance: [{ specialistCode: 'floor.platform.joists.count' }],
+        materialVariantKey: 'lumber.floor_joists_i_joist::11-7/8" engineered i-joist @ 16" o.c.::standard::engineered floor i-joists (linear)::LF',
+        catalogueKey: 'lumber.floor_joists_i_joist',
+        specification: '11-7/8" Engineered I-Joist @ 16" O.C.',
+        pricingBasisUnit: 'LF',
+        sourceProvenance: [{ specialistCode: 'floor.platform.joists.i_joist.lf' }],
       },
       expectedIndex: 4,
     },
@@ -1410,8 +1412,22 @@ test('Floor structural beam variants (indices 213..216) & Engineered Floor Truss
   const b2x12Row = baseReport.rows.find((r) => r.specification === '2x12 SPF Structural Beam (3-Ply)')!;
   const lvl2Row = baseReport.rows.find((r) => r.specification === '1-3/4" LVL Structural Beam (2-Ply)')!;
   const lvl3Row = baseReport.rows.find((r) => r.specification === '1-3/4" LVL Structural Beam (3-Ply)')!;
-  const trussRow = baseReport.rows.find((r) => r.catalogueKey === 'lumber.floor_joists_count')!;
-  assert.ok(steelRow && glulamRow && b2x10Row && b2x12Row && lvl2Row && lvl3Row && trussRow);
+  const trussRow = baseReport.rows.find((r) => r.catalogueKey === 'lumber.floor_joists_truss')!;
+  const trussRunInfo = baseReport.informationalRows.find((r) =>
+    r.specialistCodes.includes('floor.platform.joists.engineered.count')
+  )!;
+  assert.ok(steelRow && glulamRow && b2x10Row && b2x12Row && lvl2Row && lvl3Row && trussRow && trussRunInfo);
+
+  // Floor Trusses emit primary LF with 0% default waste (discrete_count_no_default_waste) and informational EA run count
+  assert.equal(trussRow.measurementUnit, 'LF');
+  assert.equal(trussRow.pricingBasisUnit, 'LF');
+  assert.equal(trussRow.wasteConversionPolicy, 'discrete_count_no_default_waste');
+  assert.equal(trussRow.suggestedWastePercent, 0);
+  assert.equal(trussRow.wastePercent, 0);
+  assert.equal(trussRow.wasteSource, 'none');
+  assert.equal(trussRow.adjustedQuantity, trussRow.authoritativeQuantity);
+  assert.equal(trussRunInfo.unit, 'EA');
+  assert.equal(trussRunInfo.quantity, 19); // ceil(24 / (16/12)) + 1 = 19 runs
 
   // W8 Steel defaults to 0% waste (discrete_count_no_default_waste) while lumber/engineered wood beams default to 5%
   assert.equal(steelRow.tradePackageId, 'lumber_framing');
@@ -1426,7 +1442,7 @@ test('Floor structural beam variants (indices 213..216) & Engineered Floor Truss
   assert.equal(glulamRow.wastePercent, 5);
   assert.equal(b2x10Row.wastePercent, 5);
 
-  // Applying a Lumber & Framing trade-level waste override (10%) does NOT inflate W8 Steel I-Beam,
+  // Applying a Lumber & Framing trade-level waste override (10%) does NOT inflate W8 Steel I-Beam or Floor Trusses,
   // while an explicit per-row override still applies cleanly with no pre-counted warning.
   const withTradeWaste = replaceTakeoffReporting(doc, {
     purchasing: {
@@ -1435,35 +1451,46 @@ test('Floor structural beam variants (indices 213..216) & Engineered Floor Truss
   });
   const tradeReport = buildProjectTakeoffReport(withTradeWaste, { scopeMode: 'project' });
   const steelAfterTrade = tradeReport.rows.find((r) => r.materialVariantKey === steelRow.materialVariantKey)!;
+  const trussAfterTrade = tradeReport.rows.find((r) => r.materialVariantKey === trussRow.materialVariantKey)!;
   const glulamAfterTrade = tradeReport.rows.find((r) => r.materialVariantKey === glulamRow.materialVariantKey)!;
   assert.equal(steelAfterTrade.wastePercent, 0);
   assert.equal(steelAfterTrade.wasteSource, 'none');
+  assert.equal(trussAfterTrade.wastePercent, 0);
+  assert.equal(trussAfterTrade.wasteSource, 'none');
   assert.equal(glulamAfterTrade.wastePercent, 10);
   assert.equal(glulamAfterTrade.wasteSource, 'trade_override');
 
   const withRowOverride = replaceTakeoffReporting(doc, {
     purchasing: {
       tradeWasteOverrides: { lumber_framing: 10 },
-      rowWasteOverrides: { [steelRow.materialVariantKey]: 3 },
+      rowWasteOverrides: {
+        [steelRow.materialVariantKey]: 3,
+        [trussRow.materialVariantKey]: 2,
+      },
     },
   });
   const rowOverrideReport = buildProjectTakeoffReport(withRowOverride, { scopeMode: 'project' });
   const steelAfterRow = rowOverrideReport.rows.find((r) => r.materialVariantKey === steelRow.materialVariantKey)!;
+  const trussAfterRow = rowOverrideReport.rows.find((r) => r.materialVariantKey === trussRow.materialVariantKey)!;
   assert.equal(steelAfterRow.wastePercent, 3);
   assert.equal(steelAfterRow.wasteSource, 'row_override');
   assert.equal(steelAfterRow.overrideOnPreCountedWarning, false);
+  assert.equal(trussAfterRow.wastePercent, 2);
+  assert.equal(trussAfterRow.wasteSource, 'row_override');
+  assert.equal(trussAfterRow.overrideOnPreCountedWarning, false);
 
   // Distinct per-material rates verify each beam & floor_truss resolves to its own canonical variant (never LVL fallback)
   const distinctRates: Record<string, { materialRate: number; unit: (typeof STANDARD_MATERIAL_CATALOGUE_VARIANTS)[number]['unit']; source: 'csv_import' }> = {};
   for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
     distinctRates[v.materialVariantKey] = { materialRate: 10, unit: v.unit, source: 'csv_import' };
   }
+  distinctRates[STANDARD_MATERIAL_CATALOGUE_VARIANTS[4].materialVariantKey].materialRate = 6.75; // I-Joist LF
   distinctRates[STANDARD_MATERIAL_CATALOGUE_VARIANTS[13].materialVariantKey].materialRate = 18; // LVL
   distinctRates[STANDARD_MATERIAL_CATALOGUE_VARIANTS[213].materialVariantKey].materialRate = 4.5; // 2x10
   distinctRates[STANDARD_MATERIAL_CATALOGUE_VARIANTS[214].materialVariantKey].materialRate = 6.25; // 2x12
   distinctRates[STANDARD_MATERIAL_CATALOGUE_VARIANTS[215].materialVariantKey].materialRate = 95; // W8 Steel
   distinctRates[STANDARD_MATERIAL_CATALOGUE_VARIANTS[216].materialVariantKey].materialRate = 42; // Glulam
-  distinctRates[STANDARD_MATERIAL_CATALOGUE_VARIANTS[217].materialVariantKey].materialRate = 165; // Floor Trusses
+  distinctRates[STANDARD_MATERIAL_CATALOGUE_VARIANTS[217].materialVariantKey].materialRate = 8.5; // Floor Trusses LF
 
   const pricing = evaluateTakeoffMaterialPricing(baseReport.rows, { currency: 'CAD', entries: distinctRates });
   assert.equal(pricing.completeness, 'complete');
@@ -1475,11 +1502,142 @@ test('Floor structural beam variants (indices 213..216) & Engineered Floor Truss
   assert.equal(pricing.byVariantKey[steelRow.materialVariantKey]?.materialRate, 95);
   assert.equal(pricing.byVariantKey[steelRow.materialVariantKey]?.estimatedMaterialValue, 12 * 95); // 0% waste
   assert.equal(pricing.byVariantKey[glulamRow.materialVariantKey]?.materialRate, 42);
-  assert.equal(pricing.byVariantKey[trussRow.materialVariantKey]?.materialRate, 165);
+  assert.equal(pricing.byVariantKey[trussRow.materialVariantKey]?.materialRate, 8.5);
+  assert.ok(
+    Math.abs(
+      (pricing.byVariantKey[trussRow.materialVariantKey]?.estimatedMaterialValue ?? 0) - 380 * 8.5
+    ) < 1e-6
+  ); // 19 runs * 20' = 380 LF @ 0% waste
   assert.equal(
     pricing.byVariantKey[trussRow.materialVariantKey]?.resolvedFromVariantKey,
     STANDARD_MATERIAL_CATALOGUE_VARIANTS[217].materialVariantKey
   );
+
+  // 3. Engineered I-Joist end-to-end: primary LF with 5% default waste (inherits trade override), index 4 Tier 2 pricing,
+  //    and optional engineered layout / confirmed piece schedule strictly in informationalRows (zero double-counting).
+  const iJoistDoc = updateWorkspaceView(doc, 'floor-1', {
+    ...workspaceFloorplan(doc, 'floor-1'),
+    floorPlatform: {
+      system: 'i_joist',
+      framingDepthInches: 11.875,
+      subfloor: 'osb_34_tg',
+      joistSpacingInches: 16,
+      rimBoard: true,
+      engineeredMemberLengthFt: 20,
+      engineeredConfirmedPieceCount: 20,
+    },
+  });
+  const iJoistReport = buildProjectTakeoffReport(iJoistDoc, { scopeMode: 'project' });
+  const iJoistRow = iJoistReport.rows.find((r) => r.catalogueKey === 'lumber.floor_joists_i_joist')!;
+  assert.ok(iJoistRow);
+  assert.equal(iJoistRow.measurementUnit, 'LF');
+  assert.equal(iJoistRow.pricingBasisUnit, 'LF');
+  assert.equal(iJoistRow.wasteConversionPolicy, 'waste_applicable');
+  assert.equal(iJoistRow.suggestedWastePercent, 5);
+  assert.equal(iJoistRow.wastePercent, 5);
+  assert.equal(iJoistRow.wasteSource, 'suggested_default');
+  assert.ok(Math.abs((iJoistRow.adjustedQuantity ?? 0) - 380 * 1.05) < 1e-6);
+  // Trade-wide override applies to I-Joist (waste_applicable)
+  const iJoistTradeReport = buildProjectTakeoffReport(
+    replaceTakeoffReporting(iJoistDoc, { purchasing: { tradeWasteOverrides: { lumber_framing: 10 } } }),
+    { scopeMode: 'project' }
+  );
+  assert.equal(
+    iJoistTradeReport.rows.find((r) => r.catalogueKey === 'lumber.floor_joists_i_joist')?.wastePercent,
+    10
+  );
+  // Informational rows contain geometric runs (19 EA) + confirmed schedule (20 EA), zero EA rows in report.rows
+  assert.equal(
+    iJoistReport.rows.some((r) => r.catalogueKey === 'lumber.floor_joists_engineered_count'),
+    false
+  );
+  assert.equal(
+    iJoistReport.informationalRows.find((r) =>
+      r.specialistCodes.includes('floor.platform.joists.engineered.count')
+    )?.quantity,
+    19
+  );
+  const confirmedScheduleInfo = iJoistReport.informationalRows.find((r) =>
+    r.specialistCodes.includes('floor.platform.joists.engineered.confirmed.count')
+  );
+  assert.ok(confirmedScheduleInfo);
+  assert.equal(confirmedScheduleInfo.quantity, 20);
+  assert.match(confirmedScheduleInfo.note, /Confirmed shop-drawing schedule: 20 EA/);
+
+  const iJoistPricing = evaluateTakeoffMaterialPricing(iJoistReport.rows, {
+    currency: 'CAD',
+    entries: distinctRates,
+  });
+  assert.equal(iJoistPricing.byVariantKey[iJoistRow.materialVariantKey]?.materialRate, 6.75);
+  assert.equal(
+    iJoistPricing.byVariantKey[iJoistRow.materialVariantKey]?.resolvedFromVariantKey,
+    STANDARD_MATERIAL_CATALOGUE_VARIANTS[4].materialVariantKey
+  );
+  assert.ok(
+    Math.abs(
+      (iJoistPricing.byVariantKey[iJoistRow.materialVariantKey]?.estimatedMaterialValue ?? 0) -
+        380 * 1.05 * 6.75
+    ) < 1e-6
+  );
+
+  // 4. Clean 218-row Canonical Master CSV export (excludes runtime drafted project rows even with an open Floor project)
+  const masterOnlyKey = STANDARD_MATERIAL_CATALOGUE_VARIANTS[217].materialVariantKey;
+  const projectOverrideCanonicalKey = STANDARD_MATERIAL_CATALOGUE_VARIANTS[4].materialVariantKey;
+  const runtimeDraftedProjectKey = iJoistRow.materialVariantKey; // runtime project-specific key (resolves via Tier 2)
+  const masterCsvRows = buildCanonicalMasterCsvRows(
+    {
+      [projectOverrideCanonicalKey]: {
+        materialRate: 7.25,
+        unit: 'LF',
+        source: 'manual_override',
+        supplierName: 'Project Lumber Co',
+        supplierSku: 'IJ-11875',
+        updatedAt: '2027-01-02',
+      },
+      [runtimeDraftedProjectKey]: {
+        materialRate: 9.99,
+        unit: 'LF',
+        source: 'manual_override',
+      },
+    },
+    {
+      [projectOverrideCanonicalKey]: {
+        materialRate: 6.75,
+        unit: 'LF',
+        source: 'csv_import',
+        supplierName: 'Ontario Retail',
+      },
+      [masterOnlyKey]: {
+        materialRate: 8.5,
+        unit: 'LF',
+        source: 'csv_import',
+        supplierName: 'Ontario Truss Co',
+        supplierSku: 'FT-16',
+        updatedAt: '2027-01-01',
+      },
+    }
+  );
+  assert.equal(masterCsvRows.length, 218);
+  assert.equal(
+    masterCsvRows.some((r) => r.materialVariantKey === runtimeDraftedProjectKey),
+    false,
+    'Runtime drafted project variant key must never pollute the 218-row canonical Master CSV'
+  );
+  // Active project canonical rate wins over Master; Master-only rate preserved for other rows
+  assert.equal(masterCsvRows[4].entry?.materialRate, 7.25);
+  assert.equal(masterCsvRows[4].entry?.supplierSku, 'IJ-11875');
+  assert.equal(masterCsvRows[217].entry?.materialRate, 8.5);
+  assert.equal(masterCsvRows[217].entry?.supplierSku, 'FT-16');
+
+  const masterCsvText = exportMaterialCatalogueCsv(masterCsvRows);
+  const parsedMasterCsv = parseCsvRecords(masterCsvText);
+  assert.equal(parsedMasterCsv.length, 219); // 1 header + 218 canonical rows
+  const expectedUnits: Record<string, (typeof STANDARD_MATERIAL_CATALOGUE_VARIANTS)[number]['unit']> = {};
+  for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) expectedUnits[v.materialVariantKey] = v.unit;
+  const masterReimport = previewMaterialCatalogueCsvImport(masterCsvText, {}, expectedUnits);
+  assert.equal(masterReimport.counts.newEntries, 2);
+  assert.equal(masterReimport.counts.skipped, 216);
+  assert.equal(masterReimport.counts.unitMismatches, 0);
 
   // 20-column TIG Estimating CSV remains strictly intact
   const tigCsv = generateTakeoffCsv({

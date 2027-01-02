@@ -261,7 +261,11 @@ export const FloorPlatformCard: React.FC<FloorPlatformCardProps> = ({
               onUpdatePlatform({
                 system: nextSystem,
                 ...(nextSystem === '2x10_spf' || nextSystem === '2x12_spf' || nextSystem === 'slab_on_grade'
-                  ? { framingDepthInches: undefined }
+                  ? {
+                      framingDepthInches: undefined,
+                      engineeredMemberLengthFt: undefined,
+                      engineeredConfirmedPieceCount: undefined,
+                    }
                   : {}),
               });
             }}
@@ -530,6 +534,143 @@ export const FloorPlatformCard: React.FC<FloorPlatformCardProps> = ({
                     </button>
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* Engineered Floor Systems Summary & Optional Shop-Drawing Layout (i_joist / floor_truss) */}
+            {isEngineered && framingPreview && (
+              <div
+                data-testid="floor-engineered-summary"
+                className="rounded-lg border border-slate-800 bg-slate-950/70 p-2 space-y-2 text-[11px]"
+              >
+                <div className="text-[10px] font-mono text-slate-300 space-y-0.5">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-400">
+                      Total Framing ({fmtLen(framingPreview.shortSpan, metric)} span @ {framingPreview.spacingInches}&quot; O.C.)
+                    </span>
+                    <span className="text-sky-300 font-semibold">
+                      {fmtLen(framingPreview.totalJoistLf, metric)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2">
+                    <span className="text-slate-400">Geometric Runs (non-additive ref)</span>
+                    <span className="text-amber-300">
+                      {framingPreview.joistRunCount} EA
+                    </span>
+                  </div>
+                  {framingPreview.engineeredMemberLengthFt !== null &&
+                    framingPreview.engineeredEquivalentPieceCount !== null && (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-400">
+                          Equivalent Pieces (ceil(LF / {metric ? `${(framingPreview.engineeredMemberLengthFt * 0.3048).toFixed(2)} m` : `${parseFloat(framingPreview.engineeredMemberLengthFt.toFixed(2))}'`}))
+                        </span>
+                        <span className="text-amber-200">
+                          {framingPreview.engineeredEquivalentPieceCount} EA (ref)
+                        </span>
+                      </div>
+                    )}
+                  {framingPreview.engineeredMemberLengthFt !== null &&
+                    framingPreview.engineeredConfirmedPieceCount !== null && (
+                      <div className="flex justify-between gap-2">
+                        <span className="text-slate-400">Confirmed Shop-Drawing Schedule</span>
+                        <span className="text-emerald-300">
+                          {framingPreview.engineeredConfirmedPieceCount} EA @{' '}
+                          {metric
+                            ? `${(framingPreview.engineeredMemberLengthFt * 0.3048).toFixed(2)} m`
+                            : `${parseFloat(framingPreview.engineeredMemberLengthFt.toFixed(2))}'`}
+                        </span>
+                      </div>
+                    )}
+                </div>
+
+                <details
+                  open={platform.engineeredMemberLengthFt !== undefined}
+                  className="rounded-md border border-slate-800/90 bg-slate-900/40"
+                >
+                  <summary className="cursor-pointer px-2 py-1.5 text-[11px] font-semibold text-slate-300 hover:text-white">
+                    Have engineered floor layout / quote?
+                  </summary>
+                  <div className="px-2 pb-2 pt-1.5 space-y-2 border-t border-slate-800/80">
+                    <p className="text-[10px] text-slate-400 leading-snug">
+                      Optional shop-drawing reference. Primary takeoff and pricing stay in total LF (never invents bearing walls or double-counts).
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                          Member Length ({metric ? 'm' : 'ft'})
+                        </label>
+                        <input
+                          type="number"
+                          aria-label="Engineered member length"
+                          step={metric ? '0.1' : '0.5'}
+                          min={metric ? '0.5' : '1'}
+                          max={metric ? '36.5' : '120'}
+                          placeholder={metric ? 'e.g. 6.10' : 'e.g. 20'}
+                          value={
+                            typeof platform.engineeredMemberLengthFt === 'number'
+                              ? metric
+                                ? Number((platform.engineeredMemberLengthFt * 0.3048).toFixed(3))
+                                : platform.engineeredMemberLengthFt
+                              : ''
+                          }
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            if (!raw) {
+                              onUpdatePlatform({
+                                engineeredMemberLengthFt: undefined,
+                                engineeredConfirmedPieceCount: undefined,
+                              });
+                              return;
+                            }
+                            const parsed = parseFloat(raw);
+                            if (!Number.isFinite(parsed) || parsed <= 0) return;
+                            const lengthFt = metric ? parsed / 0.3048 : parsed;
+                            if (lengthFt > 0 && lengthFt <= 120) {
+                              onUpdatePlatform({ engineeredMemberLengthFt: lengthFt });
+                            }
+                          }}
+                          className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1">
+                          Supplier Pieces (EA)
+                        </label>
+                        <input
+                          type="number"
+                          aria-label="Confirmed supplier piece count"
+                          step="1"
+                          min="1"
+                          max="10000"
+                          disabled={typeof platform.engineeredMemberLengthFt !== 'number'}
+                          placeholder={
+                            typeof platform.engineeredMemberLengthFt === 'number'
+                              ? 'Optional EA'
+                              : 'Enter length first'
+                          }
+                          value={
+                            typeof platform.engineeredMemberLengthFt === 'number' &&
+                            typeof platform.engineeredConfirmedPieceCount === 'number'
+                              ? platform.engineeredConfirmedPieceCount
+                              : ''
+                          }
+                          onChange={(e) => {
+                            const raw = e.target.value.trim();
+                            if (!raw) {
+                              onUpdatePlatform({ engineeredConfirmedPieceCount: undefined });
+                              return;
+                            }
+                            const parsed = Number(raw);
+                            if (Number.isSafeInteger(parsed) && parsed >= 1 && parsed <= 10000) {
+                              onUpdatePlatform({ engineeredConfirmedPieceCount: parsed });
+                            }
+                          }}
+                          className="w-full bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-mono disabled:opacity-50"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </details>
               </div>
             )}
 

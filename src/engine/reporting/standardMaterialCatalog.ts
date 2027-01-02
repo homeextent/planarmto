@@ -44,7 +44,7 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   { code: 'floor.platform.subfloor.plywood_34_tg.sf', unit: 'SF', specification: '3/4" T&G Plywood Subfloor' },
   { code: 'floor.platform.joists.2x10_spf.count', unit: 'EA', specification: '2x10 SPF Floor Joists' },
   { code: 'floor.platform.joists.2x12_spf.count', unit: 'EA', specification: '2x12 SPF Floor Joists' },
-  { code: 'floor.platform.joists.i_joist.count', unit: 'EA', specification: 'Engineered I-Joists' },
+  { code: 'floor.platform.joists.i_joist.lf', unit: 'LF', specification: 'Engineered I-Joists' },
   { code: 'floor.platform.rim_board.2x10.lf', unit: 'LF', specification: '2x10 SPF Rim Board' },
   { code: 'floor.wall.exterior.2x6.plates.lf', unit: 'LF', specification: '2x6 SPF Wall Plates' },
   { code: 'floor.wall.interior.2x4.plates.lf', unit: 'LF', specification: '2x4 SPF Wall Plates' },
@@ -289,7 +289,7 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   { code: 'floor.structural.beam.2x12.lf', unit: 'LF', specification: '2x12 SPF Structural Beam' },
   { code: 'floor.structural.beam.steel_w8.lf', unit: 'LF', specification: 'W8 Steel I-Beam' },
   { code: 'floor.structural.beam.glulam.lf', unit: 'LF', specification: 'Glulam Structural Beam' },
-  { code: 'floor.platform.joists.floor_truss.count', unit: 'EA', specification: 'Engineered Floor Trusses' },
+  { code: 'floor.platform.joists.floor_truss.lf', unit: 'LF', specification: 'Engineered Floor Trusses' },
 ];
 
 export const STANDARD_MATERIAL_CATALOGUE_VARIANTS: readonly StandardCatalogueVariant[] =
@@ -410,12 +410,6 @@ export function resolveStandardCatalogueVariantForRow(
       return undefined;
 
     case 'lumber.floor_joists_count':
-      if (haystack.includes('floor truss') || haystack.includes('floor_truss') || haystack.includes('truss')) {
-        return findCandidateBySpec(candidates, (s) => s.includes('floor truss'));
-      }
-      if (haystack.includes('i-joist') || haystack.includes('i_joist') || haystack.includes('engineered')) {
-        return findCandidateBySpec(candidates, (s) => s.includes('i-joist'));
-      }
       if (haystack.includes('2x12')) {
         return findCandidateBySpec(candidates, (s) => s.includes('2x12'));
       }

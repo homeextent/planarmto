@@ -1343,10 +1343,30 @@ test('RIM-ENV-R1: Automatic 2x10 rim-band envelope, Engineered I-Joist depth con
   await inspector.getByLabel('Framing depth').selectOption('11.875');
   await expect(inspector.getByTestId('rim-band-summary')).toContainText('Included · 11-7/8"');
   await expect(inspector.getByTestId('rim-band-summary')).toContainText('69.27 SF');
+  await expect(inspector.getByTestId('floor-engineered-summary')).toContainText('240.00 LF');
+  await expect(inspector.getByTestId('floor-engineered-summary')).toContainText('16 EA');
+  await expect(inspector.getByTestId('floor-engineered-summary')).not.toContainText('Stock');
+
+  // Exercise opt-in engineered floor layout disclosure -> equivalent pieces & confirmed shop-drawing schedule
+  await inspector.locator('summary').getByText('Have engineered floor layout / quote?', { exact: true }).click();
+  await inspector.getByLabel('Engineered member length').fill('20');
+  await expect(inspector.getByTestId('floor-engineered-summary')).toContainText('12 EA (ref)');
+  await inspector.getByLabel('Confirmed supplier piece count').fill('14');
+  await expect(inspector.getByTestId('floor-engineered-summary')).toContainText("14 EA @ 20'");
 
   await inspector.getByRole('tab',{name:'Quantities'}).click();
   await inspector.getByRole('button',{name:'Expand All'}).click();
-  await expect(measured.locator('[data-quantity-code="floor.platform.joists.count"]')).toContainText('11-7/8" Engineered I-Joist');
+  // Floor Joists category header shows strictly primary 240.00 LF (no EA reference pollution)
+  const floorJoistsCat = measured.locator('[data-category-id="floor_joists"]');
+  await expect(floorJoistsCat.locator('> button')).toContainText('240.00 LF');
+  await expect(floorJoistsCat.locator('> button')).not.toContainText('EA');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.i_joist.lf"]')).toContainText('11-7/8" Engineered I-Joist @ 16" O.C.');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.i_joist.lf"]')).toContainText('240.00 LF');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.i_joist.lf"]')).not.toContainText('Stock');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.engineered.count"]')).toContainText('16 EA');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.engineered.count"]')).toContainText('non-additive');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.engineered.confirmed.count"]')).toContainText('14 EA');
+  await expect(measured.locator('[data-quantity-code="floor.platform.joists.engineered.confirmed.count"]')).toContainText('non-additive');
   await expect(measured.locator('[data-quantity-code="floor.platform.rim_board.lf"]')).toContainText('1-1/8" × 11-7/8" Rim Board');
   await expect(measured.locator('[data-rim-band-code="floor.platform.rim_envelope.sheathing.sf"]')).toContainText('699.27 SF');
   await expect(measured.locator('[data-rim-band-code="floor.platform.rim_envelope.sheathing.sf"]')).toContainText('Rim Band 69.27 SF');
@@ -1384,6 +1404,7 @@ test('RIM-ENV-R1: Automatic 2x10 rim-band envelope, Engineered I-Joist depth con
   await reloadedInspector.getByRole('button',{name:'Expand All'}).click();
   await expect(reloadedInspector.getByLabel('Measured material quantities').locator('[data-rim-band-code="floor.platform.rim_envelope.cladding.brick_veneer.sf"]')).toContainText('199.79 SF');
   await expect(reloadedInspector.getByLabel('Measured material quantities').locator('[data-quantity-code="floor.platform.rim_board.lf"]')).toContainText('1-1/8" × 11-7/8" Rim Board');
+  await expect(reloadedInspector.getByLabel('Measured material quantities').locator('[data-quantity-code="floor.platform.joists.engineered.confirmed.count"]')).toContainText('14 EA');
 
   // 5. Switch to Slab-on-Grade -> rim-band exterior envelope automatically removed; Undo restores it.
   await reloadedInspector.getByRole('tab',{name:'Construction'}).click();

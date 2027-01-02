@@ -30,6 +30,7 @@ interface FloorQuantitiesPanelProps {
 }
 
 const INLINE_INFO_CATEGORIES: ReadonlySet<FloorCategoryId> = new Set([
+  'floor_joists',
   'wall_cavity_insulation',
   'floor_cavity_insulation',
 ]);
@@ -256,7 +257,12 @@ export const FloorQuantitiesPanel: React.FC<FloorQuantitiesPanelProps> = ({
       .map((def) => {
         const groups = byCat.get(def.id)!;
         const inlineInfo = inlineInfoByCategory.get(def.id) ?? [];
-        const subtotals = aggregateCategorySubtotals([...groups, ...inlineInfo]);
+        // Keep Floor Joists header subtotal strictly on primary measured quantities so
+        // non-additive engineered EA reference rows never pollute or sum into the LF subtotal.
+        const subtotals =
+          def.id === 'floor_joists'
+            ? aggregateCategorySubtotals(groups)
+            : aggregateCategorySubtotals([...groups, ...inlineInfo]);
         return { def, groups, inlineInfo, subtotals };
       });
 

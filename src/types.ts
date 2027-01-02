@@ -153,6 +153,10 @@ export interface FloorPlatformSpec {
   bearingBeamSpec?: FloorPlatformBearingBeamSpec;
   /** Drop Beam (+1.0' interior splice lap) vs Flush Beam (0' lap) for dimensional joists (default 'drop'). */
   bearingBeamPlacement?: FloorPlatformBearingBeamPlacement;
+  /** Optional engineered layout / quote member length in canonical feet (i_joist / floor_truss informational schedule only). */
+  engineeredMemberLengthFt?: number;
+  /** Optional supplier-confirmed shop-drawing piece count (EA), recorded alongside engineeredMemberLengthFt without double-counting LF. */
+  engineeredConfirmedPieceCount?: number;
 }
 
 export interface FloorPlatformAssemblyOverride {

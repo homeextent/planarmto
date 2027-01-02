@@ -11,6 +11,7 @@
 
 import type { QuantityUnit } from '../measurements/measurementTypes';
 import type { MaterialRateEntry } from '../models/takeoffReporting';
+import { STANDARD_MATERIAL_CATALOGUE_VARIANTS } from './standardMaterialCatalog';
 
 export interface MaterialCsvCatalogRow {
   materialVariantKey: string;
@@ -132,6 +133,30 @@ export function parseCsvRecords(csvText: string): string[][] {
     rows.push(row);
   }
   return rows.filter((r) => r.some((c) => c.trim().length > 0));
+}
+
+/**
+ * Builds the strictly canonical 218-row Master Material Catalogue CSV payload in deterministic
+ * seed order (`STANDARD_MATERIAL_CATALOGUE_VARIANTS`), preserving active project Master rates
+ * first and falling back to browser-local Master Catalogue entries.
+ *
+ * Strictly excludes runtime-only drafted project rows (which resolve via Tier 2) and custom/manual
+ * non-canonical keys so Ontario retail-feed resyncs always contain exact canonical rows.
+ */
+export function buildCanonicalMasterCsvRows(
+  projectEntries: Record<string, MaterialRateEntry>,
+  masterEntries?: Record<string, MaterialRateEntry>
+): MaterialCsvCatalogRow[] {
+  return STANDARD_MATERIAL_CATALOGUE_VARIANTS.map((variant) => ({
+    materialVariantKey: variant.materialVariantKey,
+    catalogueKey: variant.catalogueKey,
+    tradePackageLabel: variant.tradePackageLabel,
+    specification: variant.specification,
+    unit: variant.unit,
+    entry:
+      projectEntries[variant.materialVariantKey] ??
+      masterEntries?.[variant.materialVariantKey],
+  }));
 }
 
 export function exportMaterialCatalogueCsv(rows: readonly MaterialCsvCatalogRow[]): string {
