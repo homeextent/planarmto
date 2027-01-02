@@ -49,7 +49,9 @@ const FAMILY_ORDER: Record<FloorMaterialFamily, number> = {
 function codeRankWithinFamily(code: string): number {
   if (code === 'floor.platform.subfloor.sf') return 0;
   if (code === 'floor.platform.joists.count') return 0;
+  if (code === 'floor.platform.joists.i_joist.lf' || code === 'floor.platform.joists.floor_truss.lf') return 0;
   if (code === 'floor.platform.joists.lf') return 1;
+  if (code.startsWith('floor.platform.joists.engineered.')) return 1;
   if (code === 'floor.platform.rim_board.lf') return 2;
   if (code === 'floor.wall.plates.lf') return 0;
   if (code === 'floor.wall.studs.count') return 1;

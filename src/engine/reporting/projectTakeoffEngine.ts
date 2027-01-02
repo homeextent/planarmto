@@ -718,9 +718,11 @@ export function buildProjectTakeoffReport(
             unit: row.unit,
             quantity: row.quantity,
             workspaceName: ws.name,
-            note: row.informational
-              ? 'Informational equivalent (non-additive; excluded from purchasing totals)'
-              : 'Secondary measurement unit routed to informational equivalents to prevent duplicate purchasing rows',
+            note: row.code.startsWith('floor.platform.joists.engineered.')
+              ? row.basis
+              : row.informational
+                ? 'Informational equivalent (non-additive; excluded from purchasing totals)'
+                : 'Secondary measurement unit routed to informational equivalents to prevent duplicate purchasing rows',
           });
           continue;
         }

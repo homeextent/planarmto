@@ -394,6 +394,31 @@ test.describe('C.2A Consolidated Material Takeoff Reporting', () => {
     await page.getByTestId('sync-retail-prices-btn').click();
     await expect(page.getByTestId('material-csv-review-panel')).toBeVisible();
     await page.getByTestId('csv-review-apply-project').click();
+
+    // Export CSV with an open drafted Floor project -> strictly 218 canonical Master rows (219 lines with header)
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByTestId('export-master-csv-btn').click(),
+    ]);
+    expect(download.suggestedFilename()).toBe('catalog_planarmto_current.csv');
+    const stream = await download.createReadStream();
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream!) chunks.push(Buffer.from(chunk));
+    const exportedLines = Buffer.concat(chunks)
+      .toString('utf8')
+      .trim()
+      .split(/\r?\n/);
+    expect(exportedLines.length).toBe(219);
+    expect(exportedLines[5]).toContain(
+      'lumber.floor_joists_i_joist::engineered i-joists::standard::engineered floor i-joists (linear)::LF'
+    );
+    expect(exportedLines[218]).toContain(
+      'lumber.floor_joists_truss::engineered floor trusses::standard::engineered floor trusses (linear)::LF'
+    );
+    await expect(page.getByTestId('material-catalogue-modal')).toContainText(
+      'Exported 218 canonical Master Catalogue rows'
+    );
+
     await page.getByLabel('Close Material Catalogue').click();
     await expect(stalePill).toBeHidden();
   });

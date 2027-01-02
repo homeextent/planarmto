@@ -241,6 +241,8 @@ test('RIM-ENV-R1 floor platform framingDepthInches, rimEnvelope overrides, and w
   rimBoard:true,
   framingDepthInches:11.875,
   rimEnvelope:{bandHeightInches:12.625,cladding:'brick_veneer'},
+  engineeredMemberLengthFt:20,
+  engineeredConfirmedPieceCount:18,
  };
  base.nodes=[
   {id:'n1',x:0,y:0},
@@ -269,8 +271,23 @@ test('RIM-ENV-R1 floor platform framingDepthInches, rimEnvelope overrides, and w
  const restoredFloor=workspaceFloorplan(restored,'floor-rim');
  assert.equal(restoredFloor.floorPlatform?.framingDepthInches,11.875);
  assert.equal(restoredFloor.floorPlatform?.rimEnvelope?.bandHeightInches,12.625);
+ assert.equal(restoredFloor.floorPlatform?.engineeredMemberLengthFt,20);
+ assert.equal(restoredFloor.floorPlatform?.engineeredConfirmedPieceCount,18);
  assert.equal(restoredFloor.walls[0].exteriorEnvelope?.sheathing,'integrated_wrb_insulated_sheathing');
  assert.equal(restoredFloor.walls[0].exteriorEnvelope?.sheathingProduct,'ZIP System R-Sheathing');
+
+ // Reject invalid engineered layout additive fields
+ const badLen = JSON.parse(serializeProjectDocument(doc));
+ badLen.workspaces[0].geometry.floorPlatform.engineeredMemberLengthFt = 0;
+ assert.throws(() => deserializeProjectDocument(JSON.stringify(badLen)), /engineeredMemberLengthFt/);
+
+ const badLenTooBig = JSON.parse(serializeProjectDocument(doc));
+ badLenTooBig.workspaces[0].geometry.floorPlatform.engineeredMemberLengthFt = 125;
+ assert.throws(() => deserializeProjectDocument(JSON.stringify(badLenTooBig)), /engineeredMemberLengthFt/);
+
+ const badCount = JSON.parse(serializeProjectDocument(doc));
+ badCount.workspaces[0].geometry.floorPlatform.engineeredConfirmedPieceCount = 12.5;
+ assert.throws(() => deserializeProjectDocument(JSON.stringify(badCount)), /engineeredConfirmedPieceCount/);
 });
 
 test('GABLE-ENV-R1: persists floorGables round-trip, enforces XOR openings, and stays save-safe when a supporting wall is deleted',()=>{

@@ -104,6 +104,45 @@ const CATALOGUE_RULES: readonly CatalogueRule[] = [
     }),
   },
   {
+    match: (c, u) => c === 'floor.platform.joists.i_joist.lf' && u === 'LF',
+    build: () => ({
+      catalogueKey: 'lumber.floor_joists_i_joist',
+      tradePackageId: 'lumber_framing',
+      constructionUse: 'Engineered Floor I-Joists (Linear)',
+      wasteConversionPolicy: 'waste_applicable',
+      suggestedWastePercent: 5,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c, u) => c === 'floor.platform.joists.floor_truss.lf' && u === 'LF',
+    build: () => ({
+      catalogueKey: 'lumber.floor_joists_truss',
+      tradePackageId: 'lumber_framing',
+      constructionUse: 'Engineered Floor Trusses (Linear)',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'LF',
+      isMapped: true,
+    }),
+  },
+  {
+    match: (c, u) => c.startsWith('floor.platform.joists.engineered.') && u === 'EA',
+    build: () => ({
+      catalogueKey: 'lumber.floor_joists_engineered_count',
+      tradePackageId: 'lumber_framing',
+      constructionUse: 'Engineered Floor Joist / Truss Run Reference (Informational)',
+      wasteConversionPolicy: 'informational_only',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: 'EA',
+      isMapped: true,
+    }),
+  },
+  {
     match: (c, u) => c.startsWith('floor.platform.joists.') && u === 'EA',
     build: () => ({
       catalogueKey: 'lumber.floor_joists_count',

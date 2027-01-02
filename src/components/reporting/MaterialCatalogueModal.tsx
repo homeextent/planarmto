@@ -30,6 +30,7 @@ import {
   STANDARD_MATERIAL_CATALOGUE_VARIANTS,
 } from '../../engine/reporting/standardMaterialCatalog';
 import {
+  buildCanonicalMasterCsvRows,
   exportMaterialCatalogueCsv,
   previewMaterialCatalogueCsvImport,
 } from '../../engine/reporting/materialCsvExchange';
@@ -329,18 +330,9 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
   };
 
   const handleExportCsv = () => {
-    const csv = exportMaterialCatalogueCsv(
-      filteredRows.map((row) => ({
-        materialVariantKey: row.materialVariantKey,
-        catalogueKey: row.catalogueKey,
-        tradePackageLabel: row.tradePackageLabel,
-        specification: row.specification,
-        unit: row.unit,
-        entry:
-          localEntries[row.materialVariantKey] ??
-          (row.canonicalVariantKey ? localEntries[row.canonicalVariantKey] : undefined),
-      }))
-    );
+    const master = loadMasterMaterialCatalogue();
+    const canonicalRows = buildCanonicalMasterCsvRows(localEntries, master.entries);
+    const csv = exportMaterialCatalogueCsv(canonicalRows);
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = window.document.createElement('a');
@@ -350,6 +342,9 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
     link.click();
     window.document.body.removeChild(link);
     URL.revokeObjectURL(url);
+    setBanner(
+      `Exported ${canonicalRows.length} canonical Master Catalogue rows to catalog_planarmto_current.csv.`
+    );
   };
 
   const handleImportCsvFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -580,6 +575,8 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
             <button
               type="button"
               onClick={handleExportCsv}
+              data-testid="export-master-csv-btn"
+              title="Export clean 218-row canonical Master Catalogue CSV (for backup or Ontario retail price sheet sync)"
               className="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium flex items-center gap-1.5 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 text-emerald-400" />
@@ -709,7 +706,7 @@ export const MaterialCatalogueModal: React.FC<MaterialCatalogueModalProps> = ({
                           {isInherited ? (
                             <span
                               className="inline-flex px-1.5 py-0.5 rounded bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 font-medium"
-                              title="Rate inherited from canonical 114-row Standard Catalogue"
+                              title="Rate inherited from canonical 218-row Standard Catalogue"
                             >
                               standard rate
                             </span>

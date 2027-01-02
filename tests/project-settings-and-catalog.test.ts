@@ -244,9 +244,15 @@ test('C.2C + SITE-C1D-A/B + FND-BLK-PIER-R1 + WETROOM-R1 + Site Deck Framing + S
       'lumber.structural_beams::2x12 spf structural beam::standard::structural beams::LF',
       'lumber.structural_beams::w8 steel i-beam::standard::structural beams::LF',
       'lumber.structural_beams::glulam structural beam::standard::structural beams::LF',
-      'lumber.floor_joists_count::engineered floor trusses::standard::floor platform joists (pre-counted pieces)::EA',
+      'lumber.floor_joists_truss::engineered floor trusses::standard::engineered floor trusses (linear)::LF',
     ]
   );
+  assert.equal(
+    STANDARD_MATERIAL_CATALOGUE_VARIANTS[4].materialVariantKey,
+    'lumber.floor_joists_i_joist::engineered i-joists::standard::engineered floor i-joists (linear)::LF'
+  );
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS[4].unit, 'LF');
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS[217].unit, 'LF');
   for (const v of floorBeamTrussVariants) {
     assert.equal(v.tradePackageId, 'lumber_framing');
   }
