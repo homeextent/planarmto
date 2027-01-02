@@ -219,10 +219,11 @@ test('QA-B2-02: Vinyl Horizontal vs Board & Batten siding and Single-Hung/Double
   ]);
 });
 
-test('C.2C + SITE-C1D-A/B + FND-BLK-PIER-R1 + WETROOM-R1 + Site Deck Framing + Shared Utility Trench standard catalogue alignment: 213 mapped rows (198 preserved + 15 Site Shared Utility Service Lines), zero unmapped entries, and full CSV round-trip', () => {
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 213);
+test('C.2C + SITE-C1D-A/B + FND-BLK-PIER-R1 + WETROOM-R1 + Site Deck Framing + Shared Utility Trench + Floor Beam/Truss standard catalogue alignment: 218 mapped rows (213 preserved + 5 Floor Beam/Truss variants), zero unmapped entries, and full CSV round-trip', () => {
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 218);
 
-  const utilityServiceVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(198);
+  const floorBeamTrussVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(213);
+  const utilityServiceVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(198, 213);
   const deckFramingVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(184, 198);
   const wetroomVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(163, 184);
   const fndCmuPierVariants = STANDARD_MATERIAL_CATALOGUE_VARIANTS.slice(157, 163);
@@ -234,6 +235,21 @@ test('C.2C + SITE-C1D-A/B + FND-BLK-PIER-R1 + WETROOM-R1 + Site Deck Framing + S
   assert.equal(wetroomVariants.length, 21);
   assert.equal(deckFramingVariants.length, 14);
   assert.equal(utilityServiceVariants.length, 15);
+  assert.equal(floorBeamTrussVariants.length, 5);
+
+  assert.deepEqual(
+    floorBeamTrussVariants.map((v) => v.materialVariantKey),
+    [
+      'lumber.structural_beams::2x10 spf structural beam::standard::structural beams::LF',
+      'lumber.structural_beams::2x12 spf structural beam::standard::structural beams::LF',
+      'lumber.structural_beams::w8 steel i-beam::standard::structural beams::LF',
+      'lumber.structural_beams::glulam structural beam::standard::structural beams::LF',
+      'lumber.floor_joists_count::engineered floor trusses::standard::floor platform joists (pre-counted pieces)::EA',
+    ]
+  );
+  for (const v of floorBeamTrussVariants) {
+    assert.equal(v.tradePackageId, 'lumber_framing');
+  }
 
   // Confirm indices 0..197 general trench excavation & run keys remain untouched
   assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS[122].specialistCode, 'site.trench.general.cy');
@@ -363,8 +379,8 @@ test('C.2C + SITE-C1D-A/B + FND-BLK-PIER-R1 + WETROOM-R1 + Site Deck Framing + S
   }
 
   const preview = previewMaterialCatalogueCsvImport(csv, {}, expectedUnits, '2026-12-10T12:00:00Z');
-  assert.equal(preview.counts.newEntries, 213);
+  assert.equal(preview.counts.newEntries, 218);
   assert.equal(preview.counts.unitMismatches, 0);
   assert.equal(preview.counts.skipped, 0);
-  assert.equal(Object.keys(preview.applicableEntries).length, 213);
+  assert.equal(Object.keys(preview.applicableEntries).length, 218);
 });

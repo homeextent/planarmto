@@ -182,6 +182,19 @@ const CATALOGUE_RULES: readonly CatalogueRule[] = [
     }),
   },
   {
+    match: (c) => c === 'floor.structural.beam.steel_w8.lf',
+    build: (_c, u) => ({
+      catalogueKey: 'lumber.structural_beams',
+      tradePackageId: 'lumber_framing',
+      constructionUse: 'Structural Beams',
+      wasteConversionPolicy: 'discrete_count_no_default_waste',
+      suggestedWastePercent: 0,
+      conversionKind: 'none',
+      pricingBasisUnit: u,
+      isMapped: true,
+    }),
+  },
+  {
     match: (c) => c.startsWith('floor.structural.beam.'),
     build: (_c, u) => ({
       catalogueKey: 'lumber.structural_beams',
