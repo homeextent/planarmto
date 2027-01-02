@@ -399,7 +399,7 @@ test('RETAIL-SYNC-R1: preserveManualOverrides protects manual_override entries w
   assert.equal(overwritePreview.applicableEntries[keyManual]?.materialRate, 0.98);
 });
 
-test('RETAIL-SYNC-R1: 213-row Ontario retail CSV (198 preserved + 15 Site Shared Utility Service Lines, 10 HD priced + 203 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
+test('RETAIL-SYNC-R1: 218-row Ontario retail CSV (213 preserved + 5 Floor Beam/Truss variants, 10 HD priced + 208 blank-guarded, quoted 3/4" keys, roof ::SF/SQ, YYYY-MM-DD) imports with 0 mismatches and 0 $0 coercions', () => {
   const hdSampleRates: Record<string, { rate: number; sku: string }> = {
     'lumber.subfloor_sheathing::3/4" t&g osb subfloor::standard::floor subfloor decking::SF': { rate: 0.98, sku: '1000427607' },
     'lumber.subfloor_sheathing::3/4" t&g plywood subfloor::standard::floor subfloor decking::SF': { rate: 1.92, sku: '1000404057' },
@@ -453,9 +453,9 @@ test('RETAIL-SYNC-R1: 213-row Ontario retail CSV (198 preserved + 15 Site Shared
     { preserveManualOverrides: true }
   );
 
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 213);
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 218);
   assert.equal(preview.counts.newEntries, 10);
-  assert.equal(preview.counts.skipped, 203);
+  assert.equal(preview.counts.skipped, 208);
   assert.equal(preview.counts.unitMismatches, 0);
   assert.equal(preview.counts.preservedManualOverrides, 0);
   assert.equal(Object.keys(preview.applicableEntries).length, 10);
@@ -1130,8 +1130,8 @@ test('WETROOM-R1 C.2 reporting & catalogue: waterproofing collision fix, all 21 
   assert.ok(header && header.split(',').length === 20, '20-column TIG CSV header must remain intact');
 });
 
-test('Dimensional joist commercial stock cap (16\' / 20\') & Floor opt-in platform beam preserve all 213 canonical keys, Tier 2 pricing completeness, Schema v3 validation, and 20-column TIG CSV', () => {
-  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 213);
+test('Dimensional joist commercial stock cap (16\' / 20\') & Floor opt-in platform beam preserve all 218 canonical keys, Tier 2 pricing completeness, Schema v3 validation, and 20-column TIG CSV', () => {
+  assert.equal(STANDARD_MATERIAL_CATALOGUE_VARIANTS.length, 218);
 
   const blank = createBlankProject();
   let doc = createProjectDocument(blank, 'floor-1');
@@ -1209,6 +1209,11 @@ test('Dimensional joist commercial stock cap (16\' / 20\') & Floor opt-in platfo
   assert.equal(pricing.completeness, 'complete');
   assert.equal(pricing.unpricedRowCount, 0);
   assert.equal(pricing.unitMismatchRowCount, 0);
+  assert.equal(
+    pricing.byVariantKey[beamRow.materialVariantKey]?.resolvedFromVariantKey,
+    STANDARD_MATERIAL_CATALOGUE_VARIANTS[213].materialVariantKey,
+    '3-Ply 2x10 SPF platform beam must resolve to 2x10 SPF Structural Beam (index 213), not LVL'
+  );
 
   const csv = generateTakeoffCsv({
     report,
@@ -1220,4 +1225,271 @@ test('Dimensional joist commercial stock cap (16\' / 20\') & Floor opt-in platfo
   });
   const csvHeader = csv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
   assert.ok(csvHeader && csvHeader.split(',').length === 20);
+});
+
+test('Floor structural beam variants (indices 213..216) & Engineered Floor Trusses (index 217): Tier 2/Tier 1 routing, unspecified guard, 0% W8 steel waste + trade-override isolation, and 20-column TIG CSV', () => {
+  // 1. Deterministic Tier 2 routing for every Floor beam spec (platform + stamp), LVL ply sharing, unspecified guard, and floor_truss vs i_joist
+  const routingCases: Array<{
+    row: Parameters<typeof resolveStandardCatalogueVariantForRow>[0];
+    expectedIndex: number | undefined;
+  }> = [
+    {
+      row: {
+        materialVariantKey: 'lumber.structural_beams::2x10 spf platform support beam (3-ply) · drop::standard::structural beams::LF',
+        catalogueKey: 'lumber.structural_beams',
+        specification: '2x10 SPF Platform Support Beam (3-Ply) · Drop',
+        pricingBasisUnit: 'LF',
+        sourceProvenance: [{ specialistCode: 'floor.structural.beam.2x10.lf' }],
+      },
+      expectedIndex: 213,
+    },
+    {
+      row: {
+        materialVariantKey: 'lumber.structural_beams::2x12 spf structural beam (3-ply)::standard::structural beams::LF',
+        catalogueKey: 'lumber.structural_beams',
+        specification: '2x12 SPF Structural Beam (3-Ply)',
+        pricingBasisUnit: 'LF',
+        sourceProvenance: [{ specialistCode: 'floor.structural.beam.2x12.lf' }],
+      },
+      expectedIndex: 214,
+    },
+    {
+      row: {
+        materialVariantKey: 'lumber.structural_beams::w8 steel i-beam platform support · flush::standard::structural beams::LF',
+        catalogueKey: 'lumber.structural_beams',
+        specification: 'W8 Steel I-Beam Platform Support · Flush',
+        pricingBasisUnit: 'LF',
+        sourceProvenance: [{ specialistCode: 'floor.structural.beam.steel_w8.lf' }],
+      },
+      expectedIndex: 215,
+    },
+    {
+      row: {
+        materialVariantKey: 'lumber.structural_beams::w8 steel i-beam::standard::structural beams::LF',
+        catalogueKey: 'lumber.structural_beams',
+        specification: 'W8 Steel I-Beam',
+        pricingBasisUnit: 'LF',
+        sourceProvenance: [{ specialistCode: 'floor.structural.beam.steel_w8.lf' }],
+      },
+      expectedIndex: 215,
+    },
+    {
+      row: {
+        materialVariantKey: 'lumber.structural_beams::glulam platform support beam · drop::standard::structural beams::LF',
+        catalogueKey: 'lumber.structural_beams',
+        specification: 'Glulam Platform Support Beam · Drop',
+        pricingBasisUnit: 'LF',
+        sourceProvenance: [{ specialistCode: 'floor.structural.beam.glulam.lf' }],
+      },
+      expectedIndex: 216,
+    },
+    {
+      row: {
+        materialVariantKey: 'lumber.structural_beams::1-3/4" lvl structural beam (2-ply)::standard::structural beams::LF',
+        catalogueKey: 'lumber.structural_beams',
+        specification: '1-3/4" LVL Structural Beam (2-Ply)',
+        pricingBasisUnit: 'LF',
+        sourceProvenance: [{ specialistCode: 'floor.structural.beam.lvl.lf' }],
+      },
+      expectedIndex: 13,
+    },
+    {
+      row: {
+        materialVariantKey: 'lumber.structural_beams::1-3/4" lvl platform support beam (3-ply) · drop::standard::structural beams::LF',
+        catalogueKey: 'lumber.structural_beams',
+        specification: '1-3/4" LVL Platform Support Beam (3-Ply) · Drop',
+        pricingBasisUnit: 'LF',
+        sourceProvenance: [{ specialistCode: 'floor.structural.beam.lvl.lf' }],
+      },
+      expectedIndex: 13,
+    },
+    {
+      // Unspecified beam stamp must never silently fall back to LVL
+      row: {
+        materialVariantKey: 'lumber.structural_beams::structural beam run (spec unspecified)::standard::structural beams::LF',
+        catalogueKey: 'lumber.structural_beams',
+        specification: 'Structural Beam Run (Spec Unspecified)',
+        pricingBasisUnit: 'LF',
+        sourceProvenance: [{ specialistCode: 'floor.structural.beam.unspecified.lf' }],
+      },
+      expectedIndex: undefined,
+    },
+    {
+      // Step 2b fallback (without sourceProvenance) for floor_truss confirmed & unspecified depth + i_joist
+      row: {
+        materialVariantKey: 'lumber.floor_joists_count::16" floor truss · 20\' stock @ 16" o.c.::standard::floor platform joists (pre-counted pieces)::EA',
+        catalogueKey: 'lumber.floor_joists_count',
+        specification: '16" Floor Truss · 20\' Stock @ 16" O.C.',
+        pricingBasisUnit: 'EA',
+        sourceProvenance: [{ specialistCode: 'floor.platform.joists.count' }],
+      },
+      expectedIndex: 217,
+    },
+    {
+      row: {
+        materialVariantKey: 'lumber.floor_joists_count::floor truss (depth unspecified) · 20\' stock @ 16" o.c.::standard::floor platform joists (pre-counted pieces)::EA',
+        catalogueKey: 'lumber.floor_joists_count',
+        specification: 'Floor Truss (Depth Unspecified) · 20\' Stock @ 16" O.C.',
+        pricingBasisUnit: 'EA',
+        sourceProvenance: [{ specialistCode: 'floor.platform.joists.count' }],
+      },
+      expectedIndex: 217,
+    },
+    {
+      row: {
+        materialVariantKey: 'lumber.floor_joists_count::11-7/8" engineered i-joist · 20\' stock @ 16" o.c.::standard::floor platform joists (pre-counted pieces)::EA',
+        catalogueKey: 'lumber.floor_joists_count',
+        specification: '11-7/8" Engineered I-Joist · 20\' Stock @ 16" O.C.',
+        pricingBasisUnit: 'EA',
+        sourceProvenance: [{ specialistCode: 'floor.platform.joists.count' }],
+      },
+      expectedIndex: 4,
+    },
+  ];
+
+  for (const tc of routingCases) {
+    const resolved = resolveStandardCatalogueVariantForRow(tc.row);
+    const expected =
+      tc.expectedIndex === undefined
+        ? undefined
+        : STANDARD_MATERIAL_CATALOGUE_VARIANTS[tc.expectedIndex];
+    assert.equal(
+      resolved?.materialVariantKey,
+      expected?.materialVariantKey,
+      `Unexpected Tier 2 mapping for ${tc.row.specification}`
+    );
+  }
+
+  // 2. End-to-end Floor workspace with floor_truss platform + all standalone beam stamps (2x10, 2x12, 2-Ply LVL, 3-Ply LVL, W8 Steel, Glulam)
+  const blank = createBlankProject();
+  let doc = createProjectDocument(blank, 'floor-1');
+  const floor = workspaceFloorplan(doc, 'floor-1');
+  const wallT = 6.5 / 12;
+  const extPoly = [
+    { x: 0, y: 0 },
+    { x: 24, y: 0 },
+    { x: 24, y: 20 },
+    { x: 0, y: 20 },
+  ];
+  const clPts = convertPolygonToCenterlineNodes(extPoly, wallT, 'exterior_face');
+  const nodes = clPts.map((p, i) => ({ id: `bt${i + 1}`, x: p.x, y: p.y }));
+  const walls = [
+    { id: 'btw1', startNodeId: 'bt1', endNodeId: 'bt2', thickness: wallT, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const },
+    { id: 'btw2', startNodeId: 'bt2', endNodeId: 'bt3', thickness: wallT, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const },
+    { id: 'btw3', startNodeId: 'bt3', endNodeId: 'bt4', thickness: wallT, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const },
+    { id: 'btw4', startNodeId: 'bt4', endNodeId: 'bt1', thickness: wallT, height: 9, wallType: 'exterior_2x6' as const, customStudSpacing: 16 as const },
+  ];
+  const rooms = detectRoomFaces(nodes, walls, [], 9).map((r) => ({ ...r, name: 'Main Level', floorFinish: 'hardwood' as const }));
+  const beamStamps = [
+    { id: 'bs-2x10', type: 'beam_segment' as const, x: 4, y: 4, parentType: 'canvas' as const, length: 10, beamSpec: '3ply_2x10' as const },
+    { id: 'bs-2x12', type: 'beam_segment' as const, x: 4, y: 6, parentType: 'canvas' as const, length: 10, beamSpec: '3ply_2x12' as const },
+    { id: 'bs-lvl2', type: 'beam_segment' as const, x: 4, y: 8, parentType: 'canvas' as const, length: 10, beamSpec: '2ply_lvl' as const },
+    { id: 'bs-lvl3', type: 'beam_segment' as const, x: 4, y: 10, parentType: 'canvas' as const, length: 10, beamSpec: '3ply_lvl' as const },
+    { id: 'bs-steel', type: 'beam_segment' as const, x: 4, y: 12, parentType: 'canvas' as const, length: 12, beamSpec: 'steel_w8' as const },
+    { id: 'bs-glulam', type: 'beam_segment' as const, x: 4, y: 14, parentType: 'canvas' as const, length: 10, beamSpec: 'glulam' as const },
+  ];
+  doc = updateWorkspaceView(doc, 'floor-1', {
+    ...floor,
+    nodes,
+    walls,
+    rooms,
+    stamps: beamStamps,
+    floorPlatform: {
+      system: 'floor_truss',
+      framingDepthInches: 16,
+      subfloor: 'osb_34_tg',
+      joistSpacingInches: 16,
+      rimBoard: true,
+    },
+  });
+
+  const baseReport = buildProjectTakeoffReport(doc, { scopeMode: 'project' });
+  const steelRow = baseReport.rows.find((r) => r.specification === 'W8 Steel I-Beam')!;
+  const glulamRow = baseReport.rows.find((r) => r.specification === 'Glulam Structural Beam')!;
+  const b2x10Row = baseReport.rows.find((r) => r.specification === '2x10 SPF Structural Beam (3-Ply)')!;
+  const b2x12Row = baseReport.rows.find((r) => r.specification === '2x12 SPF Structural Beam (3-Ply)')!;
+  const lvl2Row = baseReport.rows.find((r) => r.specification === '1-3/4" LVL Structural Beam (2-Ply)')!;
+  const lvl3Row = baseReport.rows.find((r) => r.specification === '1-3/4" LVL Structural Beam (3-Ply)')!;
+  const trussRow = baseReport.rows.find((r) => r.catalogueKey === 'lumber.floor_joists_count')!;
+  assert.ok(steelRow && glulamRow && b2x10Row && b2x12Row && lvl2Row && lvl3Row && trussRow);
+
+  // W8 Steel defaults to 0% waste (discrete_count_no_default_waste) while lumber/engineered wood beams default to 5%
+  assert.equal(steelRow.tradePackageId, 'lumber_framing');
+  assert.equal(steelRow.catalogueKey, 'lumber.structural_beams');
+  assert.equal(steelRow.wasteConversionPolicy, 'discrete_count_no_default_waste');
+  assert.equal(steelRow.suggestedWastePercent, 0);
+  assert.equal(steelRow.wastePercent, 0);
+  assert.equal(steelRow.wasteSource, 'none');
+  assert.equal(steelRow.adjustedQuantity, steelRow.authoritativeQuantity);
+  assert.equal(steelRow.finalPurchaseUnit, 'LF');
+  assert.equal(steelRow.conversionFormula, 'Adjusted quantity (LF)');
+  assert.equal(glulamRow.wastePercent, 5);
+  assert.equal(b2x10Row.wastePercent, 5);
+
+  // Applying a Lumber & Framing trade-level waste override (10%) does NOT inflate W8 Steel I-Beam,
+  // while an explicit per-row override still applies cleanly with no pre-counted warning.
+  const withTradeWaste = replaceTakeoffReporting(doc, {
+    purchasing: {
+      tradeWasteOverrides: { lumber_framing: 10 },
+    },
+  });
+  const tradeReport = buildProjectTakeoffReport(withTradeWaste, { scopeMode: 'project' });
+  const steelAfterTrade = tradeReport.rows.find((r) => r.materialVariantKey === steelRow.materialVariantKey)!;
+  const glulamAfterTrade = tradeReport.rows.find((r) => r.materialVariantKey === glulamRow.materialVariantKey)!;
+  assert.equal(steelAfterTrade.wastePercent, 0);
+  assert.equal(steelAfterTrade.wasteSource, 'none');
+  assert.equal(glulamAfterTrade.wastePercent, 10);
+  assert.equal(glulamAfterTrade.wasteSource, 'trade_override');
+
+  const withRowOverride = replaceTakeoffReporting(doc, {
+    purchasing: {
+      tradeWasteOverrides: { lumber_framing: 10 },
+      rowWasteOverrides: { [steelRow.materialVariantKey]: 3 },
+    },
+  });
+  const rowOverrideReport = buildProjectTakeoffReport(withRowOverride, { scopeMode: 'project' });
+  const steelAfterRow = rowOverrideReport.rows.find((r) => r.materialVariantKey === steelRow.materialVariantKey)!;
+  assert.equal(steelAfterRow.wastePercent, 3);
+  assert.equal(steelAfterRow.wasteSource, 'row_override');
+  assert.equal(steelAfterRow.overrideOnPreCountedWarning, false);
+
+  // Distinct per-material rates verify each beam & floor_truss resolves to its own canonical variant (never LVL fallback)
+  const distinctRates: Record<string, { materialRate: number; unit: (typeof STANDARD_MATERIAL_CATALOGUE_VARIANTS)[number]['unit']; source: 'csv_import' }> = {};
+  for (const v of STANDARD_MATERIAL_CATALOGUE_VARIANTS) {
+    distinctRates[v.materialVariantKey] = { materialRate: 10, unit: v.unit, source: 'csv_import' };
+  }
+  distinctRates[STANDARD_MATERIAL_CATALOGUE_VARIANTS[13].materialVariantKey].materialRate = 18; // LVL
+  distinctRates[STANDARD_MATERIAL_CATALOGUE_VARIANTS[213].materialVariantKey].materialRate = 4.5; // 2x10
+  distinctRates[STANDARD_MATERIAL_CATALOGUE_VARIANTS[214].materialVariantKey].materialRate = 6.25; // 2x12
+  distinctRates[STANDARD_MATERIAL_CATALOGUE_VARIANTS[215].materialVariantKey].materialRate = 95; // W8 Steel
+  distinctRates[STANDARD_MATERIAL_CATALOGUE_VARIANTS[216].materialVariantKey].materialRate = 42; // Glulam
+  distinctRates[STANDARD_MATERIAL_CATALOGUE_VARIANTS[217].materialVariantKey].materialRate = 165; // Floor Trusses
+
+  const pricing = evaluateTakeoffMaterialPricing(baseReport.rows, { currency: 'CAD', entries: distinctRates });
+  assert.equal(pricing.completeness, 'complete');
+  assert.equal(pricing.unpricedRowCount, 0);
+  assert.equal(pricing.byVariantKey[b2x10Row.materialVariantKey]?.materialRate, 4.5);
+  assert.equal(pricing.byVariantKey[b2x12Row.materialVariantKey]?.materialRate, 6.25);
+  assert.equal(pricing.byVariantKey[lvl2Row.materialVariantKey]?.materialRate, 18);
+  assert.equal(pricing.byVariantKey[lvl3Row.materialVariantKey]?.materialRate, 18);
+  assert.equal(pricing.byVariantKey[steelRow.materialVariantKey]?.materialRate, 95);
+  assert.equal(pricing.byVariantKey[steelRow.materialVariantKey]?.estimatedMaterialValue, 12 * 95); // 0% waste
+  assert.equal(pricing.byVariantKey[glulamRow.materialVariantKey]?.materialRate, 42);
+  assert.equal(pricing.byVariantKey[trussRow.materialVariantKey]?.materialRate, 165);
+  assert.equal(
+    pricing.byVariantKey[trussRow.materialVariantKey]?.resolvedFromVariantKey,
+    STANDARD_MATERIAL_CATALOGUE_VARIANTS[217].materialVariantKey
+  );
+
+  // 20-column TIG Estimating CSV remains strictly intact
+  const tigCsv = generateTakeoffCsv({
+    report: baseReport,
+    exportRows: baseReport.rows,
+    totalVisibleRowCount: baseReport.rows.length,
+    includePricing: true,
+    pricingSummary: pricing,
+    exportDateIso: '2027-01-02T11:00:00Z',
+  });
+  const tigHeader = tigCsv.split('\n').find((line) => line.startsWith('Trade Package,Origin,'));
+  assert.ok(tigHeader && tigHeader.split(',').length === 20);
 });

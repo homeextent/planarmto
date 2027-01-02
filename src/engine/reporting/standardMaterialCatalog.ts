@@ -283,6 +283,13 @@ const STANDARD_SEED_SPECS: readonly StandardSeedSpec[] = [
   { code: 'site.utility.hydro.teck90_200a.lf', unit: 'LF', specification: 'TECK90 Direct-Burial Service Cable (200A)' },
   { code: 'site.utility.gas.pe_gas_1.lf', unit: 'LF', specification: '1" MDPE Yellow Polyethylene Gas Pipe' },
   { code: 'site.utility.gas.pe_gas_1_25.lf', unit: 'LF', specification: '1-1/4" MDPE Yellow Polyethylene Gas Pipe' },
+
+  // --- 17. FLOOR STRUCTURAL BEAMS & ENGINEERED FLOOR TRUSSES (5 variants; 213 keys above untouched) ---
+  { code: 'floor.structural.beam.2x10.lf', unit: 'LF', specification: '2x10 SPF Structural Beam' },
+  { code: 'floor.structural.beam.2x12.lf', unit: 'LF', specification: '2x12 SPF Structural Beam' },
+  { code: 'floor.structural.beam.steel_w8.lf', unit: 'LF', specification: 'W8 Steel I-Beam' },
+  { code: 'floor.structural.beam.glulam.lf', unit: 'LF', specification: 'Glulam Structural Beam' },
+  { code: 'floor.platform.joists.floor_truss.count', unit: 'EA', specification: 'Engineered Floor Trusses' },
 ];
 
 export const STANDARD_MATERIAL_CATALOGUE_VARIANTS: readonly StandardCatalogueVariant[] =
@@ -403,6 +410,9 @@ export function resolveStandardCatalogueVariantForRow(
       return undefined;
 
     case 'lumber.floor_joists_count':
+      if (haystack.includes('floor truss') || haystack.includes('floor_truss') || haystack.includes('truss')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('floor truss'));
+      }
       if (haystack.includes('i-joist') || haystack.includes('i_joist') || haystack.includes('engineered')) {
         return findCandidateBySpec(candidates, (s) => s.includes('i-joist'));
       }
@@ -411,6 +421,27 @@ export function resolveStandardCatalogueVariantForRow(
       }
       if (haystack.includes('2x10')) {
         return findCandidateBySpec(candidates, (s) => s.includes('2x10'));
+      }
+      return undefined;
+
+    case 'lumber.structural_beams':
+      if (codes.includes('floor.structural.beam.unspecified.lf') || haystack.includes('unspecified')) {
+        return undefined;
+      }
+      if (haystack.includes('steel_w8') || haystack.includes('w8 steel')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('w8 steel'));
+      }
+      if (haystack.includes('glulam')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('glulam'));
+      }
+      if (haystack.includes('2x12')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2x12'));
+      }
+      if (haystack.includes('2x10')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('2x10'));
+      }
+      if (haystack.includes('lvl')) {
+        return findCandidateBySpec(candidates, (s) => s.includes('lvl'));
       }
       return undefined;
 
